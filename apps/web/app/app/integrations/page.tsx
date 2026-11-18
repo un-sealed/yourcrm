@@ -1,5 +1,6 @@
 "use client"
 
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   Badge,
@@ -14,6 +15,8 @@ import {
   TextField,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { Card, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
+import { AppIconTile, Notice } from "../settings/admin-kit"
 import {
   capabilityLabel,
   connectionsForProvider,
@@ -68,7 +71,16 @@ function messageOf(err: unknown, fallback: string): string {
   return fallback
 }
 
+/** Owner/admin only — every endpoint behind this page requires `admin`. */
 export default function IntegrationsPage() {
+  return (
+    <RequireWorkspaceAccess action="admin" title="Integrations" eyebrow="Settings">
+      <IntegrationsContent />
+    </RequireWorkspaceAccess>
+  )
+}
+
+function IntegrationsContent() {
   const [providers, setProviders] = useState<IntegrationProviderSummary[]>([])
   const [connections, setConnections] = useState<IntegrationConnection[]>([])
   const [loading, setLoading] = useState(true)
@@ -197,74 +209,105 @@ export default function IntegrationsPage() {
     }
   }
 
+  const header = (
+    <PageHeader
+      eyebrow="Settings"
+      title="Integrations"
+      count={loading ? null : connections.length > 0 ? `${connections.length} connected` : null}
+      description="Connect this workspace to the tools it already uses. Credentials are encrypted before they are stored and are never shown again — only a masked hint."
+      actions={
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={() => void load()}
+          disabled={loading}
+        >
+          Refresh
+        </Button>
+      }
+    />
+  )
+
   if (error !== null && !loading && providers.length === 0) {
-    return <ErrorState message={error} onRetry={() => void load()} />
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        {header}
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">Integrations</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Connect this workspace to the tools it already uses. Credentials are encrypted before
-            they are stored and are never shown again — only a masked hint.
-          </p>
-        </div>
-        <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}>
-          Refresh
-        </Button>
-      </header>
-
-      {notice !== null ? (
-        <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          {notice}
-        </p>
-      ) : null}
-      {error !== null ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3">
-          <ErrorState message={error} onRetry={() => void load()} />
-        </div>
-      ) : null}
+    <div className="mx-auto flex max-w-[1440px] flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        {header}
+        {notice !== null ? <Notice tone="success">{notice}</Notice> : null}
+        {error !== null ? (
+          <Card>
+            <ErrorState message={error} onRetry={() => void load()} />
+          </Card>
+        ) : null}
+      </div>
 
       {loading ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
-          {[0, 1, 2].map((key) => (
-            <Skeleton key={key} className="h-40 w-full" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((key) => (
+            <Skeleton key={key} className="h-[232px] w-full rounded-card" />
           ))}
         </div>
       ) : providers.length === 0 ? (
-        <EmptyState
-          title="No providers available"
-          description="No connector has been registered in this deployment yet. Register a provider adapter with the integrations registry and it appears here automatically."
-        />
+        <Card>
+          <EmptyState
+            title="No providers available"
+            description="No connector has been registered in this deployment yet. Register a provider adapter with the integrations registry and it appears here automatically."
+          />
+        </Card>
       ) : (
         groups.map((group) => (
-          <section key={group.category} className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          <section
+            key={group.category}
+            aria-labelledby={`integration-group-${group.category.replace(/[^a-z0-9]+/gi, "-")}`}
+            className="flex flex-col gap-3"
+          >
+            <h2
+              id={`integration-group-${group.category.replace(/[^a-z0-9]+/gi, "-")}`}
+              className="px-1 text-[13px] font-semibold capitalize text-ink-muted"
+            >
               {group.category}
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {group.providers.map((provider) => {
                 const installed = connectionsForProvider(connections, provider.id)
                 return (
                   <article
                     key={provider.id}
-                    className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-panel"
+                    className="flex flex-col gap-4 rounded-card bg-surface-1 p-5 shadow-card"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-col gap-1">
-                        <h3 className="font-medium">{provider.displayName}</h3>
+                    <div className="flex items-start gap-3.5">
+                      <AppIconTile name={provider.displayName} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-[15px] font-semibold text-ink-primary">
+                            {provider.displayName}
+                          </h3>
+                          {installed.length > 0 ? (
+                            <Badge tone="success">{installed.length} connected</Badge>
+                          ) : (
+                            <Badge tone="secondary">Not connected</Badge>
+                          )}
+                        </div>
                         {provider.description ? (
-                          <p className="text-xs text-muted-foreground">{provider.description}</p>
+                          <p className="mt-1 line-clamp-2 text-[13px] text-ink-secondary">
+                            {provider.description}
+                          </p>
                         ) : null}
                       </div>
-                      {installed.length > 0 ? (
-                        <Badge tone="info">{installed.length} connected</Badge>
-                      ) : null}
                     </div>
 
-                    <ul className="flex flex-wrap gap-1" aria-label="Capabilities">
+                    <ul className="flex flex-wrap gap-1.5" aria-label="Capabilities">
                       {provider.capabilities.map((capability) => (
                         <li key={capability}>
                           <Badge tone="outline">{capabilityLabel(capability)}</Badge>
@@ -272,24 +315,25 @@ export default function IntegrationsPage() {
                       ))}
                     </ul>
 
-                    {installed.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">Not connected yet.</p>
-                    ) : (
+                    {installed.length > 0 ? (
                       <ul className="flex flex-col gap-2">
                         {installed.map((connection) => (
-                          <li key={connection.id} className="rounded-md border p-2">
+                          <li
+                            key={connection.id}
+                            className="flex flex-col gap-2.5 rounded-[16px] bg-surface-2 p-3"
+                          >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-sm font-medium">{connection.displayName}</span>
+                              <span className="text-sm font-semibold text-ink-primary">
+                                {connection.displayName}
+                              </span>
                               <Badge tone={statusTone(connection.status)}>
                                 {statusLabel(connection.status)}
                               </Badge>
                             </div>
                             {connection.lastError ? (
-                              <p className="mt-1 text-xs text-destructive">
-                                {connection.lastError}
-                              </p>
+                              <p className="text-xs text-bad">{connection.lastError}</p>
                             ) : null}
-                            <div className="mt-2 flex flex-wrap gap-1">
+                            <div className="flex flex-wrap gap-1.5">
                               <Button
                                 type="button"
                                 size="sm"
@@ -313,7 +357,8 @@ export default function IntegrationsPage() {
                               <Button
                                 type="button"
                                 size="sm"
-                                variant="destructive"
+                                variant="ghost"
+                                className="text-bad hover:bg-bad-soft hover:text-bad"
                                 onClick={() => setDisconnectTarget(connection)}
                               >
                                 Disconnect
@@ -322,17 +367,18 @@ export default function IntegrationsPage() {
                           </li>
                         ))}
                       </ul>
-                    )}
+                    ) : null}
 
-                    <div className="mt-auto flex items-center justify-between gap-2">
+                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-4">
                       {provider.docsUrl ? (
                         <a
                           href={provider.docsUrl}
-                          className="text-xs text-primary hover:underline"
+                          className="inline-flex items-center gap-1 text-[13px] font-semibold text-ink-secondary hover:text-ink-primary hover:underline"
                           target="_blank"
                           rel="noreferrer"
                         >
                           Setup guide
+                          <Icon className="h-3.5 w-3.5">{PAGE_ICONS.arrowUpRight}</Icon>
                         </a>
                       ) : (
                         <span />
@@ -340,6 +386,7 @@ export default function IntegrationsPage() {
                       <Button
                         type="button"
                         size="sm"
+                        variant={installed.length > 0 ? "secondary" : "default"}
                         onClick={() => {
                           setFormError(null)
                           setConnectDraft({
@@ -438,15 +485,11 @@ export default function IntegrationsPage() {
                 }
               />
             </Field>
-            {formError !== null ? (
-              <p role="alert" className="text-sm font-medium text-destructive">
-                {formError}
-              </p>
-            ) : null}
+            {formError !== null ? <Notice tone="error">{formError}</Notice> : null}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={submitting}
                 onClick={() => setConnectDraft(null)}
               >
@@ -506,15 +549,11 @@ export default function IntegrationsPage() {
                 }
               />
             </Field>
-            {formError !== null ? (
-              <p role="alert" className="text-sm font-medium text-destructive">
-                {formError}
-              </p>
-            ) : null}
+            {formError !== null ? <Notice tone="error">{formError}</Notice> : null}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={submitting}
                 onClick={() => setRotateDraft(null)}
               >

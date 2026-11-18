@@ -6,6 +6,7 @@ import {
   Badge,
   BulkBar,
   Button,
+  CloseGlyph,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -14,7 +15,6 @@ import {
   SavedViews,
   Skeleton,
   TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
@@ -22,12 +22,19 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
-import { treeToInvoiceParams } from "./filters"
+import { countConditions } from "@/lib/filter-count"
+import { useWorkspaceAccess } from "@/lib/use-me"
 import {
-  statusTone,
-  type Invoice,
-  type InvoicesListResponse,
-} from "./types"
+  ActionLink,
+  Card,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
+import { treeToInvoiceParams } from "./filters"
+import { statusTone, type Invoice, type InvoicesListResponse } from "./types"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
@@ -55,8 +62,12 @@ function invoiceColumns(): DataTableColumn<Invoice>[] {
       header: "Number",
       sortable: true,
       accessor: (row) => (
-        <Link href={`/app/invoices/${row.id}`} className="font-medium text-primary hover:underline">
-          {row.number}
+        <Link
+          href={`/app/invoices/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <Monogram name={row.number} size="sm" />
+          <span className="tabular-nums group-hover:underline">{row.number}</span>
         </Link>
       ),
     },
@@ -68,20 +79,29 @@ function invoiceColumns(): DataTableColumn<Invoice>[] {
     {
       id: "currency",
       header: "Currency",
-      accessor: (row) => row.currency,
+      accessor: (row) => (
+        <span className="rounded-pill bg-surface-2 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-ink-secondary">
+          {row.currency}
+        </span>
+      ),
     },
     {
       id: "dueDate",
       header: "Due date",
       sortable: true,
-      accessor: (row) => row.dueDate ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.dueDate ? (
+          <span className="tabular-nums text-ink-secondary">{row.dueDate}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       id: "notes",
       header: "Notes",
       accessor: (row) => (
-        <span className="max-w-48 truncate">
-          {row.notes ?? <span className="text-muted-foreground">—</span>}
+        <span className="block max-w-48 truncate text-ink-secondary">
+          {row.notes ?? <span className="text-ink-muted">—</span>}
         </span>
       ),
       renderEdit: ({ row, onCommit, onCancel }) => (
@@ -97,19 +117,13 @@ function invoiceColumns(): DataTableColumn<Invoice>[] {
             name="notes"
             defaultValue={row.notes ?? ""}
             aria-label="Edit notes"
-            className="h-7 text-xs"
+            className="h-8 text-[13px]"
           />
-          <Button type="submit" size="sm" className="h-7 px-2 text-xs">
+          <Button type="submit" size="sm">
             Save
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={onCancel}
-          >
-            ✕
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            <CloseGlyph />
           </Button>
         </form>
       ),
@@ -118,6 +132,10 @@ function invoiceColumns(): DataTableColumn<Invoice>[] {
 }
 
 export default function InvoicesListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Invoice[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -211,7 +229,11 @@ export default function InvoicesListPage() {
     [load],
   )
 
-  const columns = useMemo(() => invoiceColumns(), [])
+  // Inline edits are PATCHes (update); without it the cells stay read-only.
+  const columns = useMemo(
+    () => invoiceColumns().map((c) => (canUpdate ? c : { ...c, renderEdit: undefined })),
+    [canUpdate],
+  )
 
   const bulkDelete = async () => {
     setBulkWorking(true)
@@ -230,86 +252,101 @@ export default function InvoicesListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Invoices</h1>
-        <Link href="/app/invoices/new" className={buttonVariants()}>
-          New invoice
-        </Link>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Sales"
+        title="Invoices"
+        description="What you have billed, what is due and what has been paid."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/invoices/new" icon={PAGE_ICONS.plus}>
+              New invoice
+            </ActionLink>
+          ) : undefined
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search invoices…"
-          aria-label="Search invoices"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={[
-            { name: "number", label: "Number", type: "text" },
-            { name: "notes", label: "Notes", type: "text" },
-            {
-              name: "status",
-              label: "Status",
-              type: "select",
-              options: [
-                { value: "draft", label: "Draft" },
-                { value: "sent", label: "Sent" },
-                { value: "paid", label: "Paid" },
-                { value: "void", label: "Void" },
-              ],
-            },
-          ]}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search invoices…"
+            label="Search invoices"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={[
+              { name: "number", label: "Number", type: "text" },
+              { name: "notes", label: "Notes", type: "text" },
+              {
+                name: "status",
+                label: "Status",
+                type: "select",
+                options: [
+                  { value: "draft", label: "Draft" },
+                  { value: "sent", label: "Sent" },
+                  { value: "paid", label: "Paid" },
+                  { value: "void", label: "Void" },
+                ],
+              },
+            ]}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -321,9 +358,11 @@ export default function InvoicesListPage() {
               title="No invoices yet"
               description="Create your first invoice to start billing a customer."
               action={
-                <Link href="/app/invoices/new" className={buttonVariants()}>
-                  New invoice
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/invoices/new" icon={PAGE_ICONS.plus}>
+                    New invoice
+                  </ActionLink>
+                ) : undefined
               }
             />
           }
@@ -336,7 +375,10 @@ export default function InvoicesListPage() {
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"

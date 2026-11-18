@@ -12,9 +12,7 @@ import {
   Field,
   FilterBuilder,
   SavedViews,
-  Skeleton,
   TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
@@ -23,6 +21,17 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import {
+  ActionLink,
+  Card,
+  Icon,
+  ListToolbar,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
+import { CallGlyph, formatDuration } from "./_components/call-glyph"
 import { treeToCallingParams } from "./filters"
 import {
   CALL_FILTER_FIELDS,
@@ -31,6 +40,7 @@ import {
   type CallListResponse,
   type CallRecord,
 } from "./types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
@@ -57,13 +67,27 @@ function callColumns(): DataTableColumn<CallRecord>[] {
       id: "direction",
       header: "Direction",
       accessor: (row) => (
-        <Link href={`/app/calling/${row.id}`} className="font-medium text-primary hover:underline">
-          {row.direction === "inbound" ? "Inbound" : "Outbound"}
+        <Link
+          href={`/app/calling/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <CallGlyph direction={row.direction} />
+          <span className="group-hover:underline">
+            {row.direction === "inbound" ? "Inbound" : "Outbound"}
+          </span>
         </Link>
       ),
     },
-    { id: "from", header: "From", accessor: (row) => row.fromNumber },
-    { id: "to", header: "To", accessor: (row) => row.toNumber },
+    {
+      id: "from",
+      header: "From",
+      accessor: (row) => <span className="tabular-nums text-ink-secondary">{row.fromNumber}</span>,
+    },
+    {
+      id: "to",
+      header: "To",
+      accessor: (row) => <span className="tabular-nums text-ink-secondary">{row.toNumber}</span>,
+    },
     {
       id: "status",
       header: "Status",
@@ -77,21 +101,30 @@ function callColumns(): DataTableColumn<CallRecord>[] {
       header: "Duration",
       accessor: (row) =>
         row.durationSeconds !== null ? (
-          `${row.durationSeconds}s`
+          <span className="tabular-nums">{formatDuration(row.durationSeconds)}</span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-ink-muted">—</span>
         ),
     },
     {
       id: "disposition",
       header: "Disposition",
-      accessor: (row) => row.disposition ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.disposition ? (
+          <span className="text-ink-secondary">{row.disposition}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       id: "when",
       header: "Logged",
       sortable: true,
-      accessor: (row) => new Date(row.createdAt).toLocaleString(),
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-secondary">
+          {new Date(row.createdAt).toLocaleString()}
+        </span>
+      ),
     },
   ]
 }
@@ -157,8 +190,8 @@ function ClickToCallDialog({
             autoFocus
           />
         </Field>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button type="submit" disabled={working}>
@@ -171,6 +204,9 @@ function ClickToCallDialog({
 }
 
 export default function CallingListPage() {
+  const access = useWorkspaceAccess()
+  const canPlace = access.can("send_external")
+  const canLog = access.can("create")
   const [rows, setRows] = useState<CallRecord[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -251,66 +287,89 @@ export default function CallingListPage() {
   const columns = useMemo(() => callColumns(), [])
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Calling</h1>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={() => setClickToCallOpen(true)}>
-            Click to call
-          </Button>
-          <Link href="/app/calling/new" className={buttonVariants()}>
-            Log a call
-          </Link>
-        </div>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = { id: crypto.randomUUID(), name, tree, search }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Engage"
+        title="Calling"
+        description="Every call placed through the workspace or logged by hand."
+        actions={
+          <>
+            {canPlace ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                onClick={() => setClickToCallOpen(true)}
+              >
+                <Icon className="h-4 w-4">{PAGE_ICONS.phone}</Icon>
+                Click to call
+              </Button>
+            ) : null}
+            {canLog ? (
+              <ActionLink href="/app/calling/new" icon={PAGE_ICONS.plus}>
+                Log a call
+              </ActionLink>
+            ) : null}
+          </>
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search calls (number, disposition, notes)…"
-          aria-label="Search calls"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={CALL_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search calls (number, disposition, notes)…"
+            label="Search calls"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = { id: crypto.randomUUID(), name, tree, search }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={CALL_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
@@ -321,28 +380,27 @@ export default function CallingListPage() {
           onPageChange={(next) => setCursor(next)}
           empty={
             <EmptyState
+              icon={<Icon className="h-6 w-6">{PAGE_ICONS.phone}</Icon>}
               title="No calls yet"
               description="Place a click-to-call or log a call made outside the system."
               action={
-                <div className="flex gap-2">
-                  <Button type="button" onClick={() => setClickToCallOpen(true)}>
-                    Click to call
-                  </Button>
-                  <Link href="/app/calling/new" className={buttonVariants({ variant: "outline" })}>
-                    Log a call
-                  </Link>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {canPlace ? (
+                    <Button type="button" onClick={() => setClickToCallOpen(true)}>
+                      Click to call
+                    </Button>
+                  ) : null}
+                  {canLog ? (
+                    <ActionLink href="/app/calling/new" variant="outline" className="h-10">
+                      Log a call
+                    </ActionLink>
+                  ) : null}
                 </div>
               }
             />
           }
         />
       )}
-      {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
 
       <ClickToCallDialog
         open={clickToCallOpen}

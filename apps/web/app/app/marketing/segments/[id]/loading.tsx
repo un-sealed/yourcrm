@@ -1,12 +1,6 @@
-import { Skeleton } from "@unsealed-crm/ui"
+import { DetailPageSkeleton } from "../../_components/marketing-ui"
 
-/** Loading skeleton for the segment detail page. */
+/** Loading skeleton for the segment detail page: hero, builder and side cards. */
 export default function MarketingSegmentDetailLoading() {
-  return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading segment">
-      <Skeleton className="h-4 w-32" />
-      <Skeleton className="h-8 w-64" />
-      <Skeleton className="h-40 w-full" />
-    </div>
-  )
+  return <DetailPageSkeleton label="Loading segment" />
 }

@@ -65,6 +65,12 @@ describe("ai/types", () => {
     )
   })
 
+  test("attribution omits the model when the API withheld it", () => {
+    expect(
+      describeAttribution(makeMessage({ model: null, providerId: null }), makeRun({ model: null })),
+    ).toBe("1000 tokens · 820 ms")
+  })
+
   test("attribution includes cost only when the model is priced", () => {
     expect(describeAttribution(makeMessage(), makeRun({ costMicros: 1250 }))).toContain("$0.001250")
     expect(describeAttribution(makeMessage(), makeRun())).not.toContain("$")

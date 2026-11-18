@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card, FormPage, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for notification preferences, with retry. */
 export default function NotificationPreferencesError({
@@ -16,9 +17,17 @@ export default function NotificationPreferencesError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading notification preferences."}
-      onRetry={reset}
-    />
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/settings", label: "Settings" }}
+        title="Notification preferences"
+      />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading notification preferences."}
+          onRetry={reset}
+        />
+      </Card>
+    </FormPage>
   )
 }

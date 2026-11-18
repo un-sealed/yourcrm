@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormPage, PageHeader } from "@/components/page"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   defaultEventFormValues,
@@ -14,8 +15,16 @@ import {
 } from "../event-form"
 import type { CalendarEvent, CalendarEventListResponse } from "../types"
 
-/** Create-event form: required fields first, advanced fields collapsible. */
 export default function NewCalendarEventPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New event" eyebrow="Calendar">
+      <NewCalendarEventForm />
+    </RequireWorkspaceAccess>
+  )
+}
+
+/** Create-event form: required fields first, advanced fields collapsible. */
+function NewCalendarEventForm() {
   const router = useRouter()
   const [values, setValues] = useState<EventFormValues>(() => defaultEventFormValues())
   const [workspaceTimezone, setWorkspaceTimezone] = useState("UTC")
@@ -59,17 +68,16 @@ export default function NewCalendarEventPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New event</h1>
-        <Link href="/app/calendar" className="text-sm text-muted-foreground hover:underline">
-          Back to calendar
-        </Link>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Times are entered and shown in the workspace timezone ({workspaceTimezone}).
-      </p>
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/calendar", label: "Calendar" }}
+        title="New event"
+        description={
+          <>Times are entered and shown in the workspace timezone ({workspaceTimezone}).</>
+        }
+      />
       <EventForm
+        layout="page"
         values={values}
         onChange={setValues}
         onSubmit={() => void submit()}
@@ -78,6 +86,6 @@ export default function NewCalendarEventPage() {
         submitLabel="Create event"
         error={error}
       />
-    </div>
+    </FormPage>
   )
 }

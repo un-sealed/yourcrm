@@ -13,14 +13,22 @@ import {
   FilterBuilder,
   SavedViews,
   Skeleton,
-  TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import {
+  ActionLink,
+  Card,
+  Icon,
+  ListToolbar,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import {
   BOOKING_LINK_FILTER_FIELDS,
   BOOKING_LINK_STATUS_TONES,
@@ -29,6 +37,7 @@ import {
   type BookingLinksListResponse,
   type FilterTree,
 } from "./_components/model"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
@@ -49,6 +58,13 @@ function readViews(): SavedViewState[] {
   }
 }
 
+const CALENDAR_ICON = (
+  <>
+    <rect x="3" y="5" width="18" height="16" rx="3" />
+    <path d="M3 10h18M8 3v4M16 3v4" />
+  </>
+)
+
 function bookingLinkColumns(): DataTableColumn<BookingLink>[] {
   return [
     {
@@ -58,9 +74,15 @@ function bookingLinkColumns(): DataTableColumn<BookingLink>[] {
       accessor: (row) => (
         <Link
           href={`/app/booking-links/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.title}
+          <span
+            aria-hidden="true"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-volt text-volt-ink"
+          >
+            <Icon className="h-4 w-4">{CALENDAR_ICON}</Icon>
+          </span>
+          <span className="group-hover:underline">{row.title}</span>
         </Link>
       ),
     },
@@ -68,13 +90,17 @@ function bookingLinkColumns(): DataTableColumn<BookingLink>[] {
       id: "slug",
       header: "Booking page",
       accessor: (row) => (
-        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">/book/{row.slug}</code>
+        <code className="rounded-pill bg-surface-2 px-2.5 py-1 font-mono text-[12px] text-ink-secondary">
+          /book/{row.slug}
+        </code>
       ),
     },
     {
       id: "duration",
       header: "Duration",
-      accessor: (row) => `${row.durationMinutes} min`,
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-secondary">{row.durationMinutes} min</span>
+      ),
     },
     {
       id: "status",
@@ -87,6 +113,9 @@ function bookingLinkColumns(): DataTableColumn<BookingLink>[] {
 }
 
 export default function BookingLinksListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<BookingLink[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -186,72 +215,82 @@ export default function BookingLinksListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">Booking links</h1>
-          <p className="text-sm text-muted-foreground">
-            Public scheduling pages that create a calendar event when someone books a slot.
-          </p>
-        </div>
-        <Link href="/app/booking-links/new" className={buttonVariants()}>
-          New booking link
-        </Link>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = { id: crypto.randomUUID(), name, tree, search }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Engage"
+        title="Booking links"
+        description="Public scheduling pages that create a calendar event when someone books a slot."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/booking-links/new" icon={PAGE_ICONS.plus}>
+              New booking link
+            </ActionLink>
+          ) : null
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search booking links…"
-          aria-label="Search booking links"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={BOOKING_LINK_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search booking links…"
+            label="Search booking links"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = { id: crypto.randomUUID(), name, tree, search }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={BOOKING_LINK_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -262,31 +301,35 @@ export default function BookingLinksListPage() {
               title="No booking links yet"
               description="Create a link so people can schedule time on your calendar without back-and-forth emails."
               action={
-                <Link href="/app/booking-links/new" className={buttonVariants()}>
-                  New booking link
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/booking-links/new" icon={PAGE_ICONS.plus}>
+                    New booking link
+                  </ActionLink>
+                ) : null
               }
             />
           }
         />
       )}
       {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
+        <div className="mt-4 flex flex-col gap-2" aria-hidden="true">
+          <Skeleton className="h-14 w-full rounded-card" />
+          <Skeleton className="h-14 w-full rounded-card" />
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
-        <Button
-          type="button"
-          variant="destructive"
-          size="sm"
-          onClick={() => setConfirmBulkDelete(true)}
-        >
-          Delete
-        </Button>
-      </BulkBar>
+      {canDelete ? (
+        <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => setConfirmBulkDelete(true)}
+          >
+            Delete
+          </Button>
+        </BulkBar>
+      ) : null}
 
       <ConfirmDialog
         open={confirmBulkDelete}

@@ -8,21 +8,20 @@ import {
   EmptyState,
   ErrorState,
   Select,
-  Skeleton,
-  buttonVariants,
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { ActionLink, Card, ListToolbar, Monogram, PAGE_ICONS, PageHeader } from "@/components/page"
 import {
   CS_LIFECYCLE_OPTIONS,
   formatCurrency,
   formatDate,
-  formatScore,
-  healthTone,
   lifecycleTone,
   type CsAccount,
   type CsAccountListResponse,
 } from "./types"
+import { HealthChip } from "./_components/health"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 const LIFECYCLE_FILTER_OPTIONS = [{ value: "", label: "All stages" }, ...CS_LIFECYCLE_OPTIONS]
 
@@ -34,9 +33,10 @@ function accountColumns(): DataTableColumn<CsAccount>[] {
       accessor: (row) => (
         <Link
           href={`/app/customer-success/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.companyId}
+          <Monogram name={row.companyId} size="sm" />
+          <span className="group-hover:underline">{row.companyId}</span>
         </Link>
       ),
     },
@@ -52,28 +52,30 @@ function accountColumns(): DataTableColumn<CsAccount>[] {
     {
       id: "health",
       header: "Health",
-      accessor: (row) => {
-        const latest = row.latestHealthScore
-        if (!latest) return <span className="text-muted-foreground">Not computed</span>
-        const score = Number(latest.score)
-        return <Badge tone={healthTone(score)}>{formatScore(latest.score)}</Badge>
-      },
+      accessor: (row) => <HealthChip score={row.latestHealthScore?.score} size="sm" />,
     },
     {
       id: "arr",
       header: "ARR",
-      accessor: (row) => formatCurrency(row.arr),
+      align: "right",
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-primary">{formatCurrency(row.arr)}</span>
+      ),
     },
     {
       id: "renewalDate",
       header: "Renewal",
       sortable: true,
-      accessor: (row) => formatDate(row.renewalDate),
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-secondary">{formatDate(row.renewalDate)}</span>
+      ),
     },
   ]
 }
 
 export default function CustomerSuccessListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
   const [rows, setRows] = useState<CsAccount[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -110,28 +112,39 @@ export default function CustomerSuccessListPage() {
   const columns = useMemo(() => accountColumns(), [])
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Customer Success</h1>
-        <Link href="/app/customer-success/new" className={buttonVariants()}>
-          New account
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Service"
+        title="Customer success"
+        description="Account health, lifecycle and renewals for the customers you look after."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/customer-success/new" icon={PAGE_ICONS.plus}>
+              New account
+            </ActionLink>
+          ) : null
+        }
+      />
 
-      <div className="flex flex-col gap-2 sm:max-w-xs">
-        <Select
-          aria-label="Filter by lifecycle stage"
-          value={lifecycleStage}
-          onChange={(e) => {
-            setLifecycleStage(e.currentTarget.value)
-            setCursor(null)
-          }}
-          options={LIFECYCLE_FILTER_OPTIONS}
-        />
-      </div>
+      <ListToolbar
+        search={
+          <Select
+            aria-label="Filter by lifecycle stage"
+            value={lifecycleStage}
+            onChange={(e) => {
+              setLifecycleStage(e.currentTarget.value)
+              setCursor(null)
+            }}
+            options={LIFECYCLE_FILTER_OPTIONS}
+            className="h-11 rounded-pill"
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
@@ -145,20 +158,16 @@ export default function CustomerSuccessListPage() {
               title="No customer success accounts yet"
               description="Add your first account to start tracking health and renewals."
               action={
-                <Link href="/app/customer-success/new" className={buttonVariants()}>
-                  New account
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/customer-success/new" icon={PAGE_ICONS.plus}>
+                    New account
+                  </ActionLink>
+                ) : null
               }
             />
           }
         />
       )}
-      {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
     </div>
   )
 }

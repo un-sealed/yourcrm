@@ -1,22 +1,26 @@
 import { Skeleton } from "@unsealed-crm/ui"
 
-/** Loading skeleton for the sequence list: preserves the layout. */
+/** Loading skeleton for the sequence list: header, toolbar card, list card. */
 export default function SequencesLoading() {
   return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading sequences">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-9 w-32" />
+    <div
+      className="mx-auto flex max-w-[1440px] flex-col gap-4"
+      aria-busy="true"
+      aria-label="Loading sequences"
+    >
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-1 pt-1">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-20 rounded-pill" />
+          <Skeleton className="h-10 w-48 rounded-pill" />
+          <Skeleton className="h-4 w-80 rounded-pill" />
+        </div>
+        <Skeleton className="h-11 w-40 rounded-pill" />
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Skeleton className="h-9 w-64" />
-        <Skeleton className="h-9 w-40" />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-16 w-full rounded-card" />
+      <div className="flex flex-col gap-2 rounded-card bg-surface-1 p-3 shadow-card">
+        {Array.from({ length: 5 }, (_, i) => (
+          <Skeleton key={i} className="h-[72px] w-full rounded-[16px]" />
+        ))}
       </div>
     </div>
   )

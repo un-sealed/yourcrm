@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { BackLink, Card } from "@/components/page"
 
 /** Recoverable error boundary for the dashboard detail page, with retry. */
 export default function DashboardDetailError({
@@ -16,9 +17,14 @@ export default function DashboardDetailError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading this dashboard."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/dashboards" label="Dashboards" className="mb-4" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading this dashboard."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

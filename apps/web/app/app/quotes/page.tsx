@@ -6,6 +6,7 @@ import {
   Badge,
   BulkBar,
   Button,
+  CloseGlyph,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -14,7 +15,6 @@ import {
   SavedViews,
   Skeleton,
   TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
@@ -22,6 +22,17 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  ActionLink,
+  Card,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import { treeToQuoteParams } from "./filters"
 import { QUOTE_FILTER_FIELDS, statusTone, type Quote, type QuotesListResponse } from "./types"
 
@@ -51,8 +62,12 @@ function quoteColumns(): DataTableColumn<Quote>[] {
       header: "Number",
       sortable: true,
       accessor: (row) => (
-        <Link href={`/app/quotes/${row.id}`} className="font-medium text-primary hover:underline">
-          {row.number}
+        <Link
+          href={`/app/quotes/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <Monogram name={row.number} size="sm" />
+          <span className="tabular-nums group-hover:underline">{row.number}</span>
         </Link>
       ),
     },
@@ -64,20 +79,29 @@ function quoteColumns(): DataTableColumn<Quote>[] {
     {
       id: "currency",
       header: "Currency",
-      accessor: (row) => row.currency,
+      accessor: (row) => (
+        <span className="rounded-pill bg-surface-2 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-ink-secondary">
+          {row.currency}
+        </span>
+      ),
     },
     {
       id: "expiresAt",
       header: "Expires",
       sortable: true,
-      accessor: (row) => row.expiresAt ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.expiresAt ? (
+          <span className="tabular-nums text-ink-secondary">{row.expiresAt}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       id: "notes",
       header: "Notes",
       accessor: (row) => (
-        <span className="max-w-48 truncate">
-          {row.notes ?? <span className="text-muted-foreground">—</span>}
+        <span className="block max-w-48 truncate text-ink-secondary">
+          {row.notes ?? <span className="text-ink-muted">—</span>}
         </span>
       ),
       renderEdit: ({ row, onCommit, onCancel }) => (
@@ -93,19 +117,13 @@ function quoteColumns(): DataTableColumn<Quote>[] {
             name="notes"
             defaultValue={row.notes ?? ""}
             aria-label="Edit notes"
-            className="h-7 text-xs"
+            className="h-8 text-[13px]"
           />
-          <Button type="submit" size="sm" className="h-7 px-2 text-xs">
+          <Button type="submit" size="sm">
             Save
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={onCancel}
-          >
-            ✕
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            <CloseGlyph />
           </Button>
         </form>
       ),
@@ -114,6 +132,10 @@ function quoteColumns(): DataTableColumn<Quote>[] {
 }
 
 export default function QuotesListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Quote[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -207,7 +229,11 @@ export default function QuotesListPage() {
     [load],
   )
 
-  const columns = useMemo(() => quoteColumns(), [])
+  // Inline edits are PATCHes (update); without it the cells stay read-only.
+  const columns = useMemo(
+    () => quoteColumns().map((c) => (canUpdate ? c : { ...c, renderEdit: undefined })),
+    [canUpdate],
+  )
 
   const bulkDelete = async () => {
     setBulkWorking(true)
@@ -226,72 +252,87 @@ export default function QuotesListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Quotes</h1>
-        <Link href="/app/quotes/new" className={buttonVariants()}>
-          New quote
-        </Link>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Sales"
+        title="Quotes"
+        description="Proposals sent to customers, from draft to accepted."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/quotes/new" icon={PAGE_ICONS.plus}>
+              New quote
+            </ActionLink>
+          ) : undefined
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search quotes…"
-          aria-label="Search quotes"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={QUOTE_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search quotes…"
+            label="Search quotes"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={QUOTE_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -303,9 +344,11 @@ export default function QuotesListPage() {
               title="No quotes yet"
               description="Create your first quote to send a proposal to a customer."
               action={
-                <Link href="/app/quotes/new" className={buttonVariants()}>
-                  New quote
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/quotes/new" icon={PAGE_ICONS.plus}>
+                    New quote
+                  </ActionLink>
+                ) : undefined
               }
             />
           }
@@ -318,7 +361,10 @@ export default function QuotesListPage() {
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"

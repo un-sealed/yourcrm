@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   Button,
@@ -14,12 +13,14 @@ import {
   type ComboboxOption,
 } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import {
   SUPPORT_TICKET_CHANNEL_OPTIONS,
   SUPPORT_TICKET_PRIORITY_OPTIONS,
   type SupportTicket,
 } from "../types"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 
 /** Minimal shape this page needs from `GET /api/v1/people` — no coupling to the people module's own types. */
 type RequesterOption = { id: string; firstName: string; lastName: string | null }
@@ -30,8 +31,8 @@ function requesterLabel(person: RequesterOption): string {
     .join(" ")
 }
 
-/** Create-ticket form: required fields first, advanced fields collapsible. */
-export default function NewTicketPage() {
+/** Create-ticket form: the request and who raised it first, then triage and context. */
+function NewTicketForm() {
   const router = useRouter()
   const [subject, setSubject] = useState("")
   const [description, setDescription] = useState("")
@@ -95,57 +96,59 @@ export default function NewTicketPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New ticket</h1>
-        <Link href="/app/tickets" className="text-sm text-muted-foreground hover:underline">
-          Back to tickets
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Subject" htmlFor="ticket-subject" required error={fieldError}>
-          <TextField
-            id="ticket-subject"
-            value={subject}
-            onChange={(e) => setSubject(e.currentTarget.value)}
-            placeholder="Cannot log in"
-            required
-            invalid={fieldError !== null && subject.trim() === ""}
-          />
-        </Field>
-        <Field label="Requester" htmlFor="ticket-requester" required>
-          <Combobox
-            inputId="ticket-requester"
-            value={requesterId}
-            onValueChange={setRequesterId}
-            search={requesterSearch}
-            onSearchChange={setRequesterSearch}
-            options={requesterOptions}
-            placeholder="Search people…"
-            emptyLabel="No people found."
-          />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Priority" htmlFor="ticket-priority">
-            <Select
-              id="ticket-priority"
-              value={priority}
-              onChange={(e) => setPriority(e.currentTarget.value)}
-              options={SUPPORT_TICKET_PRIORITY_OPTIONS}
-            />
-          </Field>
-          <Field label="Channel" htmlFor="ticket-channel">
-            <Select
-              id="ticket-channel"
-              value={channel}
-              onChange={(e) => setChannel(e.currentTarget.value)}
-              options={SUPPORT_TICKET_CHANNEL_OPTIONS}
-            />
-          </Field>
-        </div>
-        <details className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-          <div className="mt-3 flex flex-col gap-4">
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/tickets", label: "Tickets" }}
+        title="New ticket"
+        description="Log a customer request. A subject and a requester are required."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection title="Request" description="What the customer needs and who asked.">
+            <Field label="Subject" htmlFor="ticket-subject" required error={fieldError}>
+              <TextField
+                id="ticket-subject"
+                value={subject}
+                onChange={(e) => setSubject(e.currentTarget.value)}
+                placeholder="Cannot log in"
+                required
+                invalid={fieldError !== null && subject.trim() === ""}
+              />
+            </Field>
+            <Field label="Requester" htmlFor="ticket-requester" required>
+              <Combobox
+                inputId="ticket-requester"
+                value={requesterId}
+                onValueChange={setRequesterId}
+                search={requesterSearch}
+                onSearchChange={setRequesterSearch}
+                options={requesterOptions}
+                placeholder="Search people…"
+                emptyLabel="No people found."
+              />
+            </Field>
+          </FormSection>
+          <FormSection title="Triage" description="How urgent it is and where it came in.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Priority" htmlFor="ticket-priority">
+                <Select
+                  id="ticket-priority"
+                  value={priority}
+                  onChange={(e) => setPriority(e.currentTarget.value)}
+                  options={SUPPORT_TICKET_PRIORITY_OPTIONS}
+                />
+              </Field>
+              <Field label="Channel" htmlFor="ticket-channel">
+                <Select
+                  id="ticket-channel"
+                  value={channel}
+                  onChange={(e) => setChannel(e.currentTarget.value)}
+                  options={SUPPORT_TICKET_CHANNEL_OPTIONS}
+                />
+              </Field>
+            </div>
+          </FormSection>
+          <FormSection title="Details" description="Steps, context or error messages. Optional.">
             <Field label="Description" htmlFor="ticket-description">
               <TextArea
                 id="ticket-description"
@@ -154,17 +157,25 @@ export default function NewTicketPage() {
                 placeholder="What's going on?"
               />
             </Field>
-          </div>
-        </details>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => router.push("/app/tickets")}>
+          </FormSection>
+        </FormCard>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/tickets")}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create ticket"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
+  )
+}
+
+export default function NewTicketPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New ticket" eyebrow="Service">
+      <NewTicketForm />
+    </RequireWorkspaceAccess>
   )
 }

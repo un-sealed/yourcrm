@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /** Recoverable error boundary for the sequence list, with retry. */
 export default function SequencesError({
@@ -16,9 +17,13 @@ export default function SequencesError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading your sequences."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading your sequences."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

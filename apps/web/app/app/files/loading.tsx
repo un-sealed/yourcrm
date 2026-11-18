@@ -1,20 +1,24 @@
 import { Skeleton } from "@unsealed-crm/ui"
 
-/** Loading skeleton for the files list: preserves the table layout. */
+/** Loading skeleton for the files workspace: header, upload card, toolbar and file grid. */
 export default function FilesLoading() {
   return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading files">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-7 w-32" />
+    <div className="mx-auto max-w-[1440px]" aria-busy="true" aria-label="Loading files">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-5 pt-1">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-10 w-48" />
+          <Skeleton className="h-4 w-80 max-w-full" />
+        </div>
+        <Skeleton className="h-11 w-36 rounded-pill" />
       </div>
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-9 w-full max-w-md" />
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
+      <Skeleton className="mb-4 h-32 w-full rounded-card" />
+      <Skeleton className="mb-4 h-16 w-full rounded-card" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <Skeleton className="h-[148px] rounded-card" />
+        <Skeleton className="h-[148px] rounded-card" />
+        <Skeleton className="h-[148px] rounded-card" />
+        <Skeleton className="h-[148px] rounded-card" />
       </div>
     </div>
   )

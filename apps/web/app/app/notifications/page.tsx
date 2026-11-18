@@ -1,10 +1,14 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
-import { Badge, Button, EmptyState, ErrorState, Skeleton, buttonVariants } from "@unsealed-crm/ui"
+import { Badge, Button, cn, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { ActionLink, Card, CardHeader, Icon, PageHeader } from "@/components/page"
+
+import { categoryIcon, humanize } from "./category-icon"
 import { categoryLabel, type AppNotification, type NotificationListResponse } from "./types"
+
+const CHECK_ICON = <path d="M20 6 9 17l-5-5" />
 
 /** Notification center: unread-first list, mark read / mark all read / delete, cursor pagination. */
 export default function NotificationsPage() {
@@ -78,95 +82,151 @@ export default function NotificationsPage() {
   const unreadCount = rows.filter((n) => n.readAt === null).length
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Notifications</h1>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/app/settings/notifications"
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Preferences
-          </Link>
-          <Button size="sm" disabled={unreadCount === 0} onClick={() => void markAllRead()}>
-            Mark all read
-          </Button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Workspace"
+        title="Notifications"
+        count={rows.length > 0 ? unreadCount : null}
+        description="Mentions, assignments and alerts that need your attention."
+        actions={
+          <>
+            <ActionLink href="/app/settings/notifications" variant="outline">
+              Preferences
+            </ActionLink>
+            <Button size="lg" disabled={unreadCount === 0} onClick={() => void markAllRead()}>
+              <Icon className="h-4 w-4">{CHECK_ICON}</Icon>
+              Mark all read
+            </Button>
+          </>
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : loading && rows.length === 0 ? (
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading notifications">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-        </div>
+        <Card aria-busy="true" aria-label="Loading notifications">
+          <div className="flex flex-col gap-2">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-[76px] w-full rounded-[16px]" />
+            ))}
+          </div>
+        </Card>
       ) : rows.length === 0 ? (
-        <EmptyState
-          title="No notifications yet"
-          description="Mentions, assignments and automation alerts will show up here."
-        />
+        <Card>
+          <EmptyState
+            title="No notifications yet"
+            description="Mentions, assignments and automation alerts will show up here."
+            action={
+              <ActionLink href="/app/settings/notifications" variant="outline">
+                Choose what you hear about
+              </ActionLink>
+            }
+          />
+        </Card>
       ) : (
-        <ul className="flex flex-col divide-y rounded-lg border">
-          {rows.map((n) => (
-            <li key={n.id} className="flex items-start justify-between gap-3 px-4 py-3">
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                {n.readAt === null ? (
-                  <span
-                    aria-label="Unread"
-                    className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary"
-                  />
-                ) : (
-                  <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0" />
-                )}
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={n.readAt === null ? "text-sm font-medium" : "text-sm"}>
-                      {n.title}
-                    </span>
-                    <Badge tone="outline">{categoryLabel(n.type)}</Badge>
-                  </div>
-                  {n.body ? <p className="text-sm text-muted-foreground">{n.body}</p> : null}
-                  <time dateTime={n.createdAt} className="text-xs text-muted-foreground">
-                    {new Date(n.createdAt).toLocaleString()}
-                  </time>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {n.readAt === null ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={workingId === n.id}
-                    onClick={() => void markRead(n.id)}
-                  >
-                    Mark read
-                  </Button>
-                ) : null}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={workingId === n.id}
-                  onClick={() => void remove(n.id)}
+        <Card aria-labelledby="notifications-feed-title">
+          <CardHeader
+            id="notifications-feed-title"
+            title="Feed"
+            subtitle={
+              unreadCount === 0
+                ? "You're all caught up."
+                : `${unreadCount} unread ${unreadCount === 1 ? "notification" : "notifications"}`
+            }
+          />
+          <ul className="flex flex-col gap-1.5">
+            {rows.map((n) => {
+              const unread = n.readAt === null
+              return (
+                <li
+                  key={n.id}
+                  className={cn(
+                    "flex flex-wrap items-start justify-between gap-3 rounded-[16px] p-3 transition-colors sm:flex-nowrap",
+                    unread ? "bg-surface-2" : "hover:bg-surface-2",
+                  )}
                 >
-                  Delete
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <span className="relative shrink-0">
+                      <span
+                        className={cn(
+                          "flex h-10 w-10 items-center justify-center rounded-full",
+                          unread ? "bg-surface-1 text-ink-primary" : "bg-surface-2 text-ink-muted",
+                        )}
+                      >
+                        <Icon className="h-[18px] w-[18px]">{categoryIcon(n.type)}</Icon>
+                      </span>
+                      {unread ? (
+                        <span
+                          aria-label="Unread"
+                          className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-brand ring-2 ring-surface-2"
+                        />
+                      ) : null}
+                    </span>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            "text-sm",
+                            unread
+                              ? "font-semibold text-ink-primary"
+                              : "font-medium text-ink-secondary",
+                          )}
+                        >
+                          {n.title}
+                        </span>
+                        <Badge tone="secondary" className={unread ? "bg-surface-1" : undefined}>
+                          {humanize(categoryLabel(n.type))}
+                        </Badge>
+                      </div>
+                      {n.body ? <p className="text-sm text-ink-secondary">{n.body}</p> : null}
+                      <time
+                        dateTime={n.createdAt}
+                        className="text-[12px] tabular-nums text-ink-muted"
+                      >
+                        {new Date(n.createdAt).toLocaleString()}
+                      </time>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 pl-[52px] sm:pl-0">
+                    {unread ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={workingId === n.id}
+                        onClick={() => void markRead(n.id)}
+                      >
+                        Mark read
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={workingId === n.id}
+                      onClick={() => void remove(n.id)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
 
-      {pagination.nextCursor ? (
-        <Button
-          variant="outline"
-          disabled={loading}
-          onClick={() => setCursor(pagination.nextCursor)}
-        >
-          {loading ? "Loading…" : "Load more"}
-        </Button>
-      ) : null}
+          {pagination.nextCursor ? (
+            <div className="mt-4 flex justify-center border-t border-border pt-4">
+              <Button
+                variant="secondary"
+                disabled={loading}
+                onClick={() => setCursor(pagination.nextCursor)}
+              >
+                {loading ? "Loading…" : "Load more"}
+              </Button>
+            </div>
+          ) : null}
+        </Card>
+      )}
     </div>
   )
 }

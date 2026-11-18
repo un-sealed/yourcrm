@@ -1,22 +1,33 @@
 "use client"
 
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
   Badge,
   BulkBar,
   Button,
+  CloseGlyph,
   ConfirmDialog,
   DataTable,
   EmptyState,
   ErrorState,
   Select,
-  Skeleton,
   TextArea,
   TextField,
+  cn,
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import {
+  Card,
+  CardHeader,
+  DetailGrid,
+  ListToolbar,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
+import { JobKindTile, JobProgress, jobStatusTone } from "./_components/job-ui"
 
 type ImportJob = {
   id: string
@@ -73,11 +84,7 @@ const MODE_OPTIONS = [
   { value: "upsert", label: "Upsert" },
 ]
 
-function statusTone(status: string): "success" | "secondary" | "destructive" {
-  if (status === "completed" || status === "validated") return "success"
-  if (status === "failed") return "destructive"
-  return "secondary"
-}
+const FIELD_LABEL = "flex flex-col gap-1.5 text-[13px] font-medium text-ink-secondary"
 
 function importColumns(): DataTableColumn<ImportJob>[] {
   return [
@@ -88,32 +95,45 @@ function importColumns(): DataTableColumn<ImportJob>[] {
       accessor: (row) => (
         <Link
           href={`/app/import-export/${row.id}?kind=import`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold capitalize text-ink-primary"
         >
-          {row.objectType}
+          <JobKindTile kind="import" />
+          <span className="group-hover:underline">{row.objectType}</span>
         </Link>
       ),
     },
     {
       id: "file",
       header: "File",
-      accessor: (row) => row.fileName ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.fileName ? (
+          <span className="text-ink-secondary">{row.fileName}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       id: "mode",
       header: "Mode",
-      accessor: (row) => row.mode,
+      accessor: (row) => <span className="capitalize text-ink-secondary">{row.mode}</span>,
     },
     {
       id: "status",
       header: "Status",
-      accessor: (row) => <Badge tone={statusTone(row.status)}>{row.status}</Badge>,
+      accessor: (row) => <Badge tone={jobStatusTone(row.status)}>{row.status}</Badge>,
     },
     {
       id: "progress",
       header: "Rows",
-      accessor: (row) =>
-        `${row.succeededRows ?? 0}/${row.totalRows ?? 0} ok${(row.failedRows ?? 0) > 0 ? `, ${row.failedRows} failed` : ""}`,
+      accessor: (row) => (
+        <JobProgress
+          total={row.totalRows}
+          succeeded={row.succeededRows}
+          failed={row.failedRows}
+          skipped={row.skippedRows}
+          caption={`${row.succeededRows ?? 0}/${row.totalRows ?? 0} ok${(row.failedRows ?? 0) > 0 ? `, ${row.failedRows} failed` : ""}`}
+        />
+      ),
     },
   ]
 }
@@ -127,26 +147,61 @@ function exportColumns(): DataTableColumn<ExportJob>[] {
       accessor: (row) => (
         <Link
           href={`/app/import-export/${row.id}?kind=export`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold capitalize text-ink-primary"
         >
-          {row.objectType}
+          <JobKindTile kind="export" />
+          <span className="group-hover:underline">{row.objectType}</span>
         </Link>
       ),
     },
     {
       id: "file",
       header: "File",
-      accessor: (row) => row.fileName ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.fileName ? (
+          <span className="text-ink-secondary">{row.fileName}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       id: "status",
       header: "Status",
-      accessor: (row) => <Badge tone={statusTone(row.status)}>{row.status}</Badge>,
+      accessor: (row) => <Badge tone={jobStatusTone(row.status)}>{row.status}</Badge>,
+    },
+    {
+      id: "rows",
+      header: "Rows",
+      align: "right",
+      accessor: (row) =>
+        row.totalRows === null ? (
+          <span className="text-ink-muted">—</span>
+        ) : (
+          <span className="tabular-nums text-ink-secondary">{row.totalRows}</span>
+        ),
+    },
+    {
+      id: "created",
+      header: "Created",
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-muted">
+          {new Date(row.createdAt).toLocaleDateString()}
+        </span>
+      ),
     },
   ]
 }
 
+/** Owner/admin only — every endpoint behind this page requires `admin`. */
 export default function ImportExportListPage() {
+  return (
+    <RequireWorkspaceAccess action="admin" title="Import / Export" eyebrow="Settings">
+      <ImportExportListContent />
+    </RequireWorkspaceAccess>
+  )
+}
+
+function ImportExportListContent() {
   const [imports, setImports] = useState<ImportJob[]>([])
   const [exports, setExports] = useState<ExportJob[]>([])
   const [tab, setTab] = useState<"imports" | "exports">("imports")
@@ -266,223 +321,276 @@ export default function ImportExportListPage() {
 
   const importCols = useMemo(() => importColumns(), [])
   const exportCols = useMemo(() => exportColumns(), [])
-  const rows = tab === "imports" ? imports : exports
+
+  const tabButton = (value: "imports" | "exports", label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === value}
+      onClick={() => {
+        setTab(value)
+        setSelectedIds([])
+      }}
+      className={cn(
+        "inline-flex h-9 items-center rounded-pill px-4 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong",
+        tab === value
+          ? "bg-brand text-surface-1"
+          : "text-ink-secondary hover:bg-surface-1 hover:text-ink-primary",
+      )}
+    >
+      {label}
+    </button>
+  )
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Import / Export</h1>
-        <div className="flex gap-2" role="tablist" aria-label="Job type">
-          <Button
-            type="button"
-            variant={tab === "imports" ? "default" : "outline"}
-            size="sm"
-            role="tab"
-            aria-selected={tab === "imports"}
-            onClick={() => {
-              setTab("imports")
-              setSelectedIds([])
-            }}
-          >
-            Imports
-          </Button>
-          <Button
-            type="button"
-            variant={tab === "exports" ? "default" : "outline"}
-            size="sm"
-            role="tab"
-            aria-selected={tab === "exports"}
-            onClick={() => {
-              setTab("exports")
-              setSelectedIds([])
-            }}
-          >
-            Exports
-          </Button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Settings"
+        title="Import / Export"
+        description="Move records in and out of Unsealed CRM as CSV, with a dry-run check before anything is written."
+      />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <form
-          onSubmit={createImport}
-          aria-label="New CSV import"
-          className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 shadow-panel"
-        >
-          <h2 className="text-sm font-semibold">New CSV import</h2>
-          <label className="flex flex-col gap-1 text-sm">
-            Object type
-            <Select
-              value={objectType}
-              onChange={(e) => setObjectType(e.currentTarget.value)}
-              options={OBJECT_OPTIONS}
-              aria-label="Import object type"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Mode
-            <Select
-              value={mode}
-              onChange={(e) => setMode(e.currentTarget.value)}
-              options={MODE_OPTIONS}
-              aria-label="Import mode"
-            />
-          </label>
-          <TextField
-            value={fileName}
-            onChange={(e) => setFileName(e.currentTarget.value)}
-            placeholder="people.csv (optional)"
-            aria-label="Import file name"
-          />
+      <DetailGrid
+        main={
           <div>
-            <Button type="submit" size="sm" disabled={working}>
-              {working ? "Creating…" : "Create import job"}
-            </Button>
-          </div>
-        </form>
-
-        <form
-          onSubmit={createExport}
-          aria-label="New CSV export"
-          className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 shadow-panel"
-        >
-          <h2 className="text-sm font-semibold">New CSV export</h2>
-          <label className="flex flex-col gap-1 text-sm">
-            Object type
-            <Select
-              value={exportObjectType}
-              onChange={(e) => setExportObjectType(e.currentTarget.value)}
-              options={OBJECT_OPTIONS}
-              aria-label="Export object type"
-            />
-          </label>
-          <TextField
-            value={exportFileName}
-            onChange={(e) => setExportFileName(e.currentTarget.value)}
-            placeholder="people-export.csv (optional)"
-            aria-label="Export file name"
-          />
-          <div>
-            <Button type="submit" size="sm" disabled={working}>
-              {working ? "Creating…" : "Create export job"}
-            </Button>
-          </div>
-        </form>
-      </div>
-
-      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 shadow-panel">
-        <h2 className="text-sm font-semibold">Dry-run validation preview (CSV)</h2>
-        <TextArea
-          value={csvText}
-          onChange={(e) => setCsvText(e.currentTarget.value)}
-          aria-label="CSV text for dry-run preview"
-          rows={4}
-        />
-        <p className="text-xs text-muted-foreground">
-          Pick an import job below, then run the preview. Only CSV is supported in P0.
-        </p>
-        {preview !== null ? (
-          <div className="text-sm" role="status">
-            <p>
-              {preview.totalRows} rows: {preview.validRows} valid, {preview.invalidRows} invalid
-              {previewJobId ? ` (job ${previewJobId.slice(0, 8)}…)` : ""}.
-            </p>
-            {preview.missingColumns.length > 0 ? (
-              <p>Missing columns: {preview.missingColumns.join(", ")}</p>
-            ) : null}
-            {preview.errors.length > 0 ? (
-              <ul className="list-disc pl-5">
-                {preview.errors.slice(0, 5).map((e, i) => (
-                  <li key={`${e.row}-${e.column ?? "?"}-${i}`}>
-                    Row {e.row}
-                    {e.column ? ` (${e.column})` : ""}: {e.message}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <TextField
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
-          placeholder="Search jobs…"
-          aria-label="Search import/export jobs"
-          className="max-w-md"
-        />
-        <TextField
-          value={status}
-          onChange={(e) => setStatus(e.currentTarget.value)}
-          placeholder="Filter by status (e.g. pending)"
-          aria-label="Filter jobs by status"
-          className="max-w-xs"
-        />
-      </div>
-
-      {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
-      ) : tab === "imports" ? (
-        <DataTable
-          rows={imports}
-          columns={importCols}
-          getRowId={(row) => row.id}
-          selectable
-          selectedIds={selectedIds}
-          onSelectionChange={setSelectedIds}
-          loading={loading}
-          empty={
-            <EmptyState
-              title="No imports yet"
-              description="Create your first CSV import job to migrate records from a spreadsheet."
-              action={
-                <span className="text-sm text-muted-foreground">
-                  Use the form above to start an import.
-                </span>
+            <ListToolbar
+              search={
+                <SearchInput
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Search jobs…"
+                  label="Search import/export jobs"
+                />
+              }
+              views={
+                <div
+                  className="flex items-center gap-1 rounded-pill bg-surface-2 p-1"
+                  role="tablist"
+                  aria-label="Job type"
+                >
+                  {tabButton("imports", "Imports")}
+                  {tabButton("exports", "Exports")}
+                </div>
+              }
+              extra={
+                <TextField
+                  value={status}
+                  onChange={(e) => setStatus(e.currentTarget.value)}
+                  placeholder="Filter by status (e.g. pending)"
+                  aria-label="Filter jobs by status"
+                  className="h-11 w-full rounded-pill border-transparent bg-surface-2 sm:w-64"
+                />
               }
             />
-          }
-        />
-      ) : (
-        <DataTable
-          rows={exports}
-          columns={exportCols}
-          getRowId={(row) => row.id}
-          selectable
-          selectedIds={selectedIds}
-          onSelectionChange={setSelectedIds}
-          loading={loading}
-          empty={
-            <EmptyState
-              title="No exports yet"
-              description="Create your first CSV export job. Exports only include records you can see."
-            />
-          }
-        />
-      )}
-      {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
 
-      {tab === "imports" && imports.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {imports.slice(0, 3).map((job) => (
-            <Button
-              key={job.id}
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={working}
-              onClick={() => void runDryRun(job.id)}
-            >
-              Preview {job.objectType} CSV
-            </Button>
-          ))}
-        </div>
-      ) : null}
+            {error !== null ? (
+              <Card>
+                <ErrorState message={error} onRetry={() => void load()} />
+              </Card>
+            ) : tab === "imports" ? (
+              <DataTable
+                rows={imports}
+                columns={importCols}
+                getRowId={(row) => row.id}
+                selectable
+                selectedIds={selectedIds}
+                onSelectionChange={setSelectedIds}
+                loading={loading}
+                empty={
+                  <EmptyState
+                    title="No imports yet"
+                    description="Create your first CSV import job to migrate records from a spreadsheet."
+                    action={
+                      <span className="text-sm text-ink-muted">
+                        Use the New CSV import form to start an import.
+                      </span>
+                    }
+                  />
+                }
+              />
+            ) : (
+              <DataTable
+                rows={exports}
+                columns={exportCols}
+                getRowId={(row) => row.id}
+                selectable
+                selectedIds={selectedIds}
+                onSelectionChange={setSelectedIds}
+                loading={loading}
+                empty={
+                  <EmptyState
+                    title="No exports yet"
+                    description="Create your first CSV export job. Exports only include records you can see."
+                  />
+                }
+              />
+            )}
+          </div>
+        }
+        side={
+          <>
+            <Card>
+              <form
+                onSubmit={createImport}
+                aria-label="New CSV import"
+                className="flex flex-col gap-3"
+              >
+                <CardHeader
+                  title="New CSV import"
+                  subtitle="Bring records in from a spreadsheet."
+                  className="mb-2"
+                  action={<JobKindTile kind="import" />}
+                />
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+                  <label className={FIELD_LABEL}>
+                    Object type
+                    <Select
+                      value={objectType}
+                      onChange={(e) => setObjectType(e.currentTarget.value)}
+                      options={OBJECT_OPTIONS}
+                      aria-label="Import object type"
+                    />
+                  </label>
+                  <label className={FIELD_LABEL}>
+                    Mode
+                    <Select
+                      value={mode}
+                      onChange={(e) => setMode(e.currentTarget.value)}
+                      options={MODE_OPTIONS}
+                      aria-label="Import mode"
+                    />
+                  </label>
+                </div>
+                <TextField
+                  value={fileName}
+                  onChange={(e) => setFileName(e.currentTarget.value)}
+                  placeholder="people.csv (optional)"
+                  aria-label="Import file name"
+                />
+                <div>
+                  <Button type="submit" disabled={working}>
+                    {working ? "Creating…" : "Create import job"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+
+            <Card>
+              <form
+                onSubmit={createExport}
+                aria-label="New CSV export"
+                className="flex flex-col gap-3"
+              >
+                <CardHeader
+                  title="New CSV export"
+                  subtitle="Only records you can see are included."
+                  className="mb-2"
+                  action={<JobKindTile kind="export" />}
+                />
+                <label className={FIELD_LABEL}>
+                  Object type
+                  <Select
+                    value={exportObjectType}
+                    onChange={(e) => setExportObjectType(e.currentTarget.value)}
+                    options={OBJECT_OPTIONS}
+                    aria-label="Export object type"
+                  />
+                </label>
+                <TextField
+                  value={exportFileName}
+                  onChange={(e) => setExportFileName(e.currentTarget.value)}
+                  placeholder="people-export.csv (optional)"
+                  aria-label="Export file name"
+                />
+                <div>
+                  <Button type="submit" disabled={working}>
+                    {working ? "Creating…" : "Create export job"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+
+            <Card aria-labelledby="dry-run-title">
+              <CardHeader
+                id="dry-run-title"
+                title="Dry-run validation preview (CSV)"
+                subtitle="Only CSV is supported in P0."
+                className="mb-3"
+              />
+              <TextArea
+                value={csvText}
+                onChange={(e) => setCsvText(e.currentTarget.value)}
+                aria-label="CSV text for dry-run preview"
+                rows={4}
+                className="font-mono text-[13px]"
+              />
+              {imports.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {imports.slice(0, 3).map((job) => (
+                    <Button
+                      key={job.id}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={working}
+                      onClick={() => void runDryRun(job.id)}
+                    >
+                      Preview {job.objectType} CSV
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 text-[13px] text-ink-muted">
+                  Create an import job, then run the preview against it.
+                </p>
+              )}
+              {preview !== null ? (
+                <div className="mt-4 rounded-[16px] bg-surface-2 p-4 text-sm" role="status">
+                  <p className="text-ink-primary">
+                    <span className="font-semibold tabular-nums">{preview.totalRows}</span> rows:{" "}
+                    <span className="font-semibold text-good tabular-nums">
+                      {preview.validRows} valid
+                    </span>
+                    ,{" "}
+                    <span
+                      className={cn(
+                        "font-semibold tabular-nums",
+                        preview.invalidRows > 0 ? "text-bad" : "text-ink-secondary",
+                      )}
+                    >
+                      {preview.invalidRows} invalid
+                    </span>
+                    {previewJobId ? (
+                      <span className="text-ink-muted"> (job {previewJobId.slice(0, 8)}…)</span>
+                    ) : null}
+                    .
+                  </p>
+                  {preview.missingColumns.length > 0 ? (
+                    <p className="mt-2 text-ink-secondary">
+                      Missing columns: {preview.missingColumns.join(", ")}
+                    </p>
+                  ) : null}
+                  {preview.errors.length > 0 ? (
+                    <ul className="mt-2 flex flex-col gap-1 text-[13px] text-ink-secondary">
+                      {preview.errors.slice(0, 5).map((e, i) => (
+                        <li key={`${e.row}-${e.column ?? "?"}-${i}`} className="flex gap-2">
+                          <span aria-hidden="true" className="text-bad">
+                            <CloseGlyph />
+                          </span>
+                          <span>
+                            Row {e.row}
+                            {e.column ? ` (${e.column})` : ""}: {e.message}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </Card>
+          </>
+        }
+      />
 
       <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
         <Button

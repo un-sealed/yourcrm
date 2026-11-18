@@ -1,16 +1,30 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
-import { Button, ConfirmDialog, ErrorState, RecordHeader, Skeleton, toast } from "@unsealed-crm/ui"
+import { Button, ConfirmDialog, ErrorState, RecordHeader, toast } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  FormActions,
+  FormCard,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
+import { DetailPageSkeleton, MARKETING_ICONS } from "../../_components/marketing-ui"
 import {
   MarketingSegmentBuilder,
   type MarketingSegmentDraft,
   segmentDraftToBody,
 } from "../../segment-builder"
 import type { MarketingSegment } from "../../types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 function toDraft(segment: MarketingSegment): MarketingSegmentDraft {
   return { name: segment.name, description: segment.description ?? "", filter: segment.filter }
@@ -18,6 +32,7 @@ function toDraft(segment: MarketingSegment): MarketingSegmentDraft {
 
 /** Segment detail: audience builder (edit in place), live preview, delete. */
 export default function MarketingSegmentDetailPage() {
+  const access = useWorkspaceAccess()
   const params = useParams<{ id: string }>()
   const router = useRouter()
   const id = params.id
@@ -102,59 +117,137 @@ export default function MarketingSegmentDetailPage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading segment">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-      </div>
-    )
+    return <DetailPageSkeleton label="Loading segment" />
   }
 
   if (error !== null || segment === null || draft === null) {
     return (
-      <ErrorState message={error ?? "This segment does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/marketing/segments" label="Segments" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This segment does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
+  const conditions = countConditions(draft.filter)
+
   return (
-    <div className="flex flex-col gap-6">
-      <Link
-        href="/app/marketing/segments"
-        className="text-sm text-muted-foreground hover:underline"
-      >
-        ← Back to segments
-      </Link>
-      <RecordHeader
-        title={segment.name}
-        subtitle={
-          segment.lastEvaluatedAt === null
-            ? "Never evaluated"
-            : `Last evaluated ${new Date(segment.lastEvaluatedAt).toLocaleString()}`
-        }
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/marketing/segments" label="Segments" className="mb-4" />
+
+      <RecordHero
+        name={segment.name}
         actions={
-          <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-            Delete
-          </Button>
+          <>
+            {access.can("create") ? (
+              <QuickAction
+                label="Campaign"
+                icon={MARKETING_ICONS.campaign}
+                href="/app/marketing/campaigns/new"
+              />
+            ) : null}
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
+          </>
+        }
+      >
+        <RecordHeader
+          title={segment.name}
+          subtitle={
+            segment.lastEvaluatedAt === null
+              ? "Never evaluated"
+              : `Last evaluated ${new Date(segment.lastEvaluatedAt).toLocaleString()}`
+          }
+        />
+        {segment.description ? (
+          <p className="mt-3 max-w-2xl text-sm text-ink-secondary">{segment.description}</p>
+        ) : null}
+      </RecordHero>
+
+      <DetailGrid
+        main={
+          <form onSubmit={save}>
+            <FormCard>
+              <MarketingSegmentBuilder
+                value={draft}
+                onChange={setDraft}
+                onPreview={() => void preview()}
+                previewCount={previewCount}
+                previewing={previewing}
+              />
+            </FormCard>
+            {access.can("update") ? (
+              <FormActions>
+                <Button type="button" variant="ghost" onClick={() => setDraft(toDraft(segment))}>
+                  Reset
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? "Saving…" : "Save changes"}
+                </Button>
+              </FormActions>
+            ) : null}
+          </form>
+        }
+        side={
+          <>
+            <section
+              aria-labelledby="audience-size-title"
+              className="flex min-h-[156px] flex-col justify-between rounded-card bg-volt p-5 text-volt-ink shadow-card md:p-6"
+            >
+              <p id="audience-size-title" className="text-[14px] font-medium">
+                Audience size
+              </p>
+              <div>
+                <p className="mt-4 text-[44px] font-light leading-none tracking-[-0.035em]">
+                  {previewCount === null ? "—" : previewCount.toLocaleString()}
+                </p>
+                <p className="mt-3 text-[12px] text-volt-ink opacity-70">
+                  {previewCount === null
+                    ? "Not evaluated yet — run a preview count."
+                    : previewCount === 1
+                      ? "person matches right now"
+                      : "people match right now"}
+                </p>
+              </div>
+            </section>
+            <Card aria-labelledby="segment-about-title">
+              <CardHeader id="segment-about-title" title="About" />
+              <PropertyList
+                items={[
+                  {
+                    label: "Conditions",
+                    value: <span className="tabular-nums">{conditions}</span>,
+                  },
+                  {
+                    label: "Last evaluated",
+                    value:
+                      segment.lastEvaluatedAt === null
+                        ? "Never"
+                        : new Date(segment.lastEvaluatedAt).toLocaleString(),
+                  },
+                  { label: "Created", value: new Date(segment.createdAt).toLocaleDateString() },
+                  {
+                    label: "Last updated",
+                    value: new Date(segment.updatedAt).toLocaleDateString(),
+                  },
+                ]}
+              />
+            </Card>
+          </>
         }
       />
-
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <MarketingSegmentBuilder
-          value={draft}
-          onChange={setDraft}
-          onPreview={() => void preview()}
-          previewCount={previewCount}
-          previewing={previewing}
-        />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => setDraft(toDraft(segment))}>
-            Reset
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
-          </Button>
-        </div>
-      </form>
 
       <ConfirmDialog
         open={confirmDelete}

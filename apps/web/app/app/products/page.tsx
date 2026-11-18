@@ -24,6 +24,17 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  Card,
+  Icon,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import { PRODUCT_FILTER_FIELDS, type Product, type ProductListResponse } from "./_components/types"
 import { treeToProductsParams } from "./_components/filters"
 
@@ -49,24 +60,41 @@ function readViews(): SavedViewState[] {
 function productColumns(): DataTableColumn<Product>[] {
   return [
     {
+      id: "name",
+      header: "Name",
+      sortable: true,
+      accessor: (row) => (
+        <Link
+          href={`/app/products/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <Monogram name={row.name} size="sm" />
+          <span className="group-hover:underline">{row.name}</span>
+        </Link>
+      ),
+    },
+    {
       id: "sku",
       header: "SKU",
       sortable: true,
       accessor: (row) => (
-        <Link href={`/app/products/${row.id}`} className="font-medium text-primary hover:underline">
+        <Link
+          href={`/app/products/${row.id}`}
+          className="inline-flex h-7 items-center rounded-pill bg-surface-2 px-2.5 font-mono text-[12px] text-ink-secondary hover:text-ink-primary"
+        >
           {row.sku}
         </Link>
       ),
     },
     {
-      id: "name",
-      header: "Name",
-      sortable: true,
-      accessor: (row) => (
-        <Link href={`/app/products/${row.id}`} className="hover:underline">
-          {row.name}
-        </Link>
-      ),
+      id: "description",
+      header: "Description",
+      accessor: (row) =>
+        row.description ? (
+          <span className="line-clamp-1 text-ink-secondary">{row.description}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       id: "status",
@@ -81,6 +109,8 @@ function productColumns(): DataTableColumn<Product>[] {
 }
 
 export default function ProductsListPage() {
+  const access = useWorkspaceAccess()
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Product[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -212,73 +242,89 @@ export default function ProductsListPage() {
     }
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Products</h1>
-        <Button type="button" onClick={() => setCreateOpen(true)}>
-          New product
-        </Button>
-      </div>
+  const newProductButton = access.can("create") ? (
+    <Button type="button" size="lg" onClick={() => setCreateOpen(true)}>
+      <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+      New product
+    </Button>
+  ) : undefined
 
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+  return (
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Sales"
+        title="Products"
+        description="Your catalog — what you sell, with prices per currency."
+        actions={newProductButton}
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search products…"
-          aria-label="Search products"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={PRODUCT_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search products…"
+            label="Search products"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={PRODUCT_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -288,11 +334,7 @@ export default function ProductsListPage() {
             <EmptyState
               title="No products yet"
               description="Add your first product to start building the catalog."
-              action={
-                <Button type="button" onClick={() => setCreateOpen(true)}>
-                  New product
-                </Button>
-              }
+              action={newProductButton}
             />
           }
         />
@@ -304,7 +346,10 @@ export default function ProductsListPage() {
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"

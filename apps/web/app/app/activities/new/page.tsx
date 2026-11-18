@@ -1,10 +1,11 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button, Field, Select, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { Activity } from "../_components/types"
 
@@ -15,8 +16,16 @@ const TYPE_OPTIONS = [
   { value: "email", label: "Email" },
 ]
 
-/** Create-activity form: required fields first, advanced fields collapsible. */
 export default function NewActivityPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New activity" eyebrow="Activities">
+      <NewActivityForm />
+    </RequireWorkspaceAccess>
+  )
+}
+
+/** Create-activity form: required fields first, linked record last. */
+function NewActivityForm() {
   const router = useRouter()
   const [title, setTitle] = useState("")
   const [type, setType] = useState("note")
@@ -57,76 +66,88 @@ export default function NewActivityPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New activity</h1>
-        <Link href="/app/activities" className="text-sm text-muted-foreground hover:underline">
-          Back to activities
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Title" htmlFor="title" required error={fieldError}>
-          <TextField
-            id="title"
-            value={title}
-            onChange={(e) => setTitle(e.currentTarget.value)}
-            placeholder="Call with Ada"
-            required
-            invalid={fieldError !== null && title.trim() === ""}
-          />
-        </Field>
-        <Field label="Type" htmlFor="type">
-          <Select
-            id="type"
-            value={type}
-            onChange={(e) => setType(e.currentTarget.value)}
-            options={TYPE_OPTIONS}
-          />
-        </Field>
-        <Field label="Notes" htmlFor="body">
-          <TextArea
-            id="body"
-            value={body}
-            onChange={(e) => setBody(e.currentTarget.value)}
-            placeholder="What happened, what is next…"
-          />
-        </Field>
-        <details className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-          <div className="mt-3 flex flex-col gap-4">
-            <Field label="Linked record type" htmlFor="subject-type">
-              <Select
-                id="subject-type"
-                value={subjectType}
-                onChange={(e) => setSubjectType(e.currentTarget.value)}
-                options={[
-                  { value: "", label: "None" },
-                  { value: "person", label: "Person" },
-                  { value: "company", label: "Company" },
-                  { value: "deal", label: "Deal" },
-                  { value: "lead", label: "Lead" },
-                ]}
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/activities", label: "Activities" }}
+        title="New activity"
+        description="Log a note, call, meeting or email. Only a title is required."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection
+            title="Activity"
+            description="What happened and what kind of touchpoint it was."
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Title" htmlFor="title" required error={fieldError}>
+                <TextField
+                  id="title"
+                  value={title}
+                  onChange={(e) => setTitle(e.currentTarget.value)}
+                  placeholder="Call with Ada"
+                  required
+                  invalid={fieldError !== null && title.trim() === ""}
+                />
+              </Field>
+              <Field label="Type" htmlFor="type">
+                <Select
+                  id="type"
+                  value={type}
+                  onChange={(e) => setType(e.currentTarget.value)}
+                  options={TYPE_OPTIONS}
+                />
+              </Field>
+            </div>
+          </FormSection>
+          <FormSection title="Notes" description="Context worth remembering. Optional.">
+            <Field label="Notes" htmlFor="body">
+              <TextArea
+                id="body"
+                value={body}
+                onChange={(e) => setBody(e.currentTarget.value)}
+                placeholder="What happened, what is next…"
               />
             </Field>
-            <Field label="Linked record ID" htmlFor="subject-id">
-              <TextField
-                id="subject-id"
-                value={subjectId}
-                onChange={(e) => setSubjectId(e.currentTarget.value)}
-                placeholder="Record id to attach this activity to"
-              />
-            </Field>
-          </div>
-        </details>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => router.push("/app/activities")}>
+          </FormSection>
+          <FormSection
+            title="Linked record"
+            description="Attach this activity to a record's timeline. Optional."
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Linked record type" htmlFor="subject-type">
+                <Select
+                  id="subject-type"
+                  value={subjectType}
+                  onChange={(e) => setSubjectType(e.currentTarget.value)}
+                  options={[
+                    { value: "", label: "None" },
+                    { value: "person", label: "Person" },
+                    { value: "company", label: "Company" },
+                    { value: "deal", label: "Deal" },
+                    { value: "lead", label: "Lead" },
+                  ]}
+                />
+              </Field>
+              <Field label="Linked record ID" htmlFor="subject-id">
+                <TextField
+                  id="subject-id"
+                  value={subjectId}
+                  onChange={(e) => setSubjectId(e.currentTarget.value)}
+                  placeholder="Record id to attach this activity to"
+                />
+              </Field>
+            </div>
+          </FormSection>
+        </FormCard>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/activities")}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create activity"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
   )
 }

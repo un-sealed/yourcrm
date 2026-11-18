@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /** Recoverable error boundary for the tasks list, with retry. */
 export default function TasksError({
@@ -16,6 +17,13 @@ export default function TasksError({
   }, [error])
 
   return (
-    <ErrorState message={error.message || "Something went wrong loading tasks."} onRetry={reset} />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading tasks."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

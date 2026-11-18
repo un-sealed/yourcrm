@@ -32,8 +32,9 @@ export type AiMessage = {
 export type AiRun = {
   id: string
   conversationId: string
-  providerId: string
-  model: string
+  /** Null unless the viewer is a system admin. */
+  providerId: string | null
+  model: string | null
   promptTokens: number
   completionTokens: number
   totalTokens: number
@@ -71,9 +72,10 @@ export type AiAskResponse = {
   toolCalls: AiToolCallReport[]
 }
 
+/** `providerId` and `model` are null unless the viewer is a system admin. */
 export type AiProviderStatus = {
-  providerId: string
-  model: string
+  providerId: string | null
+  model: string | null
   tools: { name: string; description: string }[]
 }
 
@@ -84,12 +86,13 @@ export function isChatBubble(message: AiMessage): boolean {
 
 /**
  * Attribution line under an assistant answer (spec 34 §14: every AI output
- * is attributable to a model and a run).
+ * is attributable to a model and a run). The API sends the model only to
+ * system admins; everyone else gets tokens and latency.
  */
 export function describeAttribution(message: AiMessage, run?: AiRun): string {
   const parts: string[] = []
-  if (message.model) parts.push(message.model)
-  else if (run) parts.push(run.model)
+  const model = message.model ?? run?.model ?? null
+  if (model) parts.push(model)
   if (run) {
     parts.push(`${String(run.totalTokens)} tokens`)
     parts.push(`${String(run.latencyMs)} ms`)

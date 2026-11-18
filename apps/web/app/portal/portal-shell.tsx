@@ -2,7 +2,8 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { Button } from "@unsealed-crm/ui"
+import { Button, cn } from "@unsealed-crm/ui"
+import { BrandMark } from "@/components/sidebar"
 import { logoutPortal } from "./portal-client"
 
 /**
@@ -31,7 +32,15 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
 
   if (isAuthRoute(pathname)) {
-    return <main className="mx-auto w-full max-w-md px-4 py-10 sm:py-16">{children}</main>
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-10 sm:py-16">
+        <div className="mb-6 flex items-center justify-center gap-2.5">
+          <BrandMark className="h-9 w-9" />
+          <span className="text-[16px] font-semibold text-ink-primary">Customer portal</span>
+        </div>
+        <div className="rounded-card bg-surface-1 p-6 shadow-card sm:p-8">{children}</div>
+      </main>
+    )
   }
 
   async function signOut(): Promise<void> {
@@ -44,16 +53,23 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <Link href="/portal" className="text-base font-semibold">
+    <div className="min-h-dvh">
+      <header className="border-b border-border bg-surface-1">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <Link
+            href="/portal"
+            className="flex w-fit items-center gap-2.5 rounded-pill text-[15px] font-semibold text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+          >
+            <BrandMark className="h-9 w-9" />
             Customer portal
           </Link>
           <div className="flex items-center justify-between gap-2">
             {/* Horizontal scroll rather than a hamburger: four links fit on a
                 phone, and a disclosure menu would hide the whole portal. */}
-            <nav aria-label="Portal" className="-mx-1 flex gap-1 overflow-x-auto">
+            <nav
+              aria-label="Portal"
+              className="flex gap-1 overflow-x-auto rounded-pill bg-surface-2 p-1"
+            >
               {LINKS.map((link) => {
                 const active =
                   link.href === "/portal" ? pathname === "/portal" : pathname.startsWith(link.href)
@@ -62,11 +78,12 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                     key={link.href}
                     href={link.href}
                     aria-current={active ? "page" : undefined}
-                    className={`rounded-md px-3 py-1.5 text-sm ${
+                    className={cn(
+                      "inline-flex h-8 shrink-0 items-center rounded-pill px-3.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong",
                       active
-                        ? "bg-secondary font-medium text-secondary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
+                        ? "bg-brand text-surface-1"
+                        : "text-ink-secondary hover:bg-surface-1 hover:text-ink-primary",
+                    )}
                   >
                     {link.label}
                   </Link>
@@ -79,7 +96,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-4xl px-4 py-6">{children}</main>
+      <main className="mx-auto w-full max-w-5xl px-4 py-6 md:py-8">{children}</main>
     </div>
   )
 }

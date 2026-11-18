@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for global search, with retry. */
 export default function SearchError({
@@ -16,6 +17,14 @@ export default function SearchError({
   }, [error])
 
   return (
-    <ErrorState message={error.message || "Something went wrong loading search."} onRetry={reset} />
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader eyebrow="Workspace" title="Search" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading search."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

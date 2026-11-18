@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   Button,
@@ -19,6 +18,32 @@ import {
   toast,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
+
+const CATALOG_ICON = (
+  <>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+    <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+  </>
+)
+const ARCHIVE_ICON = (
+  <>
+    <rect x="3" y="4" width="18" height="5" rx="1.5" />
+    <path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" />
+  </>
+)
+const RESTORE_ICON = <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />
 
 type ProductPrice = {
   id: string
@@ -50,7 +75,7 @@ function formatAmount(value: string | number): string {
   return Number.isFinite(amount) ? amount.toFixed(2) : String(value)
 }
 
-/** Product detail: header, tabbed overview/timeline, inline edit, archive. */
+/** Product detail: hero, tabbed edit/timeline, price list and facts aside, archive/restore. */
 export default function ProductDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
@@ -66,6 +91,8 @@ export default function ProductDetailPage() {
   const [description, setDescription] = useState("")
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
   const [priceCurrency, setPriceCurrency] = useState("")
   const [priceAmount, setPriceAmount] = useState("")
   const [priceError, setPriceError] = useState<string | null>(null)
@@ -180,93 +207,223 @@ export default function ProductDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading product">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading product"
+      >
+        <Skeleton className="h-8 w-32 rounded-pill" />
+        <Skeleton className="h-[200px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[420px] rounded-card" />
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-[300px] rounded-card" />
+            <Skeleton className="h-[200px] rounded-card" />
+          </div>
+        </div>
       </div>
     )
   }
 
   if (error !== null || product === null) {
     return (
-      <ErrorState message={error ?? "This product does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/products" label="Products" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This product does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/products" className="text-sm text-muted-foreground hover:underline">
-        ← Back to products
-      </Link>
-      <RecordHeader
-        title={product.name}
-        subtitle={product.sku}
-        status={{
-          label: deleted ? "Archived" : product.isActive ? "Active" : "Inactive",
-          tone: !deleted && product.isActive ? "success" : "secondary",
-        }}
-        owner={undefined}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/products" label="Products" className="mb-4" />
+
+      <RecordHero
+        name={product.name}
         actions={
           deleted ? (
-            <Button variant="outline" size="sm" onClick={() => void restore()}>
-              Restore
-            </Button>
+            canUpdate ? (
+              <QuickAction label="Restore" icon={RESTORE_ICON} onClick={() => void restore()} />
+            ) : null
           ) : (
             <>
-              <Button variant="outline" size="sm" onClick={() => router.push("/app/products")}>
-                Catalog
-              </Button>
-              <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-                Archive
-              </Button>
+              <QuickAction
+                label="Catalog"
+                icon={CATALOG_ICON}
+                tone="plain"
+                onClick={() => router.push("/app/products")}
+              />
+              <span className="ml-auto" />
+              {access.can("delete") ? (
+                <QuickAction
+                  label="Archive"
+                  icon={ARCHIVE_ICON}
+                  tone="danger"
+                  onClick={() => setConfirmDelete(true)}
+                />
+              ) : null}
             </>
           )
         }
-      />
+      >
+        <RecordHeader
+          title={product.name}
+          subtitle={<span className="font-mono text-[13px]">{product.sku}</span>}
+          status={{
+            label: deleted ? "Archived" : product.isActive ? "Active" : "Inactive",
+            tone: !deleted && product.isActive ? "success" : "secondary",
+          }}
+        />
+      </RecordHero>
 
       {deleted ? (
-        <EmptyState
-          title="This product is archived"
-          description="Restore it to keep selling with stable product and price data."
-          action={
-            <Button type="button" onClick={() => void restore()}>
-              Restore product
-            </Button>
-          }
-        />
+        <Card>
+          <EmptyState
+            title="This product is archived"
+            description="Restore it to keep selling with stable product and price data."
+            action={
+              canUpdate ? (
+                <Button type="button" size="lg" onClick={() => void restore()}>
+                  Restore product
+                </Button>
+              ) : undefined
+            }
+          />
+        </Card>
       ) : (
-        <Tabs
-          value={tab}
-          onValueChange={setTab}
-          ariaLabel="Product sections"
-          items={[
-            {
-              value: "overview",
-              label: "Overview",
-              content: (
-                <div className="grid gap-6 py-4 lg:grid-cols-2">
-                  <section aria-label="Price list" className="flex flex-col gap-3">
-                    <h2 className="text-sm font-semibold">Prices</h2>
-                    {product.prices.length === 0 ? (
-                      <EmptyState
-                        title="No prices yet"
-                        description="Add a currency price so deals and quotes can reference it."
-                      />
-                    ) : (
-                      <dl className="flex flex-col gap-2 text-sm">
-                        {product.prices.map((price) => (
-                          <div key={price.id} className="flex items-center gap-2">
-                            <dt className="w-16 shrink-0 text-muted-foreground">
-                              {price.currency}
-                            </dt>
-                            <dd>{formatAmount(price.unitAmount)}</dd>
+        <DetailGrid
+          main={
+            <Card>
+              <Tabs
+                value={tab}
+                onValueChange={setTab}
+                ariaLabel="Product sections"
+                items={[
+                  {
+                    value: "overview",
+                    label: "Overview",
+                    content: (
+                      <form
+                        onSubmit={save}
+                        aria-label="Edit product"
+                        className="flex flex-col gap-4 pt-1"
+                      >
+                        <fieldset disabled={!canUpdate} className="contents">
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Name" htmlFor="product-name">
+                              <TextField
+                                id="product-name"
+                                value={name}
+                                onChange={(e) => setName(e.currentTarget.value)}
+                              />
+                            </Field>
+                            <Field label="SKU" htmlFor="product-sku">
+                              <TextField
+                                id="product-sku"
+                                value={sku}
+                                onChange={(e) => setSku(e.currentTarget.value)}
+                              />
+                            </Field>
                           </div>
-                        ))}
-                      </dl>
-                    )}
-                    <form onSubmit={savePrice} className="flex flex-col gap-2">
-                      <div className="grid grid-cols-2 gap-2">
+                          <Field label="Status" htmlFor="product-status">
+                            <Select
+                              id="product-status"
+                              value={isActive}
+                              onChange={(e) => setIsActive(e.currentTarget.value)}
+                              options={STATUS_OPTIONS}
+                            />
+                          </Field>
+                          <Field label="Description" htmlFor="product-description">
+                            <TextArea
+                              id="product-description"
+                              rows={5}
+                              value={description}
+                              onChange={(e) => setDescription(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <div>
+                            <Button
+                              type="submit"
+                              disabled={saving || !canUpdate}
+                              title={access.reason("update") ?? undefined}
+                            >
+                              {saving ? "Saving…" : "Save changes"}
+                            </Button>
+                          </div>
+                        </fieldset>
+                      </form>
+                    ),
+                  },
+                  {
+                    value: "activity",
+                    label: "Activity",
+                    content: (
+                      <div className="pt-2">
+                        <Timeline
+                          items={[
+                            {
+                              id: "created",
+                              actor: "System",
+                              timestamp: new Date(product.createdAt).toLocaleString(),
+                              dateTime: product.createdAt,
+                              body: "Product created.",
+                            },
+                            {
+                              id: "updated",
+                              actor: "System",
+                              timestamp: new Date(product.updatedAt).toLocaleString(),
+                              dateTime: product.updatedAt,
+                              body: "Product last updated.",
+                            },
+                          ]}
+                        />
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
+          }
+          side={
+            <>
+              <Card aria-labelledby="product-prices-title">
+                <CardHeader
+                  id="product-prices-title"
+                  title="Prices"
+                  subtitle="One unit price per currency."
+                />
+                <section aria-label="Price list">
+                  {product.prices.length === 0 ? (
+                    <EmptyState
+                      className="py-6"
+                      title="No prices yet"
+                      description="Add a currency price so deals and quotes can reference it."
+                    />
+                  ) : (
+                    <dl className="flex flex-col gap-2">
+                      {product.prices.map((price) => (
+                        <div
+                          key={price.id}
+                          className="flex items-center justify-between gap-3 rounded-[16px] bg-surface-2 px-3 py-2.5"
+                        >
+                          <dt className="rounded-pill bg-surface-1 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-ink-secondary">
+                            {price.currency}
+                          </dt>
+                          <dd className="text-[17px] font-semibold tabular-nums text-ink-primary">
+                            {formatAmount(price.unitAmount)}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {canUpdate ? (
+                    <form onSubmit={savePrice} className="mt-4 flex flex-col gap-3">
+                      <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-2">
                         <Field label="Currency" htmlFor="price-currency">
                           <TextField
                             id="price-currency"
@@ -287,90 +444,47 @@ export default function ProductDetailPage() {
                         </Field>
                       </div>
                       {priceError !== null ? (
-                        <p className="text-sm text-destructive">{priceError}</p>
+                        <p role="alert" className="text-sm text-bad">
+                          {priceError}
+                        </p>
                       ) : null}
                       <div>
-                        <Button type="submit" size="sm" variant="outline">
+                        <Button type="submit" size="sm" variant="secondary">
                           Save price
                         </Button>
                       </div>
                     </form>
-                    {product.description ? (
-                      <div className="flex flex-col gap-1">
-                        <h3 className="text-sm font-semibold">Description</h3>
-                        <p className="whitespace-pre-wrap text-sm">{product.description}</p>
-                      </div>
-                    ) : null}
-                  </section>
-                  <section aria-label="Edit product">
-                    <h2 className="mb-3 text-sm font-semibold">Edit</h2>
-                    <form onSubmit={save} className="flex flex-col gap-3">
-                      <Field label="Name" htmlFor="product-name">
-                        <TextField
-                          id="product-name"
-                          value={name}
-                          onChange={(e) => setName(e.currentTarget.value)}
-                        />
-                      </Field>
-                      <Field label="SKU" htmlFor="product-sku">
-                        <TextField
-                          id="product-sku"
-                          value={sku}
-                          onChange={(e) => setSku(e.currentTarget.value)}
-                        />
-                      </Field>
-                      <Field label="Status" htmlFor="product-status">
-                        <Select
-                          id="product-status"
-                          value={isActive}
-                          onChange={(e) => setIsActive(e.currentTarget.value)}
-                          options={STATUS_OPTIONS}
-                        />
-                      </Field>
-                      <Field label="Description" htmlFor="product-description">
-                        <TextArea
-                          id="product-description"
-                          value={description}
-                          onChange={(e) => setDescription(e.currentTarget.value)}
-                        />
-                      </Field>
-                      <div>
-                        <Button type="submit" disabled={saving}>
-                          {saving ? "Saving…" : "Save changes"}
-                        </Button>
-                      </div>
-                    </form>
-                  </section>
-                </div>
-              ),
-            },
-            {
-              value: "activity",
-              label: "Activity",
-              content: (
-                <div className="py-4">
-                  <Timeline
-                    items={[
-                      {
-                        id: "created",
-                        actor: "System",
-                        timestamp: new Date(product.createdAt).toLocaleString(),
-                        dateTime: product.createdAt,
-                        body: "Product created.",
-                      },
-                      {
-                        id: "updated",
-                        actor: "System",
-                        timestamp: new Date(product.updatedAt).toLocaleString(),
-                        dateTime: product.updatedAt,
-                        body: "Product last updated.",
-                      },
-                    ]}
-                  />
-                </div>
-              ),
-            },
-          ]}
+                  ) : null}
+                </section>
+              </Card>
+
+              <Card aria-labelledby="product-about-title">
+                <CardHeader id="product-about-title" title="About" />
+                <PropertyList
+                  items={[
+                    {
+                      label: "SKU",
+                      value: <span className="font-mono text-[13px]">{product.sku}</span>,
+                    },
+                    { label: "Status", value: product.isActive ? "Active" : "Inactive" },
+                    {
+                      label: "Prices",
+                      value: <span className="tabular-nums">{product.prices.length}</span>,
+                    },
+                    { label: "Created", value: new Date(product.createdAt).toLocaleDateString() },
+                  ]}
+                />
+                {product.description ? (
+                  <div className="mt-4 rounded-[16px] bg-surface-2 p-4">
+                    <h3 className="text-[12px] font-semibold text-ink-muted">Description</h3>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-ink-primary">
+                      {product.description}
+                    </p>
+                  </div>
+                ) : null}
+              </Card>
+            </>
+          }
         />
       )}
 

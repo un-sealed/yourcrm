@@ -12,9 +12,6 @@ import {
   ErrorState,
   FilterBuilder,
   SavedViews,
-  Skeleton,
-  TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
@@ -22,6 +19,10 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { ActionLink, ListToolbar, PAGE_ICONS, PageHeader, SearchInput } from "@/components/page"
+import { ActivityGlyph } from "./_components/activity-glyph"
 import { treeToActivitiesParams } from "./_components/filters"
 import {
   ACTIVITY_FILTER_FIELDS,
@@ -63,9 +64,10 @@ function activityColumns(): DataTableColumn<Activity>[] {
       accessor: (row) => (
         <Link
           href={`/app/activities/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.title}
+          <ActivityGlyph type={row.type} />
+          <span className="group-hover:underline">{row.title}</span>
         </Link>
       ),
     },
@@ -85,16 +87,21 @@ function activityColumns(): DataTableColumn<Activity>[] {
       accessor: (row) =>
         row.subjectType ? (
           <span className="text-sm">
-            {row.subjectType} · <span className="text-muted-foreground">{row.subjectId}</span>
+            <span className="capitalize text-ink-secondary">{row.subjectType}</span>
+            <span className="text-ink-muted"> · {row.subjectId}</span>
           </span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-ink-muted">—</span>
         ),
     },
   ]
 }
 
 export default function ActivitiesListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Activity[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -189,7 +196,11 @@ export default function ActivitiesListPage() {
     [load],
   )
 
-  const columns = useMemo(() => activityColumns(), [])
+  // Inline edits are PATCHes (update); without it the cells stay read-only.
+  const columns = useMemo(
+    () => activityColumns().map((c) => (canUpdate ? c : { ...c, renderEdit: undefined })),
+    [canUpdate],
+  )
 
   const bulkDelete = async () => {
     setBulkWorking(true)
@@ -208,63 +219,76 @@ export default function ActivitiesListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Activities</h1>
-        <Link href="/app/activities/new" className={buttonVariants()}>
-          New activity
-        </Link>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Workspace"
+        title="Activities"
+        description="Notes, calls, meetings and emails logged against your records."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/activities/new" icon={PAGE_ICONS.plus}>
+              New activity
+            </ActionLink>
+          ) : undefined
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search activities…"
-          aria-label="Search activities"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={ACTIVITY_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search activities…"
+            label="Search activities"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={ACTIVITY_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
         <ErrorState message={error} onRetry={() => void load()} />
@@ -273,7 +297,7 @@ export default function ActivitiesListPage() {
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -285,22 +309,20 @@ export default function ActivitiesListPage() {
               title="No activities yet"
               description="Log your first note, call, meeting or email to start the timeline."
               action={
-                <Link href="/app/activities/new" className={buttonVariants()}>
-                  New activity
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/activities/new" icon={PAGE_ICONS.plus}>
+                    New activity
+                  </ActionLink>
+                ) : undefined
               }
             />
           }
         />
       )}
-      {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
-
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"

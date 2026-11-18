@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /**
  * Portal error boundary. The message is deliberately vague: a customer-facing
@@ -19,5 +20,9 @@ export default function PortalError({
     console.error("portal page failed", error)
   }, [error])
 
-  return <ErrorState message="Something went wrong loading this page." onRetry={reset} />
+  return (
+    <Card>
+      <ErrorState message="Something went wrong loading this page." onRetry={reset} />
+    </Card>
+  )
 }

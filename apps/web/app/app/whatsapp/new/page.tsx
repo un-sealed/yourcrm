@@ -1,12 +1,13 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button, Field, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { WhatsAppConversation } from "../types"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 
 /**
  * Open (or reopen) a conversation with a contact. Free-form text still
@@ -14,7 +15,7 @@ import type { WhatsAppConversation } from "../types"
  * conversation here does not open it; only an inbound message, or a
  * template send, does that.
  */
-export default function NewWhatsAppConversationPage() {
+function NewWhatsAppConversationForm() {
   const router = useRouter()
   const [connectionId, setConnectionId] = useState("")
   const [contactPhone, setContactPhone] = useState("")
@@ -53,69 +54,88 @@ export default function NewWhatsAppConversationPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New WhatsApp conversation</h1>
-        <Link href="/app/whatsapp" className="text-sm text-muted-foreground hover:underline">
-          Back to WhatsApp
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field
-          label="Connection"
-          htmlFor="connection-id"
-          required
-          hint="The WhatsApp integration connection id (Settings → Integrations)."
-          error={fieldError}
-        >
-          <TextField
-            id="connection-id"
-            value={connectionId}
-            onChange={(e) => setConnectionId(e.currentTarget.value)}
-            required
-          />
-        </Field>
-        <Field
-          label="Contact phone number"
-          htmlFor="contact-phone"
-          required
-          hint="Any format works — it's normalised to E.164 on save."
-        >
-          <TextField
-            id="contact-phone"
-            value={contactPhone}
-            onChange={(e) => setContactPhone(e.currentTarget.value)}
-            placeholder="+1 415 555 2671"
-            required
-          />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Link to person" htmlFor="person-id">
-            <TextField
-              id="person-id"
-              value={personId}
-              onChange={(e) => setPersonId(e.currentTarget.value)}
-              placeholder="Person id (optional)"
-            />
-          </Field>
-          <Field label="Link to company" htmlFor="company-id">
-            <TextField
-              id="company-id"
-              value={companyId}
-              onChange={(e) => setCompanyId(e.currentTarget.value)}
-              placeholder="Company id (optional)"
-            />
-          </Field>
-        </div>
-        <div className="flex items-center gap-2">
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/whatsapp", label: "WhatsApp" }}
+        title="New WhatsApp conversation"
+        description="Open a thread with a contact. Free-form messages unlock once they write to you."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection
+            title="Contact"
+            description="Which connected number to send from, and who to reach."
+          >
+            <Field
+              label="Connection"
+              htmlFor="connection-id"
+              required
+              hint="The WhatsApp integration connection id (Settings → Integrations)."
+              error={fieldError}
+            >
+              <TextField
+                id="connection-id"
+                value={connectionId}
+                onChange={(e) => setConnectionId(e.currentTarget.value)}
+                required
+                invalid={fieldError !== null && connectionId.trim() === ""}
+              />
+            </Field>
+            <Field
+              label="Contact phone number"
+              htmlFor="contact-phone"
+              required
+              hint="Any format works — it's normalised to E.164 on save."
+            >
+              <TextField
+                id="contact-phone"
+                type="tel"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.currentTarget.value)}
+                placeholder="+1 415 555 2671"
+                required
+                invalid={fieldError !== null && contactPhone.trim() === ""}
+              />
+            </Field>
+          </FormSection>
+          <FormSection title="Records" description="Optional. File the conversation on a record.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Link to person" htmlFor="person-id">
+                <TextField
+                  id="person-id"
+                  value={personId}
+                  onChange={(e) => setPersonId(e.currentTarget.value)}
+                  placeholder="Person id (optional)"
+                />
+              </Field>
+              <Field label="Link to company" htmlFor="company-id">
+                <TextField
+                  id="company-id"
+                  value={companyId}
+                  onChange={(e) => setCompanyId(e.currentTarget.value)}
+                  placeholder="Company id (optional)"
+                />
+              </Field>
+            </div>
+          </FormSection>
+        </FormCard>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/whatsapp")}>
+            Cancel
+          </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Open conversation"}
           </Button>
-          <Link href="/app/whatsapp" className="text-sm text-muted-foreground hover:underline">
-            Cancel
-          </Link>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
+  )
+}
+
+export default function NewWhatsAppConversationPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New WhatsApp conversation" eyebrow="Engage">
+      <NewWhatsAppConversationForm />
+    </RequireWorkspaceAccess>
   )
 }

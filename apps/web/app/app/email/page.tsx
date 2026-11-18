@@ -9,12 +9,19 @@ import {
   EmptyState,
   ErrorState,
   Select,
-  Skeleton,
-  TextField,
-  buttonVariants,
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  ActionLink,
+  Card,
+  Icon,
+  ListToolbar,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import {
   EMAIL_THREAD_STATUS_OPTIONS,
   emailThreadTitle,
@@ -31,17 +38,25 @@ function threadColumns(): DataTableColumn<EmailThreadSummary>[] {
       accessor: (row) => (
         <Link
           href={`/app/email/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex min-w-0 items-center gap-3 font-semibold text-ink-primary"
           title={emailThreadTitle(row)}
         >
-          {emailThreadTitle(row)}
+          <span
+            aria-hidden="true"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-2 text-ink-primary"
+          >
+            <Icon className="h-4 w-4">{PAGE_ICONS.mail}</Icon>
+          </span>
+          <span className="truncate group-hover:underline">{emailThreadTitle(row)}</span>
         </Link>
       ),
     },
     {
       id: "messages",
       header: "Messages",
-      accessor: (row) => <span className="tabular-nums">{row.messageCount}</span>,
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-secondary">{row.messageCount}</span>
+      ),
     },
     {
       id: "status",
@@ -60,9 +75,9 @@ function threadColumns(): DataTableColumn<EmailThreadSummary>[] {
           row.dealId ? "Deal" : null,
         ].filter((value): value is string => value !== null)
         return links.length === 0 ? (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-ink-muted">—</span>
         ) : (
-          <span className="text-xs">{links.join(", ")}</span>
+          <span className="text-[13px] text-ink-secondary">{links.join(", ")}</span>
         )
       },
     },
@@ -70,7 +85,7 @@ function threadColumns(): DataTableColumn<EmailThreadSummary>[] {
       id: "lastMessageAt",
       header: "Last activity",
       accessor: (row) => (
-        <span className="whitespace-nowrap text-xs text-muted-foreground">
+        <span className="whitespace-nowrap text-[13px] tabular-nums text-ink-muted">
           {formatEmailTimestamp(row.lastMessageAt)}
         </span>
       ),
@@ -80,6 +95,8 @@ function threadColumns(): DataTableColumn<EmailThreadSummary>[] {
 
 /** Email thread list: search, status filter, cursor pagination, compose. */
 export default function EmailThreadsPage() {
+  const access = useWorkspaceAccess()
+  const canSend = access.can("send_external")
   const [rows, setRows] = useState<EmailThreadSummary[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -118,39 +135,57 @@ export default function EmailThreadsPage() {
   const columns = useMemo(() => threadColumns(), [])
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Email</h1>
-        <Link href="/app/email/new" className={buttonVariants()}>
-          Compose
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Engage"
+        title="Email"
+        description="Threads sent and received from your connected mailboxes."
+        actions={
+          canSend ? (
+            <ActionLink href="/app/email/new" icon={PAGE_ICONS.edit}>
+              Compose
+            </ActionLink>
+          ) : null
+        }
+      />
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search subjects…"
-          aria-label="Search email threads"
-          className="max-w-md"
-        />
-        <Select
-          value={status}
-          onChange={(e) => {
-            setStatus(e.currentTarget.value)
-            setCursor(null)
-          }}
-          options={EMAIL_THREAD_STATUS_OPTIONS}
-          aria-label="Filter by thread status"
-          className="sm:w-40"
-        />
-      </div>
+      <ListToolbar
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search subjects…"
+            label="Search email threads"
+          />
+        }
+        extra={
+          <>
+            <Select
+              value={status}
+              onChange={(e) => {
+                setStatus(e.currentTarget.value)
+                setCursor(null)
+              }}
+              options={EMAIL_THREAD_STATUS_OPTIONS}
+              aria-label="Filter by thread status"
+              className="h-11 w-40 rounded-pill border-0 bg-surface-2 pl-4 font-semibold"
+            />
+            {error === null && rows.length > 0 ? (
+              <Button type="button" variant="ghost" className="h-11" onClick={() => void load()}>
+                Refresh
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
@@ -165,37 +200,20 @@ export default function EmailThreadsPage() {
               description="Connect an email integration, then send your first message from here — replies thread automatically."
               action={
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Link href="/app/email/new" className={buttonVariants()}>
-                    Compose
-                  </Link>
-                  <Link href="/app/integrations" className={buttonVariants({ variant: "outline" })}>
+                  {canSend ? (
+                    <ActionLink href="/app/email/new" icon={PAGE_ICONS.edit}>
+                      Compose
+                    </ActionLink>
+                  ) : null}
+                  <ActionLink href="/app/integrations" variant="outline">
                     Connect a provider
-                  </Link>
+                  </ActionLink>
                 </div>
               }
             />
           }
         />
       )}
-
-      {loading && rows.length === 0 && error === null ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
-
-      {error === null && rows.length > 0 ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="self-start"
-          onClick={() => void load()}
-        >
-          Refresh
-        </Button>
-      ) : null}
     </div>
   )
 }

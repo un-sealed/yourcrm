@@ -1,10 +1,10 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import {
   MarketingSegmentBuilder,
@@ -13,9 +13,10 @@ import {
   type MarketingSegmentDraft,
 } from "../../segment-builder"
 import type { MarketingSegment } from "../../types"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 
 /** Create a segment: name first, filter builder with a live preview. */
-export default function NewMarketingSegmentPage() {
+function NewMarketingSegmentForm() {
   const router = useRouter()
   const [draft, setDraft] = useState<MarketingSegmentDraft>(() => emptySegmentDraft())
   const [previewCount, setPreviewCount] = useState<number | null>(null)
@@ -63,33 +64,34 @@ export default function NewMarketingSegmentPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New segment</h1>
-        <Link
-          href="/app/marketing/segments"
-          className="text-sm text-muted-foreground hover:underline"
-        >
-          Back to segments
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <MarketingSegmentBuilder
-          value={draft}
-          onChange={setDraft}
-          onPreview={preview}
-          previewCount={previewCount}
-          previewing={previewing}
-        />
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/marketing/segments", label: "Segments" }}
+        title="New segment"
+        description="Name the audience, then describe who belongs in it with filter conditions."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <MarketingSegmentBuilder
+            value={draft}
+            onChange={setDraft}
+            onPreview={preview}
+            previewCount={previewCount}
+            previewing={previewing}
+          />
+        </FormCard>
         {error !== null ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            role="alert"
+            className="mt-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+          >
             {error}
           </p>
         ) : null}
-        <div className="flex justify-end gap-2">
+        <FormActions>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             onClick={() => router.push("/app/marketing/segments")}
           >
             Cancel
@@ -97,8 +99,16 @@ export default function NewMarketingSegmentPage() {
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create segment"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
+  )
+}
+
+export default function NewMarketingSegmentPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New segment" eyebrow="Engage">
+      <NewMarketingSegmentForm />
+    </RequireWorkspaceAccess>
   )
 }

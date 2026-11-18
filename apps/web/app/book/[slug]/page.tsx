@@ -14,7 +14,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useParams } from "next/navigation"
-import { Button, EmptyState, ErrorState, Field, Skeleton, TextArea, TextField } from "@unsealed-crm/ui"
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  Skeleton,
+  TextArea,
+  TextField,
+  cn,
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   addDays,
@@ -25,8 +34,43 @@ import {
   type PublicBooking,
   type PublicBookingLink,
 } from "../../app/booking-links/_components/model"
+import { BrandMark } from "@/components/sidebar"
+import { Card, CardHeader } from "@/components/page"
 
 const DAYS_PER_PAGE = 7
+
+/**
+ * Group slots by local day for the picker. `formatSlotLabel` renders
+ * "Mon 05/12 · 10:00", so the day and time halves are split from it rather
+ * than re-deriving dates here. Slots arrive in chronological order.
+ */
+function groupSlotsByDay(
+  slots: BookingSlot[],
+  timezone: string,
+): { day: string; slots: { slot: BookingSlot; time: string; label: string }[] }[] {
+  const groups: { day: string; slots: { slot: BookingSlot; time: string; label: string }[] }[] = []
+  for (const slot of slots) {
+    const label = formatSlotLabel(slot.startAt, timezone)
+    const [day = label, time = label] = label.split(" · ")
+    const last = groups[groups.length - 1]
+    if (last && last.day === day) last.slots.push({ slot, time, label })
+    else groups.push({ day, slots: [{ slot, time, label }] })
+  }
+  return groups
+}
+
+function PageFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mx-auto flex min-h-dvh w-full max-w-[1100px] flex-col gap-4 px-3 py-6 md:px-4 md:py-10">
+      <div className="flex items-center gap-2.5 px-1">
+        <BrandMark className="h-8 w-8" />
+        <span className="text-[15px] font-semibold text-ink-primary">Unsealed CRM</span>
+        <span className="text-[13px] text-ink-muted">· Scheduling</span>
+      </div>
+      {children}
+    </div>
+  )
+}
 
 export default function PublicBookingPage() {
   const params = useParams<{ slug: string }>()
@@ -137,158 +181,244 @@ export default function PublicBookingPage() {
 
   if (loadingLink) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-lg flex-col gap-4 p-8" aria-busy="true">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-4 w-64" />
-        <Skeleton className="h-64 w-full" />
-      </div>
+      <PageFrame>
+        <div className="grid gap-4 lg:grid-cols-[380px_minmax(0,1fr)]" aria-busy="true">
+          <Skeleton className="h-[320px] rounded-card" />
+          <Skeleton className="h-[420px] rounded-card" />
+        </div>
+      </PageFrame>
     )
   }
 
   if (linkError !== null || link === null) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center p-8">
-        <ErrorState
-          message={linkError ?? "This booking page is unavailable."}
-          onRetry={() => void loadLink()}
-        />
-      </div>
+      <PageFrame>
+        <Card className="mx-auto w-full max-w-lg">
+          <ErrorState
+            message={linkError ?? "This booking page is unavailable."}
+            onRetry={() => void loadLink()}
+          />
+        </Card>
+      </PageFrame>
     )
   }
 
   if (confirmed) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-3 p-8 text-center">
-        <h1 className="text-2xl font-semibold">You&apos;re booked!</h1>
-        <p className="text-muted-foreground">
-          {formatSlotLabel(confirmed.startsAt, timezone)} ({timezone})
-        </p>
-        <p className="text-sm text-muted-foreground">
-          A calendar invite has been sent to {confirmed.inviteeEmail}.
-        </p>
-      </div>
+      <PageFrame>
+        <section className="relative mx-auto w-full max-w-lg overflow-hidden rounded-card bg-night px-6 py-12 text-center text-night-ink ring-1 ring-inset ring-night-border">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-40 left-1/2 h-72 w-[28rem] -translate-x-1/2 rounded-full bg-volt opacity-25 blur-3xl"
+          />
+          <span
+            aria-hidden="true"
+            className="relative mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-volt text-xl font-bold text-volt-ink"
+          >
+            ✓
+          </span>
+          <h1 className="relative mt-5 text-[34px] font-light tracking-[-0.035em]">
+            You&apos;re booked!
+          </h1>
+          <p className="relative mt-3 text-[17px] text-night-ink">
+            {formatSlotLabel(confirmed.startsAt, timezone)} ({timezone})
+          </p>
+          <p className="relative mt-2 text-sm text-night-ink-muted">
+            A calendar invite has been sent to {confirmed.inviteeEmail}.
+          </p>
+        </section>
+      </PageFrame>
     )
   }
 
+  const dayGroups = groupSlotsByDay(slots, timezone)
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-lg flex-col gap-6 p-8">
-      <div>
-        <h1 className="text-2xl font-semibold">{link.title}</h1>
-        {link.description ? <p className="mt-1 text-muted-foreground">{link.description}</p> : null}
-        <p className="mt-2 text-sm text-muted-foreground">
-          {link.durationMinutes} minutes{link.location ? ` · ${link.location}` : ""}
-        </p>
-      </div>
-
-      <section aria-label="Choose a time" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">
-            Pick a time <span className="font-normal text-muted-foreground">({timezone})</span>
-          </h2>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={rangeStart <= todayInTimezone(timezone)}
-              onClick={() => setRangeStart((d) => addDays(d, -DAYS_PER_PAGE))}
-            >
-              ← Earlier
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
-            >
-              Later →
-            </Button>
-          </div>
-        </div>
-
-        {slotsError !== null ? (
-          <ErrorState message={slotsError} onRetry={() => void loadSlots()} />
-        ) : loadingSlots ? (
-          <div
-            className="grid grid-cols-2 gap-2"
-            aria-busy="true"
-            aria-label="Loading available times"
-          >
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-          </div>
-        ) : slots.length === 0 ? (
-          <EmptyState
-            title="No times available"
-            description="Try a later week."
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
-              >
-                Later →
-              </Button>
-            }
+    <PageFrame>
+      <div className="grid items-start gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
+        <section className="relative overflow-hidden rounded-card bg-night p-6 text-night-ink ring-1 ring-inset ring-night-border md:p-7 lg:sticky lg:top-6">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-40 -left-16 h-72 w-[26rem] rounded-full bg-volt opacity-25 blur-3xl"
           />
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            {slots.map((slot) => (
-              <Button
-                key={slot.startAt}
-                type="button"
-                variant={selectedSlot?.startAt === slot.startAt ? "default" : "outline"}
-                onClick={() => setSelectedSlot(slot)}
-                aria-pressed={selectedSlot?.startAt === slot.startAt}
-              >
-                {formatSlotLabel(slot.startAt, timezone)}
-              </Button>
-            ))}
-          </div>
-        )}
-      </section>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full border border-white/[0.06]"
+          />
+          <p className="relative flex items-center gap-2 text-[13px] text-night-ink-muted">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-volt" />
+            Book a meeting
+          </p>
+          <h1 className="relative mt-4 text-[32px] font-light leading-[1.1] tracking-[-0.035em] md:text-[38px]">
+            {link.title}
+          </h1>
+          {link.description ? (
+            <p className="relative mt-3 text-[15px] leading-relaxed text-night-ink-muted">
+              {link.description}
+            </p>
+          ) : null}
+          <ul className="relative mt-6 flex flex-wrap gap-2 text-[12px] font-semibold">
+            <li className="rounded-pill border border-night-border bg-night-2 px-3 py-1.5">
+              {link.durationMinutes} minutes
+            </li>
+            {link.location ? (
+              <li className="rounded-pill border border-night-border bg-night-2 px-3 py-1.5">
+                {link.location}
+              </li>
+            ) : null}
+            <li className="rounded-pill border border-night-border bg-night-2 px-3 py-1.5 text-night-ink-muted">
+              {timezone}
+            </li>
+          </ul>
+        </section>
 
-      {selectedSlot ? (
-        <form onSubmit={submit} className="flex flex-col gap-3 rounded-md border p-4">
-          <h2 className="text-sm font-semibold">
-            Confirm {formatSlotLabel(selectedSlot.startAt, timezone)}
-          </h2>
-          <Field label="Your name" htmlFor="invitee-name" required error={submitError}>
-            <TextField
-              id="invitee-name"
-              value={inviteeName}
-              onChange={(e) => setInviteeName(e.currentTarget.value)}
-              required
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card aria-label="Choose a time">
+            <CardHeader
+              title={
+                <>
+                  Pick a time <span className="font-normal text-ink-muted">({timezone})</span>
+                </>
+              }
+              subtitle="Times are shown in your timezone."
+              action={
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={rangeStart <= todayInTimezone(timezone)}
+                    onClick={() => setRangeStart((d) => addDays(d, -DAYS_PER_PAGE))}
+                  >
+                    ← Earlier
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
+                  >
+                    Later →
+                  </Button>
+                </div>
+              }
             />
-          </Field>
-          <Field label="Email" htmlFor="invitee-email" required>
-            <TextField
-              id="invitee-email"
-              type="email"
-              value={inviteeEmail}
-              onChange={(e) => setInviteeEmail(e.currentTarget.value)}
-              required
-            />
-          </Field>
-          <Field label="Anything we should know?" htmlFor="invitee-notes">
-            <TextArea
-              id="invitee-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.currentTarget.value)}
-            />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setSelectedSlot(null)}>
-              Back
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? "Booking…" : "Confirm booking"}
-            </Button>
-          </div>
-        </form>
-      ) : null}
-    </div>
+
+            {slotsError !== null ? (
+              <ErrorState message={slotsError} onRetry={() => void loadSlots()} />
+            ) : loadingSlots ? (
+              <div
+                className="flex flex-col gap-5"
+                aria-busy="true"
+                aria-label="Loading available times"
+              >
+                {[0, 1].map((g) => (
+                  <div key={g} className="flex flex-col gap-2.5">
+                    <Skeleton className="h-4 w-28" />
+                    <div className="flex flex-wrap gap-2">
+                      {[0, 1, 2, 3].map((i) => (
+                        <Skeleton key={i} className="h-10 w-20 rounded-pill" />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : slots.length === 0 ? (
+              <EmptyState
+                title="No times available"
+                description="Try a later week."
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
+                  >
+                    Later →
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="flex flex-col gap-5">
+                {dayGroups.map((group) => (
+                  <div key={group.day} role="group" aria-label={group.day}>
+                    <p className="mb-2.5 text-[13px] font-semibold text-ink-secondary">
+                      {group.day}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {group.slots.map(({ slot, time, label }) => {
+                        const selected = selectedSlot?.startAt === slot.startAt
+                        return (
+                          <button
+                            key={slot.startAt}
+                            type="button"
+                            aria-label={label}
+                            aria-pressed={selected}
+                            onClick={() => setSelectedSlot(slot)}
+                            className={cn(
+                              "inline-flex h-10 min-w-[84px] items-center justify-center rounded-pill px-4 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1",
+                              selected
+                                ? "bg-volt text-volt-ink"
+                                : "bg-surface-2 text-ink-primary hover:bg-border",
+                            )}
+                          >
+                            {time}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {selectedSlot ? (
+            <Card as="div">
+              <form onSubmit={submit} className="flex flex-col gap-4">
+                <CardHeader
+                  className="mb-1"
+                  title={`Confirm ${formatSlotLabel(selectedSlot.startAt, timezone)}`}
+                  subtitle={`${link.durationMinutes} minutes · ${timezone}`}
+                />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Your name" htmlFor="invitee-name" required error={submitError}>
+                    <TextField
+                      id="invitee-name"
+                      value={inviteeName}
+                      onChange={(e) => setInviteeName(e.currentTarget.value)}
+                      required
+                    />
+                  </Field>
+                  <Field label="Email" htmlFor="invitee-email" required>
+                    <TextField
+                      id="invitee-email"
+                      type="email"
+                      value={inviteeEmail}
+                      onChange={(e) => setInviteeEmail(e.currentTarget.value)}
+                      required
+                    />
+                  </Field>
+                </div>
+                <Field label="Anything we should know?" htmlFor="invitee-notes">
+                  <TextArea
+                    id="invitee-notes"
+                    value={notes}
+                    onChange={(e) => setNotes(e.currentTarget.value)}
+                  />
+                </Field>
+                <div className="flex justify-end gap-2 border-t border-border pt-4">
+                  <Button type="button" variant="ghost" onClick={() => setSelectedSlot(null)}>
+                    Back
+                  </Button>
+                  <Button type="submit" disabled={submitting}>
+                    {submitting ? "Booking…" : "Confirm booking"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          ) : null}
+        </div>
+      </div>
+    </PageFrame>
   )
 }

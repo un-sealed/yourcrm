@@ -9,18 +9,26 @@ import type {
 /**
  * Widget body renderer. No charting library is installed in this workspace
  * and module agents may not add one (`AGENTS.md`), so bar/line widgets are
- * plain inline SVG driven by `widget.config.series` — a small, accessible,
- * dependency-free chart. `config` is P0 preview data (typed in by hand)
+ * small, accessible, dependency-free charts driven by
+ * `widget.config.series`. `config` is P0 preview data (typed in by hand)
  * until the reports module (owned separately) can execute `reportId` and
  * feed real series into it.
+ *
+ * "Ink & Volt" chart rules (docs/design/DASHBOARD-REDESIGN.md §3/§5): bars
+ * are flex columns with 4px rounded tops; a single series shows its peak in
+ * solid `--brand` and the rest hatched; the line uses series slot 1. No
+ * hardcoded colours — everything is a token.
  */
 
 const CHART_WIDTH = 240
 const CHART_HEIGHT = 96
-const PALETTE = ["#2563eb", "#0ea5e9", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6"]
 
 function NoData({ hint }: { hint: string }) {
-  return <p className="text-xs text-muted-foreground">{hint}</p>
+  return (
+    <p className="rounded-[16px] bg-surface-2 px-3 py-2.5 text-[12px] leading-relaxed text-ink-muted">
+      {hint}
+    </p>
+  )
 }
 
 function MetricBody({ config }: { config: MetricWidgetConfig | null }) {
@@ -28,10 +36,12 @@ function MetricBody({ config }: { config: MetricWidgetConfig | null }) {
     return <NoData hint="Set a value in the widget's config to preview a number here." />
   }
   return (
-    <p className="text-3xl font-semibold text-foreground">
+    <p className="text-[34px] font-light leading-none tracking-[-0.03em] text-ink-primary">
       {config.value.toLocaleString()}
       {config.unit ? (
-        <span className="ml-1 text-base font-normal text-muted-foreground">{config.unit}</span>
+        <span className="ml-1.5 text-[14px] font-medium tracking-normal text-ink-muted">
+          {config.unit}
+        </span>
       ) : null}
     </p>
   )
@@ -44,32 +54,35 @@ function TableBody({ config }: { config: TableWidgetConfig | null }) {
     return <NoData hint="Add columns and rows in the widget's config to preview a table here." />
   }
   return (
-    <table className="w-full text-left text-xs">
-      <caption className="sr-only">Widget table preview</caption>
-      <thead>
-        <tr>
-          {columns.map((col) => (
-            <th key={col} scope="col" className="border-b border-border pb-1 pr-2 font-medium">
-              {col}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.slice(0, 5).map((row, i) => (
-          <tr key={`${i}-${row.join("|")}`}>
-            {row.map((cell, j) => (
-              <td
-                key={`${j}-${cell}`}
-                className="border-b border-border/60 py-1 pr-2 text-muted-foreground"
+    <div className="overflow-hidden rounded-[16px] border border-border">
+      <table className="w-full text-left text-[12px]">
+        <caption className="sr-only">Widget table preview</caption>
+        <thead className="bg-surface-2">
+          <tr>
+            {columns.map((col) => (
+              <th
+                key={col}
+                scope="col"
+                className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
               >
-                {cell}
-              </td>
+                {col}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.slice(0, 5).map((row, i) => (
+            <tr key={`${i}-${row.join("|")}`} className="border-t border-border">
+              {row.map((cell, j) => (
+                <td key={`${j}-${cell}`} className="px-3 py-2 tabular-nums text-ink-secondary">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -79,39 +92,50 @@ function BarChart({ config }: { config: SeriesWidgetConfig | null }) {
     return <NoData hint="Add a series in the widget's config to preview a bar chart here." />
   }
   const max = seriesMax(series)
-  const barWidth = CHART_WIDTH / series.length
+  const peak = series.reduce((best, s, i) => (s.value > (series[best]?.value ?? 0) ? i : best), 0)
   return (
-    <svg
-      viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+    <div
       role="img"
       aria-label={`Bar chart: ${series.map((s) => `${s.label} ${s.value}`).join(", ")}`}
-      className="h-24 w-full"
     >
-      {series.map((s, i) => {
-        const barHeight = (s.value / max) * (CHART_HEIGHT - 16)
-        return (
-          <g key={s.label}>
-            <rect
-              x={i * barWidth + barWidth * 0.15}
-              y={CHART_HEIGHT - barHeight}
-              width={barWidth * 0.7}
-              height={barHeight}
-              fill={PALETTE[i % PALETTE.length]}
+      <div aria-hidden="true" className="flex h-20 items-end gap-[3px] border-b border-border">
+        {series.map((s, i) => (
+          <div
+            key={s.label}
+            className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+            title={`${s.label}: ${s.value}`}
+          >
+            {i === peak ? (
+              <span className="mb-1 rounded-pill bg-brand px-1.5 text-[10px] font-bold tabular-nums text-surface-1">
+                {s.value.toLocaleString()}
+              </span>
+            ) : null}
+            <span
+              className={
+                i === peak
+                  ? "w-full max-w-[28px] rounded-t-[4px] bg-brand"
+                  : "hatch w-full max-w-[28px] rounded-t-[4px] bg-surface-2"
+              }
+              style={{ height: s.value <= 0 ? "2px" : `max(3px, ${(s.value / max) * 70}%)` }}
             />
-            <text
-              x={i * barWidth + barWidth / 2}
-              y={CHART_HEIGHT - 2}
-              textAnchor="middle"
-              fontSize="8"
-              fill="currentColor"
-              className="text-muted-foreground"
-            >
-              {s.label.slice(0, 6)}
-            </text>
-          </g>
-        )
-      })}
-    </svg>
+          </div>
+        ))}
+      </div>
+      <div aria-hidden="true" className="mt-1.5 flex gap-[3px]">
+        {series.map((s, i) => (
+          <span
+            key={s.label}
+            className={
+              i === peak
+                ? "min-w-0 flex-1 truncate text-center text-[10px] font-semibold text-ink-primary"
+                : "min-w-0 flex-1 truncate text-center text-[10px] text-ink-muted"
+            }
+          >
+            {s.label.slice(0, 6)}
+          </span>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -134,13 +158,42 @@ function LineChart({ config }: { config: SeriesWidgetConfig | null }) {
       viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
       role="img"
       aria-label={`Line chart: ${series.map((s) => `${s.label} ${s.value}`).join(", ")}`}
-      className="h-24 w-full"
+      className="h-24 w-full overflow-visible text-series-1"
     >
-      <polyline points={points} fill="none" stroke={PALETTE[0]} strokeWidth={2} />
+      {[0.25, 0.5, 0.75].map((f) => (
+        <line
+          key={f}
+          x1={0}
+          x2={CHART_WIDTH}
+          y1={CHART_HEIGHT - 16 - f * (CHART_HEIGHT - 24)}
+          y2={CHART_HEIGHT - 16 - f * (CHART_HEIGHT - 24)}
+          strokeDasharray="3 4"
+          className="stroke-border"
+          strokeWidth={1}
+        />
+      ))}
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
       {series.map((s, i) => {
         const x = series.length > 1 ? i * stepX : CHART_WIDTH / 2
         const y = CHART_HEIGHT - 16 - (s.value / max) * (CHART_HEIGHT - 24)
-        return <circle key={s.label} cx={x} cy={y} r={2.5} fill={PALETTE[0]} />
+        return (
+          <circle
+            key={s.label}
+            cx={x}
+            cy={y}
+            r={3}
+            fill="currentColor"
+            className="stroke-surface-1"
+            strokeWidth={1.5}
+          />
+        )
       })}
     </svg>
   )

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for the settings shell, with retry. */
 export default function SettingsError({
@@ -16,9 +17,14 @@ export default function SettingsError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading settings."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader eyebrow="Workspace" title="Settings" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading settings."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

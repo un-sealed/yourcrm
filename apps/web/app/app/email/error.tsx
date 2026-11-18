@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /** Recoverable error boundary for the email thread list, with retry. */
 export default function EmailError({
@@ -16,6 +17,13 @@ export default function EmailError({
   }, [error])
 
   return (
-    <ErrorState message={error.message || "Something went wrong loading email."} onRetry={reset} />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading email."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

@@ -1,13 +1,19 @@
 import { Skeleton } from "@unsealed-crm/ui"
 
-/** Loading skeleton for the app detail page: preserves the layout. */
+/** Loading skeleton for the app detail page: back link, hero card, then the detail grid. */
 export default function MarketplaceAppLoading() {
   return (
-    <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading app">
-      <Skeleton className="h-4 w-32" />
-      <Skeleton className="h-7 w-64" />
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-48 w-full" />
+    <div
+      className="mx-auto flex max-w-[1440px] flex-col gap-4"
+      aria-busy="true"
+      aria-label="Loading app"
+    >
+      <Skeleton className="h-8 w-36 rounded-pill" />
+      <Skeleton className="h-[188px] w-full rounded-card" />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Skeleton className="h-[320px] rounded-card" />
+        <Skeleton className="h-[240px] rounded-card" />
+      </div>
     </div>
   )
 }

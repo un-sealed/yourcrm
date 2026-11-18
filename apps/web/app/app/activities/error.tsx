@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /** Recoverable error boundary for the activities list, with retry. */
 export default function ActivitiesError({
@@ -16,9 +17,13 @@ export default function ActivitiesError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading activities."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading activities."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
-  Badge,
   BulkBar,
   Button,
   ConfirmDialog,
@@ -17,6 +16,7 @@ import {
   Select,
   Skeleton,
   TextField,
+  cn,
   decodeFilterTree,
   type DataTableColumn,
   emptyFilterTree,
@@ -25,6 +25,17 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { countConditions } from "@/lib/filter-count"
+import {
+  Card,
+  Icon,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import {
   DEAL_FILTER_FIELDS,
   DEAL_STAGES,
@@ -35,6 +46,16 @@ import {
   type Deal,
   type DealsListResponse,
 } from "./_components/deals-lib"
+import { StageChip, sumAmounts } from "./_components/stage-chip"
+
+const TABLE_ICON = <path d="M3 5h18M3 12h18M3 19h18" />
+const BOARD_ICON = (
+  <>
+    <rect x="3" y="4" width="5" height="16" rx="1.5" />
+    <rect x="10" y="4" width="5" height="11" rx="1.5" />
+    <rect x="17" y="4" width="4" height="7" rx="1.5" />
+  </>
+)
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
@@ -55,12 +76,6 @@ function readViews(): SavedViewState[] {
   }
 }
 
-function stageTone(stage: string): "success" | "destructive" | "secondary" {
-  if (stage === "won") return "success"
-  if (stage === "lost") return "destructive"
-  return "secondary"
-}
-
 function dealColumns(): DataTableColumn<Deal>[] {
   return [
     {
@@ -68,8 +83,12 @@ function dealColumns(): DataTableColumn<Deal>[] {
       header: "Deal",
       sortable: true,
       accessor: (row) => (
-        <Link href={`/app/deals/${row.id}`} className="font-medium text-primary hover:underline">
-          {row.name}
+        <Link
+          href={`/app/deals/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <Monogram name={row.name} size="sm" />
+          <span className="group-hover:underline">{row.name}</span>
         </Link>
       ),
     },
@@ -77,44 +96,62 @@ function dealColumns(): DataTableColumn<Deal>[] {
       id: "amount",
       header: "Amount",
       sortable: true,
-      accessor: (row) => formatMoney(row.amount, row.currency),
+      align: "right",
+      accessor: (row) => (
+        <span className="font-semibold tabular-nums text-ink-primary">
+          {formatMoney(row.amount, row.currency)}
+        </span>
+      ),
     },
     {
       id: "stage",
       header: "Stage",
-      accessor: (row) => <Badge tone={stageTone(row.stage)}>{stageLabel(row.stage)}</Badge>,
+      accessor: (row) => <StageChip stage={row.stage} />,
     },
     {
       id: "probability",
       header: "Probability",
+      align: "right",
       accessor: (row) =>
         row.probability === null || row.probability === undefined ? (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-ink-muted">—</span>
         ) : (
-          `${row.probability}%`
+          <span className="tabular-nums text-ink-secondary">{row.probability}%</span>
         ),
     },
     {
       id: "weighted",
       header: "Weighted",
+      align: "right",
       accessor: (row) => {
         const value = weightedValue(row)
         return value === null ? (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-ink-muted">—</span>
         ) : (
-          formatMoney(value, row.currency)
+          <span className="tabular-nums text-ink-secondary">
+            {formatMoney(value, row.currency)}
+          </span>
         )
       },
     },
     {
       id: "closeDate",
       header: "Close date",
-      accessor: (row) => row.expectedCloseDate ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.expectedCloseDate ? (
+          <span className="tabular-nums text-ink-secondary">{row.expectedCloseDate}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
   ]
 }
 
 export default function DealsListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Deal[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -286,97 +323,115 @@ export default function DealsListPage() {
     }
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Deals</h1>
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-md border border-border" role="tablist" aria-label="View">
-            <Button
-              type="button"
-              variant={view === "table" ? "default" : "ghost"}
-              size="sm"
-              role="tab"
-              aria-selected={view === "table"}
-              onClick={() => setView("table")}
-            >
-              Table
-            </Button>
-            <Button
-              type="button"
-              variant={view === "board" ? "default" : "ghost"}
-              size="sm"
-              role="tab"
-              aria-selected={view === "board"}
-              onClick={() => setView("board")}
-            >
-              Board
-            </Button>
-          </div>
-          <Button type="button" onClick={() => setCreateOpen(true)}>
-            New deal
-          </Button>
-        </div>
-      </div>
+  const newDealButton = canCreate ? (
+    <Button type="button" size="lg" onClick={() => setCreateOpen(true)}>
+      <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+      New deal
+    </Button>
+  ) : undefined
 
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const found = views.find((v) => v.id === id)
-          if (found) {
-            setActiveViewId(id)
-            setTree(found.tree)
-            setSearch(found.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const saved: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, saved])
-          setActiveViewId(saved.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+  return (
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Sales"
+        title="Deals"
+        description="Revenue in flight, from qualification through close."
+        actions={newDealButton}
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search deals…"
-          aria-label="Search deals"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={DEAL_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search deals…"
+            label="Search deals"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const found = views.find((v) => v.id === id)
+              if (found) {
+                setActiveViewId(id)
+                setTree(found.tree)
+                setSearch(found.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const saved: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, saved])
+              setActiveViewId(saved.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        extra={
+          <div
+            className="flex h-11 items-center rounded-pill bg-surface-2 p-1"
+            role="tablist"
+            aria-label="View"
+          >
+            {(["table", "board"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-pill px-3.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong",
+                  view === v
+                    ? "bg-surface-1 text-ink-primary shadow-card"
+                    : "text-ink-secondary hover:text-ink-primary",
+                )}
+              >
+                <Icon className="h-4 w-4">{v === "table" ? TABLE_ICON : BOARD_ICON}</Icon>
+                {v === "table" ? "Table" : "Board"}
+              </button>
+            ))}
+          </div>
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={DEAL_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : view === "table" ? (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -391,102 +446,147 @@ export default function DealsListPage() {
             <EmptyState
               title="No deals yet"
               description="Create your first deal to start tracking revenue."
-              action={
-                <Button type="button" onClick={() => setCreateOpen(true)}>
-                  New deal
-                </Button>
-              }
+              action={newDealButton}
             />
           }
         />
       ) : loading && rows.length === 0 ? (
-        <div className="grid gap-3 md:grid-cols-3" aria-busy="true" aria-label="Loading deals">
-          {DEAL_STAGES.slice(0, 3).map((stage) => (
-            <div key={stage} className="flex flex-col gap-2 rounded-md border border-border p-3">
-              <Skeleton className="h-5 w-24" />
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-16 w-full" />
+        <div
+          className="flex gap-3 overflow-x-auto pb-2"
+          aria-busy="true"
+          aria-label="Loading deals"
+        >
+          {DEAL_STAGES.slice(0, 4).map((stage) => (
+            <div
+              key={stage}
+              className="flex w-[272px] shrink-0 flex-col gap-2 rounded-[20px] bg-surface-2 p-2.5"
+            >
+              <Skeleton className="m-1.5 h-5 w-28" />
+              <Skeleton className="h-[112px] w-full rounded-[16px]" />
+              <Skeleton className="h-[112px] w-full rounded-[16px]" />
             </div>
           ))}
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState
-          title="No deals yet"
-          description="Create your first deal to start tracking revenue."
-          action={
-            <Button type="button" onClick={() => setCreateOpen(true)}>
-              New deal
-            </Button>
-          }
-        />
+        <Card>
+          <EmptyState
+            title="No deals yet"
+            description="Create your first deal to start tracking revenue."
+            action={newDealButton}
+          />
+        </Card>
       ) : (
-        <div className="grid items-start gap-3 md:grid-cols-3 xl:grid-cols-6">
-          {DEAL_STAGES.map((stage) => (
-            <section
-              key={stage}
-              aria-label={`${stageLabel(stage)} deals`}
-              className="flex min-h-32 flex-col gap-2 rounded-md border border-border bg-muted/30 p-2"
-              onDragOver={(e) => {
-                e.preventDefault()
-              }}
-              onDrop={(e) => {
-                e.preventDefault()
-                if (dragId) {
-                  const current = rows.find((row) => row.id === dragId)
-                  if (current && current.stage !== stage) void moveStage(dragId, stage)
-                  setDragId(null)
-                }
-              }}
-            >
-              <h2 className="flex items-center justify-between px-1 text-sm font-semibold">
-                {stageLabel(stage)}
-                <Badge tone="secondary">{grouped.get(stage)?.length ?? 0}</Badge>
-              </h2>
-              {(grouped.get(stage) ?? []).map((deal) => (
-                <article
-                  key={deal.id}
-                  draggable
-                  onDragStart={() => setDragId(deal.id)}
-                  onDragEnd={() => setDragId(null)}
-                  className="flex flex-col gap-1 rounded-lg border border-border bg-card p-2 shadow-xs"
-                >
-                  <Link
-                    href={`/app/deals/${deal.id}`}
-                    className="text-sm font-medium text-primary hover:underline"
+        <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-3">
+          {DEAL_STAGES.map((stage) => {
+            const deals = grouped.get(stage) ?? []
+            const total = sumAmounts(deals)
+            return (
+              <section
+                key={stage}
+                aria-label={`${stageLabel(stage)} deals`}
+                className="flex min-h-40 w-[272px] shrink-0 snap-start flex-col gap-2 rounded-[20px] bg-surface-2 p-2.5"
+                onDragOver={(e) => {
+                  e.preventDefault()
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (dragId && canUpdate) {
+                    const current = rows.find((row) => row.id === dragId)
+                    if (current && current.stage !== stage) void moveStage(dragId, stage)
+                    setDragId(null)
+                  }
+                }}
+              >
+                <header className="flex flex-col gap-1 px-1.5 pb-1 pt-1">
+                  <h2 className="flex items-center justify-between gap-2 text-sm font-semibold text-ink-primary">
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "h-2 w-2 rounded-full",
+                          stage === "won"
+                            ? "bg-good"
+                            : stage === "lost"
+                              ? "bg-bad"
+                              : "bg-ink-muted",
+                        )}
+                      />
+                      {stageLabel(stage)}
+                    </span>
+                    <span className="flex h-6 min-w-6 items-center justify-center rounded-pill bg-surface-1 px-2 text-[12px] font-semibold tabular-nums text-ink-secondary">
+                      {deals.length}
+                    </span>
+                  </h2>
+                  <p className="pl-4 text-[13px] text-ink-muted">{total ?? "No amount"}</p>
+                </header>
+                {deals.map((deal) => (
+                  <article
+                    key={deal.id}
+                    draggable={canUpdate}
+                    onDragStart={() => setDragId(deal.id)}
+                    onDragEnd={() => setDragId(null)}
+                    className={cn(
+                      "flex flex-col gap-3 rounded-[16px] bg-surface-1 p-3.5 shadow-card transition-shadow hover:shadow-pop",
+                      canUpdate && "cursor-grab active:cursor-grabbing",
+                      dragId === deal.id && "opacity-60",
+                    )}
                   >
-                    {deal.name}
-                  </Link>
-                  <p className="text-sm text-muted-foreground">
-                    {formatMoney(deal.amount, deal.currency)}
-                    {deal.probability !== null && deal.probability !== undefined
-                      ? ` · ${deal.probability}%`
-                      : null}
+                    <div className="flex items-start gap-2.5">
+                      <Monogram name={deal.name} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={`/app/deals/${deal.id}`}
+                          className="block truncate text-sm font-semibold text-ink-primary hover:underline"
+                        >
+                          {deal.name}
+                        </Link>
+                        <p className="truncate text-[12px] text-ink-muted">
+                          {deal.expectedCloseDate
+                            ? `Closes ${deal.expectedCloseDate}`
+                            : "No close date"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-end justify-between gap-2">
+                      <p className="text-[19px] font-light leading-none tracking-[-0.02em] text-ink-primary">
+                        {formatMoney(deal.amount, deal.currency)}
+                      </p>
+                      {deal.probability !== null && deal.probability !== undefined ? (
+                        <span className="rounded-pill bg-surface-2 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-ink-secondary">
+                          {deal.probability}%
+                        </span>
+                      ) : null}
+                    </div>
+                    <Select
+                      aria-label={`Move ${deal.name} to another stage`}
+                      value={deal.stage}
+                      disabled={!canUpdate}
+                      title={access.reason("update") ?? undefined}
+                      onChange={(e) => {
+                        if (e.currentTarget.value !== deal.stage) {
+                          void moveStage(deal.id, e.currentTarget.value)
+                        }
+                      }}
+                      options={DEAL_STAGES.map((s) => ({ value: s, label: stageLabel(s) }))}
+                      className="h-8 text-[13px]"
+                    />
+                  </article>
+                ))}
+                {deals.length === 0 ? (
+                  <p className="hatch rounded-[16px] px-3 py-6 text-center text-[12px] text-ink-muted">
+                    Drop a deal here
                   </p>
-                  <Select
-                    aria-label={`Move ${deal.name} to another stage`}
-                    value={deal.stage}
-                    onChange={(e) => {
-                      if (e.currentTarget.value !== deal.stage) {
-                        void moveStage(deal.id, e.currentTarget.value)
-                      }
-                    }}
-                    options={DEAL_STAGES.map((s) => ({ value: s, label: stageLabel(s) }))}
-                    className="h-7 text-xs"
-                  />
-                </article>
-              ))}
-            </section>
-          ))}
+                ) : null}
+              </section>
+            )
+          })}
         </div>
       )}
-      {loading && rows.length === 0 && !error && view === "table" ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"
@@ -498,12 +598,12 @@ export default function DealsListPage() {
       </BulkBar>
 
       <Dialog
-        open={createOpen}
+        open={createOpen && canCreate}
         onOpenChange={setCreateOpen}
         title="New deal"
         description="Deals track revenue from qualification through close."
       >
-        <form onSubmit={createDeal} className="mt-4 flex flex-col gap-3">
+        <form onSubmit={createDeal} className="mt-4 flex flex-col gap-4">
           <Field label="Deal name" htmlFor="deal-name" required error={createError}>
             <TextField
               id="deal-name"
@@ -513,7 +613,7 @@ export default function DealsListPage() {
               required
             />
           </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Amount" htmlFor="deal-amount">
               <TextField
                 id="deal-amount"
@@ -537,8 +637,8 @@ export default function DealsListPage() {
               />
             </Field>
           </div>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={creating}>

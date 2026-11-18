@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react"
 import { Button, Checkbox, ErrorState, Field, Skeleton, TextField, toast } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { Card, FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
+import { TimezoneSelect } from "@/components/timezone-select"
+import { InsetHead, InsetTable, Th } from "../admin-kit"
 import {
   DEFAULT_CHANNEL_TOGGLES,
   NOTIFICATION_CATEGORIES,
@@ -91,127 +94,153 @@ export default function NotificationPreferencesPage() {
     }
   }
 
+  const header = (
+    <PageHeader
+      back={{ href: "/app/settings", label: "Settings" }}
+      title="Notification preferences"
+      description="Choose which events notify you, and when to stay quiet. In-app is the only channel delivered today — email, push and SMS are saved but not sent yet."
+    />
+  )
+
   if (loading) {
     return (
       <div
-        className="flex flex-col gap-4"
+        className="mx-auto flex w-full max-w-[1440px] flex-col gap-4"
         aria-busy="true"
         aria-label="Loading notification preferences"
       >
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-64 w-full" />
+        <div className="flex flex-col gap-2 pb-5 pt-1">
+          <Skeleton className="h-8 w-28 rounded-pill" />
+          <Skeleton className="h-10 w-72" />
+          <Skeleton className="h-4 w-full max-w-lg" />
+        </div>
+        <Skeleton className="h-[360px] w-full rounded-card" />
+        <Skeleton className="h-[200px] w-full rounded-card" />
       </div>
     )
   }
 
   if (error !== null) {
-    return <ErrorState message={error} onRetry={() => void load()} />
+    return (
+      <FormPage>
+        {header}
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </FormPage>
+    )
   }
 
   return (
-    <form onSubmit={save} className="flex max-w-2xl flex-col gap-6">
-      <div>
-        <h1 className="text-xl font-semibold">Notification preferences</h1>
-        <p className="text-sm text-muted-foreground">
-          Choose which events notify you, and when to stay quiet. In-app is the only channel
-          delivered today — email, push and SMS are saved but not sent yet.
-        </p>
-      </div>
-
-      <section aria-label="Categories" className="flex flex-col gap-3">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="py-2 font-medium">Category</th>
-              {NOTIFICATION_CHANNELS.map((channel) => (
-                <th key={channel.key} className="py-2 text-center font-medium">
-                  {channel.label}
-                  {!channel.deliverable ? <span className="ml-1 font-normal">(soon)</span> : null}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {NOTIFICATION_CATEGORIES.map((category) => {
-              const toggles = categories[category] ?? DEFAULT_CHANNEL_TOGGLES
-              return (
-                <tr key={category} className="border-b last:border-0">
-                  <td className="py-2">{categoryLabel(category)}</td>
-                  {NOTIFICATION_CHANNELS.map((channel) => (
-                    <td key={channel.key} className="py-2 text-center">
-                      <Checkbox
-                        aria-label={`${categoryLabel(category)} — ${channel.label}`}
-                        checked={toggles[channel.key]}
-                        disabled={!channel.deliverable}
-                        onChange={(e) =>
-                          toggleChannel(category, channel.key, e.currentTarget.checked)
-                        }
-                      />
-                    </td>
-                  ))}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </section>
-
-      <section
-        aria-label="Quiet hours"
-        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-panel"
-      >
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="quiet-hours-enabled"
-            checked={quietHoursEnabled}
-            onChange={(e) => setQuietHoursEnabled(e.currentTarget.checked)}
-          />
-          <label htmlFor="quiet-hours-enabled" className="text-sm font-medium">
-            Enable quiet hours
-          </label>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          No in-app notifications are created during this window, evaluated in your timezone below.
-        </p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Field label="Starts" htmlFor="quiet-hours-start">
-            <TextField
-              id="quiet-hours-start"
-              type="time"
-              value={quietHoursStart}
-              disabled={!quietHoursEnabled}
-              onChange={(e) => setQuietHoursStart(e.currentTarget.value)}
-            />
-          </Field>
-          <Field label="Ends" htmlFor="quiet-hours-end">
-            <TextField
-              id="quiet-hours-end"
-              type="time"
-              value={quietHoursEnd}
-              disabled={!quietHoursEnabled}
-              onChange={(e) => setQuietHoursEnd(e.currentTarget.value)}
-            />
-          </Field>
-          <Field
-            label="Timezone"
-            htmlFor="quiet-hours-timezone"
-            hint="IANA name, e.g. America/New_York"
+    <FormPage>
+      {header}
+      <form onSubmit={save}>
+        <FormCard>
+          <FormSection
+            title="Categories"
+            description="Pick a channel for each kind of event. Channels marked “soon” are saved for later."
           >
-            <TextField
-              id="quiet-hours-timezone"
-              value={timezone}
-              disabled={!quietHoursEnabled}
-              onChange={(e) => setTimezone(e.currentTarget.value)}
-            />
-          </Field>
-        </div>
-      </section>
+            <section aria-label="Categories">
+              <InsetTable caption="Notification channels per category">
+                <InsetHead>
+                  <Th>Category</Th>
+                  {NOTIFICATION_CHANNELS.map((channel) => (
+                    <th
+                      key={channel.key}
+                      scope="col"
+                      className="whitespace-nowrap px-3 py-3 text-center text-[12px] font-medium text-ink-muted"
+                    >
+                      {channel.label}
+                      {!channel.deliverable ? (
+                        <span className="ml-1 font-normal">(soon)</span>
+                      ) : null}
+                    </th>
+                  ))}
+                </InsetHead>
+                <tbody>
+                  {NOTIFICATION_CATEGORIES.map((category) => {
+                    const toggles = categories[category] ?? DEFAULT_CHANNEL_TOGGLES
+                    return (
+                      <tr key={category} className="h-[52px] border-b border-border last:border-0">
+                        <td className="px-4 py-2 font-medium text-ink-primary">
+                          {categoryLabel(category)}
+                        </td>
+                        {NOTIFICATION_CHANNELS.map((channel) => (
+                          <td key={channel.key} className="px-3 py-2 text-center">
+                            <Checkbox
+                              aria-label={`${categoryLabel(category)} — ${channel.label}`}
+                              checked={toggles[channel.key]}
+                              disabled={!channel.deliverable}
+                              onChange={(e) =>
+                                toggleChannel(category, channel.key, e.currentTarget.checked)
+                              }
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </InsetTable>
+            </section>
+          </FormSection>
 
-      <div>
-        <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save preferences"}
-        </Button>
-      </div>
-    </form>
+          <FormSection
+            title="Quiet hours"
+            description="No in-app notifications are created during this window, evaluated in your timezone below."
+          >
+            <section aria-label="Quiet hours" className="flex flex-col gap-4">
+              <div className="flex items-center gap-2.5 rounded-[16px] bg-surface-2 px-4 py-3">
+                <Checkbox
+                  id="quiet-hours-enabled"
+                  checked={quietHoursEnabled}
+                  onChange={(e) => setQuietHoursEnabled(e.currentTarget.checked)}
+                />
+                <label
+                  htmlFor="quiet-hours-enabled"
+                  className="text-sm font-semibold text-ink-primary"
+                >
+                  Enable quiet hours
+                </label>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Starts" htmlFor="quiet-hours-start">
+                  <TextField
+                    id="quiet-hours-start"
+                    type="time"
+                    value={quietHoursStart}
+                    disabled={!quietHoursEnabled}
+                    onChange={(e) => setQuietHoursStart(e.currentTarget.value)}
+                  />
+                </Field>
+                <Field label="Ends" htmlFor="quiet-hours-end">
+                  <TextField
+                    id="quiet-hours-end"
+                    type="time"
+                    value={quietHoursEnd}
+                    disabled={!quietHoursEnabled}
+                    onChange={(e) => setQuietHoursEnd(e.currentTarget.value)}
+                  />
+                </Field>
+              </div>
+              <Field label="Timezone" htmlFor="quiet-hours-timezone">
+                <TimezoneSelect
+                  inputId="quiet-hours-timezone"
+                  value={timezone}
+                  disabled={!quietHoursEnabled}
+                  onChange={setTimezone}
+                />
+              </Field>
+            </section>
+          </FormSection>
+        </FormCard>
+
+        <FormActions>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save preferences"}
+          </Button>
+        </FormActions>
+      </form>
+    </FormPage>
   )
 }

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /** Recoverable error boundary for the deals list, with retry. */
 export default function DealsError({
@@ -16,6 +17,13 @@ export default function DealsError({
   }, [error])
 
   return (
-    <ErrorState message={error.message || "Something went wrong loading deals."} onRetry={reset} />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading deals."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

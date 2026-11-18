@@ -1,19 +1,21 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button, Field, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import type { InvoiceDetail } from "../types"
+import { LineItemsEditor } from "../_components/line-items-editor"
 
 type DraftLine = { description: string; quantity: string; unitAmount: string }
 
 const EMPTY_LINE: DraftLine = { description: "", quantity: "1", unitAmount: "0.00" }
 
-/** Create-invoice form: required fields first, line items inline, notes collapsible. */
-export default function NewInvoicePage() {
+/** Create-invoice form: details, line items and notes as form sections. */
+function NewInvoiceForm() {
   const router = useRouter()
   const [number, setNumber] = useState("")
   const [currency, setCurrency] = useState("USD")
@@ -73,88 +75,63 @@ export default function NewInvoicePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New invoice</h1>
-        <Link href="/app/invoices" className="text-sm text-muted-foreground hover:underline">
-          Back to invoices
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Invoice number" htmlFor="invoice-number" required error={fieldError}>
-            <TextField
-              id="invoice-number"
-              value={number}
-              onChange={(e) => setNumber(e.currentTarget.value)}
-              placeholder="INV-001"
-              required
-              invalid={fieldError !== null && number.trim() === ""}
-            />
-          </Field>
-          <Field label="Currency" htmlFor="invoice-currency">
-            <TextField
-              id="invoice-currency"
-              value={currency}
-              onChange={(e) => setCurrency(e.currentTarget.value)}
-              placeholder="USD"
-              maxLength={3}
-            />
-          </Field>
-        </div>
-        <Field label="Due date" htmlFor="invoice-due-date">
-          <TextField
-            id="invoice-due-date"
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.currentTarget.value)}
-          />
-        </Field>
-        <section aria-label="Line items" className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold">Line items</h2>
-          {lines.map((line, index) => (
-            <div key={index} className="grid gap-2 sm:grid-cols-[1fr_5rem_7rem_auto]">
-              <TextField
-                value={line.description}
-                onChange={(e) => setLine(index, { description: e.currentTarget.value })}
-                placeholder="Description"
-                aria-label={`Line ${index + 1} description`}
-              />
-              <TextField
-                value={line.quantity}
-                onChange={(e) => setLine(index, { quantity: e.currentTarget.value })}
-                placeholder="Qty"
-                inputMode="numeric"
-                aria-label={`Line ${index + 1} quantity`}
-              />
-              <TextField
-                value={line.unitAmount}
-                onChange={(e) => setLine(index, { unitAmount: e.currentTarget.value })}
-                placeholder="0.00"
-                inputMode="decimal"
-                aria-label={`Line ${index + 1} unit amount`}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={`Remove line ${index + 1}`}
-                onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
-                disabled={lines.length === 1}
-              >
-                ✕
-              </Button>
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/invoices", label: "Invoices" }}
+        title="New invoice"
+        description="Bill a customer. Totals and balance are calculated by the server when you save."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection
+            title="Details"
+            description="The number and due date your customer will see."
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Invoice number" htmlFor="invoice-number" required error={fieldError}>
+                <TextField
+                  id="invoice-number"
+                  value={number}
+                  onChange={(e) => setNumber(e.currentTarget.value)}
+                  placeholder="INV-001"
+                  required
+                  invalid={fieldError !== null && number.trim() === ""}
+                />
+              </Field>
+              <Field label="Currency" htmlFor="invoice-currency">
+                <TextField
+                  id="invoice-currency"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.currentTarget.value)}
+                  placeholder="USD"
+                  maxLength={3}
+                />
+              </Field>
             </div>
-          ))}
-          <div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setLines((prev) => [...prev, { ...EMPTY_LINE }])}>
-              Add line
-            </Button>
-          </div>
-        </section>
-        <details className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-          <div className="mt-3 flex flex-col gap-4">
+            <Field label="Due date" htmlFor="invoice-due-date">
+              <TextField
+                id="invoice-due-date"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.currentTarget.value)}
+              />
+            </Field>
+          </FormSection>
+          <FormSection
+            title="Line items"
+            description="What you are billing for. Empty rows are skipped."
+          >
+            <LineItemsEditor
+              lines={lines}
+              setLine={setLine}
+              onAdd={() => setLines((prev) => [...prev, { ...EMPTY_LINE }])}
+              onRemove={(index) => setLines((prev) => prev.filter((_, i) => i !== index))}
+            />
+          </FormSection>
+          <FormSection
+            title="Notes"
+            description="Payment terms or anything else worth noting. Optional."
+          >
             <Field label="Notes" htmlFor="invoice-notes">
               <TextArea
                 id="invoice-notes"
@@ -163,17 +140,25 @@ export default function NewInvoicePage() {
                 placeholder="Payment terms, tax notes…"
               />
             </Field>
-          </div>
-        </details>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => router.push("/app/invoices")}>
+          </FormSection>
+        </FormCard>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/invoices")}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create invoice"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
+  )
+}
+
+export default function NewInvoicePage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New invoice" eyebrow="Invoices">
+      <NewInvoiceForm />
+    </RequireWorkspaceAccess>
   )
 }

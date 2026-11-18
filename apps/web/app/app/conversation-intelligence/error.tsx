@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for conversation intelligence, with retry. */
 export default function ConversationIntelligenceError({
@@ -18,9 +19,14 @@ export default function ConversationIntelligenceError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading conversation intelligence."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader eyebrow="Automate & AI" title="Conversation intelligence" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading conversation intelligence."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

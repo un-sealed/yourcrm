@@ -21,6 +21,17 @@ import {
   toast,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
 import { formatDueDate, isOverdue, type Task } from "../_components/task-helpers"
 
 const STATUS_OPTIONS = [
@@ -36,6 +47,16 @@ const PRIORITY_OPTIONS = [
   { value: "high", label: "High" },
   { value: "urgent", label: "Urgent" },
 ]
+
+const PRIORITY_TONES = {
+  low: "secondary",
+  medium: "secondary",
+  high: "warning",
+  urgent: "destructive",
+} as const
+
+const CHECK_ICON = <path d="M20 6 9 17l-5-5" />
+const REOPEN_ICON = <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />
 
 function toDateInput(value: string | null): string {
   if (!value) return ""
@@ -60,6 +81,8 @@ export default function TaskDetailPage() {
   const [saving, setSaving] = useState(false)
   const [toggling, setToggling] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -149,249 +172,301 @@ export default function TaskDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading task">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading task"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[200px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[420px] rounded-card" />
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-[200px] rounded-card" />
+            <Skeleton className="h-[140px] rounded-card" />
+          </div>
+        </div>
       </div>
     )
   }
 
   if (error !== null || task === null) {
-    return <ErrorState message={error ?? "This task does not exist."} onRetry={() => void load()} />
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/tasks" label="Tasks" className="mb-4" />
+        <Card>
+          <ErrorState message={error ?? "This task does not exist."} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
   }
 
   const overdue = isOverdue(task)
   const completed = task.status === "completed"
+  const hasRelations = task.personId !== null || task.companyId !== null || task.dealId !== null
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/tasks" className="text-sm text-muted-foreground hover:underline">
-        ← Back to tasks
-      </Link>
-      <RecordHeader
-        title={task.title}
-        subtitle={overdue ? "Overdue" : formatDueDate(task.dueDate)}
-        status={{
-          label: completed ? "completed" : overdue ? "overdue" : task.status.replace("_", " "),
-          tone: completed ? "success" : overdue ? "destructive" : "secondary",
-        }}
-        owner={undefined}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/tasks" label="Tasks" className="mb-4" />
+
+      <RecordHero
+        name={task.title}
         actions={
           <>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={toggling}
-              onClick={() => void toggleComplete()}
-            >
-              {toggling ? "Saving…" : completed ? "Reopen" : "Complete"}
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+            {canUpdate ? (
+              <QuickAction
+                label={toggling ? "Saving…" : completed ? "Reopen" : "Complete"}
+                icon={completed ? REOPEN_ICON : CHECK_ICON}
+                tone={completed ? "plain" : "volt"}
+                onClick={() => {
+                  if (!toggling) void toggleComplete()
+                }}
+                disabled={toggling}
+              />
+            ) : null}
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
           </>
         }
-      />
+      >
+        <RecordHeader
+          title={task.title}
+          subtitle={overdue ? "Overdue" : formatDueDate(task.dueDate)}
+          status={{
+            label: completed ? "completed" : overdue ? "overdue" : task.status.replace("_", " "),
+            tone: completed ? "success" : overdue ? "destructive" : "secondary",
+          }}
+          owner={undefined}
+        />
+      </RecordHero>
 
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Task sections"
-        items={[
-          {
-            value: "overview",
-            label: "Overview",
-            content: (
-              <div className="grid gap-6 py-4 lg:grid-cols-2">
-                <div className="flex flex-col gap-6">
-                  <section aria-label="Schedule" className="flex flex-col gap-3">
-                    <h2 className="text-sm font-semibold">Schedule</h2>
-                    <dl className="flex flex-col gap-2 text-sm">
-                      <div className="flex items-center gap-2">
-                        <dt className="w-24 shrink-0 text-muted-foreground">Due</dt>
-                        <dd className={overdue ? "font-medium text-destructive" : undefined}>
-                          {formatDueDate(task.dueDate)}
-                          {overdue ? (
-                            <Badge tone="destructive" className="ml-2">
-                              Overdue
-                            </Badge>
-                          ) : null}
-                        </dd>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <dt className="w-24 shrink-0 text-muted-foreground">Priority</dt>
-                        <dd>
-                          <Badge tone={task.priority === "urgent" ? "destructive" : "secondary"}>
-                            {task.priority}
-                          </Badge>
-                        </dd>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <dt className="w-24 shrink-0 text-muted-foreground">Status</dt>
-                        <dd>{task.status.replace("_", " ")}</dd>
-                      </div>
-                      {task.completedAt ? (
-                        <div className="flex items-center gap-2">
-                          <dt className="w-24 shrink-0 text-muted-foreground">Completed</dt>
-                          <dd>{new Date(task.completedAt).toLocaleString()}</dd>
-                        </div>
-                      ) : null}
-                    </dl>
-                  </section>
-                  <section aria-label="Assignment" className="flex flex-col gap-3">
-                    <h2 className="text-sm font-semibold">Assignment</h2>
-                    <dl className="flex flex-col gap-2 text-sm">
-                      <div className="flex items-center gap-2">
-                        <dt className="w-24 shrink-0 text-muted-foreground">Assignee</dt>
-                        <dd>{task.assigneeId ?? "Unassigned"}</dd>
-                      </div>
-                    </dl>
-                  </section>
-                  <section aria-label="Related records" className="flex flex-col gap-3">
-                    <h2 className="text-sm font-semibold">Related records</h2>
-                    {task.personId === null && task.companyId === null && task.dealId === null ? (
-                      <EmptyState
-                        title="No related records"
-                        description="Link this task to a person, company or deal when you edit it."
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Task sections"
+              items={[
+                {
+                  value: "overview",
+                  label: "Overview",
+                  content: (
+                    <section aria-label="Edit task" className="pt-1">
+                      <form onSubmit={save} className="flex flex-col gap-4">
+                        <fieldset disabled={!canUpdate} className="contents">
+                          <Field label="Title" htmlFor="task-title">
+                            <TextField
+                              id="task-title"
+                              value={title}
+                              onChange={(e) => setTitle(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Status" htmlFor="task-status">
+                              <Select
+                                id="task-status"
+                                value={status}
+                                onChange={(e) => setStatus(e.currentTarget.value)}
+                                options={STATUS_OPTIONS}
+                              />
+                            </Field>
+                            <Field label="Priority" htmlFor="task-priority">
+                              <Select
+                                id="task-priority"
+                                value={priority}
+                                onChange={(e) => setPriority(e.currentTarget.value)}
+                                options={PRIORITY_OPTIONS}
+                              />
+                            </Field>
+                          </div>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Due date" htmlFor="task-due">
+                              <DatePicker
+                                id="task-due"
+                                value={dueDate}
+                                onChange={(e) => setDueDate(e.currentTarget.value)}
+                              />
+                            </Field>
+                            <Field label="Assignee id" htmlFor="task-assignee">
+                              <TextField
+                                id="task-assignee"
+                                value={assigneeId}
+                                onChange={(e) => setAssigneeId(e.currentTarget.value)}
+                                placeholder="Unassigned"
+                              />
+                            </Field>
+                          </div>
+                          <Field label="Description" htmlFor="task-description">
+                            <TextArea
+                              id="task-description"
+                              rows={6}
+                              value={description}
+                              onChange={(e) => setDescription(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <div>
+                            <Button
+                              type="submit"
+                              disabled={saving || !canUpdate}
+                              title={access.reason("update") ?? undefined}
+                            >
+                              {saving ? "Saving…" : "Save changes"}
+                            </Button>
+                          </div>
+                        </fieldset>
+                      </form>
+                    </section>
+                  ),
+                },
+                {
+                  value: "activity",
+                  label: "Activity",
+                  content: (
+                    <div className="pt-2">
+                      <Timeline
+                        items={[
+                          {
+                            id: "created",
+                            actor: "System",
+                            timestamp: new Date(task.createdAt).toLocaleString(),
+                            dateTime: task.createdAt,
+                            body: "Task created.",
+                          },
+                          ...(task.completedAt
+                            ? [
+                                {
+                                  id: "completed",
+                                  actor: "System",
+                                  timestamp: new Date(task.completedAt).toLocaleString(),
+                                  dateTime: task.completedAt,
+                                  body: "Task completed.",
+                                },
+                              ]
+                            : []),
+                          {
+                            id: "updated",
+                            actor: "System",
+                            timestamp: new Date(task.updatedAt).toLocaleString(),
+                            dateTime: task.updatedAt,
+                            body: "Task last updated.",
+                          },
+                        ]}
                       />
-                    ) : (
-                      <dl className="flex flex-col gap-2 text-sm">
-                        {task.personId ? (
-                          <div className="flex items-center gap-2">
-                            <dt className="w-24 shrink-0 text-muted-foreground">Person</dt>
-                            <dd>
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <>
+            <Card aria-labelledby="task-schedule-title">
+              <CardHeader id="task-schedule-title" title="Schedule" />
+              <PropertyList
+                items={[
+                  {
+                    label: "Due",
+                    value: (
+                      <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                        <span className={overdue ? "text-bad" : undefined}>
+                          {formatDueDate(task.dueDate)}
+                        </span>
+                        {overdue ? <Badge tone="destructive">Overdue</Badge> : null}
+                      </span>
+                    ),
+                  },
+                  {
+                    label: "Priority",
+                    value: (
+                      <Badge
+                        tone={
+                          PRIORITY_TONES[task.priority as keyof typeof PRIORITY_TONES] ??
+                          "secondary"
+                        }
+                      >
+                        {task.priority}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    label: "Status",
+                    value: <span className="capitalize">{task.status.replace("_", " ")}</span>,
+                  },
+                  ...(task.completedAt
+                    ? [
+                        {
+                          label: "Completed",
+                          value: new Date(task.completedAt).toLocaleString(),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </Card>
+            <Card aria-labelledby="task-assignment-title">
+              <CardHeader id="task-assignment-title" title="Assignment" />
+              <PropertyList
+                items={[
+                  {
+                    label: "Assignee",
+                    value: task.assigneeId ?? (
+                      <span className="font-normal text-ink-muted">Unassigned</span>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
+            <Card aria-labelledby="task-related-title">
+              <CardHeader id="task-related-title" title="Related records" />
+              {hasRelations ? (
+                <PropertyList
+                  items={[
+                    ...(task.personId
+                      ? [
+                          {
+                            label: "Person",
+                            value: (
                               <Link
                                 href={`/app/people/${task.personId}`}
-                                className="text-primary hover:underline"
+                                className="text-ink-primary hover:underline"
                               >
                                 {task.personId}
                               </Link>
-                            </dd>
-                          </div>
-                        ) : null}
-                        {task.companyId ? (
-                          <div className="flex items-center gap-2">
-                            <dt className="w-24 shrink-0 text-muted-foreground">Company</dt>
-                            <dd>{task.companyId}</dd>
-                          </div>
-                        ) : null}
-                        {task.dealId ? (
-                          <div className="flex items-center gap-2">
-                            <dt className="w-24 shrink-0 text-muted-foreground">Deal</dt>
-                            <dd>{task.dealId}</dd>
-                          </div>
-                        ) : null}
-                      </dl>
-                    )}
-                    {task.description ? (
-                      <div className="flex flex-col gap-1">
-                        <h3 className="text-sm font-semibold">Description</h3>
-                        <p className="whitespace-pre-wrap text-sm">{task.description}</p>
-                      </div>
-                    ) : null}
-                  </section>
-                </div>
-                <section aria-label="Edit task">
-                  <h2 className="mb-3 text-sm font-semibold">Edit</h2>
-                  <form onSubmit={save} className="flex flex-col gap-3">
-                    <Field label="Title" htmlFor="task-title">
-                      <TextField
-                        id="task-title"
-                        value={title}
-                        onChange={(e) => setTitle(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Status" htmlFor="task-status">
-                        <Select
-                          id="task-status"
-                          value={status}
-                          onChange={(e) => setStatus(e.currentTarget.value)}
-                          options={STATUS_OPTIONS}
-                        />
-                      </Field>
-                      <Field label="Priority" htmlFor="task-priority">
-                        <Select
-                          id="task-priority"
-                          value={priority}
-                          onChange={(e) => setPriority(e.currentTarget.value)}
-                          options={PRIORITY_OPTIONS}
-                        />
-                      </Field>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Due date" htmlFor="task-due">
-                        <DatePicker
-                          id="task-due"
-                          value={dueDate}
-                          onChange={(e) => setDueDate(e.currentTarget.value)}
-                        />
-                      </Field>
-                      <Field label="Assignee id" htmlFor="task-assignee">
-                        <TextField
-                          id="task-assignee"
-                          value={assigneeId}
-                          onChange={(e) => setAssigneeId(e.currentTarget.value)}
-                          placeholder="Unassigned"
-                        />
-                      </Field>
-                    </div>
-                    <Field label="Description" htmlFor="task-description">
-                      <TextArea
-                        id="task-description"
-                        value={description}
-                        onChange={(e) => setDescription(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <div>
-                      <Button type="submit" disabled={saving}>
-                        {saving ? "Saving…" : "Save changes"}
-                      </Button>
-                    </div>
-                  </form>
-                </section>
-              </div>
-            ),
-          },
-          {
-            value: "activity",
-            label: "Activity",
-            content: (
-              <div className="py-4">
-                <Timeline
-                  items={[
-                    {
-                      id: "created",
-                      actor: "System",
-                      timestamp: new Date(task.createdAt).toLocaleString(),
-                      dateTime: task.createdAt,
-                      body: "Task created.",
-                    },
-                    ...(task.completedAt
-                      ? [
-                          {
-                            id: "completed",
-                            actor: "System",
-                            timestamp: new Date(task.completedAt).toLocaleString(),
-                            dateTime: task.completedAt,
-                            body: "Task completed.",
+                            ),
                           },
                         ]
                       : []),
-                    {
-                      id: "updated",
-                      actor: "System",
-                      timestamp: new Date(task.updatedAt).toLocaleString(),
-                      dateTime: task.updatedAt,
-                      body: "Task last updated.",
-                    },
+                    ...(task.companyId ? [{ label: "Company", value: task.companyId }] : []),
+                    ...(task.dealId ? [{ label: "Deal", value: task.dealId }] : []),
                   ]}
                 />
-              </div>
-            ),
-          },
-        ]}
+              ) : (
+                <EmptyState
+                  className="py-6"
+                  title="No related records"
+                  description="Link this task to a person, company or deal when you edit it."
+                />
+              )}
+            </Card>
+            {task.description ? (
+              <Card aria-labelledby="task-description-title">
+                <CardHeader id="task-description-title" title="Description" />
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-secondary">
+                  {task.description}
+                </p>
+              </Card>
+            ) : null}
+          </>
+        }
       />
 
       <ConfirmDialog

@@ -5,11 +5,13 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button, Field, Select, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import type { MarketingCampaign, MarketingSegmentsListResponse } from "../../types"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 
 /** Campaign composer: name/subject/body, target segment. Required fields first. */
-export default function NewMarketingCampaignPage() {
+function NewMarketingCampaignForm() {
   const router = useRouter()
   const [segments, setSegments] = useState<{ value: string; label: string }[]>([])
   const [segmentsError, setSegmentsError] = useState<string | null>(null)
@@ -64,90 +66,116 @@ export default function NewMarketingCampaignPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New campaign</h1>
-        <Link
-          href="/app/marketing/campaigns"
-          className="text-sm text-muted-foreground hover:underline"
-        >
-          Back to campaigns
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Campaign name" htmlFor="campaign-name" required>
-            <TextField
-              id="campaign-name"
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
-              placeholder="Spring announcement"
-              required
-            />
-          </Field>
-          <Field label="Subject line" htmlFor="campaign-subject" required>
-            <TextField
-              id="campaign-subject"
-              value={subject}
-              onChange={(event) => setSubject(event.currentTarget.value)}
-              placeholder="We have news…"
-              required
-            />
-          </Field>
-        </div>
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/marketing/campaigns", label: "Campaigns" }}
+        title="New campaign"
+        description="Write the email and pick who receives it. It is saved as a draft until you send."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection title="Campaign" description="How it appears in your list and in inboxes.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Campaign name" htmlFor="campaign-name" required>
+                <TextField
+                  id="campaign-name"
+                  value={name}
+                  onChange={(event) => setName(event.currentTarget.value)}
+                  placeholder="Spring announcement"
+                  required
+                />
+              </Field>
+              <Field label="Subject line" htmlFor="campaign-subject" required>
+                <TextField
+                  id="campaign-subject"
+                  value={subject}
+                  onChange={(event) => setSubject(event.currentTarget.value)}
+                  placeholder="We have news…"
+                  required
+                />
+              </Field>
+            </div>
+          </FormSection>
 
-        <Field label="Target segment" htmlFor="campaign-segment" required error={segmentsError}>
-          <Select
-            id="campaign-segment"
-            value={segmentId}
-            onChange={(event) => setSegmentId(event.currentTarget.value)}
-            options={[{ value: "", label: "Choose a segment…" }, ...segments]}
-          />
-        </Field>
-        {segments.length === 0 && segmentsError === null ? (
-          <p className="text-xs text-muted-foreground">
-            No segments yet —{" "}
-            <Link href="/app/marketing/segments/new" className="underline">
-              create one first
-            </Link>
-            .
-          </p>
-        ) : null}
+          <FormSection
+            title="Recipients"
+            description="Only people in the segment who consented and are subscribed are emailed."
+          >
+            <Field label="Target segment" htmlFor="campaign-segment" required error={segmentsError}>
+              <Select
+                id="campaign-segment"
+                value={segmentId}
+                onChange={(event) => setSegmentId(event.currentTarget.value)}
+                options={[{ value: "", label: "Choose a segment…" }, ...segments]}
+              />
+            </Field>
+            {segments.length === 0 && segmentsError === null ? (
+              <p className="text-[13px] text-ink-muted">
+                No segments yet —{" "}
+                <Link
+                  href="/app/marketing/segments/new"
+                  className="font-semibold text-ink-primary underline-offset-2 hover:underline"
+                >
+                  create one first
+                </Link>
+                .
+              </p>
+            ) : null}
+          </FormSection>
 
-        <Field label="Body (plain text)" htmlFor="campaign-body-text">
-          <TextArea
-            id="campaign-body-text"
-            value={bodyText}
-            onChange={(event) => setBodyText(event.currentTarget.value)}
-            placeholder="Hi {{firstName}}, …"
-            rows={6}
-          />
-        </Field>
-        <details className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">HTML body (advanced)</summary>
-          <div className="mt-3">
-            <Field label="Body (HTML)" htmlFor="campaign-body-html">
+          <FormSection
+            title="Content"
+            description="A plain-text body is enough. Add HTML only if you need formatting."
+          >
+            <Field label="Body (plain text)" htmlFor="campaign-body-text">
               <TextArea
-                id="campaign-body-html"
-                value={bodyHtml}
-                onChange={(event) => setBodyHtml(event.currentTarget.value)}
-                placeholder="<p>Hi {{firstName}}, …</p>"
+                id="campaign-body-text"
+                value={bodyText}
+                onChange={(event) => setBodyText(event.currentTarget.value)}
+                placeholder="Hi {{firstName}}, …"
                 rows={6}
               />
             </Field>
-          </div>
-        </details>
+            <details className="group rounded-[16px] bg-surface-2 p-4">
+              <summary className="cursor-pointer list-none text-sm font-semibold text-ink-primary [&::-webkit-details-marker]:hidden">
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="text-ink-muted transition-transform group-open:rotate-90"
+                  >
+                    ›
+                  </span>
+                  HTML body (advanced)
+                </span>
+              </summary>
+              <div className="mt-3">
+                <Field label="Body (HTML)" htmlFor="campaign-body-html">
+                  <TextArea
+                    id="campaign-body-html"
+                    value={bodyHtml}
+                    onChange={(event) => setBodyHtml(event.currentTarget.value)}
+                    placeholder="<p>Hi {{firstName}}, …</p>"
+                    rows={6}
+                  />
+                </Field>
+              </div>
+            </details>
+          </FormSection>
+        </FormCard>
 
         {error !== null ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            role="alert"
+            className="mt-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+          >
             {error}
           </p>
         ) : null}
 
-        <div className="flex justify-end gap-2">
+        <FormActions>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             onClick={() => router.push("/app/marketing/campaigns")}
           >
             Cancel
@@ -155,8 +183,16 @@ export default function NewMarketingCampaignPage() {
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create draft"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
+  )
+}
+
+export default function NewMarketingCampaignPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New campaign" eyebrow="Engage">
+      <NewMarketingCampaignForm />
+    </RequireWorkspaceAccess>
   )
 }

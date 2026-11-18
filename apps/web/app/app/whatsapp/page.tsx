@@ -2,17 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import {
-  Badge,
-  Button,
-  buttonVariants,
-  EmptyState,
-  ErrorState,
-  Select,
-  Skeleton,
-  TextField,
-} from "@unsealed-crm/ui"
+import { Badge, Button, cn, EmptyState, ErrorState, Select, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  ActionLink,
+  Card,
+  Icon,
+  ListToolbar,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import type { WhatsAppConversation, WhatsAppConversationListResponse } from "./types"
 
 function formatTimestamp(value: string | null): string {
@@ -26,6 +27,8 @@ function formatTimestamp(value: string | null): string {
 
 /** WhatsApp conversation list (spec 16-whatsapp, P0). */
 export default function WhatsAppConversationsPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
   const [rows, setRows] = useState<WhatsAppConversation[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -65,98 +68,151 @@ export default function WhatsAppConversationsPage() {
     : rows
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">WhatsApp</h1>
-        <Link href="/app/whatsapp/new" className={buttonVariants()}>
-          New conversation
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Engage"
+        title="WhatsApp"
+        description="Conversations with your contacts on WhatsApp Business."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/whatsapp/new" icon={PAGE_ICONS.plus}>
+              New conversation
+            </ActionLink>
+          ) : null
+        }
+      />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
-          placeholder="Search by phone number…"
-          aria-label="Search conversations"
-          className="max-w-xs"
-        />
-        <Select
-          aria-label="Filter by status"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.currentTarget.value)
-            setCursor(null)
-          }}
-          className="w-40"
-          options={[
-            { value: "", label: "All statuses" },
-            { value: "open", label: "Open" },
-            { value: "archived", label: "Archived" },
-          ]}
-        />
-      </div>
+      <ListToolbar
+        search={
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search by phone number…"
+            label="Search conversations"
+          />
+        }
+        extra={
+          <Select
+            aria-label="Filter by status"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.currentTarget.value)
+              setCursor(null)
+            }}
+            className="h-11 w-40 rounded-pill border-0 bg-surface-2 pl-4 font-semibold"
+            options={[
+              { value: "", label: "All statuses" },
+              { value: "open", label: "Open" },
+              { value: "archived", label: "Archived" },
+            ]}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : loading && rows.length === 0 ? (
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading conversations">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
+        <div
+          className="flex flex-col gap-1 rounded-card bg-surface-1 p-2 shadow-card"
+          aria-busy="true"
+          aria-label="Loading conversations"
+        >
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-[68px] w-full rounded-[18px]" />
+          ))}
         </div>
       ) : visible.length === 0 ? (
-        <EmptyState
-          title="No conversations yet"
-          description="Conversations appear automatically when a contact messages you on WhatsApp, or start one from a template."
-          action={
-            <Link href="/app/whatsapp/new" className={buttonVariants()}>
-              New conversation
-            </Link>
-          }
-        />
+        <Card>
+          <EmptyState
+            title="No conversations yet"
+            description="Conversations appear automatically when a contact messages you on WhatsApp, or start one from a template."
+            action={
+              canCreate ? (
+                <ActionLink href="/app/whatsapp/new" icon={PAGE_ICONS.plus}>
+                  New conversation
+                </ActionLink>
+              ) : null
+            }
+          />
+        </Card>
       ) : (
-        <ul className="flex flex-col divide-y divide-border rounded-lg border">
-          {visible.map((row) => (
-            <li key={row.id}>
-              <Link
-                href={`/app/whatsapp/${row.id}`}
-                className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-accent"
-              >
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate font-medium">{row.contactPhone}</span>
-                  <span className="truncate text-sm text-muted-foreground">
-                    {row.lastMessagePreview ?? "No messages yet"}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {row.unreadCount > 0 ? <Badge tone="default">{row.unreadCount}</Badge> : null}
-                  <Badge tone={row.status === "open" ? "success" : "secondary"}>{row.status}</Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {formatTimestamp(row.lastMessageAt)}
-                  </span>
-                </div>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+        <Card as="div" className="p-2 md:p-2">
+          <ul className="flex flex-col gap-1" aria-label="Conversations">
+            {visible.map((row) => {
+              const unread = row.unreadCount > 0
+              return (
+                <li key={row.id}>
+                  <Link
+                    href={`/app/whatsapp/${row.id}`}
+                    className="flex items-center gap-3 rounded-[18px] p-3 transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-series-3 text-white"
+                    >
+                      <Icon className="h-[18px] w-[18px]">{PAGE_ICONS.chat}</Icon>
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span
+                        className={cn(
+                          "truncate text-sm text-ink-primary",
+                          unread ? "font-bold" : "font-semibold",
+                        )}
+                      >
+                        {row.contactPhone}
+                      </span>
+                      <span
+                        className={cn(
+                          "truncate text-[13px]",
+                          unread ? "text-ink-primary" : "text-ink-secondary",
+                        )}
+                      >
+                        {row.lastMessagePreview ?? "No messages yet"}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="text-[12px] tabular-nums text-ink-muted">
+                        {formatTimestamp(row.lastMessageAt)}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <Badge tone={row.status === "open" ? "success" : "secondary"}>
+                          {row.status}
+                        </Badge>
+                        {unread ? (
+                          <span
+                            className="flex h-6 min-w-6 items-center justify-center rounded-full bg-brand px-1.5 text-[11px] font-bold tabular-nums text-surface-1"
+                            aria-label={`${row.unreadCount} unread`}
+                          >
+                            {row.unreadCount}
+                          </span>
+                        ) : null}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
 
-      {!error && (pagination.nextCursor || cursor) ? (
-        <div className="flex items-center justify-between">
-          <Button variant="outline" size="sm" disabled={!cursor} onClick={() => setCursor(null)}>
-            Newest
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!pagination.nextCursor}
-            onClick={() => setCursor(pagination.nextCursor)}
-          >
-            Older
-          </Button>
-        </div>
-      ) : null}
+          {pagination.nextCursor || cursor ? (
+            <div className="mt-1 flex items-center justify-between border-t border-border px-1 pt-2">
+              <Button variant="ghost" size="sm" disabled={!cursor} onClick={() => setCursor(null)}>
+                Newest
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!pagination.nextCursor}
+                onClick={() => setCursor(pagination.nextCursor)}
+              >
+                Older
+              </Button>
+            </div>
+          ) : null}
+        </Card>
+      )}
     </div>
   )
 }

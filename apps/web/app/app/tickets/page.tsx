@@ -13,8 +13,6 @@ import {
   FilterBuilder,
   SavedViews,
   Skeleton,
-  TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
@@ -22,6 +20,16 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import {
+  ActionLink,
+  Card,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import { treeToTicketParams } from "./filters"
 import {
   priorityTone,
@@ -30,6 +38,7 @@ import {
   type SupportTicket,
   type SupportTicketListResponse,
 } from "./types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
@@ -57,8 +66,12 @@ function ticketColumns(): DataTableColumn<SupportTicket>[] {
       header: "Subject",
       sortable: true,
       accessor: (row) => (
-        <Link href={`/app/tickets/${row.id}`} className="font-medium text-primary hover:underline">
-          {row.subject}
+        <Link
+          href={`/app/tickets/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <Monogram name={row.subject} size="sm" />
+          <span className="group-hover:underline">{row.subject}</span>
         </Link>
       ),
     },
@@ -75,24 +88,32 @@ function ticketColumns(): DataTableColumn<SupportTicket>[] {
     {
       id: "channel",
       header: "Channel",
-      accessor: (row) => row.channel,
+      accessor: (row) => <span className="capitalize text-ink-secondary">{row.channel}</span>,
     },
     {
       id: "firstResponseDueAt",
       header: "First response due",
       accessor: (row) =>
         row.firstResponseAt !== null ? (
-          <span className="text-muted-foreground">Responded</span>
+          <Badge tone="success">
+            <span aria-hidden="true">✓</span>
+            Responded
+          </Badge>
         ) : row.firstResponseDueAt !== null ? (
-          new Date(row.firstResponseDueAt).toLocaleString()
+          <span className="tabular-nums text-ink-secondary">
+            {new Date(row.firstResponseDueAt).toLocaleString()}
+          </span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-ink-muted">—</span>
         ),
     },
   ]
 }
 
 export default function TicketsListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<SupportTicket[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -191,72 +212,87 @@ export default function TicketsListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Tickets</h1>
-        <Link href="/app/tickets/new" className={buttonVariants()}>
-          New ticket
-        </Link>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Service"
+        title="Tickets"
+        description="Customer requests, their priority and how fast you respond."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/tickets/new" icon={PAGE_ICONS.plus}>
+              New ticket
+            </ActionLink>
+          ) : null
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search tickets…"
-          aria-label="Search tickets"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={TICKET_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search tickets…"
+            label="Search tickets"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={TICKET_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -267,31 +303,35 @@ export default function TicketsListPage() {
               title="No tickets yet"
               description="Create a ticket when a customer needs help."
               action={
-                <Link href="/app/tickets/new" className={buttonVariants()}>
-                  New ticket
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/tickets/new" icon={PAGE_ICONS.plus}>
+                    New ticket
+                  </ActionLink>
+                ) : null
               }
             />
           }
         />
       )}
       {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
+        <div className="mt-4 flex flex-col gap-2" aria-hidden="true">
+          <Skeleton className="h-[60px] w-full rounded-[16px]" />
+          <Skeleton className="h-[60px] w-full rounded-[16px]" />
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
-        <Button
-          type="button"
-          variant="destructive"
-          size="sm"
-          onClick={() => setConfirmBulkDelete(true)}
-        >
-          Delete
-        </Button>
-      </BulkBar>
+      {canDelete ? (
+        <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => setConfirmBulkDelete(true)}
+          >
+            Delete
+          </Button>
+        </BulkBar>
+      ) : null}
 
       <ConfirmDialog
         open={confirmBulkDelete}

@@ -1,13 +1,10 @@
-import { Skeleton } from "@unsealed-crm/ui"
+import { RecordSkeleton } from "../../../_components/skeletons"
 
-/** Loading skeleton for a custom record: header plus a field stack. */
+/** Loading skeleton for a custom record: hero card plus field and facts columns. */
 export default function CustomObjectRecordLoading() {
   return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading record">
-      <Skeleton className="h-8 w-72" />
-      <Skeleton className="h-9 w-full max-w-lg" />
-      <Skeleton className="h-9 w-full max-w-lg" />
-      <Skeleton className="h-9 w-full max-w-lg" />
+    <div className="mx-auto max-w-[1440px]" aria-busy="true" aria-label="Loading record">
+      <RecordSkeleton />
     </div>
   )
 }

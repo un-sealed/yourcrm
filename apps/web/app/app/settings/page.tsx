@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react"
 import { ErrorState, Skeleton, Tabs } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
+import { Card, PageHeader } from "@/components/page"
 import { AuditSection } from "./audit-section"
 import { MembersSection } from "./members-section"
 import { PrivacySection } from "./privacy-section"
@@ -35,7 +37,21 @@ type Me = {
   memberships: { workspaceId: string; role: string }[]
 }
 
+/**
+ * Workspace settings are owner/admin only (spec 40/41 §8): every endpoint
+ * behind these tabs requires `admin`, so a member or viewer gets a clear
+ * "no access" state instead of five tabs of 403s. Personal preferences live
+ * elsewhere (/app/settings/notifications) and stay open to everyone.
+ */
 export default function SettingsPage() {
+  return (
+    <RequireWorkspaceAccess action="admin" title="Settings">
+      <WorkspaceSettings />
+    </RequireWorkspaceAccess>
+  )
+}
+
+function WorkspaceSettings() {
   const [section, setSection] = useState<SettingsSection>("workspace")
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
@@ -63,20 +79,33 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading settings">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-9 w-full max-w-lg" />
-        <Skeleton className="h-64 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading settings"
+      >
+        <div className="flex flex-col gap-2 pb-5 pt-1">
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-10 w-48" />
+          <Skeleton className="h-4 w-80" />
+        </div>
+        <Skeleton className="h-12 w-full max-w-xl rounded-pill" />
+        <Skeleton className="h-[420px] w-full rounded-card" />
       </div>
     )
   }
 
   if (error !== null || me === null) {
     return (
-      <ErrorState
-        message={error ?? "Could not load your session."}
-        onRetry={() => window.location.reload()}
-      />
+      <div className="mx-auto max-w-[1440px]">
+        <PageHeader eyebrow="Workspace" title="Settings" />
+        <Card>
+          <ErrorState
+            message={error ?? "Could not load your session."}
+            onRetry={() => window.location.reload()}
+          />
+        </Card>
+      </div>
     )
   }
 
@@ -92,13 +121,26 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Settings</h1>
-        <p className="text-sm text-muted-foreground">
-          Signed in as {me.user.name ?? me.user.email} · role {actorRole}
-        </p>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Workspace"
+        title="Settings"
+        description="Your workspace profile, the people in it, and the record of what changed."
+        actions={
+          <span className="inline-flex h-11 items-center gap-2.5 rounded-pill bg-surface-1 py-1 pl-1 pr-4 text-[13px] text-ink-secondary shadow-card">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-volt text-[12px] font-semibold uppercase text-volt-ink">
+              {(me.user.name ?? me.user.email).slice(0, 1)}
+            </span>
+            <span>
+              Signed in as{" "}
+              <span className="font-semibold text-ink-primary">
+                {me.user.name ?? me.user.email}
+              </span>{" "}
+              · role <span className="font-semibold capitalize text-ink-primary">{actorRole}</span>
+            </span>
+          </span>
+        }
+      />
 
       <Tabs
         ariaLabel="Settings sections"

@@ -11,8 +11,11 @@ import {
   Select,
   Skeleton,
   TextField,
+  cn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { Card, CardHeader, Monogram } from "@/components/page"
+import { InsetRow, Notice } from "./admin-kit"
 import type { Paginated, WorkspaceMember, WorkspaceTeam, WorkspaceTeamMember } from "./types"
 
 /**
@@ -144,18 +147,19 @@ export function TeamsSection() {
   )
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row">
-      <section className="flex flex-1 flex-col gap-3" aria-labelledby="teams-heading">
-        <h2 id="teams-heading" className="text-lg font-semibold">
-          Teams
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Teams group people for ownership and visibility. They carry no permissions — a
-          member&apos;s access always comes from their workspace role.
-        </p>
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <Card aria-labelledby="teams-heading">
+        <CardHeader
+          id="teams-heading"
+          title="Teams"
+          subtitle="Teams group people for ownership and visibility. They carry no permissions — a member's access always comes from their workspace role."
+        />
 
-        <form className="flex flex-wrap items-end gap-2" onSubmit={create}>
-          <Field label="New team" htmlFor="team-name" className="min-w-64">
+        <form
+          className="flex flex-col gap-3 rounded-[16px] bg-surface-2 p-4 sm:flex-row sm:items-end"
+          onSubmit={create}
+        >
+          <Field label="New team" htmlFor="team-name" className="min-w-0 flex-1">
             <TextField
               id="team-name"
               required
@@ -170,66 +174,82 @@ export function TeamsSection() {
         </form>
 
         {actionError !== null ? (
-          <p role="alert" className="text-sm font-medium text-destructive">
+          <Notice tone="error" className="mt-4">
             {actionError}
-          </p>
+          </Notice>
         ) : null}
 
-        {loading ? (
-          <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading teams">
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-          </div>
-        ) : error !== null ? (
-          <ErrorState message={error} onRetry={() => void load()} />
-        ) : teams.length === 0 ? (
-          <EmptyState
-            title="No teams yet"
-            description="Create your first team to group owners of records and inboxes."
-          />
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {teams.map((team) => (
-              <li
-                key={team.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-              >
-                <button
-                  type="button"
-                  className="text-left"
-                  onClick={() => void open(team)}
-                  aria-current={selected?.id === team.id ? "true" : undefined}
-                >
-                  <span className="font-medium text-primary hover:underline">{team.name}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">/{team.slug}</span>
-                  <div className="text-xs text-muted-foreground">
-                    {team.memberCount} member{team.memberCount === 1 ? "" : "s"}
-                  </div>
-                </button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setConfirmDelete(team)}
-                >
-                  Delete
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        <div className="mt-4">
+          {loading ? (
+            <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading teams">
+              <Skeleton className="h-[68px] w-full rounded-[16px]" />
+              <Skeleton className="h-[68px] w-full rounded-[16px]" />
+            </div>
+          ) : error !== null ? (
+            <ErrorState message={error} onRetry={() => void load()} />
+          ) : teams.length === 0 ? (
+            <EmptyState
+              title="No teams yet"
+              description="Create your first team to group owners of records and inboxes."
+            />
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {teams.map((team) => {
+                const current = selected?.id === team.id
+                return (
+                  <InsetRow
+                    key={team.id}
+                    className={cn(current && "bg-surface-1 ring-2 ring-inset ring-brand")}
+                  >
+                    <button
+                      type="button"
+                      className="group flex min-w-0 items-center gap-3 rounded-ctl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+                      onClick={() => void open(team)}
+                      aria-current={current ? "true" : undefined}
+                    >
+                      <Monogram name={team.name} size="sm" />
+                      <span className="min-w-0">
+                        <span className="font-semibold text-ink-primary group-hover:underline">
+                          {team.name}
+                        </span>
+                        <span className="ml-2 text-xs text-ink-muted">/{team.slug}</span>
+                        <span className="block text-xs text-ink-muted">
+                          {team.memberCount} member{team.memberCount === 1 ? "" : "s"}
+                        </span>
+                      </span>
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setConfirmDelete(team)}
+                    >
+                      Delete
+                    </Button>
+                  </InsetRow>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </Card>
 
-      <section className="flex flex-1 flex-col gap-3" aria-labelledby="team-detail-heading">
-        <h2 id="team-detail-heading" className="text-lg font-semibold">
-          {selected?.name ?? "Team members"}
-        </h2>
+      <Card aria-labelledby="team-detail-heading">
+        <CardHeader
+          id="team-detail-heading"
+          title={selected?.name ?? "Team members"}
+          subtitle={
+            selected === null
+              ? "Pick a team on the left to see who is in it."
+              : `${selected.members.length} member${selected.members.length === 1 ? "" : "s"}`
+          }
+        />
         {selected === null ? (
           <EmptyState title="Select a team" description="Pick a team to manage its members." />
         ) : (
           <>
-            <div className="flex flex-wrap items-end gap-2">
-              <Field label="Add member" htmlFor="team-add-member" className="min-w-64">
+            <div className="flex flex-col gap-3 rounded-[16px] bg-surface-2 p-4 sm:flex-row sm:items-end">
+              <Field label="Add member" htmlFor="team-add-member" className="min-w-0 flex-1">
                 <Select
                   id="team-add-member"
                   value={addMembershipId}
@@ -246,44 +266,47 @@ export function TeamsSection() {
               </Button>
             </div>
 
-            {selected.members.length === 0 ? (
-              <EmptyState
-                title="Nobody in this team yet"
-                description="Add a workspace member above."
-              />
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {selected.members.map((edge) => (
-                  <li
-                    key={edge.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-                  >
-                    <div>
-                      <div className="font-medium">
-                        {edge.name ?? edge.email ?? edge.membershipId}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        workspace role: {edge.workspaceRole ?? "unknown"}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge tone="outline">team {edge.teamRole}</Badge>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => void removeMember(edge.membershipId)}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="mt-4">
+              {selected.members.length === 0 ? (
+                <EmptyState
+                  title="Nobody in this team yet"
+                  description="Add a workspace member above."
+                />
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {selected.members.map((edge) => {
+                    const label = edge.name ?? edge.email ?? edge.membershipId
+                    return (
+                      <InsetRow key={edge.id}>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Monogram name={label} size="sm" />
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-ink-primary">{label}</div>
+                            <div className="text-xs text-ink-muted">
+                              workspace role: {edge.workspaceRole ?? "unknown"}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge tone="outline">team {edge.teamRole}</Badge>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => void removeMember(edge.membershipId)}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      </InsetRow>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
           </>
         )}
-      </section>
+      </Card>
 
       <ConfirmDialog
         open={confirmDelete !== null}

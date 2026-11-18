@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { Card, CardHeader, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
+import { AppIconTile, Notice } from "../settings/admin-kit"
 import {
   installationsForApp,
   statusLabel,
@@ -18,9 +21,8 @@ import {
  * Marketplace catalogue (spec 49-marketplace-sdk, P0).
  *
  * Browsing is open to every workspace member (`read`); install/uninstall are
- * admin-only in the API, so a non-admin sees the forbidden state on an
- * install/uninstall attempt rather than a hidden button — UI hiding is not a
- * security boundary. Scope consent lives on the detail page
+ * admin-only in the API, so their buttons only render for admins (the API
+ * still enforces it — UI hiding is not a security boundary). Scope consent lives on the detail page
  * (`./[id]/page.tsx`): this page never installs directly, only links there,
  * so a user always sees exactly what they are granting before it happens.
  */
@@ -32,6 +34,8 @@ function messageOf(err: unknown, fallback: string): string {
 }
 
 export default function MarketplacePage() {
+  // Installing and uninstalling apps is workspace administration.
+  const canAdminister = useWorkspaceAccess().can("admin")
   const [apps, setApps] = useState<MarketplaceApp[]>([])
   const [installations, setInstallations] = useState<AppInstallation[]>([])
   const [loading, setLoading] = useState(true)
@@ -86,134 +90,181 @@ export default function MarketplacePage() {
     }
   }
 
+  const header = (
+    <PageHeader
+      eyebrow="Settings"
+      title="Marketplace"
+      count={loading ? null : apps.length}
+      description="Apps extend Unsealed CRM through declared, scoped access to your data — never more than what you approve. Open an app to see exactly what it asks for before installing."
+      actions={
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={() => void load()}
+          disabled={loading}
+        >
+          Refresh
+        </Button>
+      }
+    />
+  )
+
   if (error !== null && !loading && apps.length === 0) {
-    return <ErrorState message={error} onRetry={() => void load()} />
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        {header}
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">Marketplace</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Apps extend Unsealed CRM through declared, scoped access to your data — never more than what
-            you approve. Open an app to see exactly what it asks for before installing.
-          </p>
-        </div>
-        <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}>
-          Refresh
-        </Button>
-      </header>
+    <div className="mx-auto flex max-w-[1440px] flex-col gap-4">
+      <div className="flex flex-col gap-3">
+        {header}
+        {notice !== null ? <Notice tone="success">{notice}</Notice> : null}
+        {error !== null ? (
+          <Card>
+            <ErrorState message={error} onRetry={() => void load()} />
+          </Card>
+        ) : null}
+      </div>
 
-      {notice !== null ? (
-        <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          {notice}
-        </p>
-      ) : null}
-      {error !== null ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3">
-          <ErrorState message={error} onRetry={() => void load()} />
-        </div>
-      ) : null}
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          Installed
-        </h2>
+      <Card aria-labelledby="marketplace-installed">
+        <CardHeader
+          id="marketplace-installed"
+          title="Installed"
+          subtitle="Apps with access to this workspace right now."
+          action={
+            loading ? null : (
+              <span className="rounded-pill bg-volt px-3 py-1 text-[12px] font-bold tabular-nums text-volt-ink">
+                {activeInstallations.length} active
+              </span>
+            )
+          }
+        />
         {loading ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
             {[0, 1].map((key) => (
-              <Skeleton key={key} className="h-24 w-full" />
+              <Skeleton key={key} className="h-[76px] w-full rounded-[16px]" />
             ))}
           </div>
         ) : activeInstallations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No apps installed yet.</p>
+          <p className="rounded-[16px] bg-surface-2 px-4 py-5 text-center text-sm text-ink-muted">
+            No apps installed yet.
+          </p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {activeInstallations.map((installation) => {
               const app = appById.get(installation.appId)
+              const name = app?.name ?? installation.appId
               return (
                 <article
                   key={installation.id}
-                  className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 shadow-panel"
+                  className="flex items-center gap-3 rounded-[16px] bg-surface-2 p-3"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-col gap-1">
-                      <h3 className="font-medium">{app?.name ?? installation.appId}</h3>
-                      <p className="text-xs text-muted-foreground">v{installation.appVersion}</p>
+                  <AppIconTile name={name} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate text-sm font-semibold text-ink-primary">{name}</h3>
+                      <Badge tone={statusTone(installation.status)}>
+                        {statusLabel(installation.status)}
+                      </Badge>
                     </div>
-                    <Badge tone={statusTone(installation.status)}>
-                      {statusLabel(installation.status)}
-                    </Badge>
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">
+                      <span>v{installation.appVersion}</span>
+                      <span aria-hidden="true">·</span>
+                      <Link
+                        href={`/app/marketplace/${installation.appId}`}
+                        className="font-semibold text-ink-secondary hover:text-ink-primary hover:underline"
+                      >
+                        View details
+                      </Link>
+                    </div>
                   </div>
-                  <div className="mt-auto flex justify-between gap-2">
-                    <Link
-                      href={`/app/marketplace/${installation.appId}`}
-                      className="text-xs text-primary hover:underline"
-                    >
-                      View details
-                    </Link>
+                  {canAdminister ? (
                     <Button
                       type="button"
                       size="sm"
-                      variant="destructive"
+                      variant="ghost"
+                      className="text-bad hover:bg-bad-soft hover:text-bad"
                       onClick={() => setUninstallTarget(installation)}
                     >
                       Uninstall
                     </Button>
-                  </div>
+                  ) : null}
                 </article>
               )
             })}
           </div>
         )}
-      </section>
+      </Card>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      <section aria-labelledby="marketplace-catalogue" className="flex flex-col gap-3">
+        <h2
+          id="marketplace-catalogue"
+          className="px-1 pt-2 text-[13px] font-semibold text-ink-muted"
+        >
           Catalogue
         </h2>
         {loading ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
             {[0, 1, 2, 3, 4, 5].map((key) => (
-              <Skeleton key={key} className="h-40 w-full" />
+              <Skeleton key={key} className="h-[208px] w-full rounded-card" />
             ))}
           </div>
         ) : apps.length === 0 ? (
-          <EmptyState
-            title="No apps published yet"
-            description="Publish an app manifest to this workspace's catalogue and it appears here automatically."
-          />
+          <Card>
+            <EmptyState
+              title="No apps published yet"
+              description="Publish an app manifest to this workspace's catalogue and it appears here automatically."
+            />
+          </Card>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {apps.map((app) => {
               const installedCount = installationsForApp(installations, app.id).length
               return (
                 <article
                   key={app.id}
-                  className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-panel"
+                  className="flex flex-col gap-4 rounded-card bg-surface-1 p-5 shadow-card"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-col gap-1">
-                      <h3 className="font-medium">{app.name}</h3>
-                      <p className="text-xs text-muted-foreground">
+                  <div className="flex items-start gap-3.5">
+                    <AppIconTile name={app.name} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-[15px] font-semibold text-ink-primary">{app.name}</h3>
+                        {installedCount > 0 ? (
+                          <Badge tone="success">Installed</Badge>
+                        ) : (
+                          <Badge tone="secondary">Available</Badge>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-muted">
                         {app.publisher} · v{app.version}
                       </p>
                     </div>
-                    {installedCount > 0 ? <Badge tone="info">Installed</Badge> : null}
                   </div>
                   {app.description ? (
-                    <p className="text-xs text-muted-foreground">{app.description}</p>
+                    <p className="line-clamp-2 text-[13px] text-ink-secondary">{app.description}</p>
                   ) : null}
-                  <p className="text-xs text-muted-foreground">
-                    Requests {app.manifest.scopes.length}{" "}
-                    {app.manifest.scopes.length === 1 ? "scope" : "scopes"}
-                  </p>
-                  <div className="mt-auto flex justify-end">
-                    <Link href={`/app/marketplace/${app.id}`}>
-                      <Button type="button" size="sm">
-                        View & install
-                      </Button>
+                  <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-4">
+                    <span className="text-xs text-ink-muted">
+                      Requests{" "}
+                      <span className="font-semibold tabular-nums text-ink-primary">
+                        {app.manifest.scopes.length}
+                      </span>{" "}
+                      {app.manifest.scopes.length === 1 ? "scope" : "scopes"}
+                    </span>
+                    <Link
+                      href={`/app/marketplace/${app.id}`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-pill bg-brand px-3.5 text-[13px] font-semibold text-surface-1 transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
+                    >
+                      View & install
+                      <Icon className="h-3.5 w-3.5">{PAGE_ICONS.arrowRight}</Icon>
                     </Link>
                   </div>
                 </article>

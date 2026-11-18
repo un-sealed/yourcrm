@@ -1,16 +1,25 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button, ErrorState, Skeleton, toast } from "@unsealed-crm/ui"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { BackLink, Card, FormActions, FormCard, FormPage, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { ReportBuilder, draftToBody, emptyDraft, type ReportDraft } from "../report-builder"
 import type { Report, ReportObjectCatalogEntry } from "../types"
 
 /** Create a report: name + object first, everything else progressive. */
 export default function NewReportPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New report" eyebrow="Reports">
+      <NewReportForm />
+    </RequireWorkspaceAccess>
+  )
+}
+
+function NewReportForm() {
   const router = useRouter()
   const [catalogue, setCatalogue] = useState<ReportObjectCatalogEntry[] | null>(null)
   const [draft, setDraft] = useState<ReportDraft>(() => emptyDraft())
@@ -58,43 +67,58 @@ export default function NewReportPage() {
   }
 
   if (loadError !== null) {
-    return <ErrorState message={loadError} onRetry={loadCatalogue} />
+    return (
+      <FormPage>
+        <BackLink href="/app/reports" label="Reports" className="mb-4" />
+        <Card>
+          <ErrorState message={loadError} onRetry={loadCatalogue} />
+        </Card>
+      </FormPage>
+    )
   }
 
   if (catalogue === null) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading report builder">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-32 w-full" />
+      <div
+        className="mx-auto flex w-full max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading report builder"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-10 w-56" />
+        <Skeleton className="h-[520px] w-full rounded-card" />
       </div>
     )
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New report</h1>
-        <Link href="/app/reports" className="text-sm text-muted-foreground hover:underline">
-          Back to reports
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <ReportBuilder catalogue={catalogue} value={draft} onChange={setDraft} />
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/reports", label: "Reports" }}
+        title="New report"
+        description="Name it and pick an object to read. Filters, metrics and sorting are optional."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <ReportBuilder catalogue={catalogue} value={draft} onChange={setDraft} />
+        </FormCard>
         {error !== null ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            role="alert"
+            className="mt-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+          >
             {error}
           </p>
         ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => router.push("/app/reports")}>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/reports")}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create report"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
   )
 }

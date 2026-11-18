@@ -9,6 +9,7 @@ import {
   type PortalInvoice,
   type PortalListResponse,
 } from "../portal-client"
+import { Card, PageHeader } from "@/components/page"
 import { usePortalResource } from "../use-portal-resource"
 
 /**
@@ -25,54 +26,72 @@ export default function PortalInvoicesPage() {
   )
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Invoices</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Everything billed to your account.</p>
-      </div>
+    <div>
+      <PageHeader title="Invoices" description="Everything billed to your account." />
 
-      {loading ? (
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading invoices">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-        </div>
-      ) : error ? (
-        <ErrorState message={error} onRetry={reload} />
-      ) : !data || data.data.length === 0 ? (
-        <EmptyState
-          title="No invoices yet"
-          description="Invoices appear here as soon as they are issued to you."
-        />
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {data.data.map((invoice) => (
-            <li key={invoice.id} className="rounded-lg border p-4">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="font-medium">{invoice.number}</p>
-                  <p className="text-sm text-muted-foreground">
-                    Due {formatPortalDate(invoice.dueDate)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Badge tone={invoiceTone(invoice)}>
-                    {invoice.overdue && invoice.status !== "paid" ? "overdue" : invoice.status}
-                  </Badge>
-                  <div className="text-right">
-                    <p className="font-medium">
+      <Card className="p-2 md:p-2">
+        {loading ? (
+          <div className="flex flex-col gap-1" aria-busy="true" aria-label="Loading invoices">
+            <Skeleton className="h-11 w-full rounded-[14px]" />
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[60px] w-full rounded-ctl" />
+            ))}
+          </div>
+        ) : error ? (
+          <ErrorState message={error} onRetry={reload} />
+        ) : !data || data.data.length === 0 ? (
+          <EmptyState
+            title="No invoices yet"
+            description="Invoices appear here as soon as they are issued to you."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <caption className="sr-only">Your invoices</caption>
+              <thead>
+                <tr className="bg-surface-2 text-left text-[12px] font-medium text-ink-muted [&>th:first-child]:rounded-l-[14px] [&>th:last-child]:rounded-r-[14px]">
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Invoice
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Due
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium">
+                    Total
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right font-medium">
+                    Outstanding
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.data.map((invoice) => (
+                  <tr key={invoice.id} className="h-[60px] border-b border-border last:border-0">
+                    <td className="px-4 py-2 font-semibold text-ink-primary">{invoice.number}</td>
+                    <td className="px-4 py-2 tabular-nums text-ink-secondary">
+                      {formatPortalDate(invoice.dueDate)}
+                    </td>
+                    <td className="px-4 py-2">
+                      <Badge tone={invoiceTone(invoice)}>
+                        {invoice.overdue && invoice.status !== "paid" ? "overdue" : invoice.status}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2 text-right font-semibold tabular-nums text-ink-primary">
                       {formatMoneyCents(invoice.totalCents, invoice.currency)}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {formatMoneyCents(invoice.balanceDueCents, invoice.currency)} outstanding
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                    </td>
+                    <td className="px-4 py-2 text-right tabular-nums text-ink-secondary">
+                      {formatMoneyCents(invoice.balanceDueCents, invoice.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   )
 }

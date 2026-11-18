@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
   Badge,
+  BulkBar,
   Button,
   ConfirmDialog,
   DataTable,
@@ -11,11 +12,19 @@ import {
   ErrorState,
   Select,
   Skeleton,
-  TextField,
-  buttonVariants,
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  ActionLink,
+  Card,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import {
   describeReport,
   type Report,
@@ -25,6 +34,9 @@ import {
 
 /** Saved reports list: search, object filter, bulk delete, empty/error states. */
 export default function ReportsListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Report[]>([])
   const [catalogue, setCatalogue] = useState<ReportObjectCatalogEntry[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
@@ -78,9 +90,10 @@ export default function ReportsListPage() {
         accessor: (row) => (
           <Link
             href={`/app/reports/${row.id}`}
-            className="font-medium text-primary hover:underline"
+            className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
           >
-            {row.name}
+            <Monogram name={row.name} size="sm" />
+            <span className="group-hover:underline">{row.name}</span>
           </Link>
         ),
       },
@@ -88,7 +101,7 @@ export default function ReportsListPage() {
         id: "definition",
         header: "Shows",
         accessor: (row) => (
-          <span className="text-muted-foreground">{describeReport(row, catalogue)}</span>
+          <span className="text-ink-secondary">{describeReport(row, catalogue)}</span>
         ),
       },
       {
@@ -105,9 +118,11 @@ export default function ReportsListPage() {
         header: "Last run",
         accessor: (row) =>
           row.lastRunAt === null ? (
-            <span className="text-muted-foreground">Never</span>
+            <span className="text-ink-muted">Never</span>
           ) : (
-            new Date(row.lastRunAt).toLocaleString()
+            <span className="tabular-nums text-ink-secondary">
+              {new Date(row.lastRunAt).toLocaleString()}
+            </span>
           ),
       },
     ],
@@ -131,49 +146,60 @@ export default function ReportsListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Reports</h1>
-        <Link href="/app/reports/new" className={buttonVariants()}>
-          New report
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Insights"
+        title="Reports"
+        description="Saved questions about your CRM data, ready to run."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/reports/new" icon={PAGE_ICONS.plus}>
+              New report
+            </ActionLink>
+          ) : undefined
+        }
+      />
 
-      <div className="flex flex-wrap gap-2">
-        <TextField
-          value={search}
-          onChange={(event) => {
-            setSearch(event.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search reports…"
-          aria-label="Search reports"
-          className="max-w-md"
-        />
-        <Select
-          aria-label="Filter by object"
-          className="w-56"
-          value={objectType}
-          onChange={(event) => {
-            setObjectType(event.currentTarget.value)
-            setCursor(null)
-          }}
-          options={[
-            { value: "", label: "All objects" },
-            ...catalogue.map((object) => ({ value: object.objectType, label: object.label })),
-          ]}
-        />
-      </div>
+      <ListToolbar
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search reports…"
+            label="Search reports"
+          />
+        }
+        extra={
+          <Select
+            aria-label="Filter by object"
+            className="h-11 w-56 rounded-pill border-transparent bg-surface-2"
+            value={objectType}
+            onChange={(event) => {
+              setObjectType(event.currentTarget.value)
+              setCursor(null)
+            }}
+            options={[
+              { value: "", label: "All objects" },
+              ...catalogue.map((object) => ({ value: object.objectType, label: object.label })),
+            ]}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
           ariaLabel="Saved reports"
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -184,9 +210,11 @@ export default function ReportsListPage() {
               title="No reports yet"
               description="Build a report to answer a question about your CRM data — for example open deals by stage."
               action={
-                <Link href="/app/reports/new" className={buttonVariants()}>
-                  New report
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/reports/new" icon={PAGE_ICONS.plus}>
+                    New report
+                  </ActionLink>
+                ) : undefined
               }
             />
           }
@@ -200,9 +228,8 @@ export default function ReportsListPage() {
         </div>
       ) : null}
 
-      {selectedIds.length > 0 ? (
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">{selectedIds.length} selected</span>
+      {canDelete ? (
+        <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
           <Button
             type="button"
             variant="destructive"
@@ -211,10 +238,7 @@ export default function ReportsListPage() {
           >
             Delete
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-            Clear
-          </Button>
-        </div>
+        </BulkBar>
       ) : null}
 
       <ConfirmDialog

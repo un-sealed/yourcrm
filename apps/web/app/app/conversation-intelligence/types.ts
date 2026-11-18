@@ -79,8 +79,10 @@ export type ConversationActionItem = {
 }
 
 export type ConversationIntelligenceStatus = {
-  providerId: string
-  model: string
+  /** Null unless the caller is a system admin. */
+  providerId: string | null
+  /** Null unless the caller is a system admin. */
+  model: string | null
   maxSourceChars: number
   maxOutputTokens: number
   analysisTypes: string[]
@@ -135,11 +137,15 @@ export function sentimentTone(label: string): BadgeTone {
 /**
  * The attribution line under every analysis: which model produced it, how
  * many tokens it cost, how long it took. Spec 37 §14 — an AI output the
- * user cannot trace to a model and a run is not reviewable.
+ * user cannot trace to a model and a run is not reviewable. The model is
+ * named to system admins only; everyone else traces it by run id.
  */
-export function describeAnalysisAttribution(analysis: ConversationAnalysis): string {
+export function describeAnalysisAttribution(
+  analysis: ConversationAnalysis,
+  showModel = false,
+): string {
   const parts: string[] = []
-  if (analysis.model !== null && analysis.model !== "") parts.push(analysis.model)
+  if (showModel && analysis.model !== null && analysis.model !== "") parts.push(analysis.model)
   parts.push(`${analysis.totalTokens.toLocaleString("en-GB")} tokens`)
   parts.push(`${analysis.latencyMs.toLocaleString("en-GB")} ms`)
   if (analysis.runId !== null && analysis.runId !== "") {

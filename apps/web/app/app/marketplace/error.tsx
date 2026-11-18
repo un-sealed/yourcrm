@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for the marketplace catalogue, with retry. */
 export default function MarketplaceError({
@@ -16,9 +17,14 @@ export default function MarketplaceError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading the marketplace."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader eyebrow="Settings" title="Marketplace" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading the marketplace."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

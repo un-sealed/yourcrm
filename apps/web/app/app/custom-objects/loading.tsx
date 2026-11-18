@@ -1,20 +1,11 @@
-import { Skeleton } from "@unsealed-crm/ui"
+import { HeaderSkeleton, ListSkeleton } from "./_components/skeletons"
 
-/** Loading skeleton for the custom-objects list: preserves the table layout. */
+/** Loading skeleton for the custom-objects list: header, toolbar, table. */
 export default function CustomObjectsLoading() {
   return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading custom objects">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-7 w-48" />
-        <Skeleton className="h-9 w-28" />
-      </div>
-      <Skeleton className="h-9 w-full max-w-md" />
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-      </div>
+    <div className="mx-auto max-w-[1440px]" aria-busy="true" aria-label="Loading custom objects">
+      <HeaderSkeleton />
+      <ListSkeleton rows={4} />
     </div>
   )
 }

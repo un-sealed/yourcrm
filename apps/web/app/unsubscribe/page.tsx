@@ -13,6 +13,7 @@ import { useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "next/navigation"
 import { Button } from "@unsealed-crm/ui"
 import { getClientEnv } from "@/lib/env"
+import { BrandMark } from "@/components/sidebar"
 
 type Status = "idle" | "pending" | "done" | "error"
 
@@ -62,33 +63,61 @@ export default function UnsubscribePage() {
     // intentional so this only fires once per link, not once per render.
   }, [token])
 
+  const glyph =
+    status === "done" ? (
+      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-good-soft text-xl font-bold text-good">
+        ✓
+      </span>
+    ) : status === "error" ? (
+      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-bad-soft text-xl font-bold text-bad">
+        !
+      </span>
+    ) : (
+      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-2">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-border border-t-brand" />
+      </span>
+    )
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center p-8 text-center">
-      {status === "pending" || status === "idle" ? (
-        <>
-          <h1 className="text-xl font-semibold">Unsubscribing…</h1>
-          <p className="mt-2 text-sm text-muted-foreground">One moment.</p>
-        </>
-      ) : null}
-      {status === "done" ? (
-        <>
-          <h1 className="text-xl font-semibold">You&apos;re unsubscribed</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            You will not receive marketing emails from this workspace going forward.
-          </p>
-        </>
-      ) : null}
-      {status === "error" ? (
-        <>
-          <h1 className="text-xl font-semibold">Could not unsubscribe</h1>
-          <p role="alert" className="mt-2 text-sm text-destructive">
-            {message}
-          </p>
-          <Button type="button" className="mt-4" onClick={() => void submit()}>
-            Try again
-          </Button>
-        </>
-      ) : null}
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-4 py-10">
+      <div className="mb-6 flex items-center gap-2.5">
+        <BrandMark className="h-9 w-9" />
+        <span className="text-[16px] font-semibold text-ink-primary">Unsealed CRM</span>
+      </div>
+      <div className="flex w-full flex-col items-center rounded-card bg-surface-1 px-6 py-10 text-center shadow-card sm:px-8">
+        <span aria-hidden="true">{glyph}</span>
+        {status === "pending" || status === "idle" ? (
+          <>
+            <h1 className="mt-5 text-[26px] font-light tracking-[-0.03em] text-ink-primary">
+              Unsubscribing…
+            </h1>
+            <p className="mt-2 text-sm text-ink-secondary">One moment.</p>
+          </>
+        ) : null}
+        {status === "done" ? (
+          <>
+            <h1 className="mt-5 text-[26px] font-light tracking-[-0.03em] text-ink-primary">
+              You&apos;re unsubscribed
+            </h1>
+            <p className="mt-2 text-sm text-ink-secondary">
+              You will not receive marketing emails from this workspace going forward.
+            </p>
+          </>
+        ) : null}
+        {status === "error" ? (
+          <>
+            <h1 className="mt-5 text-[26px] font-light tracking-[-0.03em] text-ink-primary">
+              Could not unsubscribe
+            </h1>
+            <p role="alert" className="mt-2 text-sm font-medium text-bad">
+              {message}
+            </p>
+            <Button type="button" className="mt-6" onClick={() => void submit()}>
+              Try again
+            </Button>
+          </>
+        ) : null}
+      </div>
     </div>
   )
 }

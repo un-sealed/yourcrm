@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   Badge,
@@ -18,6 +17,18 @@ import {
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  FormActions,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
 import { ReportBuilder, draftToBody, emptyDraft, type ReportDraft } from "../report-builder"
 import {
   describeReport,
@@ -28,6 +39,8 @@ import {
 } from "../types"
 
 type ResultRow = Record<string, unknown> & { __id: string }
+
+const RUN_ICON = <path d="M7 4.5v15l12-7.5z" />
 
 function toDraft(report: Report): ReportDraft {
   return {
@@ -51,6 +64,9 @@ function toDraft(report: Report): ReportDraft {
 export default function ReportDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const id = params.id
   const [report, setReport] = useState<Report | null>(null)
   const [catalogue, setCatalogue] = useState<ReportObjectCatalogEntry[]>([])
@@ -161,158 +177,196 @@ export default function ReportDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading report">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-40 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading report"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[200px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[420px] rounded-card" />
+          <Skeleton className="h-[320px] rounded-card" />
+        </div>
       </div>
     )
   }
 
   if (error !== null || report === null) {
     return (
-      <ErrorState message={error ?? "This report does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/reports" label="Reports" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This report does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
+  const visibilityTone = report.visibility === "private" ? "secondary" : "success"
+
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/reports" className="text-sm text-muted-foreground hover:underline">
-        ← Back to reports
-      </Link>
-      <RecordHeader
-        title={report.name}
-        subtitle={describeReport(report, catalogue)}
-        status={{
-          label: report.visibility,
-          tone: report.visibility === "private" ? "secondary" : "success",
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/reports" label="Reports" className="mb-4" />
+
+      <RecordHero
+        name={report.name}
         actions={
           <>
-            <Button variant="outline" size="sm" disabled={running} onClick={() => void run()}>
-              {running ? "Running…" : "Run"}
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+            <QuickAction
+              label={running ? "Running…" : "Run"}
+              icon={RUN_ICON}
+              onClick={() => {
+                if (!running) void run()
+              }}
+            />
+            {canUpdate ? (
+              <QuickAction
+                label="Edit"
+                icon={PAGE_ICONS.edit}
+                tone="plain"
+                onClick={() => setTab("definition")}
+              />
+            ) : null}
+            <span className="ml-auto" />
+            {canDelete ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
           </>
         }
-      />
+      >
+        <RecordHeader
+          title={report.name}
+          subtitle={describeReport(report, catalogue)}
+          status={{ label: report.visibility, tone: visibilityTone }}
+        />
+      </RecordHero>
 
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Report sections"
-        items={[
-          {
-            value: "results",
-            label: "Results",
-            content: (
-              <div className="flex flex-col gap-3 py-4">
-                {runError !== null ? (
-                  <ErrorState message={runError} onRetry={() => void run()} />
-                ) : (
-                  <>
-                    {result !== null ? (
-                      <p className="text-xs text-muted-foreground">
-                        {result.scope === "own"
-                          ? "Showing only records you can access."
-                          : "Showing all records in this workspace."}
-                        {result.truncated
-                          ? ` Truncated to the first ${String(result.limit)} rows.`
-                          : ""}
-                      </p>
-                    ) : null}
-                    <DataTable
-                      rows={rows}
-                      columns={columns}
-                      getRowId={(row) => row.__id}
-                      ariaLabel={`${report.name} results`}
-                      loading={running}
-                      empty={
-                        <EmptyState
-                          title="No matching records"
-                          description="Nothing you can access matches this report's filters."
-                          action={
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setTab("definition")}
-                            >
-                              Edit definition
-                            </Button>
-                          }
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Report sections"
+              items={[
+                {
+                  value: "results",
+                  label: "Results",
+                  content: (
+                    <div className="flex flex-col gap-3 pt-2">
+                      {runError !== null ? (
+                        <ErrorState message={runError} onRetry={() => void run()} />
+                      ) : (
+                        <>
+                          {result !== null ? (
+                            <p className="inline-flex w-fit flex-wrap items-center gap-x-1 rounded-pill bg-surface-2 px-3 py-1.5 text-[12px] text-ink-secondary">
+                              {result.scope === "own"
+                                ? "Showing only records you can access."
+                                : "Showing all records in this workspace."}
+                              {result.truncated
+                                ? ` Truncated to the first ${String(result.limit)} rows.`
+                                : ""}
+                            </p>
+                          ) : null}
+                          <DataTable
+                            rows={rows}
+                            columns={columns}
+                            getRowId={(row) => row.__id}
+                            ariaLabel={`${report.name} results`}
+                            loading={running}
+                            empty={
+                              <EmptyState
+                                title="No matching records"
+                                description="Nothing you can access matches this report's filters."
+                                action={
+                                  canUpdate ? (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setTab("definition")}
+                                    >
+                                      Edit definition
+                                    </Button>
+                                  ) : undefined
+                                }
+                              />
+                            }
+                          />
+                        </>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  value: "definition",
+                  label: "Definition",
+                  content: (
+                    <form onSubmit={save}>
+                      <div className="-mx-5 mt-2 border-t border-border md:-mx-6">
+                        <ReportBuilder
+                          catalogue={catalogue}
+                          value={draft}
+                          onChange={setDraft}
+                          lockObjectType
                         />
-                      }
-                    />
-                  </>
-                )}
-              </div>
-            ),
-          },
-          {
-            value: "definition",
-            label: "Definition",
-            content: (
-              <form onSubmit={save} className="flex flex-col gap-4 py-4">
-                <ReportBuilder
-                  catalogue={catalogue}
-                  value={draft}
-                  onChange={setDraft}
-                  lockObjectType
-                />
-                <div className="flex justify-end gap-2">
-                  <Button type="button" variant="outline" onClick={() => setDraft(toDraft(report))}>
-                    Reset
-                  </Button>
-                  <Button type="submit" disabled={saving}>
-                    {saving ? "Saving…" : "Save changes"}
-                  </Button>
-                </div>
-              </form>
-            ),
-          },
-          {
-            value: "about",
-            label: "About",
-            content: (
-              <dl className="grid gap-2 py-4 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="text-muted-foreground">Object</dt>
-                  <dd>{report.objectType}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Row limit</dt>
-                  <dd>{report.rowLimit}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Visibility</dt>
-                  <dd>
-                    <Badge tone={report.visibility === "private" ? "secondary" : "success"}>
-                      {report.visibility}
-                    </Badge>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Last run</dt>
-                  <dd>
-                    {report.lastRunAt === null
+                      </div>
+                      {canUpdate ? (
+                        <FormActions>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setDraft(toDraft(report))}
+                          >
+                            Reset
+                          </Button>
+                          <Button type="submit" disabled={saving}>
+                            {saving ? "Saving…" : "Save changes"}
+                          </Button>
+                        </FormActions>
+                      ) : null}
+                    </form>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <Card aria-labelledby="report-about-title">
+            <CardHeader id="report-about-title" title="About" />
+            <PropertyList
+              items={[
+                { label: "Object", value: report.objectType },
+                {
+                  label: "Row limit",
+                  value: <span className="tabular-nums">{report.rowLimit}</span>,
+                },
+                {
+                  label: "Visibility",
+                  value: <Badge tone={visibilityTone}>{report.visibility}</Badge>,
+                },
+                {
+                  label: "Last run",
+                  value:
+                    report.lastRunAt === null
                       ? "Never"
-                      : new Date(report.lastRunAt).toLocaleString()}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Created</dt>
-                  <dd>{new Date(report.createdAt).toLocaleString()}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Updated</dt>
-                  <dd>{new Date(report.updatedAt).toLocaleString()}</dd>
-                </div>
-              </dl>
-            ),
-          },
-        ]}
+                      : new Date(report.lastRunAt).toLocaleString(),
+                },
+                { label: "Created", value: new Date(report.createdAt).toLocaleString() },
+                { label: "Updated", value: new Date(report.updatedAt).toLocaleString() },
+              ]}
+            />
+          </Card>
+        }
       />
 
       <ConfirmDialog

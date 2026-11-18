@@ -64,9 +64,7 @@ describe("web/ai-agents types", () => {
   test("the trigger reads as a sentence", () => {
     expect(describeAiAgentTrigger(makeAgent())).toBe("Runs when you press Run")
     expect(
-      describeAiAgentTrigger(
-        makeAgent({ triggerType: "event", triggerEvent: "person.created" }),
-      ),
+      describeAiAgentTrigger(makeAgent({ triggerType: "event", triggerEvent: "person.created" })),
     ).toBe("Runs on person.created")
   })
 

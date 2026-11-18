@@ -1,11 +1,20 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { Button, ErrorState, Skeleton, toast } from "@unsealed-crm/ui"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import {
+  BackLink,
+  Card,
+  FormActions,
+  FormCard,
+  FormPage,
+  FormSection,
+  PageHeader,
+} from "@/components/page"
 import { CustomRecordFields } from "../../../record-fields"
 import type { CustomObjectDetail, CustomObjectRecord } from "../../../types"
 import {
@@ -18,6 +27,14 @@ import {
 
 /** Create a record of a custom object, with controls built from its fields. */
 export default function NewCustomObjectRecordPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New record" eyebrow="Custom objects">
+      <NewCustomObjectRecordForm />
+    </RequireWorkspaceAccess>
+  )
+}
+
+function NewCustomObjectRecordForm() {
   const params = useParams<{ slug: string }>()
   const router = useRouter()
   const slug = params.slug
@@ -79,40 +96,61 @@ export default function NewCustomObjectRecordPage() {
     }
   }
 
-  if (error !== null) return <ErrorState message={error} onRetry={() => void load()} />
+  if (error !== null) {
+    return (
+      <FormPage>
+        <BackLink href={`/app/custom-objects/${slug}`} label="Back" className="mb-4" />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </FormPage>
+    )
+  }
 
   if (loading || detail === null) {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4" aria-busy="true">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-9 w-full" />
-        <Skeleton className="h-9 w-full" />
-      </div>
+      <FormPage aria-busy="true" aria-label="Loading form">
+        <Skeleton className="mb-3 h-8 w-28 rounded-pill" />
+        <div className="flex flex-col gap-2 pb-5 pt-1">
+          <Skeleton className="h-10 w-56" />
+          <Skeleton className="h-4 w-80 max-w-full" />
+        </div>
+        <Skeleton className="h-[320px] w-full rounded-card" />
+      </FormPage>
     )
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New {detail.name.toLowerCase()}</h1>
-        <Link
-          href={`/app/custom-objects/${slug}`}
-          className="text-sm text-muted-foreground hover:underline"
-        >
-          Back to {detail.pluralName.toLowerCase()}
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <CustomRecordFields fields={detail.fields} values={values} onChange={change} />
-        {formError !== null ? (
-          <p role="alert" className="text-sm text-destructive">
-            {formError}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
+    <FormPage>
+      <PageHeader
+        back={{ href: `/app/custom-objects/${slug}`, label: detail.pluralName }}
+        eyebrow="Custom object"
+        title={`New ${detail.name.toLowerCase()}`}
+        description={
+          detail.description ?? `Fill in the fields defined on ${detail.name.toLowerCase()}.`
+        }
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection
+            title="Details"
+            description={`The fields defined on ${detail.name.toLowerCase()}. Required ones are marked.`}
+          >
+            <CustomRecordFields fields={detail.fields} values={values} onChange={change} />
+            {formError !== null ? (
+              <p
+                role="alert"
+                className="rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+              >
+                {formError}
+              </p>
+            ) : null}
+          </FormSection>
+        </FormCard>
+        <FormActions>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             onClick={() => router.push(`/app/custom-objects/${slug}`)}
           >
             Cancel
@@ -120,8 +158,8 @@ export default function NewCustomObjectRecordPage() {
           <Button type="submit" disabled={saving || detail.fields.length === 0}>
             {saving ? "Saving…" : `Create ${detail.name.toLowerCase()}`}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
   )
 }
