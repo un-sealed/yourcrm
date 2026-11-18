@@ -20,12 +20,18 @@ export const ErrorState = React.forwardRef<HTMLDivElement, ErrorStateProps>(func
       role="alert"
       data-slot="error-state"
       className={cn(
-        "flex flex-col items-center justify-center gap-3 px-6 py-12 text-center",
+        "flex flex-col items-center justify-center gap-3 px-6 py-14 text-center",
         className,
       )}
       {...props}
     >
-      <p className="text-sm font-medium text-destructive">{message}</p>
+      <span
+        aria-hidden="true"
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-bad-soft text-lg font-bold text-bad"
+      >
+        !
+      </span>
+      <p className="max-w-sm text-sm font-semibold text-ink-primary">{message}</p>
       {onRetry !== undefined ? (
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           {retryLabel}

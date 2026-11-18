@@ -3,13 +3,14 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "./utils"
 
 const avatarVariants = cva(
-  "inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-secondary font-medium text-secondary-foreground ring-1 ring-border",
+  "inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-surface-2 font-semibold text-ink-primary ring-1 ring-border",
   {
     variants: {
       size: {
         sm: "h-6 w-6 text-[11px]",
         md: "h-8 w-8 text-xs",
         lg: "h-10 w-10 text-sm",
+        xl: "h-14 w-14 text-lg",
       },
     },
     defaultVariants: { size: "md" },

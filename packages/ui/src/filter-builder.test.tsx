@@ -119,7 +119,7 @@ describe("ui/FilterBuilder", () => {
     ;(orButton?.props["onClick"] as () => void)()
     expect(seen[0]?.combinator).toBe("or")
 
-    const addButton = buttons.find((button) => textOf(button) === "+ Condition")
+    const addButton = buttons.find((button) => textOf(button).trim() === "Condition")
     ;(addButton?.props["onClick"] as () => void)()
     const added = seen[1] as FilterTree | undefined
     expect(added?.children.length).toBe(1)

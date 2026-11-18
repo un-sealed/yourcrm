@@ -1,4 +1,5 @@
 import * as React from "react"
+import { floatingPanelClass, useAnchoredPopover, useDismiss } from "./floating"
 import { cn } from "./utils"
 
 export interface ComboboxOption {
@@ -82,6 +83,10 @@ export function Combobox({
   const listId = React.useMemo(() => nextComboboxId(), [])
   const filtered = React.useMemo(() => filterComboboxOptions(options, search), [options, search])
   const selected = options.find((option) => option.value === value) ?? null
+  const anchorRef = React.useRef<HTMLDivElement | null>(null)
+  const popoverRef = React.useRef<HTMLUListElement | null>(null)
+  useDismiss(open, [anchorRef, popoverRef], () => setOpen(false))
+  useAnchoredPopover({ open, anchorRef, popoverRef, matchWidth: true })
 
   const choose = (option: ComboboxOption): void => {
     if (option.disabled === true) {
@@ -125,12 +130,29 @@ export function Combobox({
   const highlightedOption = filtered.filter((option) => option.disabled !== true)[highlighted]
 
   return (
-    <div data-slot="combobox" className={cn("relative", className)}>
+    <div
+      ref={anchorRef}
+      data-slot="combobox"
+      data-has-value={selected !== null || undefined}
+      className={cn("relative", className)}
+    >
       {label !== undefined ? (
         <label htmlFor={inputId} className="sr-only">
           {label}
         </label>
       ) : null}
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        aria-hidden="true"
+        className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.5-3.5" />
+      </svg>
       <input
         id={inputId}
         role="combobox"
@@ -138,6 +160,7 @@ export function Combobox({
         autoComplete="off"
         aria-expanded={open}
         aria-controls={listId}
+        aria-autocomplete="list"
         aria-activedescendant={
           open && highlightedOption !== undefined
             ? `${listId}-${highlightedOption.value}`
@@ -153,34 +176,53 @@ export function Combobox({
           }
         }}
         onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         onKeyDown={handleKeyDown}
         className={cn(
-          "h-9 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground shadow-xs",
-          "placeholder:text-muted-foreground",
-          "focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+          "h-10 w-full rounded-ctl border border-border bg-surface-1 pl-10 pr-9 text-sm text-ink-primary transition-[border-color,box-shadow] hover:border-border-strong",
+          selected !== null ? "placeholder:text-ink-primary" : "placeholder:text-ink-muted",
+          "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10 focus-visible:placeholder:text-ink-muted",
         )}
       />
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted transition-transform duration-200",
+          open && "rotate-180",
+        )}
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
       {open ? (
         <ul
+          ref={popoverRef}
           id={listId}
           role="listbox"
+          popover="manual"
           aria-label={label ?? "Options"}
-          className="absolute z-50 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-border bg-popover p-1 shadow-pop"
+          className={cn(floatingPanelClass, "max-h-72 overscroll-contain")}
         >
           {filtered.length === 0 ? (
-            <li className="px-2 py-1.5 text-sm text-muted-foreground">{emptyLabel}</li>
+            <li className="px-3 py-6 text-center text-[13px] text-ink-muted">{emptyLabel}</li>
           ) : (
             filtered.map((option, index) => {
               const enabledIndex = filtered
                 .filter((candidate) => candidate.disabled !== true)
                 .findIndex((candidate) => candidate.value === option.value)
               const active = enabledIndex === highlighted
+              const isSelected = option.value === value
               return (
                 <li
                   key={option.value}
                   id={`${listId}-${option.value}`}
                   role="option"
-                  aria-selected={option.value === value}
+                  aria-selected={isSelected}
                   aria-disabled={option.disabled === true || undefined}
                   data-index={index}
                   onMouseDown={(event) => event.preventDefault()}
@@ -191,12 +233,34 @@ export function Combobox({
                     }
                   }}
                   className={cn(
-                    "cursor-pointer rounded-md px-2 py-1.5 text-sm text-foreground transition-colors",
-                    active && "bg-accent",
-                    option.disabled === true && "cursor-not-allowed opacity-50",
+                    "flex min-h-9 cursor-pointer items-center gap-3 rounded-[12px] px-3 py-2 text-sm text-ink-primary transition-colors duration-75",
+                    active && "bg-surface-2",
+                    isSelected && "font-semibold",
+                    option.disabled === true && "cursor-not-allowed opacity-40",
                   )}
                 >
-                  {option.label}
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+                      isSelected && "bg-volt text-volt-ink",
+                    )}
+                  >
+                    {isSelected ? (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="h-3 w-3"
+                      >
+                        <path d="m5 12 5 5 9-10" />
+                      </svg>
+                    ) : null}
+                  </span>
                 </li>
               )
             })

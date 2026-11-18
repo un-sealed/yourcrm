@@ -95,7 +95,7 @@ export function Dialog({
   return (
     <div
       data-slot="dialog-overlay"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-night/45 p-4 backdrop-blur-[3px]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onOpenChange(false)
@@ -112,18 +112,24 @@ export function Dialog({
         data-slot="dialog"
         onKeyDown={trapTab}
         className={cn(
-          "w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-pop",
+          "w-full max-w-lg rounded-card bg-surface-1 p-6 shadow-pop md:p-7",
           "focus-visible:outline-none",
           className,
         )}
       >
         {title !== undefined ? (
-          <h2 id={`${titleId}-title`} className="text-base font-semibold text-foreground">
+          <h2
+            id={`${titleId}-title`}
+            className="text-[19px] font-semibold tracking-[-0.02em] text-ink-primary"
+          >
             {title}
           </h2>
         ) : null}
         {description !== undefined ? (
-          <p id={`${titleId}-description`} className="mt-1 text-sm text-muted-foreground">
+          <p
+            id={`${titleId}-description`}
+            className="mt-1.5 text-sm leading-relaxed text-ink-secondary"
+          >
             {description}
           </p>
         ) : null}
@@ -163,7 +169,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps): React.ReactElement | null {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={title} description={description}>
-      <div className={cn("flex justify-end gap-2", className)}>
+      <div className={cn("flex justify-end gap-2 pt-2", className)}>
         <Button
           type="button"
           variant="outline"

@@ -48,8 +48,10 @@ export const SavedViews = React.forwardRef<HTMLDivElement, SavedViewsProps>(func
           <span
             key={view.id}
             className={cn(
-              "inline-flex items-center gap-0.5 rounded-full border transition-colors",
-              active ? "border-primary/40 bg-primary/10" : "border-border bg-card hover:bg-accent",
+              "inline-flex h-8 items-center gap-0.5 rounded-pill transition-colors",
+              active
+                ? "bg-brand text-surface-1"
+                : "bg-surface-1 text-ink-primary shadow-card ring-1 ring-border hover:bg-surface-2",
             )}
           >
             <button
@@ -58,8 +60,7 @@ export const SavedViews = React.forwardRef<HTMLDivElement, SavedViewsProps>(func
               aria-label={`Apply view ${view.name}`}
               onClick={() => onSelect(view.id)}
               className={cn(
-                "rounded-full px-2.5 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                active ? "text-primary" : "text-foreground",
+                "rounded-pill px-3 py-1 text-[12px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong",
               )}
             >
               {view.name}
@@ -67,12 +68,23 @@ export const SavedViews = React.forwardRef<HTMLDivElement, SavedViewsProps>(func
             <details className="relative">
               <summary
                 aria-label={`Rename view ${view.name}`}
-                className="cursor-pointer list-none rounded-full px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+                className="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded-full opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong [&::-webkit-details-marker]:hidden"
               >
-                ✎
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="h-3 w-3"
+                >
+                  <path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4" />
+                </svg>
               </summary>
               <form
-                className="absolute left-0 top-full z-50 mt-1 flex items-center gap-1 rounded-xl border border-border bg-popover p-1.5 shadow-pop"
+                className="absolute left-0 top-full z-50 mt-2 flex items-center gap-1.5 rounded-[18px] border border-border bg-surface-1 p-2 text-ink-primary shadow-pop motion-safe:animate-pop-in"
                 onSubmit={(event) => {
                   event.preventDefault()
                   const next = readNamedInput(event.currentTarget, "view-name").trim()
@@ -89,9 +101,9 @@ export const SavedViews = React.forwardRef<HTMLDivElement, SavedViewsProps>(func
                   name="view-name"
                   defaultValue={view.name}
                   aria-label={`New name for ${view.name}`}
-                  className="h-7 w-32 text-xs"
+                  className="h-8 w-36 text-[13px]"
                 />
-                <Button type="submit" size="sm" className="h-7 px-2 text-xs">
+                <Button type="submit" size="sm">
                   Save
                 </Button>
               </form>
@@ -100,9 +112,19 @@ export const SavedViews = React.forwardRef<HTMLDivElement, SavedViewsProps>(func
               type="button"
               aria-label={`Delete view ${view.name}`}
               onClick={() => onDelete(view.id)}
-              className="rounded-full px-1 text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mr-0.5 flex h-6 w-6 items-center justify-center rounded-full opacity-60 transition-opacity hover:text-bad hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
             >
-              ✕
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.4}
+                strokeLinecap="round"
+                aria-hidden="true"
+                className="h-3 w-3"
+              >
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
             </button>
           </span>
         )
@@ -123,9 +145,9 @@ export const SavedViews = React.forwardRef<HTMLDivElement, SavedViewsProps>(func
           name="new-view-name"
           placeholder="Save current view…"
           aria-label="New view name"
-          className="h-7 w-36 text-xs"
+          className="h-8 w-44 rounded-pill text-[13px]"
         />
-        <Button type="submit" variant="outline" size="sm" className="h-7 px-2 text-xs">
+        <Button type="submit" variant="outline" size="sm">
           Save view
         </Button>
       </form>

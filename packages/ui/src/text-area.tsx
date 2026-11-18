@@ -18,11 +18,11 @@ export const TextArea = React.forwardRef<HTMLTextAreaElement, TextAreaProps>(fun
       rows={rows}
       aria-invalid={invalid || undefined}
       className={cn(
-        "w-full rounded-lg border bg-card px-3 py-2 text-sm text-foreground shadow-xs transition-colors",
-        "placeholder:text-muted-foreground",
-        "focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40",
+        "w-full rounded-[16px] border bg-surface-1 px-3.5 py-2.5 text-sm leading-relaxed text-ink-primary transition-[border-color,box-shadow] hover:border-border-strong",
+        "placeholder:text-ink-muted",
+        "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10",
         "disabled:cursor-not-allowed disabled:opacity-50",
-        invalid ? "border-destructive" : "border-input",
+        invalid ? "border-bad focus-visible:border-bad focus-visible:ring-bad/10" : "border-border",
         className,
       )}
       {...props}

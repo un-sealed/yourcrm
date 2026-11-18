@@ -7,7 +7,7 @@ describe("ui/Badge", () => {
     const node = only(expand(<Badge tone="success">Won</Badge>))
     expect(node.type).toBe("span")
     expect(textOf(node)).toBe("Won")
-    expect(String(node.props["className"] ?? "")).toContain("emerald")
+    expect(String(node.props["className"] ?? "")).toContain("bg-good-soft")
   })
 
   test("every tone serializes with a visible label (never color alone)", () => {

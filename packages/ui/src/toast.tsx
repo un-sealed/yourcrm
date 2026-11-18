@@ -1,5 +1,6 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { CloseGlyph } from "./icons"
 import { cn } from "./utils"
 
 export type ToastTone = "default" | "success" | "error" | "info" | "warning"
@@ -16,15 +17,15 @@ export interface ToastData {
 export type NewToast = Omit<ToastData, "id"> & { id?: string }
 
 const toastVariants = cva(
-  "rounded-xl border border-border bg-card px-4 py-3 text-foreground shadow-pop",
+  "rounded-[18px] bg-night px-4 py-3 text-night-ink shadow-pop ring-1 ring-night-border",
   {
     variants: {
       tone: {
         default: "",
-        success: "border-l-4 border-l-emerald-500",
-        error: "border-l-4 border-l-destructive",
-        info: "border-l-4 border-l-sky-500",
-        warning: "border-l-4 border-l-amber-500",
+        success: "[box-shadow:inset_4px_0_0_var(--volt),var(--shadow-pop)]",
+        error: "[box-shadow:inset_4px_0_0_var(--bad),var(--shadow-pop)]",
+        info: "[box-shadow:inset_4px_0_0_var(--info),var(--shadow-pop)]",
+        warning: "[box-shadow:inset_4px_0_0_var(--warn),var(--shadow-pop)]",
       },
     },
     defaultVariants: { tone: "default" },
@@ -151,16 +152,16 @@ export const Toaster = React.forwardRef<HTMLDivElement, ToasterProps>(function T
             <div className="flex flex-col gap-0.5">
               <p className="text-sm font-medium">{item.title}</p>
               {item.description !== undefined ? (
-                <p className="text-xs text-muted-foreground">{item.description}</p>
+                <p className="text-xs text-night-ink-muted">{item.description}</p>
               ) : null}
             </div>
             <button
               type="button"
               aria-label={`Dismiss ${item.title}`}
               onClick={() => onDismiss(item.id)}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-full p-1 text-night-ink-muted hover:bg-night-2 hover:text-night-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt"
             >
-              ✕
+              <CloseGlyph />
             </button>
           </div>
         </div>

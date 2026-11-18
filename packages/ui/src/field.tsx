@@ -24,15 +24,21 @@ export const Field = React.forwardRef<HTMLDivElement, FieldProps>(function Field
   const errorId = error !== undefined && error !== null ? `${htmlFor ?? "field"}-error` : undefined
   const describedBy = [hintId, errorId].filter((id) => id !== undefined).join(" ") || undefined
   return (
-    <div ref={ref} data-slot="field" className={cn("flex flex-col gap-1.5", className)} {...props}>
+    <div
+      ref={ref}
+      data-slot="field"
+      data-required={required || undefined}
+      className={cn("flex flex-col gap-1.5", className)}
+      {...props}
+    >
       <label
         htmlFor={htmlFor}
-        className="text-sm font-medium text-foreground"
+        className="text-[13px] font-semibold text-ink-primary"
         aria-describedby={describedBy}
       >
         {label}
         {required ? (
-          <span aria-hidden="true" className="ml-1 text-destructive">
+          <span aria-hidden="true" className="ml-0.5 text-bad">
             *
           </span>
         ) : null}
@@ -40,12 +46,12 @@ export const Field = React.forwardRef<HTMLDivElement, FieldProps>(function Field
       </label>
       {children}
       {hint !== undefined && hint !== null ? (
-        <p id={hintId} className="text-xs text-muted-foreground">
+        <p id={hintId} className="text-[12px] text-ink-muted">
           {hint}
         </p>
       ) : null}
       {error !== undefined && error !== null ? (
-        <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
+        <p id={errorId} role="alert" className="text-[12px] font-semibold text-bad">
           {error}
         </p>
       ) : null}

@@ -21,7 +21,11 @@ function setCheckboxRefs(
   }
 }
 
-/** Native checkbox with shadcn-style visuals. Supports `indeterminate`. */
+/**
+ * Native checkbox (keeps forms, labels and keyboard for free) drawn as a
+ * rounded square that fills with brand ink — volt in dark mode — with the
+ * check or dash mark from the `--checkbox-*` tokens. Supports `indeterminate`.
+ */
 export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(function Checkbox(
   { indeterminate, className, ...props },
   ref,
@@ -33,9 +37,10 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(functi
       data-slot="checkbox"
       aria-checked={indeterminate === true ? "mixed" : undefined}
       className={cn(
-        "h-4 w-4 shrink-0 rounded-[5px] border border-input bg-card shadow-xs transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "checked:border-primary checked:bg-primary",
+        "h-[18px] w-[18px] shrink-0 cursor-pointer appearance-none rounded-[6px] border-[1.5px] border-border-strong bg-surface-1 bg-center bg-no-repeat transition-[background-color,border-color,box-shadow] duration-100 [background-size:12px] hover:border-ink-muted",
+        "checked:border-brand checked:bg-brand checked:[background-image:var(--checkbox-check)] checked:hover:border-brand",
+        "indeterminate:border-brand indeterminate:bg-brand indeterminate:[background-image:var(--checkbox-dash)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1",
         "disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
