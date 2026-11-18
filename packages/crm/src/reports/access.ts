@@ -1,6 +1,7 @@
 import {
   checkPermission,
   PermissionDeniedError,
+  recordScopeFor,
   type PermissionAction,
   type PermissionContext,
 } from "@unsealed-crm/permissions"
@@ -20,8 +21,9 @@ import type { ReportListScope, ReportRecord, ReportRowScope, ReportsServiceConte
  *     report. A `private` report belongs to its owner (and workspace
  *     admins); `shared` reports are visible workspace-wide.
  *  2. RESULT ROW visibility — which underlying records an execution may
- *     return. Workspace admins/owners see the whole workspace; everyone
- *     else only sees records they own, are assigned or created. This is
+ *     return: the workspace record-visibility rule (owners/admins see all;
+ *     members see all only when the workspace allows it, otherwise records
+ *     they own, are assigned or created). This is
  *     what stops a report from becoming a permission bypass: the answer to
  *     "how many deals are there" depends on who is asking.
  */
@@ -60,12 +62,13 @@ function actorOwns(ctx: ReportsServiceContext, report: ReportRecord): boolean {
 }
 
 /**
- * Rows an execution may return. Admins and owners see the workspace;
- * everyone else is narrowed to their own records. Callers cannot influence
- * this — it is computed from the session context only.
+ * Rows an execution may return — the workspace's record-visibility rule
+ * (`recordScopeFor`), the same one the record screens apply, so a report or
+ * an AI answer never covers a record its asker could not open by hand.
+ * Callers cannot influence this — it comes from the session context only.
  */
 export function resolveReportRowScope(ctx: ReportsServiceContext): ReportRowScope {
-  return isWorkspaceAdmin(ctx) ? { kind: "workspace" } : { kind: "own", actorId: ctx.actorId }
+  return recordScopeFor(ctx)
 }
 
 /** Saved definitions a caller may list: all of them, or shared + own. */

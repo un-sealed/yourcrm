@@ -195,3 +195,20 @@ export async function revokeUserSessions(db: AuthDb, userId: string) {
     .set({ revokedAt: new Date(), updatedAt: new Date() })
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)))
 }
+
+/**
+ * The workspace's record-visibility rule (`own` | `workspace`). Anything
+ * unexpected — including a missing workspace — reads as `own`, the least
+ * access (fail closed).
+ */
+export async function findWorkspaceRecordVisibility(
+  db: AuthDb,
+  workspaceId: string,
+): Promise<"own" | "workspace"> {
+  const rows = await db
+    .select({ recordVisibility: workspaces.recordVisibility })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1)
+  return rows[0]?.recordVisibility === "workspace" ? "workspace" : "own"
+}

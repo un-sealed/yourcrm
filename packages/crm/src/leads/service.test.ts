@@ -282,10 +282,18 @@ describe("leads/service", () => {
       await expectDenied(() => service.softDelete(ctx, leadId))
     })
 
-    test("viewer can still list and get (read is open)", async () => {
+    test("viewer reads every record when the workspace shares all records", async () => {
+      const { ctx, service } = asRole("viewer")
+      const shared = { ...ctx, recordVisibility: "workspace" as const }
+      await expectAllowed(() => service.list(shared, {}))
+      await expectAllowed(() => service.get(shared, leadId))
+    })
+
+    test("viewer cannot open someone else's record under own-records visibility", async () => {
       const { ctx, service } = asRole("viewer")
       await expectAllowed(() => service.list(ctx, {}))
-      await expectAllowed(() => service.get(ctx, leadId))
+      // Hidden records read as missing, so their existence never leaks.
+      await expect(service.get(ctx, leadId)).rejects.toMatchObject({ code: "NOT_FOUND" })
     })
   })
 })

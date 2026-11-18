@@ -32,6 +32,11 @@ export type Session = {
   memberships: SessionMembership[]
   /** Active workspace for the current request. */
   workspaceId?: string
+  /**
+   * The active workspace's record-visibility rule (`own` | `workspace`),
+   * loaded by the API auth middleware. Absent means `own`.
+   */
+  recordVisibility?: "own" | "workspace"
   expiresAt?: string
 }
 

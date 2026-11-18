@@ -1,3 +1,4 @@
+import type { RecordVisibilityFilter } from "../ports"
 import { z } from "zod"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
 import type { ServiceContext } from "../index"
@@ -38,7 +39,7 @@ export type LeadListResult = {
 }
 
 export type LeadsStore = {
-  list(workspaceId: string, query: LeadListQuery): Promise<LeadListResult>
+  list(workspaceId: string, query: LeadListQuery & RecordVisibilityFilter): Promise<LeadListResult>
   findById(workspaceId: string, id: string): Promise<LeadRecord | null>
   create(workspaceId: string, input: Record<string, unknown>, actorId?: string): Promise<LeadRecord>
   update(
@@ -48,7 +49,7 @@ export type LeadsStore = {
     actorId?: string,
   ): Promise<LeadRecord | null>
   softDelete(workspaceId: string, id: string, actorId?: string): Promise<void>
-  restore(workspaceId: string, id: string): Promise<void>
+  restore(workspaceId: string, id: string, visibleTo?: string | null): Promise<void>
 }
 
 /** Structural mirror of `WriteAuditInput` (no database import here). */

@@ -40,6 +40,8 @@ export type WorkspaceSettings = {
   logoUrl: string | null
   brandColor: string | null
   supportEmail: string | null
+  /** Who sees which records: `own` (members see their own) or `workspace`. */
+  recordVisibility: "own" | "workspace"
   updatedAt: string
 }
 

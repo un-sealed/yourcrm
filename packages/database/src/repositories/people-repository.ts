@@ -11,7 +11,7 @@ import {
   type PersonEmail,
   type PersonPhone,
 } from "../schema/people"
-import { createBaseRepository } from "./base-repository"
+import { createBaseRepository, ownedBy } from "./base-repository"
 
 export type CreatePersonInput = {
   firstName: string
@@ -138,6 +138,16 @@ export function createPeopleRepository() {
   return {
     ...base,
 
+    /** Restore, but only a record `visibleTo` may see (null = no restriction). */
+    async restore(db: Database, workspaceId: string, id: string, visibleTo?: string | null) {
+      await base.restore(
+        db,
+        workspaceId,
+        id,
+        visibleTo ? ownedBy([people.ownerId, people.createdBy], visibleTo) : undefined,
+      )
+    },
+
     async create(
       db: Database,
       workspaceId: string,
@@ -163,11 +173,15 @@ export function createPeopleRepository() {
     async search(
       db: Database,
       opts: { workspaceId: string; limit?: number; cursor?: string; order?: "asc" | "desc" } & {
+        /** Record visibility: only rows this actor owns/created/is assigned. */
+        visibleTo?: string | null
         query?: string
         status?: string
       },
     ) {
       const conditions: SQL[] = []
+      if (opts.visibleTo)
+        conditions.push(ownedBy([people.ownerId, people.createdBy], opts.visibleTo))
       if (opts.query) {
         const q = `%${opts.query.trim()}%`
         const nameMatch = or(

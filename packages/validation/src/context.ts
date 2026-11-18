@@ -10,4 +10,9 @@ export type ServiceContext = {
   actorId: string
   role?: string
   correlationId?: string
+  /**
+   * The workspace's record-visibility rule, loaded on the server from
+   * `workspaces.record_visibility`. Absent means `own` (fail closed).
+   */
+  recordVisibility?: "own" | "workspace"
 }

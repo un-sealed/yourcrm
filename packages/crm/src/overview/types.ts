@@ -68,7 +68,8 @@ export type OverviewSignals = {
 }
 
 export type OverviewStore = {
-  getOverview(workspaceId: string, now: Date): Promise<OverviewSignals>
+  /** `visibleTo`: record visibility (null = the whole workspace). */
+  getOverview(workspaceId: string, now: Date, visibleTo: string | null): Promise<OverviewSignals>
 }
 
 export type OverviewServiceContext = ServiceContext

@@ -331,6 +331,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     // Gates whether responses name the model; see `canSeeAiModel`.
     systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,

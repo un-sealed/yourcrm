@@ -56,3 +56,11 @@ export type EventEmitter = {
     correlationId?: string
   }): Promise<void>
 }
+
+/**
+ * Record visibility handed to a store's list: `visibleTo` = the actor whose
+ * own/assigned records may be returned, or null/absent for no restriction.
+ * Computed by the service from the session (`visibleToActor`), never from
+ * client input.
+ */
+export type RecordVisibilityFilter = { visibleTo?: string | null }

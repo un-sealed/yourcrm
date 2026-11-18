@@ -1,3 +1,4 @@
+import type { RecordVisibilityFilter } from "../ports"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 
@@ -33,7 +34,7 @@ export type DealListResult = {
 }
 
 export type DealsStore = {
-  list(workspaceId: string, query: DealListQuery): Promise<DealListResult>
+  list(workspaceId: string, query: DealListQuery & RecordVisibilityFilter): Promise<DealListResult>
   findById(workspaceId: string, id: string): Promise<DealRecord | null>
   create(workspaceId: string, input: Record<string, unknown>, actorId?: string): Promise<DealRecord>
   update(
@@ -55,7 +56,7 @@ export type DealsStore = {
     actorId?: string,
   ): Promise<DealRecord | null>
   softDelete(workspaceId: string, id: string, actorId?: string): Promise<void>
-  restore(workspaceId: string, id: string): Promise<void>
+  restore(workspaceId: string, id: string, visibleTo?: string | null): Promise<void>
 }
 
 /** Structural mirror of `WriteAuditInput` (no database import here). */

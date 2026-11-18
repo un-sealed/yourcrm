@@ -1,5 +1,5 @@
 import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
-import { requirePermission } from "@unsealed-crm/permissions"
+import { canSeeRecord, requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type { TaskListResult, TaskRecord, TasksServiceContext, TasksServiceDeps } from "./types"
@@ -106,6 +106,16 @@ function permissionOf(ctx: TasksServiceContext, action: "read" | "create" | "upd
 export function createTasksService(deps: TasksServiceDeps) {
   const events = deps.events ?? getEventBus()
 
+  /**
+   * A record the caller may see, or null. Records outside the workspace's
+   * record-visibility rule read as missing (404), so their existence never
+   * leaks — and every update/delete/stage change loads through here first.
+   */
+  async function findVisible(ctx: TasksServiceContext, id: string) {
+    const found = await deps.store.findById(ctx.workspaceId, id)
+    return found !== null && canSeeRecord(ctx, found) ? found : null
+  }
+
   async function list(ctx: TasksServiceContext, rawQuery: unknown): Promise<TaskListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = taskQuerySchema.parse(rawQuery)
@@ -115,12 +125,12 @@ export function createTasksService(deps: TasksServiceDeps) {
       ...query,
       assigneeId: query.mine === true ? ctx.actorId : query.assigneeId,
     }
-    return deps.store.list(ctx.workspaceId, storeQuery)
+    return deps.store.list(ctx.workspaceId, { ...storeQuery, visibleTo: visibleToActor(ctx) })
   }
 
   async function get(ctx: TasksServiceContext, id: string): Promise<TaskRecord> {
     requirePermission(permissionOf(ctx, "read"))
-    const found = await deps.store.findById(ctx.workspaceId, id)
+    const found = await findVisible(ctx, id)
     if (!found) throw new TaskNotFoundError(id)
     return found
   }
@@ -163,7 +173,7 @@ export function createTasksService(deps: TasksServiceDeps) {
   ): Promise<TaskRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const patch = updateTaskSchema.parse(rawPatch)
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new TaskNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -199,7 +209,7 @@ export function createTasksService(deps: TasksServiceDeps) {
 
   async function complete(ctx: TasksServiceContext, id: string): Promise<TaskRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new TaskNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -235,7 +245,7 @@ export function createTasksService(deps: TasksServiceDeps) {
 
   async function reopen(ctx: TasksServiceContext, id: string): Promise<TaskRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new TaskNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -271,7 +281,7 @@ export function createTasksService(deps: TasksServiceDeps) {
 
   async function softDelete(ctx: TasksServiceContext, id: string): Promise<TaskRecord> {
     requirePermission(permissionOf(ctx, "delete"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new TaskNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
     await events.emit(
@@ -299,8 +309,8 @@ export function createTasksService(deps: TasksServiceDeps) {
 
   async function restore(ctx: TasksServiceContext, id: string): Promise<TaskRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    await deps.store.restore(ctx.workspaceId, id)
-    const after = await deps.store.findById(ctx.workspaceId, id)
+    await deps.store.restore(ctx.workspaceId, id, visibleToActor(ctx))
+    const after = await findVisible(ctx, id)
     if (!after) throw new TaskNotFoundError(id)
     await events.emit(
       createEvent({

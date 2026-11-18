@@ -1,5 +1,5 @@
 import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
-import { requirePermission } from "@unsealed-crm/permissions"
+import { canSeeRecord, requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import { createCompanySchema, companyQuerySchema, updateCompanySchema } from "./schemas"
 import type {
   CompaniesServiceContext,
@@ -42,17 +42,30 @@ function permissionOf(
 export function createCompaniesService(deps: CompaniesServiceDeps) {
   const events = deps.events ?? getEventBus()
 
+  /**
+   * A record the caller may see, or null. Records outside the workspace's
+   * record-visibility rule read as missing (404), so their existence never
+   * leaks — and every update/delete/stage change loads through here first.
+   */
+  async function findVisible(ctx: CompaniesServiceContext, id: string) {
+    const found = await deps.store.findById(ctx.workspaceId, id)
+    return found !== null && canSeeRecord(ctx, found) ? found : null
+  }
+
   async function list(ctx: CompaniesServiceContext, rawQuery: unknown): Promise<CompanyListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = companyQuerySchema.parse(rawQuery)
-    return deps.store.list(ctx.workspaceId, query)
+    return deps.store.list(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   async function get(ctx: CompaniesServiceContext, id: string): Promise<CompanyWithAddresses> {
     requirePermission(permissionOf(ctx, "read"))
-    const found = await deps.store.findWithAddresses(ctx.workspaceId, id)
+    const loaded = await deps.store.findWithAddresses(ctx.workspaceId, id)
+    const found = loaded !== null && canSeeRecord(ctx, loaded.company) ? loaded : null
     if (!found) throw new CompanyNotFoundError(id)
-    const children = await deps.store.listChildren(ctx.workspaceId, id)
+    const children = (await deps.store.listChildren(ctx.workspaceId, id)).filter((child) =>
+      canSeeRecord(ctx, child),
+    )
     return { company: found.company, addresses: found.addresses, children }
   }
 
@@ -94,7 +107,7 @@ export function createCompaniesService(deps: CompaniesServiceDeps) {
   ): Promise<CompanyRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const patch = updateCompanySchema.parse(rawPatch)
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new CompanyNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -130,7 +143,7 @@ export function createCompaniesService(deps: CompaniesServiceDeps) {
 
   async function softDelete(ctx: CompaniesServiceContext, id: string): Promise<CompanyRecord> {
     requirePermission(permissionOf(ctx, "delete"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new CompanyNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
     await events.emit(
@@ -158,8 +171,8 @@ export function createCompaniesService(deps: CompaniesServiceDeps) {
 
   async function restore(ctx: CompaniesServiceContext, id: string): Promise<CompanyRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    await deps.store.restore(ctx.workspaceId, id)
-    const after = await deps.store.findById(ctx.workspaceId, id)
+    await deps.store.restore(ctx.workspaceId, id, visibleToActor(ctx))
+    const after = await findVisible(ctx, id)
     if (!after) throw new CompanyNotFoundError(id)
     await events.emit(
       createEvent({

@@ -1,4 +1,4 @@
-import { requirePermission } from "@unsealed-crm/permissions"
+import { requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import type {
   OverviewActivityPoint,
   OverviewRecentDeal,
@@ -70,7 +70,11 @@ export function createOverviewService(deps: OverviewServiceDeps) {
     requirePermission(permissionOf(ctx, "activity"))
     requirePermission(permissionOf(ctx, "company"))
 
-    const signals: OverviewSignals = await deps.store.getOverview(ctx.workspaceId, now())
+    const signals: OverviewSignals = await deps.store.getOverview(
+      ctx.workspaceId,
+      now(),
+      visibleToActor(ctx),
+    )
 
     const openValue = roundMoney(signals.openPipelineValue.value)
     const wonValue = roundMoney(signals.wonValueThisMonth)

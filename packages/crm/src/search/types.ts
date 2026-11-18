@@ -85,6 +85,8 @@ export type SearchStoreQuery = {
   cursor?: string
   actorId?: string
   includePrivate?: boolean
+  /** Record visibility: only documents this actor owns (null = no restriction). */
+  visibleTo?: string | null
 }
 
 export type SearchStore = {

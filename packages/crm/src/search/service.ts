@@ -1,4 +1,4 @@
-import { requirePermission } from "@unsealed-crm/permissions"
+import { canSeeRecord, requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import { canReadAllRecords, canReadSearchDocument, readableSearchObjects } from "./policy"
 import { searchDocumentRefSchema, searchIndexDocumentSchema, searchQuerySchema } from "./schemas"
 import type {
@@ -77,6 +77,7 @@ export function createSearchService(deps: SearchServiceDeps) {
       cursor: query.cursor,
       actorId: ctx.actorId,
       includePrivate: canReadAllRecords(ctx),
+      visibleTo: visibleToActor(ctx),
     })
   }
 
@@ -90,7 +91,7 @@ export function createSearchService(deps: SearchServiceDeps) {
     const found = await deps.store.findByRecord(ctx.workspaceId, ref.objectType, ref.recordId)
     // A hidden document is reported as missing so its existence cannot be
     // probed by id — the same answer the filtered query gives.
-    if (!found || !canReadSearchDocument(ctx, found)) {
+    if (!found || !canReadSearchDocument(ctx, found) || !canSeeRecord(ctx, found)) {
       throw new SearchDocumentNotFoundError(ref.objectType, ref.recordId)
     }
     return found

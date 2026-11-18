@@ -22,6 +22,12 @@ export const workspaces = pgTable("workspaces", {
   /** Branding accent colour, `#rrggbb`. */
   brandColor: varchar("brand_color", { length: 16 }),
   supportEmail: varchar("support_email", { length: 320 }),
+  /**
+   * Who sees which records: `own` (members see only their own/assigned
+   * records — default) or `workspace` (members see all). Owners and admins
+   * always see everything. See 0430_record_visibility.sql.
+   */
+  recordVisibility: varchar("record_visibility", { length: 16 }).notNull().default("own"),
 })
 
 export type Workspace = typeof workspaces.$inferSelect

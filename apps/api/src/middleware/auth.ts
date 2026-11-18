@@ -19,6 +19,7 @@ import {
   findUserByEmail,
   findUserById,
   findWorkspaceBySlug,
+  findWorkspaceRecordVisibility,
   getCredential,
   insertSession,
   listMembershipsForUser,
@@ -133,6 +134,15 @@ export function auth(store?: AuthStore) {
       try {
         const active: AuthStore = store ?? toAuthStore(getDb())
         session = await resolveSession(active, token)
+        // The workspace's record-visibility rule rides on the session so
+        // every service context gets it from the server, never the client.
+        // Skipped when a test store is injected (no database).
+        if (session?.workspaceId && store === undefined) {
+          session = {
+            ...session,
+            recordVisibility: await findWorkspaceRecordVisibility(getDb(), session.workspaceId),
+          }
+        }
       } catch {
         // Unreachable DB / store failure: stay unauthenticated (401 downstream).
         session = null

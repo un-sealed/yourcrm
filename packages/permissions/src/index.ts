@@ -11,3 +11,5 @@ export type {
   PermissionDecision,
   SystemPermissionContext,
 } from "./policy"
+export { canSeeRecord, recordScopeFor, visibleToActor } from "./records"
+export type { OwnedRecord, RecordScope, RecordVisibility, RecordVisibilityContext } from "./records"

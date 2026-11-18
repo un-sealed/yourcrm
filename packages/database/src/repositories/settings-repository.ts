@@ -112,6 +112,7 @@ export type WorkspaceProfileRow = {
   logoUrl: string | null
   brandColor: string | null
   supportEmail: string | null
+  recordVisibility: "own" | "workspace"
   updatedAt: string
 }
 
@@ -123,6 +124,7 @@ export type WorkspaceProfilePatch = {
   logoUrl?: string | null
   brandColor?: string | null
   supportEmail?: string | null
+  recordVisibility?: "own" | "workspace"
 }
 
 export type WorkspaceMemberRow = {
@@ -203,6 +205,7 @@ export function createWorkspaceSettingsRepository() {
         logoUrl: row.logoUrl,
         brandColor: row.brandColor,
         supportEmail: row.supportEmail,
+        recordVisibility: row.recordVisibility === "workspace" ? "workspace" : "own",
         updatedAt: isoRequired(row.updatedAt),
       }
     },
@@ -221,6 +224,7 @@ export function createWorkspaceSettingsRepository() {
       if (patch.logoUrl !== undefined) values.logoUrl = patch.logoUrl
       if (patch.brandColor !== undefined) values.brandColor = patch.brandColor
       if (patch.supportEmail !== undefined) values.supportEmail = patch.supportEmail
+      if (patch.recordVisibility !== undefined) values.recordVisibility = patch.recordVisibility
       if (actorId !== undefined) values.updatedBy = actorId
       await db
         .update(workspaces)

@@ -53,6 +53,8 @@ export const workspaceSettingsPatchSchema = z
     logoUrl: z.string().trim().url().max(2048).nullable(),
     brandColor: hexColorSchema.nullable(),
     supportEmail: z.string().trim().email().max(320).nullable(),
+    /** Who sees which records — see 0430_record_visibility.sql. */
+    recordVisibility: z.enum(["own", "workspace"]),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
@@ -159,6 +161,7 @@ export const workspaceSettingsSchema = z.object({
   logoUrl: z.string().nullable(),
   brandColor: z.string().nullable(),
   supportEmail: z.string().nullable(),
+  recordVisibility: z.enum(["own", "workspace"]),
   updatedAt: z.string(),
 })
 

@@ -54,6 +54,7 @@ export type WorkspaceSettingsRecord = {
   logoUrl: string | null
   brandColor: string | null
   supportEmail: string | null
+  recordVisibility: "own" | "workspace"
   updatedAt: string
 }
 
@@ -65,6 +66,7 @@ export type WorkspaceSettingsPatch = {
   logoUrl?: string | null
   brandColor?: string | null
   supportEmail?: string | null
+  recordVisibility?: "own" | "workspace"
 }
 
 export type WorkspaceProfileStore = {

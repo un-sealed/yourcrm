@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
+import { ownedBy } from "./base-repository"
 import { activities } from "../schema/activities"
 import { companies } from "../schema/companies"
 import { workspaces } from "../schema/core"
@@ -110,6 +111,14 @@ function dayBucketExpr(column: PgColumn) {
   return sql<string>`to_char(date_trunc('day', ${column} AT TIME ZONE 'UTC'), 'YYYY-MM-DD')`
 }
 
+/** Record visibility for each table (null = whole workspace). */
+const visibleDeals = (actor: string | null) =>
+  actor ? ownedBy([deals.ownerId, deals.createdBy], actor) : undefined
+const visiblePeople = (actor: string | null) =>
+  actor ? ownedBy([people.ownerId, people.createdBy], actor) : undefined
+const visibleActivities = (actor: string | null) =>
+  actor ? ownedBy([activities.ownerId, activities.createdBy], actor) : undefined
+
 export function createOverviewRepository() {
   async function getWorkspaceCurrency(db: Database, workspaceId: string): Promise<string> {
     const rows = await db
@@ -123,6 +132,7 @@ export function createOverviewRepository() {
   async function getOpenPipelineValue(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     currency: string,
   ): Promise<number> {
     const rows = await db
@@ -131,6 +141,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(deals.workspaceId, workspaceId),
+          visibleDeals(visibleTo),
           isNull(deals.deletedAt),
           inArray(deals.stage, [...OPEN_DEAL_STAGES]),
           eq(deals.currency, currency),
@@ -143,6 +154,7 @@ export function createOverviewRepository() {
   async function countWonDeals(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     start: Date,
     end: Date,
   ): Promise<number> {
@@ -152,6 +164,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(deals.workspaceId, workspaceId),
+          visibleDeals(visibleTo),
           isNull(deals.deletedAt),
           eq(deals.stage, "won"),
           gte(deals.updatedAt, start),
@@ -174,6 +187,7 @@ export function createOverviewRepository() {
   async function sumWonValue(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     currency: string,
     start: Date,
     end: Date,
@@ -184,6 +198,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(deals.workspaceId, workspaceId),
+          visibleDeals(visibleTo),
           isNull(deals.deletedAt),
           eq(deals.stage, "won"),
           eq(deals.currency, currency),
@@ -197,6 +212,7 @@ export function createOverviewRepository() {
   async function countPeople(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     start: Date,
     end: Date,
   ): Promise<number> {
@@ -206,6 +222,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(people.workspaceId, workspaceId),
+          visiblePeople(visibleTo),
           isNull(people.deletedAt),
           gte(people.createdAt, start),
           lt(people.createdAt, end),
@@ -217,6 +234,7 @@ export function createOverviewRepository() {
   async function countActivities(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     start: Date,
     end: Date,
   ): Promise<number> {
@@ -226,6 +244,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(activities.workspaceId, workspaceId),
+          visibleActivities(visibleTo),
           isNull(activities.deletedAt),
           gte(activities.createdAt, start),
           lt(activities.createdAt, end),
@@ -237,6 +256,7 @@ export function createOverviewRepository() {
   async function dealsCreatedByDay(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     start: Date,
     end: Date,
   ): Promise<Map<string, number>> {
@@ -249,6 +269,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(deals.workspaceId, workspaceId),
+          visibleDeals(visibleTo),
           isNull(deals.deletedAt),
           gte(deals.createdAt, start),
           lt(deals.createdAt, end),
@@ -262,6 +283,7 @@ export function createOverviewRepository() {
   async function dealsWonByDay(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     start: Date,
     end: Date,
   ): Promise<Map<string, number>> {
@@ -274,6 +296,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(deals.workspaceId, workspaceId),
+          visibleDeals(visibleTo),
           isNull(deals.deletedAt),
           eq(deals.stage, "won"),
           gte(deals.updatedAt, start),
@@ -287,6 +310,7 @@ export function createOverviewRepository() {
   async function activitiesByDay(
     db: Database,
     workspaceId: string,
+    visibleTo: string | null,
     start: Date,
     end: Date,
   ): Promise<Map<string, number>> {
@@ -299,6 +323,7 @@ export function createOverviewRepository() {
       .where(
         and(
           eq(activities.workspaceId, workspaceId),
+          visibleActivities(visibleTo),
           isNull(activities.deletedAt),
           gte(activities.createdAt, start),
           lt(activities.createdAt, end),
@@ -308,7 +333,11 @@ export function createOverviewRepository() {
     return toDayCountMap(rows)
   }
 
-  async function recentDeals(db: Database, workspaceId: string): Promise<OverviewRecentDeal[]> {
+  async function recentDeals(
+    db: Database,
+    workspaceId: string,
+    visibleTo: string | null,
+  ): Promise<OverviewRecentDeal[]> {
     const rows = await db
       .select({
         id: deals.id,
@@ -321,7 +350,9 @@ export function createOverviewRepository() {
       })
       .from(deals)
       .leftJoin(companies, and(eq(companies.id, deals.companyId), isNull(companies.deletedAt)))
-      .where(and(eq(deals.workspaceId, workspaceId), isNull(deals.deletedAt)))
+      .where(
+        and(eq(deals.workspaceId, workspaceId), visibleDeals(visibleTo), isNull(deals.deletedAt)),
+      )
       .orderBy(desc(deals.updatedAt))
       .limit(RECENT_DEALS_LIMIT)
     return rows.map((row) => ({
@@ -336,7 +367,13 @@ export function createOverviewRepository() {
   }
 
   return {
-    async getOverview(db: Database, workspaceId: string, now: Date): Promise<OverviewSignals> {
+    async getOverview(
+      db: Database,
+      workspaceId: string,
+      now: Date,
+      /** Record visibility: only this actor's records (null = whole workspace). */
+      visibleTo: string | null = null,
+    ): Promise<OverviewSignals> {
       const today = startOfUtcDay(now)
       const trendStart = addDays(today, -(TREND_WINDOW_DAYS - 1))
       const priorTrendStart = addDays(trendStart, -TREND_WINDOW_DAYS)
@@ -347,22 +384,46 @@ export function createOverviewRepository() {
       // a hot path, and sequential awaits keep query order simple to read
       // and to test against a stubbed db (see overview-repository.test.ts).
       const workspaceCurrency = await getWorkspaceCurrency(db, workspaceId)
-      const openPipelineValue = await getOpenPipelineValue(db, workspaceId, workspaceCurrency)
-      const wonThisMonthPrior = await countWonDeals(db, workspaceId, priorTrendStart, trendStart)
+      const openPipelineValue = await getOpenPipelineValue(
+        db,
+        workspaceId,
+        visibleTo,
+        workspaceCurrency,
+      )
+      const wonThisMonthPrior = await countWonDeals(
+        db,
+        workspaceId,
+        visibleTo,
+        priorTrendStart,
+        trendStart,
+      )
       const wonValueThisMonth = await sumWonValue(
         db,
         workspaceId,
+        visibleTo,
         workspaceCurrency,
         trendStart,
         now,
       )
-      const newContactsCurrent = await countPeople(db, workspaceId, trendStart, now)
-      const newContactsPrior = await countPeople(db, workspaceId, priorTrendStart, trendStart)
-      const activitiesWeekPrior = await countActivities(db, workspaceId, priorWeekStart, weekStart)
-      const createdByDay = await dealsCreatedByDay(db, workspaceId, trendStart, now)
-      const wonByDay = await dealsWonByDay(db, workspaceId, trendStart, now)
-      const activityByDayMap = await activitiesByDay(db, workspaceId, weekStart, now)
-      const recent = await recentDeals(db, workspaceId)
+      const newContactsCurrent = await countPeople(db, workspaceId, visibleTo, trendStart, now)
+      const newContactsPrior = await countPeople(
+        db,
+        workspaceId,
+        visibleTo,
+        priorTrendStart,
+        trendStart,
+      )
+      const activitiesWeekPrior = await countActivities(
+        db,
+        workspaceId,
+        visibleTo,
+        priorWeekStart,
+        weekStart,
+      )
+      const createdByDay = await dealsCreatedByDay(db, workspaceId, visibleTo, trendStart, now)
+      const wonByDay = await dealsWonByDay(db, workspaceId, visibleTo, trendStart, now)
+      const activityByDayMap = await activitiesByDay(db, workspaceId, visibleTo, weekStart, now)
+      const recent = await recentDeals(db, workspaceId, visibleTo)
 
       const trendDays = dayKeysBetween(trendStart, today)
       const trend: OverviewTrendPoint[] = trendDays.map((date) => ({

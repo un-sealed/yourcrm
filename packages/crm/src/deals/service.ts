@@ -1,5 +1,5 @@
 import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
-import { requirePermission } from "@unsealed-crm/permissions"
+import { canSeeRecord, requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type { DealsServiceContext, DealsServiceDeps, DealListResult, DealRecord } from "./types"
@@ -159,15 +159,25 @@ export function weightedValue(
 export function createDealsService(deps: DealsServiceDeps) {
   const events = deps.events ?? getEventBus()
 
+  /**
+   * A record the caller may see, or null. Records outside the workspace's
+   * record-visibility rule read as missing (404), so their existence never
+   * leaks — and every update/delete/stage change loads through here first.
+   */
+  async function findVisible(ctx: DealsServiceContext, id: string) {
+    const found = await deps.store.findById(ctx.workspaceId, id)
+    return found !== null && canSeeRecord(ctx, found) ? found : null
+  }
+
   async function list(ctx: DealsServiceContext, rawQuery: unknown): Promise<DealListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = dealQuerySchema.parse(rawQuery)
-    return deps.store.list(ctx.workspaceId, query)
+    return deps.store.list(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   async function get(ctx: DealsServiceContext, id: string): Promise<DealRecord> {
     requirePermission(permissionOf(ctx, "read"))
-    const found = await deps.store.findById(ctx.workspaceId, id)
+    const found = await findVisible(ctx, id)
     if (!found) throw new DealNotFoundError(id)
     return found
   }
@@ -210,7 +220,7 @@ export function createDealsService(deps: DealsServiceDeps) {
   ): Promise<DealRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const patch = updateDealSchema.parse(rawPatch)
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new DealNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -251,7 +261,7 @@ export function createDealsService(deps: DealsServiceDeps) {
   ): Promise<DealRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const input = changeDealStageSchema.parse(rawInput)
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new DealNotFoundError(id)
     const after = await deps.store.changeStage(
       ctx.workspaceId,
@@ -292,7 +302,7 @@ export function createDealsService(deps: DealsServiceDeps) {
   ): Promise<DealRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const input = closeDealSchema.parse(rawInput ?? {})
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new DealNotFoundError(id)
     const after = await deps.store.close(
       ctx.workspaceId,
@@ -333,7 +343,7 @@ export function createDealsService(deps: DealsServiceDeps) {
   ): Promise<DealRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const input = closeDealSchema.parse(rawInput ?? {})
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new DealNotFoundError(id)
     const after = await deps.store.close(
       ctx.workspaceId,
@@ -369,7 +379,7 @@ export function createDealsService(deps: DealsServiceDeps) {
 
   async function softDelete(ctx: DealsServiceContext, id: string): Promise<DealRecord> {
     requirePermission(permissionOf(ctx, "delete"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new DealNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
     await events.emit(
@@ -397,8 +407,8 @@ export function createDealsService(deps: DealsServiceDeps) {
 
   async function restore(ctx: DealsServiceContext, id: string): Promise<DealRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    await deps.store.restore(ctx.workspaceId, id)
-    const after = await deps.store.findById(ctx.workspaceId, id)
+    await deps.store.restore(ctx.workspaceId, id, visibleToActor(ctx))
+    const after = await findVisible(ctx, id)
     if (!after) throw new DealNotFoundError(id)
     await events.emit(
       createEvent({
