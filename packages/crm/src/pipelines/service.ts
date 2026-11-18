@@ -1,6 +1,6 @@
-import { PipelineEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { PipelineEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type {
   PipelineListResult,
@@ -150,7 +150,7 @@ function permissionOf(
  *  4. writes the audit row with before/after (mutations only).
  *
  * Stage mutations reuse `PipelineUpdated` (no stage-specific constants exist
- * in `@yourcrm/events`); only drag-to-reorder persistence emits
+ * in `@unsealed-crm/events`); only drag-to-reorder persistence emits
  * `PipelineStageReordered`.
  */
 export function createPipelinesService(deps: PipelinesServiceDeps) {

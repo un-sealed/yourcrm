@@ -1,13 +1,13 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 
 /**
  * Dashboards zod schemas. Services validate inputs with these; API routes
  * reuse them at the HTTP boundary via `@hono/zod-validator`.
  *
  * The widget type enum is intentionally re-declared here rather than
- * imported from `@yourcrm/database` (the database schema's `DASHBOARD_WIDGET_TYPES`) —
- * `@yourcrm/crm` never imports `@yourcrm/database` (same pattern as
+ * imported from `@unsealed-crm/database` (the database schema's `DASHBOARD_WIDGET_TYPES`) —
+ * `@unsealed-crm/crm` never imports `@unsealed-crm/database` (same pattern as
  * `people`/`pipelines` re-declaring their small status enums).
  */
 

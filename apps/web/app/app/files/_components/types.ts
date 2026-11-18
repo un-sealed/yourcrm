@@ -1,4 +1,4 @@
-import type { FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /** File record as returned by `GET /api/v1/files` (envelope `data` item). */
 export type FileItem = {

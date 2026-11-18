@@ -1,12 +1,12 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import type { MarketingFilterNode, MarketingFilterTree } from "./types"
 
 /**
  * Marketing zod schemas. Services validate inputs with these; API routes
  * reuse them at the HTTP boundary via `@hono/zod-validator`.
  *
- * `marketingFilterTreeSchema` mirrors `@yourcrm/ui`'s FilterBuilder /
+ * `marketingFilterTreeSchema` mirrors `@unsealed-crm/ui`'s FilterBuilder /
  * `reports/schemas.ts`'s `reportFilterTreeSchema` exactly (same operators,
  * same shape) — a segment's audience IS a saved filter over people.
  */

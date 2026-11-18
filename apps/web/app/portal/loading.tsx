@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Portal loading skeleton: preserves the header + list layout. */
 export default function PortalLoading() {

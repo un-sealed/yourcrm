@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Dialog, cn } from "@yourcrm/ui"
+import { Dialog, cn } from "@unsealed-crm/ui"
 import { NAV_SECTIONS } from "./nav-sections"
 import { NavIcon } from "./nav-icons"
 
@@ -20,7 +20,7 @@ const CORE_ITEMS = [
  * the highest-frequency modules plus a "More" action that opens the full
  * `NAV_SECTIONS` list in the shared `Dialog` primitive — reusing it rather
  * than building a parallel Drawer/Sheet component that doesn't exist yet
- * in `@yourcrm/ui`.
+ * in `@unsealed-crm/ui`.
  */
 export function MobileNav() {
   const pathname = usePathname()

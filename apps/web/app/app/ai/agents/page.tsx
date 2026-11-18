@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Badge, Button, Dialog, EmptyState, ErrorState, Field, Skeleton, TextArea } from "@yourcrm/ui"
+import { Badge, Button, Dialog, EmptyState, ErrorState, Field, Skeleton, TextArea } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   canEnableAiAgent,

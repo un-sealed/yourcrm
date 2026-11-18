@@ -50,7 +50,7 @@ export function roleInWorkspace(session: Session | null): WorkspaceRole {
 /** Test/dev helper: build a session without an IdP. */
 export function devSession(overrides: Partial<Session> = {}): Session {
   return {
-    user: { id: "user_dev", email: "dev@yourcrm.local" },
+    user: { id: "user_dev", email: "dev@unsealed.local" },
     memberships: [{ workspaceId: "ws_dev", role: "owner" }],
     workspaceId: "ws_dev",
     ...overrides,

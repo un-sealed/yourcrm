@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This is the first specification an implementation agent reads. It defines how to create the initial YourCRM project from an empty repository and establish the application shell that every later page depends on.
+This is the first specification an implementation agent reads. It defines how to create the initial Unsealed CRM project from an empty repository and establish the application shell that every later page depends on.
 
 ## Goal
 

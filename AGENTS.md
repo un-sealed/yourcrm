@@ -1,4 +1,4 @@
-# YourCRM Agent Instructions
+# Unsealed CRM Agent Instructions
 
 Product specifications in the spec pack (`00-*` … `50-*`,
 `DATA-MODEL-CONTRACTS.md`, `EVENTS-AND-INTEGRATIONS.md`, `MASTER-ROADMAP.md`)
@@ -14,7 +14,7 @@ build on.
 ## Hard rules
 
 - **Layering**: Hono route -> validation -> permission check -> domain
-  service (`@yourcrm/crm`) -> repository (`@yourcrm/database`) -> Postgres.
+  service (`@unsealed-crm/crm`) -> repository (`@unsealed-crm/database`) -> Postgres.
   No business logic in route handlers. No SQL outside `packages/database`.
 - **No duplicate foundations**: reuse auth, permissions, UI primitives, API
   envelopes, event bus. If a contract is missing, document the gap — don't
@@ -33,13 +33,13 @@ build on.
 ## Boundaries (import direction)
 
 ```text
-apps/* -> @yourcrm/crm, @yourcrm/ai, ... (domain)
-         -> @yourcrm/database, @yourcrm/storage, ... (infra)
-         -> @yourcrm/config, @yourcrm/validation, @yourcrm/events, @yourcrm/permissions, @yourcrm/auth
+apps/* -> @unsealed-crm/crm, @unsealed-crm/ai, ... (domain)
+         -> @unsealed-crm/database, @unsealed-crm/storage, ... (infra)
+         -> @unsealed-crm/config, @unsealed-crm/validation, @unsealed-crm/events, @unsealed-crm/permissions, @unsealed-crm/auth
 ```
 
-`@yourcrm/crm` must not import Hono, Next.js, or `@yourcrm/ui`.
-`@yourcrm/ai` consumes domain services, never tables. MCP tools consume
+`@unsealed-crm/crm` must not import Hono, Next.js, or `@unsealed-crm/ui`.
+`@unsealed-crm/ai` consumes domain services, never tables. MCP tools consume
 domain services, never tables.
 
 ## Completion checklist (per module)

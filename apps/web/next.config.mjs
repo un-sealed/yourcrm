@@ -3,12 +3,12 @@ const nextConfig = {
   reactStrictMode: true,
   // Workspace packages ship TypeScript source; compile them in the web bundle.
   transpilePackages: [
-    "@yourcrm/ui",
-    "@yourcrm/validation",
-    "@yourcrm/config",
-    "@yourcrm/auth",
-    "@yourcrm/permissions",
-    "@yourcrm/events",
+    "@unsealed-crm/ui",
+    "@unsealed-crm/validation",
+    "@unsealed-crm/config",
+    "@unsealed-crm/auth",
+    "@unsealed-crm/permissions",
+    "@unsealed-crm/events",
   ],
   async rewrites() {
     const apiUrl = process.env.API_URL ?? "http://localhost:4000"

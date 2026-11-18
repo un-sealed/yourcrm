@@ -93,7 +93,7 @@ let areaGradientCounter = 0
 /** Unique gradient id per chart instance (duplicate ids would alias the fill). */
 export function nextAreaGradientId(): string {
   areaGradientCounter += 1
-  return `yourcrm-area-fill-${areaGradientCounter}`
+  return `unsealed-crm-area-fill-${areaGradientCounter}`
 }
 
 function defaultFormatValue(value: number): string {

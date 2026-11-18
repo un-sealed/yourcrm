@@ -1,6 +1,6 @@
-import { FileEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { FileEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type {
   DownloadUrlResult,

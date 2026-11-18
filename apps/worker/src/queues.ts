@@ -31,8 +31,8 @@ export async function closeQueues(): Promise<void> {
 }
 
 export const QueueNames = {
-  Default: "yourcrm-default",
-  Communications: "yourcrm-communications",
-  Automation: "yourcrm-automation",
-  Ai: "yourcrm-ai",
+  Default: "unsealed-crm-default",
+  Communications: "unsealed-crm-communications",
+  Automation: "unsealed-crm-automation",
+  Ai: "unsealed-crm-ai",
 } as const

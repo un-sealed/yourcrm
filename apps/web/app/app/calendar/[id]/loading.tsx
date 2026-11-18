@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Loading skeleton for the calendar event detail page. */
 export default function CalendarEventDetailLoading() {

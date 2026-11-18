@@ -1,4 +1,4 @@
-# `@yourcrm/auth`
+# `@unsealed-crm/auth`
 
 Wave-1 authentication boundary (specs `04-authentication`,
 `05-users-teams-permissions`). Email + password only — no OAuth, SAML,
@@ -14,7 +14,7 @@ OIDC, or magic links (later phases).
   `resolveSession()` against the `AuthStore` port (`src/store.ts`).
 - `src/schemas.ts` — `signupSchema` / `loginSchema` (zod). The
   platform-seams agent mounts these on the HTTP endpoints below.
-- `src/cookies.ts` — `yourcrm_session` cookie helpers (httpOnly, Secure,
+- `src/cookies.ts` — `unsealed_crm_session` cookie helpers (httpOnly, Secure,
   SameSite=Lax). Raw tokens are never stored — only their SHA-256 hash.
 - `src/password.ts`, `src/tokens.ts`, `src/rate-limit.ts` — argon2id via
   `Bun.password`, 32-byte CSPRNG tokens, per-IP + per-account limiters.

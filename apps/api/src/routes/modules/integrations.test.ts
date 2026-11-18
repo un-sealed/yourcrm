@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createGenericWebhookIntegrationProvider,
   createIntegrationProviderCatalog,
@@ -9,9 +9,9 @@ import {
   type IntegrationCredentialMetadataRecord,
   type IntegrationsService,
   type IntegrationWebhookEventRecord,
-} from "@yourcrm/crm/src/integrations"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/integrations"
+import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./integrations"
@@ -145,7 +145,7 @@ function connectBody(overrides: Record<string, unknown> = {}) {
 function signed(rawBody: string) {
   return {
     "content-type": "application/json",
-    "x-yourcrm-signature": signIntegrationWebhookBody({
+    "x-unsealed-crm-signature": signIntegrationWebhookBody({
       secret: WEBHOOK_SECRET,
       rawBody,
       algorithm: "sha256",
@@ -284,7 +284,7 @@ describe("api/integrations", () => {
     const anon = createApiClient({ app: makeTestApp(session, service), session: null })
 
     for (const headers of [
-      { "content-type": "application/json", "x-yourcrm-signature": "sha256=deadbeef" },
+      { "content-type": "application/json", "x-unsealed-crm-signature": "sha256=deadbeef" },
       { "content-type": "application/json" },
       signed(JSON.stringify({ id: "evt_2", type: "different-body" })),
     ]) {

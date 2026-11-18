@@ -6,7 +6,7 @@ You build the shared UI primitives that **eleven** later module agents will
 import. If you do not build a primitive, eleven agents will each invent their
 own incompatible version. Your output is the most reused code in the project.
 
-Spec: `docs/yourcrm-agent-spec-pack/02-design-system.md`
+Spec: `docs/unsealed-crm-agent-spec-pack/02-design-system.md`
 
 ## You own, exclusively
 
@@ -61,7 +61,7 @@ Downstream agents will write, verbatim:
 
 ```tsx
 import { DataTable, FilterBuilder, BulkBar, EmptyState, Skeleton, ErrorState,
-         RecordHeader, Timeline, Field, TextField, ConfirmDialog } from "@yourcrm/ui"
+         RecordHeader, Timeline, Field, TextField, ConfirmDialog } from "@unsealed-crm/ui"
 ```
 
 Every one of those must exist and be usable without a wrapper. End your report

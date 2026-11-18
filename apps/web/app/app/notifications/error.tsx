@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
 
 /** Recoverable error boundary for the notification center, with retry. */
 export default function NotificationsError({

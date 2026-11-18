@@ -1,5 +1,5 @@
 {
-  "name": "@yourcrm/crm",
+  "name": "@unsealed-crm/crm",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,17 +12,17 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@yourcrm/ai": "workspace:*",
-    "@yourcrm/events": "workspace:*",
-    "@yourcrm/integrations": "workspace:*",
-    "@yourcrm/permissions": "workspace:*",
-    "@yourcrm/validation": "workspace:*",
-    "@yourcrm/workflows": "workspace:*",
+    "@unsealed-crm/ai": "workspace:*",
+    "@unsealed-crm/events": "workspace:*",
+    "@unsealed-crm/integrations": "workspace:*",
+    "@unsealed-crm/permissions": "workspace:*",
+    "@unsealed-crm/validation": "workspace:*",
+    "@unsealed-crm/workflows": "workspace:*",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@yourcrm/testing": "workspace:*",
+    "@unsealed-crm/testing": "workspace:*",
     "eslint": "^9.34.0",
     "typescript": "^5.9.2"
   }

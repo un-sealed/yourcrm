@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { AiEvents } from "@yourcrm/events"
+import { AiEvents } from "@unsealed-crm/events"
 
 /**
  * AI agent run job (spec 36-ai-agents, P0).
@@ -7,7 +7,7 @@ import { AiEvents } from "@yourcrm/events"
  * The worker half of the queue seam. Everything that makes an agent safe —
  * the bounded loop, the owner's live permissions, the read-only tools, the
  * approval queue every proposed write goes through, the accounting — lives
- * in `@yourcrm/crm/src/ai-agents`. This file only makes the loop run on a
+ * in `@unsealed-crm/crm/src/ai-agents`. This file only makes the loop run on a
  * worker instead of in the request path, because an LLM loop with a token
  * budget has no business occupying an HTTP connection.
  *

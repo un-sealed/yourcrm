@@ -1573,7 +1573,7 @@ type ProductSeed = {
 const PRODUCTS: readonly ProductSeed[] = [
   {
     sku: "CRM-CORE",
-    name: "YourCRM Core Platform — per seat, annual",
+    name: "Unsealed CRM Core Platform — per seat, annual",
     description: "Contacts, companies, deals, activities and reporting for one named user.",
     usd: 1200,
     eur: 1104,
@@ -1698,7 +1698,7 @@ const QUOTES: readonly QuoteSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 120 seats",
+        description: "Unsealed CRM Core Platform — 120 seats",
         quantity: 120,
         unitCents: 120000,
       },
@@ -1731,7 +1731,7 @@ const QUOTES: readonly QuoteSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 1,400 seats",
+        description: "Unsealed CRM Core Platform — 1,400 seats",
         quantity: 1400,
         unitCents: 120000,
       },
@@ -1759,7 +1759,7 @@ const QUOTES: readonly QuoteSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 140 seats",
+        description: "Unsealed CRM Core Platform — 140 seats",
         quantity: 140,
         unitCents: 120000,
       },
@@ -1792,7 +1792,7 @@ const QUOTES: readonly QuoteSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 85 seats",
+        description: "Unsealed CRM Core Platform — 85 seats",
         quantity: 85,
         unitCents: 120000,
       },
@@ -1819,7 +1819,7 @@ const QUOTES: readonly QuoteSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 64 seats",
+        description: "Unsealed CRM Core Platform — 64 seats",
         quantity: 64,
         unitCents: 120000,
       },
@@ -1909,7 +1909,7 @@ const INVOICES: readonly InvoiceSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 1,400 seats (annual)",
+        description: "Unsealed CRM Core Platform — 1,400 seats (annual)",
         quantity: 1400,
         unitCents: 105600,
       },
@@ -1932,7 +1932,7 @@ const INVOICES: readonly InvoiceSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 110 seats (annual)",
+        description: "Unsealed CRM Core Platform — 110 seats (annual)",
         quantity: 110,
         unitCents: 120000,
       },
@@ -1965,7 +1965,7 @@ const INVOICES: readonly InvoiceSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 18 seats (annual)",
+        description: "Unsealed CRM Core Platform — 18 seats (annual)",
         quantity: 18,
         unitCents: 120000,
       },
@@ -1991,7 +1991,7 @@ const INVOICES: readonly InvoiceSeed[] = [
     lines: [
       {
         product: 1,
-        description: "YourCRM Core Platform — 140 seats (annual)",
+        description: "Unsealed CRM Core Platform — 140 seats (annual)",
         quantity: 140,
         unitCents: 120000,
       },

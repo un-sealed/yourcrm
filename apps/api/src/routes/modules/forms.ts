@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createFormsService,
   createFormSchema,
@@ -14,19 +14,19 @@ import {
   updateFormFieldSchema,
   updateFormSchema,
   type FormsService,
-} from "@yourcrm/crm/src/forms"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createFormsRepository } from "@yourcrm/database/src/repositories/forms-repository"
+} from "@unsealed-crm/crm/src/forms"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createFormsRepository } from "@unsealed-crm/database/src/repositories/forms-repository"
 import type {
   CreateFormFieldInput,
   CreateFormInput,
   CreateSubmissionInput,
   UpdateFormFieldInput,
   UpdateFormInput,
-} from "@yourcrm/database/src/repositories/forms-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/forms-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"

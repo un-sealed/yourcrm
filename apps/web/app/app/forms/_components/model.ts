@@ -1,4 +1,4 @@
-import type { FilterCondition, FilterFieldDef, FilterNode, FilterTree } from "@yourcrm/ui"
+import type { FilterCondition, FilterFieldDef, FilterNode, FilterTree } from "@unsealed-crm/ui"
 
 export type { FilterTree }
 

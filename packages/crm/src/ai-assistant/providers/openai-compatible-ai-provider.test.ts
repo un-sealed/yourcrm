@@ -40,7 +40,7 @@ function makeProvider(
     baseUrl: "https://gateway.test/v1/",
     apiKey: FAKE_KEY,
     model: "deepseek-v4-flash",
-    userAgent: "yourcrm-test/1.0",
+    userAgent: "unsealed-crm-test/1.0",
     retryDelayMs: 0,
     fetch: (async (url: string, init: RequestInit) => {
       const call = { url, init }
@@ -67,7 +67,7 @@ describe("ai-assistant/openai-compatible-provider", () => {
     const completion = await provider.complete([{ role: "user", content: "2+2?" }])
 
     expect(calls[0]?.url).toBe("https://gateway.test/v1/chat/completions")
-    expect(headerOf(calls[0], "user-agent")).toBe("yourcrm-test/1.0")
+    expect(headerOf(calls[0], "user-agent")).toBe("unsealed-crm-test/1.0")
     expect(headerOf(calls[0], "authorization")).toBe(`Bearer ${FAKE_KEY}`)
     expect(headerOf(calls[0], "content-type")).toBe("application/json")
     expect(completion.text).toBe("four")

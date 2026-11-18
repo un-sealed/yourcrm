@@ -1,5 +1,5 @@
 {
-  "name": "@yourcrm/events",
+  "name": "@unsealed-crm/events",
   "version": "0.1.0",
   "private": true,
   "type": "module",

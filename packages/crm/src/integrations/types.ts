@@ -12,8 +12,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * can reference it.
  *
  * Why: bun workspaces symlink only *declared* dependencies, and
- * `packages/crm/package.json` does not declare `@yourcrm/integrations`, so
- * `import ... from "@yourcrm/integrations"` does not resolve here (verified —
+ * `packages/crm/package.json` does not declare `@unsealed-crm/integrations`, so
+ * `import ... from "@unsealed-crm/integrations"` does not resolve here (verified —
  * TS2307). Editing package.json is outside this agent's scope, so the gap is
  * reported as a blocker to the integrator. This is the same pattern
  * `../ports.ts` already uses for `WriteAuditInput`.
@@ -21,7 +21,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * When the dependency is wired, this whole block collapses to:
  *
  * ```ts
- * import type { IntegrationProvider } from "@yourcrm/integrations"
+ * import type { IntegrationProvider } from "@unsealed-crm/integrations"
  * export type IntegrationProviderPort = IntegrationProvider
  * ```
  *
@@ -29,9 +29,9 @@ import type { AuditWriter, EventEmitter } from "../ports"
  *
  * ## Everything else here is a store port
  *
- * `@yourcrm/crm` has no database dependency, so the service talks to the
+ * `@unsealed-crm/crm` has no database dependency, so the service talks to the
  * structural stores below. `apps/api` adapts
- * `@yourcrm/database/src/repositories/integrations-repository` to them; tests
+ * `@unsealed-crm/database/src/repositories/integrations-repository` to them; tests
  * satisfy them with in-memory fakes.
  */
 
@@ -121,7 +121,7 @@ export type IntegrationProviderPort = {
 
 /**
  * Read side of the connector registry. `IntegrationProviderRegistry` from
- * `@yourcrm/integrations` satisfies this exactly, so the composition root
+ * `@unsealed-crm/integrations` satisfies this exactly, so the composition root
  * passes the registry straight in once the dependency is declared.
  */
 export type IntegrationProviderCatalogPort = {

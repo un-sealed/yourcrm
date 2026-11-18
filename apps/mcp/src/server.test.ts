@@ -54,7 +54,7 @@ describe("mcp/protocol", () => {
       expect(schema.additionalProperties, tool.name).toBe(false)
     }
     // THE regression: a parameter-less tool still ships `required: []`.
-    const ping = listed.tools.find((tool) => tool.name === "yourcrm_ping")
+    const ping = listed.tools.find((tool) => tool.name === "unsealed_crm_ping")
     expect((ping?.inputSchema as unknown as ToolSchema).required).toEqual([])
     await client.close()
   })
@@ -65,7 +65,7 @@ describe("mcp/protocol", () => {
       resolveCaller: () => devMcpSession(),
     })
     const result = await client.callTool({
-      name: "yourcrm_list_deals",
+      name: "unsealed_crm_list_deals",
       arguments: { columns: ["name", "stage"], limit: 2 },
     })
     const payload = JSON.parse(textOf(result)) as { scope: string; rows: unknown[] }
@@ -84,7 +84,7 @@ describe("mcp/protocol", () => {
       resolveCaller: () => anonymousMcpSession(),
     })
     const result = await client.callTool({
-      name: "yourcrm_propose_update_record",
+      name: "unsealed_crm_propose_update_record",
       arguments: { objectType: "deal", recordId: "deal_1" },
     })
     expect(result.isError).toBe(true)
@@ -101,7 +101,7 @@ describe("mcp/protocol", () => {
       resolveCaller: () => devMcpSession(),
     })
     expect((await client.listTools()).tools).toHaveLength(12)
-    const result = await client.callTool({ name: "yourcrm_describe_objects", arguments: {} })
+    const result = await client.callTool({ name: "unsealed_crm_describe_objects", arguments: {} })
     expect(result.isError).toBe(true)
     expect(textOf(result)).toContain("MCP_RUNTIME_NOT_CONFIGURED")
     await client.close()

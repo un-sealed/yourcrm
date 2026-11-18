@@ -9,8 +9,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createCalendarService, type CalendarService, formatEventDateTime } from "./index"
 import type { CalendarAttendeeRecord, CalendarAuditInput, CalendarEventListQuery } from "./types"
 

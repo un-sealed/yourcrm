@@ -28,7 +28,7 @@ export type PortalResource = (typeof PORTAL_RESOURCES)[number]
  * The record keys one portal identity may read, for ONE resource kind.
  *
  * Structurally mirrors `PortalReadScope` in
- * `@yourcrm/database/src/repositories/portal-repository.ts`. The domain
+ * `@unsealed-crm/database/src/repositories/portal-repository.ts`. The domain
  * package has no database dependency, so the shape is declared on both sides
  * and matched structurally — the same arrangement every other port here uses.
  *
@@ -126,8 +126,8 @@ export type PortalSessionStore = {
 
 /**
  * CSPRNG token generation + hashing. Bound by the API layer to
- * `generateSessionToken` / `hashSessionToken` from `@yourcrm/auth` — the
- * portal does not invent its own crypto, and `@yourcrm/crm` does not take a
+ * `generateSessionToken` / `hashSessionToken` from `@unsealed-crm/auth` — the
+ * portal does not invent its own crypto, and `@unsealed-crm/crm` does not take a
  * dependency on the auth package to say so.
  */
 export type PortalTokenPort = {

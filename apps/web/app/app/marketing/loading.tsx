@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Loading skeleton for the marketing overview: preserves the layout. */
 export default function MarketingLoading() {

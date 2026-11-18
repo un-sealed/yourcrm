@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import type { Session, WorkspaceRole } from "@yourcrm/auth"
-import { PermissionDeniedError } from "@yourcrm/permissions"
+import type { Session, WorkspaceRole } from "@unsealed-crm/auth"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { MCP_UNAUTHORIZED_MESSAGE, type McpSession } from "./auth"
 import { createDevMcpRuntime, DEV_WORKSPACE_ID } from "./dev-runtime"
 import { createMcpToolset, type McpJsonSchema } from "./tools"
@@ -13,7 +13,7 @@ import { createMcpToolset, type McpJsonSchema } from "./tools"
 
 function sessionFor(actorId: string, role: WorkspaceRole): Session {
   return {
-    user: { id: actorId, email: `${actorId}@yourcrm.test` },
+    user: { id: actorId, email: `${actorId}@unsealed.test` },
     memberships: [{ workspaceId: DEV_WORKSPACE_ID, role }],
     workspaceId: DEV_WORKSPACE_ID,
   }
@@ -43,18 +43,18 @@ describe("mcp/catalogue", () => {
   test("the P0 catalogue covers records, search and governed writes", () => {
     const { toolset } = setup()
     expect(toolset.tools.map((tool) => tool.name)).toEqual([
-      "yourcrm_ping",
-      "yourcrm_describe_objects",
-      "yourcrm_query_records",
-      "yourcrm_list_people",
-      "yourcrm_list_companies",
-      "yourcrm_list_deals",
-      "yourcrm_list_tasks",
-      "yourcrm_list_activities",
-      "yourcrm_search",
-      "yourcrm_propose_create_record",
-      "yourcrm_propose_update_record",
-      "yourcrm_propose_create_task",
+      "unsealed_crm_ping",
+      "unsealed_crm_describe_objects",
+      "unsealed_crm_query_records",
+      "unsealed_crm_list_people",
+      "unsealed_crm_list_companies",
+      "unsealed_crm_list_deals",
+      "unsealed_crm_list_tasks",
+      "unsealed_crm_list_activities",
+      "unsealed_crm_search",
+      "unsealed_crm_propose_create_record",
+      "unsealed_crm_propose_update_record",
+      "unsealed_crm_propose_create_task",
     ])
   })
 
@@ -74,23 +74,23 @@ describe("mcp/catalogue", () => {
       expect(schema.additionalProperties, tool.name).toBe(false)
       expect(tool.description.length, tool.name).toBeGreaterThan(20)
     }
-    const ping = toolset.get("yourcrm_ping")
+    const ping = toolset.get("unsealed_crm_ping")
     expect(ping?.inputSchema.properties).toEqual({})
     expect(ping?.inputSchema.required).toEqual([])
-    expect(toolset.get("yourcrm_describe_objects")?.inputSchema.required).toEqual([])
+    expect(toolset.get("unsealed_crm_describe_objects")?.inputSchema.required).toEqual([])
   })
 
   test("read tools reuse the assistant's query schema rather than a new one", () => {
     const { toolset } = setup()
     // `objectType` required on the general tool, fixed (and therefore
     // absent) on the per-object list tools.
-    expect(toolset.get("yourcrm_query_records")?.inputSchema.required).toContain("objectType")
-    expect(toolset.get("yourcrm_list_deals")?.inputSchema.required).not.toContain("objectType")
-    expect(toolset.get("yourcrm_list_deals")?.inputSchema.properties).not.toHaveProperty(
+    expect(toolset.get("unsealed_crm_query_records")?.inputSchema.required).toContain("objectType")
+    expect(toolset.get("unsealed_crm_list_deals")?.inputSchema.required).not.toContain("objectType")
+    expect(toolset.get("unsealed_crm_list_deals")?.inputSchema.properties).not.toHaveProperty(
       "objectType",
     )
     // ...but everything else the assistant offers is still there.
-    expect(toolset.get("yourcrm_list_deals")?.inputSchema.properties).toHaveProperty("filters")
+    expect(toolset.get("unsealed_crm_list_deals")?.inputSchema.properties).toHaveProperty("filters")
   })
 })
 
@@ -103,10 +103,10 @@ describe("mcp/permission-inheritance", () => {
    */
   test("a viewer sees through MCP exactly what a viewer sees in the API", async () => {
     const { toolset } = setup()
-    const asAdmin = (await toolset.call("yourcrm_list_deals", {}, callerFor("user_admin", "admin")))
+    const asAdmin = (await toolset.call("unsealed_crm_list_deals", {}, callerFor("user_admin", "admin")))
       .result as QueryResult
     const asViewer = (
-      await toolset.call("yourcrm_list_deals", {}, callerFor("user_viewer", "viewer"))
+      await toolset.call("unsealed_crm_list_deals", {}, callerFor("user_viewer", "viewer"))
     ).result as QueryResult
 
     expect(asAdmin.scope).toBe("workspace")
@@ -123,10 +123,10 @@ describe("mcp/permission-inheritance", () => {
     const { toolset } = setup()
     const args = { objectType: "deal", aggregations: [{ fn: "count", label: "deals" }] }
     const asOwner = (
-      await toolset.call("yourcrm_query_records", args, callerFor("user_dev", "owner"))
+      await toolset.call("unsealed_crm_query_records", args, callerFor("user_dev", "owner"))
     ).result as QueryResult
     const asMember = (
-      await toolset.call("yourcrm_query_records", args, callerFor("user_member", "member"))
+      await toolset.call("unsealed_crm_query_records", args, callerFor("user_member", "member"))
     ).result as QueryResult
     expect(asOwner.scope).toBe("workspace")
     expect(asOwner.rows[0]).toEqual({ deals: 3 })
@@ -137,10 +137,10 @@ describe("mcp/permission-inheritance", () => {
   test("search hides a private record from the member who does not own it", async () => {
     const { toolset } = setup()
     const args = { query: "Harbour" }
-    const asAdmin = (await toolset.call("yourcrm_search", args, callerFor("user_admin", "admin")))
+    const asAdmin = (await toolset.call("unsealed_crm_search", args, callerFor("user_admin", "admin")))
       .result as SearchResult
     const asMember = (
-      await toolset.call("yourcrm_search", args, callerFor("user_member", "member"))
+      await toolset.call("unsealed_crm_search", args, callerFor("user_member", "member"))
     ).result as SearchResult
     expect(asAdmin.data.map((hit) => hit.recordId)).toContain("deal_2")
     expect(asMember.data.map((hit) => hit.recordId)).not.toContain("deal_2")
@@ -151,7 +151,7 @@ describe("mcp/permission-inheritance", () => {
     const { dev, toolset } = setup()
     await expect(
       toolset.call(
-        "yourcrm_propose_create_task",
+        "unsealed_crm_propose_create_task",
         { title: "Call them back", rationale: "they asked" },
         callerFor("user_viewer", "viewer"),
       ),
@@ -163,7 +163,7 @@ describe("mcp/permission-inheritance", () => {
     const { toolset } = setup()
     const result = (
       await toolset.call(
-        "yourcrm_list_deals",
+        "unsealed_crm_list_deals",
         // A hopeful client trying to pass itself off as somebody else.
         { workspaceId: "ws_other", actorId: "user_admin", role: "owner", scope: "workspace" },
         callerFor("user_viewer", "viewer"),
@@ -197,11 +197,11 @@ describe("mcp/unauthenticated", () => {
     const messages = await Promise.all(
       [
         // a record that exists
-        ["yourcrm_propose_update_record", { objectType: "deal", recordId: "deal_1" }],
+        ["unsealed_crm_propose_update_record", { objectType: "deal", recordId: "deal_1" }],
         // one that does not
-        ["yourcrm_propose_update_record", { objectType: "deal", recordId: "deal_does_not_exist" }],
+        ["unsealed_crm_propose_update_record", { objectType: "deal", recordId: "deal_does_not_exist" }],
         // a tool that does not exist either
-        ["yourcrm_drop_everything", {}],
+        ["unsealed_crm_drop_everything", {}],
       ].map(async ([name, args]) =>
         toolset
           .call(name as string, args as Record<string, unknown>, ANONYMOUS)
@@ -213,7 +213,7 @@ describe("mcp/unauthenticated", () => {
     expect(messages[0]).toBe(MCP_UNAUTHORIZED_MESSAGE)
     for (const message of messages) {
       expect(message).not.toContain("deal_1")
-      expect(message).not.toContain("yourcrm_drop_everything")
+      expect(message).not.toContain("unsealed_crm_drop_everything")
     }
   })
 
@@ -224,24 +224,24 @@ describe("mcp/unauthenticated", () => {
       correlationId: "c",
       clientId: "probe",
     }
-    await expect(toolset.call("yourcrm_ping", {}, caller)).rejects.toThrow(MCP_UNAUTHORIZED_MESSAGE)
+    await expect(toolset.call("unsealed_crm_ping", {}, caller)).rejects.toThrow(MCP_UNAUTHORIZED_MESSAGE)
   })
 })
 
 describe("mcp/audit", () => {
   test("a successful call is audited with caller, tool, arguments and outcome", async () => {
     const { dev, toolset } = setup()
-    await toolset.call("yourcrm_list_tasks", { limit: 5 }, callerFor("user_member", "member"))
+    await toolset.call("unsealed_crm_list_tasks", { limit: 5 }, callerFor("user_member", "member"))
     const row = dev.auditLog.find((entry) => entry.action === "tool_call")
     expect(row).toBeDefined()
     expect(row?.workspaceId).toBe(DEV_WORKSPACE_ID)
     expect(row?.actorId).toBe("user_member")
     expect(row?.object).toBe("mcp_tool")
-    expect(row?.recordId).toBe("yourcrm_list_tasks")
+    expect(row?.recordId).toBe("unsealed_crm_list_tasks")
     expect(row?.source).toBe("mcp")
     expect(row?.correlationId).toBe("corr_user_member")
     expect(row?.after).toMatchObject({
-      tool: "yourcrm_list_tasks",
+      tool: "unsealed_crm_list_tasks",
       role: "member",
       clientId: "probe",
       arguments: { limit: 5 },
@@ -253,7 +253,7 @@ describe("mcp/audit", () => {
     const { dev, toolset } = setup()
     await toolset
       .call(
-        "yourcrm_propose_create_task",
+        "unsealed_crm_propose_create_task",
         { title: "x", rationale: "y" },
         callerFor("u_v", "viewer"),
       )
@@ -264,7 +264,7 @@ describe("mcp/audit", () => {
 
   test("an unauthenticated call writes no audit row — there is no workspace to write it to", async () => {
     const { dev, toolset } = setup()
-    await toolset.call("yourcrm_ping", {}, ANONYMOUS).catch(() => null)
+    await toolset.call("unsealed_crm_ping", {}, ANONYMOUS).catch(() => null)
     expect(dev.auditLog).toHaveLength(0)
   })
 })
@@ -272,7 +272,7 @@ describe("mcp/audit", () => {
 describe("mcp/tools", () => {
   test("ping reports the caller back, so a client can see who it is", async () => {
     const { toolset } = setup()
-    const outcome = await toolset.call("yourcrm_ping", {}, callerFor("user_member", "member"))
+    const outcome = await toolset.call("unsealed_crm_ping", {}, callerFor("user_member", "member"))
     expect(outcome.result).toEqual({
       pong: true,
       workspaceId: DEV_WORKSPACE_ID,
@@ -284,7 +284,7 @@ describe("mcp/tools", () => {
   test("describe_objects lists the queryable catalogue", async () => {
     const { toolset } = setup()
     const outcome = await toolset.call(
-      "yourcrm_describe_objects",
+      "unsealed_crm_describe_objects",
       {},
       callerFor("user_member", "member"),
     )
@@ -300,7 +300,7 @@ describe("mcp/tools", () => {
 
   test("an unknown tool is a NOT_FOUND for an authenticated caller", async () => {
     const { toolset } = setup()
-    await expect(toolset.call("yourcrm_nope", {}, callerFor("user_dev", "owner"))).rejects.toThrow(
+    await expect(toolset.call("unsealed_crm_nope", {}, callerFor("user_dev", "owner"))).rejects.toThrow(
       "unknown tool",
     )
   })

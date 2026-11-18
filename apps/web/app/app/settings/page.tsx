@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ErrorState, Skeleton, Tabs } from "@yourcrm/ui"
+import { ErrorState, Skeleton, Tabs } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { AuditSection } from "./audit-section"
 import { MembersSection } from "./members-section"

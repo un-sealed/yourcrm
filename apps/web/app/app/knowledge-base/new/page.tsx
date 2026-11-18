@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, Field, Select, TextArea, TextField, toast } from "@yourcrm/ui"
+import { Button, Field, Select, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { KbArticle, KbCategory } from "../types"

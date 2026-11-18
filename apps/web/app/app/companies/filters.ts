@@ -1,4 +1,4 @@
-import type { FilterCondition, FilterNode, FilterTree } from "@yourcrm/ui"
+import type { FilterCondition, FilterNode, FilterTree } from "@unsealed-crm/ui"
 
 export type CompaniesListParams = {
   query?: string

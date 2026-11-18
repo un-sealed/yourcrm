@@ -11,7 +11,7 @@
 --
 -- marketplace_apps is deliberately NOT workspace-scoped: the catalogue is
 -- shared across every workspace in this deployment, mirroring how
--- @yourcrm/integrations' provider registry is process-wide rather than
+-- @unsealed-crm/integrations' provider registry is process-wide rather than
 -- per-workspace. See the header comment in
 -- packages/database/src/schema/marketplace.ts and MARKETPLACE.md for the
 -- full rationale. workspace_id (on the other two tables), publisher_workspace_id

@@ -1,4 +1,4 @@
-import type { BadgeTone, FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { BadgeTone, FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /** Lead record as returned by `GET /api/v1/leads` (envelope `data` item). */
 export type Lead = {

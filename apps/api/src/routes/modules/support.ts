@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createSupportTicketCommentSchema,
   createSupportTicketSchema,
@@ -9,16 +9,16 @@ import {
   transitionSupportTicketSchema,
   updateSupportTicketSchema,
   type SupportTicketService,
-} from "@yourcrm/crm/src/support"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createSupportTicketRepository } from "@yourcrm/database/src/repositories/support-repository"
+} from "@unsealed-crm/crm/src/support"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createSupportTicketRepository } from "@unsealed-crm/database/src/repositories/support-repository"
 import type {
   CreateSupportTicketCommentInput,
   CreateSupportTicketInput,
   UpdateSupportTicketInput,
-} from "@yourcrm/database/src/repositories/support-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/support-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -39,7 +39,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * echoed.
  *
  * NO event emission here (see `service.ts`'s EVENTS BLOCKER note): there is
- * currently no `TicketEvents` group in `@yourcrm/events`, so `getEventBus()`
+ * currently no `TicketEvents` group in `@unsealed-crm/events`, so `getEventBus()`
  * is deliberately not wired into `defaultService()` below — nothing to emit
  * yet, and wiring an unused bus would be dead weight.
  *

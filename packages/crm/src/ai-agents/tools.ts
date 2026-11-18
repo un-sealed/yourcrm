@@ -1,4 +1,4 @@
-import type { AiToolDefinition } from "@yourcrm/ai"
+import type { AiToolDefinition } from "@unsealed-crm/ai"
 import type { AiTool, AiToolExecution, AiToolRegistry } from "../ai-assistant/types"
 import type { AiActionProposalPort } from "../ai-governance/types"
 import { aiAgentProposeToolArgsSchema } from "./schemas"

@@ -26,7 +26,7 @@ import {
   toast,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   TASK_FILTER_FIELDS,
@@ -39,7 +39,7 @@ import {
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.tasks.views"
+const VIEWS_KEY = "unsealed-crm.tasks.views"
 
 const PRIORITY_OPTIONS = [
   { value: "low", label: "Low" },

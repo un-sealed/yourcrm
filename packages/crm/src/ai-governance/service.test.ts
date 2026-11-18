@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { AiEvents } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { nextId, resetIdCounter } from "@yourcrm/testing"
+import { AiEvents } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { nextId, resetIdCounter } from "@unsealed-crm/testing"
 import { AiSelfApprovalError } from "./access"
 import {
   createAiGovernanceService,

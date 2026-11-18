@@ -27,7 +27,7 @@ import { createBaseRepository } from "./base-repository"
  * object (`REPORT_OBJECTS.person` in `reports-repository.ts`) instead of
  * inventing a second compiler: `resolveReportObject("person")` +
  * `compileReportFilter()` turn a stored `MarketingFilterTree` — the exact
- * `@yourcrm/ui` FilterBuilder encoding, restated in `schema/marketing.ts`
+ * `@unsealed-crm/ui` FilterBuilder encoding, restated in `schema/marketing.ts`
  * like `schema/reports.ts` restates it — into a parameterised drizzle
  * predicate. No user string ever reaches SQL text (same allowlist gate as
  * reports); only bound values do.

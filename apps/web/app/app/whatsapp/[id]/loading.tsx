@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Loading skeleton for a WhatsApp conversation thread: preserves the layout. */
 export default function WhatsAppThreadLoading() {

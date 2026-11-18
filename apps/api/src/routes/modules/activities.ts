@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createActivitiesService,
   createActivitySchema,
@@ -8,16 +8,16 @@ import {
   activityTimelineQuerySchema,
   updateActivitySchema,
   type ActivitiesService,
-} from "@yourcrm/crm/src/activities"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createActivitiesRepository } from "@yourcrm/database/src/repositories/activities-repository"
+} from "@unsealed-crm/crm/src/activities"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createActivitiesRepository } from "@unsealed-crm/database/src/repositories/activities-repository"
 import type {
   CreateActivityInput,
   UpdateActivityInput,
-} from "@yourcrm/database/src/repositories/activities-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/activities-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"

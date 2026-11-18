@@ -75,8 +75,8 @@ perform work.
 `createWorker()` — the JSDoc above each `register*` function states exactly
 what to bind (e.g. `apiWebhooksService.executeDelivery`, the agent service's
 `executeRun`, the campaign sender's person→email + unsubscribe-link
-composition). `apps/worker` already declares `@yourcrm/crm` and
-`@yourcrm/database`, so the services are constructible there.
+composition). `apps/worker` already declares `@unsealed-crm/crm` and
+`@unsealed-crm/database`, so the services are constructible there.
 
 **Missing test.** Nothing in the suite proves the worker bootstrap wires
 these. A single smoke test that imports the bootstrap and asserts every port
@@ -125,7 +125,7 @@ has the correct path (`createNotificationsService.create()`); automation does
 not use it.
 
 **Fix:** route automation notifications through
-`@yourcrm/crm`'s notifications service. This was reported by the notifications
+`@unsealed-crm/crm`'s notifications service. This was reported by the notifications
 agent rather than silently patched; it is still open.
 
 ## 2.6 MEDIUM — customer-success ticket volume is approximated

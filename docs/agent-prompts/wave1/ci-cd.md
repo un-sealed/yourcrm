@@ -6,7 +6,7 @@ Branch: `agent/ci-cd`
 built — there is no `.github` directory at all. Eleven agents are about to
 open eleven branches with no automated gate on any of them.
 
-Spec: `docs/yourcrm-agent-spec-pack/00-project-initialization.md`
+Spec: `docs/unsealed-crm-agent-spec-pack/00-project-initialization.md`
 
 ## You own, exclusively
 

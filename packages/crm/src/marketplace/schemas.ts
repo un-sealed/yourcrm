@@ -1,6 +1,6 @@
-import { PERMISSION_ACTIONS } from "@yourcrm/permissions"
+import { PERMISSION_ACTIONS } from "@unsealed-crm/permissions"
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 
 /**
  * Marketplace / Plugin SDK zod schemas (spec 49-marketplace-sdk, P0).
@@ -57,7 +57,7 @@ export const APP_UI_EXTENSION_POINTS = [
 export type AppUiExtensionPoint = (typeof APP_UI_EXTENSION_POINTS)[number]
 
 const appWebhookDeclarationSchema = z.object({
-  /** `<domain>.<entity>.<verb>`, matching the `@yourcrm/events` envelope convention. */
+  /** `<domain>.<entity>.<verb>`, matching the `@unsealed-crm/events` envelope convention. */
   event: z
     .string()
     .trim()

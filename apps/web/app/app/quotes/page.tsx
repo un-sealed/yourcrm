@@ -20,14 +20,14 @@ import {
   encodeFilterTree,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { treeToQuoteParams } from "./filters"
 import { QUOTE_FILTER_FIELDS, statusTone, type Quote, type QuotesListResponse } from "./types"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.quotes.views"
+const VIEWS_KEY = "unsealed-crm.quotes.views"
 
 function readViews(): SavedViewState[] {
   try {

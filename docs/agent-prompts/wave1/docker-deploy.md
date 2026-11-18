@@ -7,8 +7,8 @@ path." The root `Dockerfile` builds only the API, there is no `.dockerignore`
 (so builds copy `node_modules` and `.next` into context), and there is no
 production compose file.
 
-Specs: `docs/yourcrm-agent-spec-pack/00-project-initialization.md`,
-`docs/yourcrm-stack.md` §13 Deployment
+Specs: `docs/unsealed-crm-agent-spec-pack/00-project-initialization.md`,
+`docs/unsealed-crm-stack.md` §13 Deployment
 
 ## You own, exclusively
 
@@ -49,7 +49,7 @@ Do **not** touch `.github/**` (the CI agent owns it), `scripts/`,
 You must actually build the images, not just write the files:
 
 ```bash
-docker build --target api -t yourcrm-api:test .
+docker build --target api -t unsealed-crm-api:test .
 docker compose -f docker-compose.prod.yml config
 ```
 

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
-import { Button } from "@yourcrm/ui"
+import { Button } from "@unsealed-crm/ui"
 import { getHealth } from "@/lib/api-client"
 
 /** Marketing/root page with live API connectivity status. */
@@ -11,7 +11,7 @@ export default function HomePage() {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col items-center justify-center p-8 text-center">
-      <h1 className="text-4xl font-bold">YourCRM</h1>
+      <h1 className="text-4xl font-bold">Unsealed CRM</h1>
       <p className="mt-2 text-muted-foreground">AI-native, self-hostable open-source CRM.</p>
 
       <div className="mt-6 flex gap-2">

@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createOnboardingService, type OnboardingService } from "@yourcrm/crm/src/onboarding"
+import type { Session } from "@unsealed-crm/auth"
+import { createOnboardingService, type OnboardingService } from "@unsealed-crm/crm/src/onboarding"
 import type {
   OnboardingProgressRecord,
   OnboardingSignals,
   OnboardingStore,
   SampleDataPort,
   SampleDataRecord,
-} from "@yourcrm/crm/src/onboarding"
-import { createApiClient, makeSession } from "@yourcrm/testing"
+} from "@unsealed-crm/crm/src/onboarding"
+import { createApiClient, makeSession } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./onboarding"

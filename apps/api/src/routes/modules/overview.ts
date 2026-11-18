@@ -1,14 +1,14 @@
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createOverviewService,
   overviewSchema,
   type OverviewService,
   type OverviewStore,
-} from "@yourcrm/crm/src/overview"
-import { getDb, type Database } from "@yourcrm/database"
-import { createOverviewRepository } from "@yourcrm/database/src/repositories/overview-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/overview"
+import { getDb, type Database } from "@unsealed-crm/database"
+import { createOverviewRepository } from "@unsealed-crm/database/src/repositories/overview-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"

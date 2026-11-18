@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Loading skeleton for the agents page: preserves the list + detail layout. */
 export default function AiAgentsLoading() {

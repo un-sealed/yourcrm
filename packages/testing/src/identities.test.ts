@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { roleInWorkspace } from "@yourcrm/auth"
+import { roleInWorkspace } from "@unsealed-crm/auth"
 import { makeMembership, makeSession, makeUser, makeWorkspace } from "./identities"
 import { resetIdCounter } from "./time"
 

@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Loading skeleton for the companies list: preserves the table layout. */
 export default function CompaniesLoading() {

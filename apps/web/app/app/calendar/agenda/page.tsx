@@ -13,7 +13,7 @@ import {
   Field,
   Skeleton,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import { formatEventDateTime } from "../local-time"
 import type { CalendarEvent, CalendarEventListResponse } from "../types"

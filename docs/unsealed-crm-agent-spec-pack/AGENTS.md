@@ -1,4 +1,4 @@
-# YourCRM Agent Instructions
+# Unsealed CRM Agent Instructions
 
 - Product specifications in this directory are the source of truth for feature scope.
 - Read `README.md`, `AGENT-DEPENDENCIES.md`, and the assigned module before coding.

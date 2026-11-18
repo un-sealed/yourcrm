@@ -4,8 +4,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Workflow automation ports (mirrors the `people` reference module).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the
  * API layer adapts the drizzle repository (`automation-repository.ts`),
  * `writeAudit`, the other modules' services and the run queue to them, and
  * the hermetic test fakes satisfy them the same way.
@@ -27,10 +27,10 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /* ------------------------------ filter model ------------------------------ */
 
 /**
- * Filter tree in the encoding exported by `@yourcrm/ui`'s FilterBuilder
+ * Filter tree in the encoding exported by `@unsealed-crm/ui`'s FilterBuilder
  * (`FilterTree`). There is exactly ONE filter model in the product; the
  * domain layer may not import UI, so the shape is restated here and in
- * `@yourcrm/database`'s `schema/automation.ts` — exactly as
+ * `@unsealed-crm/database`'s `schema/automation.ts` — exactly as
  * `crm/src/reports/types.ts` does it. Keep the three in step; never
  * introduce another model.
  */
@@ -106,7 +106,7 @@ export type WorkflowRunListResult = {
 /* --------------------------------- trigger -------------------------------- */
 
 /**
- * The triggering event, in the `@yourcrm/events` envelope shape restated
+ * The triggering event, in the `@unsealed-crm/events` envelope shape restated
  * structurally (the service does import the events package for its
  * constants, but the dispatcher accepts anything envelope-shaped so a
  * future transport — a Redis fan-out, a webhook receiver, a cron tick —
@@ -205,7 +205,7 @@ export type WorkflowRunJobRequest = {
  * The queue seam.
  *
  * Structural restatement of `WorkflowRunQueuePort` from
- * `@yourcrm/workflows` (the canonical definition, which also owns the job
+ * `@unsealed-crm/workflows` (the canonical definition, which also owns the job
  * name, the payload schema and the deterministic job id). Domain code must
  * never import BullMQ — or, for that matter, the transport package — so
  * the service depends on this shape and the API layer binds the real

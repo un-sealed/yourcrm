@@ -7,8 +7,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createCustomObjectsService, type CustomObjectsService } from "./index"
 import { CustomObjectValidationError } from "./errors"
 import type {
@@ -674,7 +674,7 @@ describe("custom-objects/events", () => {
   })
 
   test("BLOCKED: no domain event is emitted yet", async () => {
-    // `@yourcrm/events` has no CustomObjectEvents group and this module may
+    // `@unsealed-crm/events` has no CustomObjectEvents group and this module may
     // neither add one nor emit a string literal, so spec 33's
     // custom_object.created / custom_field.created / schema.updated are not
     // emitted. This test pins that so the gap stays visible and so adding

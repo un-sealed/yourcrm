@@ -1,5 +1,5 @@
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
-import type { ServiceContext } from "@yourcrm/validation"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import type { ServiceContext } from "@unsealed-crm/validation"
 import { nextId } from "./time"
 
 export type MakeServiceContextOptions = Partial<ServiceContext> & {
@@ -9,7 +9,7 @@ export type MakeServiceContextOptions = Partial<ServiceContext> & {
 
 /**
  * Service-context fixture using the real `ServiceContext` type from
- * `@yourcrm/crm`. Pass a session to derive the caller, or set fields
+ * `@unsealed-crm/crm`. Pass a session to derive the caller, or set fields
  * directly. `correlationId` defaults to a deterministic id (the API layer
  * echoes `x-request-id` into it via audit rows).
  *

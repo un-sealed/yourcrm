@@ -61,8 +61,8 @@ function worktrees(): string {
     "git init && git add -A && git commit -m 'chore: foundation + wave-1'",
     "",
     ...WAVE_2.flatMap((m) => [
-      `git worktree add ../yourcrm-${m.slug} -b agent/${m.slug}`,
-      `(cd ../yourcrm-${m.slug} && bun install --frozen-lockfile)`,
+      `git worktree add ../unsealed-crm-${m.slug} -b agent/${m.slug}`,
+      `(cd ../unsealed-crm-${m.slug} && bun install --frozen-lockfile)`,
     ]),
   ].join("\n")
 }

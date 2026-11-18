@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createWhatsAppConsoleProvider,
   createWhatsAppService,
@@ -13,24 +13,24 @@ import {
   whatsAppMessageSchema,
   whatsAppTemplateSchema,
   type WhatsAppService,
-} from "@yourcrm/crm/src/whatsapp"
+} from "@unsealed-crm/crm/src/whatsapp"
 import {
   defineIntegrationProvider,
   getIntegrationProviderRegistry,
   type IntegrationProvider,
-} from "@yourcrm/integrations"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createIntegrationsRepository } from "@yourcrm/database/src/repositories/integrations-repository"
+} from "@unsealed-crm/integrations"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createIntegrationsRepository } from "@unsealed-crm/database/src/repositories/integrations-repository"
 import {
   createWhatsAppRepository,
   type CreateWhatsAppConversationInput,
   type CreateWhatsAppMessageInput,
   type CreateWhatsAppTemplateInput,
   type UpdateWhatsAppConversationInput,
-} from "@yourcrm/database/src/repositories/whatsapp-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/whatsapp-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -42,7 +42,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * WhatsApp module (spec 16-whatsapp, P0).
  *
  * Thin HTTP layer only — validation, session, straight into the domain
- * service (`@yourcrm/crm/src/whatsapp`), same layering as every other
+ * service (`@unsealed-crm/crm/src/whatsapp`), same layering as every other
  * module route (`people.ts` is the golden reference).
  *
  * INBOUND WEBHOOKS deliberately have NO route here. Per the integrations

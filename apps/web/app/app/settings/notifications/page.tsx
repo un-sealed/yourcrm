@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Button, Checkbox, ErrorState, Field, Skeleton, TextField, toast } from "@yourcrm/ui"
+import { Button, Checkbox, ErrorState, Field, Skeleton, TextField, toast } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import {
   DEFAULT_CHANNEL_TOGGLES,

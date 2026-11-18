@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { AutomationEvents } from "@yourcrm/events"
+import { AutomationEvents } from "@unsealed-crm/events"
 import {
   assertWorkflowCascadeDepth,
   createInMemoryWorkflowRunQueue,
@@ -35,7 +35,7 @@ describe("workflows/queue-contract", () => {
     ).toBe(id)
   })
 
-  test("engine events come from the @yourcrm/events constants", () => {
+  test("engine events come from the @unsealed-crm/events constants", () => {
     expect(WORKFLOW_RUN_EVENTS.RunStarted).toBe(AutomationEvents.RunStarted)
     expect(WORKFLOW_RUN_EVENTS.StepFailed).toBe(AutomationEvents.StepFailed)
     expect(WORKFLOW_RUN_EVENTS.Completed).toBe(AutomationEvents.Completed)

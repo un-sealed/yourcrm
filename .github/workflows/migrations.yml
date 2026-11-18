@@ -17,13 +17,13 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: yourcrm
-          POSTGRES_PASSWORD: yourcrm
-          POSTGRES_DB: yourcrm
+          POSTGRES_USER: unsealed_crm
+          POSTGRES_PASSWORD: unsealed_crm
+          POSTGRES_DB: unsealed_crm
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U yourcrm -d yourcrm"
+          --health-cmd="pg_isready -U unsealed_crm -d unsealed_crm"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
@@ -37,7 +37,7 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     env:
-      DATABASE_URL: postgres://yourcrm:yourcrm@localhost:5432/yourcrm
+      DATABASE_URL: postgres://unsealed_crm:unsealed_crm@localhost:5432/unsealed_crm
       REDIS_URL: redis://localhost:6379
     steps:
       - name: Checkout

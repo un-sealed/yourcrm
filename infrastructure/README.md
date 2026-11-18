@@ -38,7 +38,7 @@ docker compose -f docker-compose.prod.yml run --rm api \
 Rebuild a single app image without touching the rest:
 
 ```bash
-docker build --target api -t yourcrm-api:latest .
+docker build --target api -t unsealed-crm-api:latest .
 docker compose -f docker-compose.prod.yml up -d api
 ```
 

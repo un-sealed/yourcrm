@@ -1,6 +1,6 @@
-import { CrmEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type { DealsServiceContext, DealsServiceDeps, DealListResult, DealRecord } from "./types"
 

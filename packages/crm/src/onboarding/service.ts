@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { ONBOARDING_STEP_KEYS, type OnboardingStepKey } from "./schemas"
 import type {
   OnboardingProgressRecord,

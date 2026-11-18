@@ -1,9 +1,9 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Wire types for `/app/integrations`.
  *
- * Mirrors the API DTOs in `@yourcrm/crm/src/integrations/schemas.ts`. Note
+ * Mirrors the API DTOs in `@unsealed-crm/crm/src/integrations/schemas.ts`. Note
  * what is NOT here: there is no field anywhere in this file that can hold a
  * credential. The API returns a masked `hint` and nothing else, and the UI
  * has no way to read a secret back — connect and rotate are write-only.

@@ -1,12 +1,12 @@
 # ---------------------------------------------------------------------------
-# YourCRM — production images (Bun monorepo).
+# Unsealed CRM — production images (Bun monorepo).
 #
 # One runnable image per app, all sharing cached dependency layers:
 #
-#   docker build --target api    -t yourcrm-api:latest .
-#   docker build --target web    -t yourcrm-web:latest .
-#   docker build --target worker -t yourcrm-worker:latest .
-#   docker build --target mcp    -t yourcrm-mcp:latest .
+#   docker build --target api    -t unsealed-crm-api:latest .
+#   docker build --target web    -t unsealed-crm-web:latest .
+#   docker build --target worker -t unsealed-crm-worker:latest .
+#   docker build --target mcp    -t unsealed-crm-mcp:latest .
 #
 # Self-hosters normally don't run these by hand — see
 # `docker-compose.prod.yml` (`docker compose -f docker-compose.prod.yml up`).
@@ -92,7 +92,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 USER bun
 # Build-time API_URL is only a fallback: next.config rewrites read API_URL
 # again at `next start` time, so compose/prod values apply at runtime.
-RUN bun --filter @yourcrm/web build
+RUN bun --filter @unsealed-crm/web build
 WORKDIR /app/apps/web
 ENV WEB_PORT=3000
 EXPOSE 3000

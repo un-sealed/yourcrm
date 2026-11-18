@@ -33,11 +33,11 @@ import {
  * own key without touching the process environment.
  *
  * The API key is HASHED instead, because it never needs to be reproduced —
- * see the note in `@yourcrm/crm/src/api-webhooks/api-keys.ts`.
+ * see the note in `@unsealed-crm/crm/src/api-webhooks/api-keys.ts`.
  *
  * BLOCKER (integrator): the hash below is the same construction as
- * `hashSessionToken` in `@yourcrm/auth` (SHA-256 hex over the raw token),
- * but `packages/database` does not declare `@yourcrm/auth` and agents may
+ * `hashSessionToken` in `@unsealed-crm/auth` (SHA-256 hex over the raw token),
+ * but `packages/database` does not declare `@unsealed-crm/auth` and agents may
  * not edit `package.json`. When that dependency is declared, delete
  * `hashApiKey` and import `hashSessionToken`; the stored values are
  * byte-identical, so no migration is needed.

@@ -11,7 +11,7 @@ import {
   createFilterId,
   emptyFilterTree,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import {
   ACTION_TYPE_OPTIONS,
   describeActionProblem,

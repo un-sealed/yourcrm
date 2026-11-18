@@ -4,11 +4,11 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Marketplace / Plugin SDK ports (spec 49-marketplace-sdk, P0).
  *
- * ## Relationship to `@yourcrm/integrations`
+ * ## Relationship to `@unsealed-crm/integrations`
  *
  * This module does NOT invent a second extension model. It reuses the same
  * shape `packages/integrations/src/provider.ts` already established —
- * a typed, self-describing unit of "a third party YourCRM talks to" plus a
+ * a typed, self-describing unit of "a third party Unsealed CRM talks to" plus a
  * registry — and widens it along exactly the axis a marketplace app needs
  * that a vendor connector does not: a declared, enforced **scope** grant
  * instead of an all-or-nothing "connected" credential.
@@ -40,9 +40,9 @@ import type { AuditWriter, EventEmitter } from "../ports"
  *
  * ## Store ports
  *
- * `@yourcrm/crm` has no database dependency, so the service talks to the
+ * `@unsealed-crm/crm` has no database dependency, so the service talks to the
  * structural stores below; `apps/api` adapts
- * `@yourcrm/database/src/repositories/marketplace-repository` to them, and
+ * `@unsealed-crm/database/src/repositories/marketplace-repository` to them, and
  * hermetic tests satisfy them with in-memory fakes (see `../ports.ts` for
  * why `AuditWriter`/`EventEmitter` live there instead of here).
  */
@@ -52,7 +52,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * One requested or granted permission slice: "this app wants to `action` on
  * `object`" — e.g. `{ object: "person", action: "read" }`. `action` is one
- * of `@yourcrm/permissions`' `PERMISSION_ACTIONS`; `object` names a CRM
+ * of `@unsealed-crm/permissions`' `PERMISSION_ACTIONS`; `object` names a CRM
  * object (e.g. `person`, `deal`, `company` — see `SEARCH_OBJECT_TYPES` in
  * `../search/types.ts` for the known set, not enforced as a closed list
  * here so a later module's object is never blocked at the schema layer).

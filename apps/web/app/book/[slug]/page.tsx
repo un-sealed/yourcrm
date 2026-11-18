@@ -3,7 +3,7 @@
 /**
  * Public booking page (spec 48-booking-links, P0) — unauthenticated, no
  * session. Mirrors the shape of the public login/signup pages: talks to the
- * API directly via `lib/api-client.ts`, no `@yourcrm/crm` import (the web
+ * API directly via `lib/api-client.ts`, no `@unsealed-crm/crm` import (the web
  * app never depends on domain packages — see `docs/architecture.md`).
  *
  * SAFETY: every response this page renders is a hand-built, public-safe DTO
@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useParams } from "next/navigation"
-import { Button, EmptyState, ErrorState, Field, Skeleton, TextArea, TextField } from "@yourcrm/ui"
+import { Button, EmptyState, ErrorState, Field, Skeleton, TextArea, TextField } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   addDays,

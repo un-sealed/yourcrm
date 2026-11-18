@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createFormsService, type FormsService } from "@yourcrm/crm/src/forms"
+import type { Session } from "@unsealed-crm/auth"
+import { createFormsService, type FormsService } from "@unsealed-crm/crm/src/forms"
 import type {
   FormFieldRecord,
   FormsStore,
   FormRecord,
   FormSubmissionRecord,
-} from "@yourcrm/crm/src/forms"
+} from "@unsealed-crm/crm/src/forms"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes, resetSubmitRateLimits } from "./forms"

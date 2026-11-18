@@ -131,7 +131,7 @@ export const aiAgents = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`),
     triggerType: varchar("trigger_type", { length: 16 }).notNull().default("manual"),
-    /** A `@yourcrm/events` event name. Required when trigger_type = event. */
+    /** A `@unsealed-crm/events` event name. Required when trigger_type = event. */
     triggerEvent: varchar("trigger_event", { length: 128 }),
     triggerEntityType: varchar("trigger_entity_type", { length: 64 }),
     status: varchar("status", { length: 16 }).notNull().default("disabled"),

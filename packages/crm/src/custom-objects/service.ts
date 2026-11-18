@@ -1,4 +1,4 @@
-import { requirePermission, type PermissionAction } from "@yourcrm/permissions"
+import { requirePermission, type PermissionAction } from "@unsealed-crm/permissions"
 import {
   CustomObjectConflictError,
   CustomObjectFieldNotFoundError,
@@ -53,7 +53,7 @@ import type {
  *  - `requirePermission()` runs FIRST in every method. Definition changes
  *    are admin-only (spec 33 §8); records follow normal CRUD permissions.
  *
- * Domain events are NOT emitted yet: `@yourcrm/events` exposes no
+ * Domain events are NOT emitted yet: `@unsealed-crm/events` exposes no
  * `CustomObjectEvents` group, and this module may neither add one nor use
  * a string literal. See `CustomObjectsServiceDeps.events`.
  */

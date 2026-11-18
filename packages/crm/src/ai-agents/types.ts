@@ -1,4 +1,4 @@
-import type { AiProvider, AiToolDefinition } from "@yourcrm/ai"
+import type { AiProvider, AiToolDefinition } from "@unsealed-crm/ai"
 import type { AiModelPricingTable, AiToolExecution } from "../ai-assistant/types"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
@@ -11,7 +11,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * whose permissions it inherits, and hard budgets. Everything it can do is
  * one of these ports, and that is the whole safety argument:
  *
- *  - `AiProvider` (from `@yourcrm/ai`, imported — not mirrored) turns
+ *  - `AiProvider` (from `@unsealed-crm/ai`, imported — not mirrored) turns
  *    messages into text and tool calls. It never touches CRM data.
  *  - `AiToolRegistry` is the ASSISTANT's read-only tool set
  *    (`../ai-assistant/tools.ts`), reused verbatim. There is no second
@@ -30,7 +30,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
  *    product has one answer to "how does a non-human actor inherit
  *    permissions", and this is it.
  *
- * `@yourcrm/crm` has no database dependency, so the store stays
+ * `@unsealed-crm/crm` has no database dependency, so the store stays
  * structural: `apps/api` adapts the drizzle repository, and the hermetic
  * tests satisfy the same shape with in-memory fakes.
  */
@@ -148,7 +148,7 @@ export type AiAgentToolCallReport = {
 /* --------------------------------- trigger -------------------------------- */
 
 /**
- * The triggering event, in the `@yourcrm/events` envelope shape restated
+ * The triggering event, in the `@unsealed-crm/events` envelope shape restated
  * structurally — same reason the automation dispatcher does it: any future
  * transport (Redis fan-out, webhook receiver, cron tick) can feed the
  * dispatcher without a new contract.
@@ -243,7 +243,7 @@ export type AiAgentServiceContext = ServiceContext
 
 export type AiAgentServiceDeps = {
   store: AiAgentStore
-  /** The LLM port itself — `@yourcrm/ai`, injected, never constructed. */
+  /** The LLM port itself — `@unsealed-crm/ai`, injected, never constructed. */
   provider: AiProvider
   /**
    * The agent's tool set: the assistant's read tools, reused verbatim,

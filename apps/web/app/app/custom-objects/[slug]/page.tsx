@@ -24,7 +24,7 @@ import {
   emptyFilterTree,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { treeToCustomObjectParams } from "../filters"
 import {

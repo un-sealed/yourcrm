@@ -28,7 +28,7 @@ function needle(...parts: string[]): string {
   return parts.join("")
 }
 
-const DATABASE_PACKAGE = needle("@yourcrm", "/", "data", "base")
+const DATABASE_PACKAGE = needle("@unsealed-crm", "/", "data", "base")
 
 describe("mcp/boundary", () => {
   test("the app scans its own source (guard against an empty assertion)", () => {
@@ -59,7 +59,7 @@ describe("mcp/boundary", () => {
     const manifest = readFileSync(join(SRC, "..", "package.json"), "utf8")
     expect(manifest).not.toContain(DATABASE_PACKAGE)
     // The domain package it *does* depend on is the point.
-    expect(manifest).toContain(needle("@yourcrm", "/", "crm"))
+    expect(manifest).toContain(needle("@unsealed-crm", "/", "crm"))
   })
 
   /**

@@ -1,10 +1,10 @@
-# YourCRM Audit Logs
+# Unsealed CRM Audit Logs
 
 **Audit date:** 2026-09-20
 **Auditor:** Buffy (automated code agent)
 **Commit base:** `main` (clean working tree, `.env` gitignored)
 **Scope:** entire monorepo — `apps/*` and `packages/*`, plus product specs under
-`docs/yourcrm-agent-spec-pack/`.
+`docs/unsealed-crm-agent-spec-pack/`.
 
 This folder records what was checked, what was found, and what to do about it.
 Every finding names the file it lives in; nothing here is a mystery or a
@@ -73,5 +73,5 @@ Each report uses the same severity legend:
   unreachable from the UI (marketing, customer-success, sequences,
   booking-links, files, marketplace, dashboards, pipelines) and one nav link
   (`/app/analytics`) points at a placeholder (`07`).
-- Unit coverage is strong (75 files in `@yourcrm/crm` alone) but **Playwright
+- Unit coverage is strong (75 files in `@unsealed-crm/crm` alone) but **Playwright
   coverage is thin** — 11 specs against ~30 modules (`08`).

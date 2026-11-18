@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { Badge, Button, EmptyState, ErrorState, Skeleton, buttonVariants } from "@yourcrm/ui"
+import { Badge, Button, EmptyState, ErrorState, Skeleton, buttonVariants } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { categoryLabel, type AppNotification, type NotificationListResponse } from "./types"
 

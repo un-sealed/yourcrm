@@ -1,4 +1,4 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Wire types and pure view helpers for the conversation-intelligence

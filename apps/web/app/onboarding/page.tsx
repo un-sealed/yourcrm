@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Button } from "@yourcrm/ui"
+import { Button } from "@unsealed-crm/ui"
 import { OnboardingChecklist } from "@/components/onboarding-checklist"
 
 /**
@@ -14,7 +14,7 @@ export default function OnboardingPage() {
   return (
     <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-6 p-8">
       <div>
-        <h1 className="text-2xl font-semibold">Welcome to YourCRM</h1>
+        <h1 className="text-2xl font-semibold">Welcome to Unsealed CRM</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           A few real actions get your workspace to first value. Each step below completes itself as
           soon as you&apos;ve actually done it — nothing to check off by hand.

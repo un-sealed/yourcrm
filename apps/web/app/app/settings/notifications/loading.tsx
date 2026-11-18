@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Loading skeleton for notification preferences: preserves the form layout. */
 export default function NotificationPreferencesLoading() {

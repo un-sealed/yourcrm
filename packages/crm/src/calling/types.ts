@@ -1,4 +1,4 @@
-import type { IntegrationProvider, IntegrationProviderContext } from "@yourcrm/integrations"
+import type { IntegrationProvider, IntegrationProviderContext } from "@unsealed-crm/integrations"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 import type { CallStatus } from "./status"
@@ -7,7 +7,7 @@ import type { CallStatus } from "./status"
  * Calling service ports (spec 17-calling, P0), following the `people`
  * reference pattern (`../people/types.ts`).
  *
- * `@yourcrm/crm` has no database dependency, so the service talks to these
+ * `@unsealed-crm/crm` has no database dependency, so the service talks to these
  * structural store ports; `apps/api/src/routes/modules/calling.ts` adapts
  * `calling-repository.ts` (+ the shared integrations repository, for
  * reading a connected provider's credential) to them. Hermetic tests satisfy
@@ -106,7 +106,7 @@ export type CallRecordingStore = {
 
 /**
  * Minimal read slice of the shared integrations framework's connection
- * store (`@yourcrm/crm/src/integrations` `IntegrationConnectionStore`,
+ * store (`@unsealed-crm/crm/src/integrations` `IntegrationConnectionStore`,
  * backed by `packages/database/src/repositories/integrations-repository.ts`)
  * — click-to-call reads a connection and its credential, it never writes
  * one (connecting/rotating a provider stays the integrations module's job).
@@ -142,7 +142,7 @@ export type PlaceCallProviderResult = {
 
 /**
  * Calling providers implement the shared `IntegrationProvider` contract
- * (`@yourcrm/integrations`) — connect/disconnect/healthCheck/webhook — PLUS
+ * (`@unsealed-crm/integrations`) — connect/disconnect/healthCheck/webhook — PLUS
  * one calling-specific action the base contract does not standardise:
  * `placeCall`. The base contract intentionally has no generic "send" hook
  * (email/messaging/calling each need a differently-shaped one), so each

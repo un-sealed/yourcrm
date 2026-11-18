@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   calendarEventQuerySchema,
   calendarEventSchema,
@@ -7,16 +7,16 @@ import {
   createCalendarService,
   updateCalendarEventSchema,
   type CalendarService,
-} from "@yourcrm/crm/src/calendar"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createCalendarRepository } from "@yourcrm/database/src/repositories/calendar-repository"
+} from "@unsealed-crm/crm/src/calendar"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createCalendarRepository } from "@unsealed-crm/database/src/repositories/calendar-repository"
 import type {
   CreateCalendarEventInput,
   UpdateCalendarEventInput,
-} from "@yourcrm/database/src/repositories/calendar-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/calendar-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -40,7 +40,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * List/get responses include `workspaceTimezone` (`workspaces.timezone`)
  * alongside the record(s): every timestamp on the wire is UTC ISO (as
  * stored); rendering it in the workspace's local timezone is the caller's
- * job (`@yourcrm/crm/src/calendar/timezone.ts` on the web side), and this
+ * job (`@unsealed-crm/crm/src/calendar/timezone.ts` on the web side), and this
  * field is what makes that render correct without a second round trip.
  */
 

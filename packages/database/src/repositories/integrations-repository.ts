@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto"
 import { and, desc, eq, isNull, type SQL } from "drizzle-orm"
-import { loadEnv } from "@yourcrm/config"
+import { loadEnv } from "@unsealed-crm/config"
 import type { Database } from "../client"
 import {
   integrationConnections,
@@ -51,7 +51,7 @@ export class IntegrationCredentialCryptoError extends Error {
 }
 
 const INTEGRATION_KEY_VERSION = "v1"
-const INTEGRATION_KEY_SALT = "yourcrm.integrations.credentials"
+const INTEGRATION_KEY_SALT = "unsealed-crm.integrations.credentials"
 const INTEGRATION_KEY_INFO = "aes-256-gcm"
 const INTEGRATION_IV_BYTES = 12
 
@@ -138,7 +138,7 @@ export function createIntegrationCipher(
 let cachedCipher: IntegrationCipher | null = null
 
 /**
- * Process cipher bound to `ENCRYPTION_KEY` from `@yourcrm/config`. Resolved
+ * Process cipher bound to `ENCRYPTION_KEY` from `@unsealed-crm/config`. Resolved
  * lazily so importing this module never touches the environment (route
  * factories stay side-effect free).
  */

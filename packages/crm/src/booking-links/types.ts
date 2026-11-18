@@ -9,8 +9,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * unauthenticated availability/booking endpoints — same shape as
  * `../forms/types.ts` (`findPublicByToken` / `findPublishedById`).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository (`booking-links-repository.ts`) and
  * `writeAudit` to them.
  *

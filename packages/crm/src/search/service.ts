@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { canReadAllRecords, canReadSearchDocument, readableSearchObjects } from "./policy"
 import { searchDocumentRefSchema, searchIndexDocumentSchema, searchQuerySchema } from "./schemas"
 import type {
@@ -51,7 +51,7 @@ function permissionOf(ctx: SearchServiceContext, action: "read" | "update" | "de
  * query so denied rows never reach pagination. See `policy.ts`.
  *
  * NOTE (events): spec 28 §9 names `search.executed` and `command.executed`,
- * but `@yourcrm/events` exports no constant for either and event names may
+ * but `@unsealed-crm/events` exports no constant for either and event names may
  * never be string literals. No domain events are emitted until those
  * constants land; audit rows cover the index mutations in the meantime.
  */

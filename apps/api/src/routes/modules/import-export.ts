@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   completeImportSchema,
   createExportJobSchema,
@@ -13,15 +13,15 @@ import {
   updateExportJobSchema,
   updateImportJobSchema,
   type ImportExportService,
-} from "@yourcrm/crm/src/import-export"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/import-export"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createExportJobsRepository,
   createImportJobsRepository,
-} from "@yourcrm/database/src/repositories/import-export-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/import-export-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context, Env } from "hono"
 import { z } from "zod"

@@ -40,8 +40,8 @@ async function main(): Promise<void> {
     await sql`
       INSERT INTO users (id, email, name)
       VALUES
-        (${DEMO_IDS.admin}::uuid, 'admin@yourcrm.local', 'Demo Admin'),
-        (${DEMO_IDS.sales}::uuid, 'sales@yourcrm.local', 'Demo Sales')
+        (${DEMO_IDS.admin}::uuid, 'admin@unsealed.local', 'Demo Admin'),
+        (${DEMO_IDS.sales}::uuid, 'sales@unsealed.local', 'Demo Sales')
       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email`
     await sql`
       INSERT INTO memberships (workspace_id, user_id, role)
@@ -68,8 +68,8 @@ async function main(): Promise<void> {
 
     console.log("Seed complete: demo workspace + 2 users (marked demo data).")
     console.log("  workspace: Demo Workspace (demo)")
-    console.log("  admin:     admin@yourcrm.local")
-    console.log("  sales:     sales@yourcrm.local")
+    console.log("  admin:     admin@unsealed.local")
+    console.log("  sales:     sales@unsealed.local")
     console.log(`  password:  ${DEMO_PASSWORD} (dev only)`)
   } finally {
     await sql.end({ timeout: 5 })

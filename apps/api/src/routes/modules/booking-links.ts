@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   bookingAvailabilityQuerySchema,
   bookingLinkQuerySchema,
@@ -16,23 +16,23 @@ import {
   replaceBookingAvailabilityRulesSchema,
   updateBookingLinkSchema,
   type BookingLinksService,
-} from "@yourcrm/crm/src/booking-links"
-import { createCalendarService } from "@yourcrm/crm/src/calendar"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createBookingLinksRepository } from "@yourcrm/database/src/repositories/booking-links-repository"
+} from "@unsealed-crm/crm/src/booking-links"
+import { createCalendarService } from "@unsealed-crm/crm/src/calendar"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createBookingLinksRepository } from "@unsealed-crm/database/src/repositories/booking-links-repository"
 import type {
   AvailabilityRuleInput,
   CreateBookingLinkInput,
   UpdateBookingLinkInput,
-} from "@yourcrm/database/src/repositories/booking-links-repository"
-import { createCalendarRepository } from "@yourcrm/database/src/repositories/calendar-repository"
+} from "@unsealed-crm/database/src/repositories/booking-links-repository"
+import { createCalendarRepository } from "@unsealed-crm/database/src/repositories/calendar-repository"
 import type {
   CreateCalendarEventInput,
   UpdateCalendarEventInput,
-} from "@yourcrm/database/src/repositories/calendar-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/calendar-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -52,7 +52,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * expose private calendar details").
  *
  * The calendar half of a confirmed booking goes through the REAL calendar
- * domain service (`@yourcrm/crm/src/calendar`), wired here exactly like
+ * domain service (`@unsealed-crm/crm/src/calendar`), wired here exactly like
  * `./calendar.ts` wires its own — never a second event model.
  */
 

@@ -13,7 +13,7 @@ import {
   RecordHeader,
   Skeleton,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { CAMPAIGN_STATUS_LABEL, CAMPAIGN_STATUS_TONE, type MarketingCampaign } from "../../types"
 

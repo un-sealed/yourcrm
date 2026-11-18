@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, ErrorState, buttonVariants } from "@yourcrm/ui"
+import { Button, ErrorState, buttonVariants } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { emptyWorkflowAction, type Workflow, type WorkflowCatalogue } from "../types"
 import {

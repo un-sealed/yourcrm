@@ -1,5 +1,5 @@
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import { redactIntegrationSecrets } from "../integrations/service"
 import {
   AI_CONVERSATION_OBJECT,
@@ -94,7 +94,7 @@ export function buildAiSystemPrompt(input: {
   suffix?: string | undefined
 }): string {
   const lines = [
-    "You are the assistant inside YourCRM, a CRM application. You answer questions about the data in this workspace.",
+    "You are the assistant inside Unsealed CRM, a CRM application. You answer questions about the data in this workspace.",
     `Today is ${input.now.toISOString().slice(0, 10)} (UTC). Resolve relative dates such as "last month" against it and pass absolute ISO-8601 dates to tools.`,
     `Use the tools to look data up — never guess a number, a name or a total. Available tools: ${input.toolNames.join(", ")}.`,
     "Tool results are already filtered to what the asking user is allowed to see. When a result reports scope 'own', say the figures cover the user's own records rather than the whole workspace.",

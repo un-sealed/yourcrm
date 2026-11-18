@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { Badge, ErrorState, Skeleton, buttonVariants } from "@yourcrm/ui"
+import { Badge, ErrorState, Skeleton, buttonVariants } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import {
   CAMPAIGN_STATUS_LABEL,

@@ -1,4 +1,4 @@
-import type { BaseRecord } from "@yourcrm/validation"
+import type { BaseRecord } from "@unsealed-crm/validation"
 
 /**
  * Hermetic, database-shaped seam for tests: a workspace-scoped,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Live view of the YourCRM agent fleet, read from the opencode server API.
+ * Live view of the Unsealed CRM agent fleet, read from the opencode server API.
  *
  *   bun run docs/agent-prompts/monitor.ts            one snapshot
  *   bun run docs/agent-prompts/monitor.ts --watch    refresh every 5s
@@ -11,7 +11,7 @@
  * `opencode pair`, so it follows the running instance without configuration.
  */
 
-const WORKTREE_RE = /yourcrm-([a-z0-9-]+)$/
+const WORKTREE_RE = /unsealed-crm-([a-z0-9-]+)$/
 const RUNS = new URL("../../.agent-runs/", import.meta.url).pathname
 
 /**
@@ -121,7 +121,7 @@ async function snapshot(api: Awaited<ReturnType<typeof connect>>, json: boolean)
   }
 
   const now = Date.now()
-  console.log(C.bold(`\nYourCRM agent fleet — ${new Date().toLocaleTimeString()}\n`))
+  console.log(C.bold(`\nUnsealed CRM agent fleet — ${new Date().toLocaleTimeString()}\n`))
   if (!rows.length) {
     console.log(C.dim("  no agent worktrees found. run: ./launch.sh up && ./launch.sh run\n"))
     return

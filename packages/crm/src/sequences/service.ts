@@ -1,4 +1,4 @@
-import { requirePermission, PermissionDeniedError } from "@yourcrm/permissions"
+import { requirePermission, PermissionDeniedError } from "@unsealed-crm/permissions"
 import {
   assertSalesSequenceActorResolved,
   assertSalesSequenceStepAllowed,
@@ -89,7 +89,7 @@ import type {
  * BLOCKER — DOMAIN EVENTS
  * -----------------------
  * Spec 47 §9 asks for `sequence.enrolled`, `sequence.step_executed`,
- * `sequence.stopped` and `sequence.replied`. `@yourcrm/events` has no
+ * `sequence.stopped` and `sequence.replied`. `@unsealed-crm/events` has no
  * sequence event group and this module may not add one (nor may it emit
  * string literals, which would fork the event vocabulary). So P0 emits NO
  * sequence domain events and AUDITS every mutation instead — the same call
@@ -319,7 +319,7 @@ export function createSalesSequenceService(deps: SalesSequenceServiceDeps) {
    *
    * Activating is the privileged act — it is what makes the sequence start
    * putting mail on the wire — so it needs `send_external`, the permission
-   * `@yourcrm/permissions` already defines for that. Pausing and drafting
+   * `@unsealed-crm/permissions` already defines for that. Pausing and drafting
    * only need `update`: stopping a running sequence must never be harder
    * than starting it. See `access.ts` for why this differs from the
    * automation engine's `run_automation` gate.

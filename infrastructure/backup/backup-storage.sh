@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Object-storage backup for YourCRM: mirror the S3/MinIO bucket to local disk
+# Object-storage backup for Unsealed CRM: mirror the S3/MinIO bucket to local disk
 # (which you then snapshot, rsync off-site, or push to a second bucket).
 #
 # Usage:
@@ -7,7 +7,7 @@
 #
 # Env:
 #   STORAGE_ENDPOINT  e.g. http://localhost:9000 (default)
-#   STORAGE_BUCKET    bucket name (default: yourcrm)
+#   STORAGE_BUCKET    bucket name (default: unsealed-crm)
 #   STORAGE_ACCESS_KEY / STORAGE_SECRET_KEY  credentials (defaults: minioadmin)
 #   BACKUP_DIR        Destination root (default: ./backups)
 #   MC_IMAGE          MinIO client image (default: quay.io/minio/mc:latest)
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 ENDPOINT="${STORAGE_ENDPOINT:-http://localhost:9000}"
-BUCKET="${STORAGE_BUCKET:-yourcrm}"
+BUCKET="${STORAGE_BUCKET:-unsealed-crm}"
 ACCESS_KEY="${STORAGE_ACCESS_KEY:-minioadmin}"
 SECRET_KEY="${STORAGE_SECRET_KEY:-minioadmin}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"

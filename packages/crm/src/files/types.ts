@@ -4,15 +4,15 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Files service ports (mirrors the people module pattern).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository (`files-repository.ts`) and
  * `writeAudit` to them. Any object with matching methods satisfies the
  * port — including the `createStore` fake in hermetic tests.
  *
  * Bytes never flow through the service: S3/MinIO presigned URLs are minted
  * through the `UrlSigner` port, which the API layer binds to the real
- * `@yourcrm/storage` client.
+ * `@unsealed-crm/storage` client.
  */
 
 /** Pass-through record: inputs are zod-validated, outputs flow to envelopes. */
@@ -63,7 +63,7 @@ export type FileAuditInput = {
 }
 
 /**
- * Presigned-URL port. The API layer binds this to `@yourcrm/storage` (PUT
+ * Presigned-URL port. The API layer binds this to `@unsealed-crm/storage` (PUT
  * for uploads, GET for downloads); tests inject a fake. The service never
  * sees bytes — only keys and URLs.
  */

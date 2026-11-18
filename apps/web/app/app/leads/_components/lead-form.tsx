@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Button, Field, Select, TextArea, TextField } from "@yourcrm/ui"
+import { Button, Field, Select, TextArea, TextField } from "@unsealed-crm/ui"
 import { LEAD_SOURCES, LEAD_STATUSES, type Lead } from "./types"
 
 export type LeadFormValues = {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { AiEvents } from "@yourcrm/events"
-import { expectDenied, makeServiceContext, nextId, resetIdCounter } from "@yourcrm/testing"
+import { AiEvents } from "@unsealed-crm/events"
+import { expectDenied, makeServiceContext, nextId, resetIdCounter } from "@unsealed-crm/testing"
 import {
   createStubAiProvider,
   type StubAiScriptStep,

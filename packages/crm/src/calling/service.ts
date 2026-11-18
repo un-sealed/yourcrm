@@ -1,5 +1,5 @@
-import { CommunicationEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { CommunicationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { redactIntegrationSecrets } from "../integrations"
 import { normalizeE164 } from "./phone"
 import { callQuerySchema, logCallSchema, placeCallSchema, updateCallSchema } from "./schemas"
@@ -480,10 +480,10 @@ export function createCallingService(deps: CallingServiceDeps) {
   }
 
   /**
-   * `CommunicationEvents` (`@yourcrm/events`) only exports `CallCompleted`
+   * `CommunicationEvents` (`@unsealed-crm/events`) only exports `CallCompleted`
    * today — there is no `call.started`/`call.answered`/`call.recording_ready`
    * constant yet (spec 17-calling §9 lists all four; only one exists in the
-   * shared package `@yourcrm/crm` does not own). Per this agent's hard
+   * shared package `@unsealed-crm/crm` does not own). Per this agent's hard
    * rules, a missing event constant is a blocker to report, not a string
    * literal to invent — so only the transition INTO `completed` emits an
    * event; every other mutation still writes an audit row.

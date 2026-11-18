@@ -9,7 +9,7 @@ import { people } from "../schema/people"
 
 /**
  * Overview repository: read-only aggregate SQL feeding the home dashboard
- * (`GET /api/v1/overview`, see `@yourcrm/crm/src/overview`). Every query
+ * (`GET /api/v1/overview`, see `@unsealed-crm/crm/src/overview`). Every query
  * filters by `workspace_id` and excludes soft-deleted rows, matching the
  * shared `base-repository.ts` convention (there is no write path here, so
  * it does not wrap `createBaseRepository`).

@@ -5,8 +5,8 @@ import type { AiActionType, AiActorType, AiPolicyMode } from "./schemas"
 /**
  * AI governance ports (spec 38-ai-governance, P0).
  *
- * `@yourcrm/crm` has no database dependency, so this service never imports
- * `@yourcrm/database`. It depends on the structural ports below; the API
+ * `@unsealed-crm/crm` has no database dependency, so this service never imports
+ * `@unsealed-crm/database`. It depends on the structural ports below; the API
  * layer adapts the drizzle repository (`ai-governance-repository.ts`),
  * `writeAudit`, the memberships table and the owning modules' domain
  * services to them, and the hermetic test fakes satisfy them the same way.

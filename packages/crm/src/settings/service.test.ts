@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext } from "@yourcrm/testing"
+import { expectDenied, makeServiceContext } from "@unsealed-crm/testing"
 import { createWorkspaceSettingsService, WorkspaceInviteConflictError } from "./service"
 import type {
   SettingsAuditInput,
@@ -29,8 +29,8 @@ type Fake = {
 
 /**
  * In-memory store satisfying the real ports, so the service under test is
- * the production one. The token port mirrors `@yourcrm/auth` (a random
- * value + SHA-256) without importing it: `@yourcrm/crm` does not depend on
+ * the production one. The token port mirrors `@unsealed-crm/auth` (a random
+ * value + SHA-256) without importing it: `@unsealed-crm/crm` does not depend on
  * the auth package, which is exactly why tokens are injected.
  */
 function makeFake(options: { secondOwner?: boolean } = {}): Fake {

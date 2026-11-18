@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { zValidator } from "@hono/zod-validator"
 import { z } from "zod"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 

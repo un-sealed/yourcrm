@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createStubAiProvider } from "@yourcrm/crm/src/ai-assistant"
-import type { AiActionProposalPort } from "@yourcrm/crm/src/ai-governance"
+import type { Session } from "@unsealed-crm/auth"
+import { createStubAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
+import type { AiActionProposalPort } from "@unsealed-crm/crm/src/ai-governance"
 import {
   createConversationIntelligenceService,
   createConversationSource,
@@ -10,9 +10,9 @@ import {
   type ConversationAnalysisRecord,
   type ConversationIntelligenceService,
   type ConversationIntelligenceStore,
-} from "@yourcrm/crm/src/conversation-intelligence"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/conversation-intelligence"
+import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./conversation-intelligence"

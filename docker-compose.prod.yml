@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# YourCRM — production / self-host compose file.
+# Unsealed CRM — production / self-host compose file.
 #
 # One-command self-host path:
 #
@@ -12,21 +12,21 @@
 # Postgres and MinIO persist in named volumes (pgdata, minimodata).
 # ---------------------------------------------------------------------------
 
-name: yourcrm-prod
+name: unsealed-crm-prod
 
 services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-yourcrm}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yourcrm}
-      POSTGRES_DB: ${POSTGRES_DB:-yourcrm}
+      POSTGRES_USER: ${POSTGRES_USER:-unsealed_crm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-unsealed_crm}
+      POSTGRES_DB: ${POSTGRES_DB:-unsealed_crm}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infrastructure/docker/postgres/00-extensions.sql:/docker-entrypoint-initdb.d/00-extensions.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-yourcrm} -d ${POSTGRES_DB:-yourcrm}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-unsealed_crm} -d ${POSTGRES_DB:-unsealed_crm}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -66,7 +66,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      STORAGE_BUCKET: ${STORAGE_BUCKET:-yourcrm}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
     entrypoint: >
       /bin/sh -c "
       sleep 3;
@@ -79,7 +79,7 @@ services:
     build:
       context: .
       target: api
-    image: yourcrm-api:latest
+    image: unsealed-crm-api:latest
     restart: unless-stopped
     depends_on:
       postgres:
@@ -93,11 +93,11 @@ services:
       - APP_URL=${APP_URL:-http://localhost:3000}
       - API_URL=${API_URL:-http://localhost:4000}
       - API_PORT=4000
-      - DATABASE_URL=postgres://${POSTGRES_USER:-yourcrm}:${POSTGRES_PASSWORD:-yourcrm}@postgres:5432/${POSTGRES_DB:-yourcrm}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-unsealed_crm}:${POSTGRES_PASSWORD:-unsealed_crm}@postgres:5432/${POSTGRES_DB:-unsealed_crm}
       - REDIS_URL=redis://redis:6379
       - STORAGE_ENDPOINT=http://minio:9000
       - STORAGE_REGION=${STORAGE_REGION:-us-east-1}
-      - STORAGE_BUCKET=${STORAGE_BUCKET:-yourcrm}
+      - STORAGE_BUCKET=${STORAGE_BUCKET:-unsealed-crm}
       - STORAGE_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}
       - STORAGE_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
       - STORAGE_FORCE_PATH_STYLE=true
@@ -126,7 +126,7 @@ services:
     build:
       context: .
       target: web
-    image: yourcrm-web:latest
+    image: unsealed-crm-web:latest
     restart: unless-stopped
     depends_on:
       api:
@@ -153,7 +153,7 @@ services:
     build:
       context: .
       target: worker
-    image: yourcrm-worker:latest
+    image: unsealed-crm-worker:latest
     restart: unless-stopped
     depends_on:
       postgres:
@@ -166,11 +166,11 @@ services:
       - NODE_ENV=production
       - APP_URL=${APP_URL:-http://localhost:3000}
       - API_URL=${API_URL:-http://localhost:4000}
-      - DATABASE_URL=postgres://${POSTGRES_USER:-yourcrm}:${POSTGRES_PASSWORD:-yourcrm}@postgres:5432/${POSTGRES_DB:-yourcrm}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-unsealed_crm}:${POSTGRES_PASSWORD:-unsealed_crm}@postgres:5432/${POSTGRES_DB:-unsealed_crm}
       - REDIS_URL=redis://redis:6379
       - STORAGE_ENDPOINT=http://minio:9000
       - STORAGE_REGION=${STORAGE_REGION:-us-east-1}
-      - STORAGE_BUCKET=${STORAGE_BUCKET:-yourcrm}
+      - STORAGE_BUCKET=${STORAGE_BUCKET:-unsealed-crm}
       - STORAGE_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}
       - STORAGE_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
       - STORAGE_FORCE_PATH_STYLE=true
@@ -182,7 +182,7 @@ services:
     build:
       context: .
       target: mcp
-    image: yourcrm-mcp:latest
+    image: unsealed-crm-mcp:latest
     restart: unless-stopped
     # stdio transport: keep stdin open so the process stays attached.
     stdin_open: true
@@ -196,7 +196,7 @@ services:
       - NODE_ENV=production
       - APP_URL=${APP_URL:-http://localhost:3000}
       - API_URL=${API_URL:-http://localhost:4000}
-      - DATABASE_URL=postgres://${POSTGRES_USER:-yourcrm}:${POSTGRES_PASSWORD:-yourcrm}@postgres:5432/${POSTGRES_DB:-yourcrm}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-unsealed_crm}:${POSTGRES_PASSWORD:-unsealed_crm}@postgres:5432/${POSTGRES_DB:-unsealed_crm}
       - REDIS_URL=redis://redis:6379
       # Secrets pass through only when set (see api service comment).
       - SESSION_SECRET

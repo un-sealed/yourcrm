@@ -3,7 +3,7 @@ import {
   requirePermission,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import type { AiAgentServiceContext, AiAgentToolContext } from "./types"
 
 /**

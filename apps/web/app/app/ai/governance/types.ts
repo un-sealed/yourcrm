@@ -1,4 +1,4 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Client-side contracts for the AI approval queue.

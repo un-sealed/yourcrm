@@ -13,10 +13,10 @@ import {
   type AuthStore,
   type LoginRateLimiters,
   type Session,
-} from "@yourcrm/auth"
-import { getDb } from "@yourcrm/database"
+} from "@unsealed-crm/auth"
+import { getDb } from "@unsealed-crm/database"
 // NOTE (wave-1 integration): `schema/auth.ts` is not yet re-exported from
-// `@yourcrm/database`'s barrel (same gap `middleware/auth.ts` documents), so
+// `@unsealed-crm/database`'s barrel (same gap `middleware/auth.ts` documents), so
 // this module imports it via subpath. The integrator can drop this once the
 // barrel is wired. Unlike the middleware's read-only adapter, signup needs
 // `createUserWithWorkspace`, so this module builds its own full `AuthStore`.
@@ -32,8 +32,8 @@ import {
   revokeSessionByTokenHash,
   touchLastLogin,
   touchSession,
-} from "@yourcrm/database/src/schema/auth"
-import { errorEnvelope } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/schema/auth"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { getCookie } from "hono/cookie"
@@ -43,7 +43,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
  * Auth module (spec 04-authentication, P0) — the HTTP layer over
- * `@yourcrm/auth`'s email+password service. All business logic (hashing,
+ * `@unsealed-crm/auth`'s email+password service. All business logic (hashing,
  * tokens, rate limiting, generic login-failure messaging) lives in the
  * package; this file only binds it to Hono: zod validation at the boundary,
  * call the service, set/clear the session cookie, shared envelopes.

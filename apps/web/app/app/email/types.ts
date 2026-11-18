@@ -1,4 +1,4 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Email API shapes as returned by `/api/v1/email/*`.

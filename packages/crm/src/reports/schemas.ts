@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import type { ReportFilterNode, ReportFilterTree } from "./types"
 
 /**
@@ -14,7 +14,7 @@ import type { ReportFilterNode, ReportFilterTree } from "./types"
 
 const identifierSchema = z.string().trim().min(1).max(128)
 
-/** Operators of `@yourcrm/ui`'s FilterBuilder — the single filter model. */
+/** Operators of `@unsealed-crm/ui`'s FilterBuilder — the single filter model. */
 export const reportFilterOperators = [
   "eq",
   "neq",

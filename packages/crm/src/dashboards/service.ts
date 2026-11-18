@@ -1,10 +1,10 @@
-import { createEvent, getEventBus } from "@yourcrm/events"
+import { createEvent, getEventBus } from "@unsealed-crm/events"
 // `DashboardEvents` is defined in the events envelope but not re-exported
 // from the package barrel (centrally owned, same gap `invoices/service.ts`
 // works around); import the canonical constant from its defining module
 // rather than repeating the strings locally.
-import { DashboardEvents } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { DashboardEvents } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   createDashboardSchema,
   createWidgetSchema,

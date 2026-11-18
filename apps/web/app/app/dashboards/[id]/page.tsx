@@ -15,7 +15,7 @@ import {
   TextArea,
   TextField,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { clampCell, pointToCell } from "../_components/grid-math"
 import { WidgetBody } from "../_components/widget-tile"

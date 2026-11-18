@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
-import { Button, TextField } from "@yourcrm/ui"
+import { Button, TextField } from "@unsealed-crm/ui"
 import {
   magicLinkFeedback,
   requestPortalMagicLink,

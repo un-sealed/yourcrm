@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createApiWebhooksService,
   type ApiWebhooksService,
@@ -7,8 +7,8 @@ import {
   type ResolvedPublicApiKey,
   type WebhookDeliveryRecord,
   type WebhookSubscriptionRecord,
-} from "@yourcrm/crm/src/api-webhooks"
-import { makeSession } from "@yourcrm/testing"
+} from "@unsealed-crm/crm/src/api-webhooks"
+import { makeSession } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { publicApiKeyAuth, sessionFromPublicApiKey } from "../../lib/api-key-auth"
@@ -23,7 +23,7 @@ import { createRoutes } from "./api-webhooks"
  */
 
 const WORKSPACE = "ws_api"
-const TARGET = "https://hooks.example.com/yourcrm"
+const TARGET = "https://hooks.example.com/unsealed-crm"
 
 function makeFakeService() {
   let sequence = 0
@@ -236,7 +236,7 @@ describe("api/api-webhooks", () => {
     expect((await createSubscription()).status).toBe(401)
   })
 
-  test("the event catalogue comes from @yourcrm/events", async () => {
+  test("the event catalogue comes from @unsealed-crm/events", async () => {
     const res = await app.request("/api-webhooks/events")
     expect(res.status).toBe(200)
     const body = (await res.json()) as Envelope<{ name: string; domain: string }[]>

@@ -1,9 +1,9 @@
-# `@yourcrm/ui`
+# `@unsealed-crm/ui`
 
 Shared design-token + primitive layer (shadcn/ui conventions, Tailwind).
 Pure presentation: props in, callbacks out. No data fetching, no stores
 (except the tiny `toastStore`), no API types. App code must import from
-`@yourcrm/ui` — never duplicate primitives per app.
+`@unsealed-crm/ui` — never duplicate primitives per app.
 
 ## Constraints (Wave-1 UI kit)
 

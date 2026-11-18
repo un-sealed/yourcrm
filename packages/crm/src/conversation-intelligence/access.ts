@@ -2,7 +2,7 @@ import {
   checkPermission,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import {
   CONVERSATION_SUBJECT_TYPE_NAMES,
   type ConversationIntelligenceServiceContext,
@@ -15,7 +15,7 @@ import {
  *
  * Pure functions, so the rules are unit-testable without a store, a route
  * or a provider. Layered ON TOP of the shared foundation policy in
- * `@yourcrm/permissions` — never instead of it, and never a second role
+ * `@unsealed-crm/permissions` — never instead of it, and never a second role
  * model. Structured exactly like `../unified-inbox/visibility.ts`, which
  * answers the same question for the same three channels.
  *

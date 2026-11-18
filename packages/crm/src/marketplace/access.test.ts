@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { makeBaseRecord, makeServiceContext, makeSession } from "@yourcrm/testing"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { makeBaseRecord, makeServiceContext, makeSession } from "@unsealed-crm/testing"
 import { assertAppScopeGranted, partitionScopesByInstallerPermission } from "./access"
 import type { AppScope, AppScopeGrant } from "./types"
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { cn } from "@yourcrm/ui"
+import { cn } from "@unsealed-crm/ui"
 import { apiFetchRaw } from "@/lib/api-client"
 import { getClientEnv } from "@/lib/env"
 

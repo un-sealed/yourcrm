@@ -4,7 +4,7 @@
 -- indexes beside tables).
 --
 -- SCOPE: provider-delivered email only. No IMAP/POP polling, no OAuth, no
--- raw RFC822/MIME parsing. Outbound goes through an @yourcrm/integrations
+-- raw RFC822/MIME parsing. Outbound goes through an @unsealed-crm/integrations
 -- provider adapter; inbound arrives on the framework's signed webhook as a
 -- structured payload. Templates, open/click tracking, scheduled send and
 -- sequences are P1 and have no columns here.
@@ -29,7 +29,7 @@
 -- deliberately NOT filtered on deleted_at: a provider retry must not be able
 -- to resurrect a message a user deleted.
 --
--- ATTACHMENTS are metadata only. Bytes live in S3/MinIO (@yourcrm/storage)
+-- ATTACHMENTS are metadata only. Bytes live in S3/MinIO (@unsealed-crm/storage)
 -- behind storage_key, exactly like the files table (0100_files.sql). There
 -- is intentionally no bytea/base64 column.
 --

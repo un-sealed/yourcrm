@@ -11,13 +11,13 @@ Every good decision you make is copied eleven times. So is every bad one.
 Favour clarity and consistency over cleverness — a pattern a weaker model can
 follow correctly is worth more than an elegant one it will misread.
 
-Spec: `docs/yourcrm-agent-spec-pack/06-people.md`
+Spec: `docs/unsealed-crm-agent-spec-pack/06-people.md`
 
 ## The seams already exist — use them, never rebuild them
 
 These landed this week. Read them before designing anything.
 
-**`@yourcrm/ui`** — the full design system. Import, never re-implement:
+**`@unsealed-crm/ui`** — the full design system. Import, never re-implement:
 `DataTable`, `FilterBuilder`, `SavedViews`, `BulkBar`, `RecordHeader`,
 `Timeline`, `EmptyState`, `ErrorState`, `Skeleton`, `ConfirmDialog`, `Dialog`,
 `Field`, `TextField`, `TextArea`, `Select`, `Checkbox`, `DatePicker`,
@@ -25,13 +25,13 @@ These landed this week. Read them before designing anything.
 Read `packages/ui/README.md` for prop signatures. If a primitive is missing or
 wrong, **report it — do not build a local copy.**
 
-**`@yourcrm/testing`** — use these instead of hand-rolling fixtures:
+**`@unsealed-crm/testing`** — use these instead of hand-rolling fixtures:
 `makeSession`, `makeWorkspace`, `makeUser`, `makeMembership`,
 `makeServiceContext`, `makeBaseRecord`, `expectDenied`, `expectAllowed`,
 `captureEvents`, `createApiClient`, `freezeTime`, `createIdGenerator`.
 Read `packages/testing/README.md`.
 
-**`writeAudit(db, input)`** from `@yourcrm/database` — the audit contract.
+**`writeAudit(db, input)`** from `@unsealed-crm/database` — the audit contract.
 Call it on every mutation. Do not write to `audit_events` directly.
 
 **Route registry** — `apps/api/src/routes/modules/`. Add your file there;
@@ -44,7 +44,7 @@ exist with repositories in `packages/database/src/repositories/`. Wire to them.
 Do not create your own tagging or relationship tables.
 
 **Auth** — real sessions exist. `requireSession()` works; `/api/v1/me` returns
-a real user. Seeded logins: `admin@yourcrm.local` / `Password123!`.
+a real user. Seeded logins: `admin@unsealed.local` / `Password123!`.
 
 ## You own, exclusively
 
@@ -72,7 +72,7 @@ but do not hand-edit them.
   3. emit the domain event via the `CrmEvents` constant
   4. `writeAudit()` with before/after
 - API routes: zod validation at the boundary, shared envelopes from
-  `@yourcrm/validation`, cursor pagination, correlation ID passthrough
+  `@unsealed-crm/validation`, cursor pagination, correlation ID passthrough
 - Web: list page with `DataTable` + `FilterBuilder` + `SavedViews` + `BulkBar`,
   detail page with `RecordHeader` + `Timeline`, create/edit form, plus
   `loading.tsx` and `error.tsx`
@@ -88,7 +88,7 @@ features, enrichment, consent/GDPR, automation triggers.
 - Cross-module references (`company_id`) are plain `uuid` columns with an
   index and **no foreign key** — those tables do not exist yet.
 - No business logic in route handlers. No SQL outside `packages/database`.
-- `packages/crm` must not import Hono, Next.js, React or `@yourcrm/ui`.
+- `packages/crm` must not import Hono, Next.js, React or `@unsealed-crm/ui`.
 - Event names come from the `CrmEvents` constant, never string literals.
 
 ## Definition of done

@@ -6,8 +6,8 @@ You build the shared seams that let eleven module agents work in parallel
 without editing the same files. Every seam you fail to build becomes eleven
 merge conflicts.
 
-Specs: `docs/yourcrm-agent-spec-pack/01-architecture.md`,
-`docs/yourcrm-agent-spec-pack/EVENTS-AND-INTEGRATIONS.md`
+Specs: `docs/unsealed-crm-agent-spec-pack/01-architecture.md`,
+`docs/unsealed-crm-agent-spec-pack/EVENTS-AND-INTEGRATIONS.md`
 
 ## You own, exclusively
 

@@ -1,9 +1,9 @@
-import { createEvent, getEventBus } from "@yourcrm/events"
+import { createEvent, getEventBus } from "@unsealed-crm/events"
 // `QuoteEvents` is defined in the events envelope but not re-exported from
 // the package barrel (centrally owned); import the canonical constant from
 // its defining module rather than repeating the strings locally.
-import { QuoteEvents } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { QuoteEvents } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { createQuoteSchema, quoteQuerySchema, updateQuoteSchema } from "./schemas"
 import type {
   QuoteLineItemRecord,

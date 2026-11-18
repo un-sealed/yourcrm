@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton } from "@yourcrm/ui"
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   installationsForApp,
@@ -96,7 +96,7 @@ export default function MarketplacePage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">Marketplace</h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            Apps extend YourCRM through declared, scoped access to your data — never more than what
+            Apps extend Unsealed CRM through declared, scoped access to your data — never more than what
             you approve. Open an app to see exactly what it asks for before installing.
           </p>
         </div>

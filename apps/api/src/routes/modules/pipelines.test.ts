@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createPipelinesService, type PipelinesService } from "@yourcrm/crm/src/pipelines"
+import type { Session } from "@unsealed-crm/auth"
+import { createPipelinesService, type PipelinesService } from "@unsealed-crm/crm/src/pipelines"
 import type {
   PipelineRecord,
   PipelineStageRecord,
   PipelinesStore,
-} from "@yourcrm/crm/src/pipelines"
+} from "@unsealed-crm/crm/src/pipelines"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./pipelines"

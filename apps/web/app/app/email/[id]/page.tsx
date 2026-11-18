@@ -14,7 +14,7 @@ import {
   Skeleton,
   TextField,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { EmailComposer } from "../composer"
 import {

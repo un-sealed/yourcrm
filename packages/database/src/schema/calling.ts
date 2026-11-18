@@ -21,7 +21,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  *   columns with NO foreign key: those tables belong to other modules (same
  *   rule as `people.company_id`, 0010_people.sql).
  * - `call_recordings`: metadata only (url/duration/size). Bytes live in
- *   S3/MinIO via `@yourcrm/storage`; this table never stores bytes.
+ *   S3/MinIO via `@unsealed-crm/storage`; this table never stores bytes.
  *   `call_id` IS a real FK — `calls` is defined in this same migration.
  *
  * `recording_consent` on `calls` defaults to false on purpose (P0 hard
@@ -134,7 +134,7 @@ export const callRecordings = pgTable(
     callId: uuid("call_id")
       .notNull()
       .references(() => calls.id, { onDelete: "cascade" }),
-    /** Storage key (`@yourcrm/storage`) or provider-hosted URL. Never bytes. */
+    /** Storage key (`@unsealed-crm/storage`) or provider-hosted URL. Never bytes. */
     url: text("url").notNull(),
     durationSeconds: integer("duration_seconds"),
     sizeBytes: integer("size_bytes"),

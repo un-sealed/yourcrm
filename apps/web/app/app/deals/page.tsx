@@ -23,7 +23,7 @@ import {
   encodeFilterTree,
   toast,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   DEAL_FILTER_FIELDS,
@@ -38,7 +38,7 @@ import {
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.deals.views"
+const VIEWS_KEY = "unsealed-crm.deals.views"
 
 function readViews(): SavedViewState[] {
   try {

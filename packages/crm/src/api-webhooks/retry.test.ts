@@ -96,7 +96,7 @@ describe("api-webhooks/retry/snippet", () => {
 })
 
 describe("api-webhooks/event-names", () => {
-  test("the catalogue comes from @yourcrm/events, sorted and de-duplicated", () => {
+  test("the catalogue comes from @unsealed-crm/events, sorted and de-duplicated", () => {
     expect(SUBSCRIBABLE_EVENT_NAMES).toContain("person.created")
     expect(SUBSCRIBABLE_EVENT_NAMES).toContain("deal.won")
     expect(SUBSCRIBABLE_EVENT_NAMES).toContain("integration.webhook_received")

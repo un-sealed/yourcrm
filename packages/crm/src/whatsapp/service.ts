@@ -1,5 +1,5 @@
-import { CommunicationEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { CommunicationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { redactIntegrationSecrets } from "../integrations"
 import {
   createWhatsAppConversationSchema,

@@ -14,7 +14,7 @@ import type { IntegrationCapability, IntegrationProvider } from "./provider"
  * ```
  *
  * The registry object satisfies `IntegrationProviderCatalogPort` in
- * `@yourcrm/crm/src/integrations` structurally, so the composition root wires
+ * `@unsealed-crm/crm/src/integrations` structurally, so the composition root wires
  * it straight into the domain service without an adapter.
  */
 

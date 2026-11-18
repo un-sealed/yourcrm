@@ -4,8 +4,8 @@ import type { AuditWriter } from "../ports"
 /**
  * Global search service ports (spec 28-search, P0).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository (`search-repository.ts`) and
  * `writeAudit` to them, and hermetic tests satisfy them with a fake.
  *
@@ -15,7 +15,7 @@ import type { AuditWriter } from "../ports"
 
 /**
  * Object types the index accepts. Mirrors `SEARCH_OBJECT_TYPES` in
- * `@yourcrm/database`'s `schema/search.ts`; the two lists are kept in step by
+ * `@unsealed-crm/database`'s `schema/search.ts`; the two lists are kept in step by
  * hand because the domain layer may not import the database package (the same
  * arrangement as `PEOPLE_STATUSES`).
  */

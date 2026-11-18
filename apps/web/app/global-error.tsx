@@ -5,7 +5,7 @@ export default function GlobalError({ error, reset }: { error: Error; reset: () 
     <html lang="en">
       <body>
         <div className="flex min-h-screen flex-col items-center justify-center p-8 text-center">
-          <h1 className="text-2xl font-semibold">YourCRM crashed</h1>
+          <h1 className="text-2xl font-semibold">Unsealed CRM crashed</h1>
           <p className="mt-1 text-sm text-muted-foreground">{error.message}</p>
           <button
             onClick={reset}

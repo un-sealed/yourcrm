@@ -1,5 +1,5 @@
-import { CrmEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { convertLeadSchema, createLeadSchema, leadQuerySchema, updateLeadSchema } from "./types"
 import type { LeadListResult, LeadRecord, LeadsServiceContext, LeadsServiceDeps } from "./types"
 

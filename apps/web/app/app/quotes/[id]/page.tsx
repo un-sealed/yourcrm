@@ -16,7 +16,7 @@ import {
   TextField,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { formatMoney, statusTone, type QuoteDetail } from "../types"
 

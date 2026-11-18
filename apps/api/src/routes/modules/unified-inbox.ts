@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   assignInboxItemSchema,
   createUnifiedInboxService,
@@ -7,14 +7,14 @@ import {
   inboxItemSchema,
   type InboxItemRecord,
   type UnifiedInboxService,
-} from "@yourcrm/crm/src/unified-inbox"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/unified-inbox"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createUnifiedInboxRepository,
   type InboxItemStatePatch,
-} from "@yourcrm/database/src/repositories/unified-inbox-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/unified-inbox-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z, ZodError } from "zod"
@@ -26,7 +26,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * Unified Inbox module (spec 15-unified-inbox, P0).
  *
  * Thin HTTP layer only — validation, session, straight into the domain
- * service (`@yourcrm/crm/src/unified-inbox`); `people.ts` is the golden
+ * service (`@unsealed-crm/crm/src/unified-inbox`); `people.ts` is the golden
  * reference for the shape.
  *
  * ITEM IDENTITY. An inbox item is `(channel, sourceId)`: the conversation

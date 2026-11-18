@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { cn } from "@yourcrm/ui"
+import { cn } from "@unsealed-crm/ui"
 import { NAV_SECTIONS, type NavItem } from "./nav-sections"
 import { NavIcon } from "./nav-icons"
 import { SidebarUser } from "./sidebar-user"

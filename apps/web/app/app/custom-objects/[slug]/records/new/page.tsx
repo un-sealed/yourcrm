@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
-import { Button, ErrorState, Skeleton, toast } from "@yourcrm/ui"
+import { Button, ErrorState, Skeleton, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { CustomRecordFields } from "../../../record-fields"

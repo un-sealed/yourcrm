@@ -87,7 +87,7 @@ const config: Config = {
         },
         input: "var(--border-strong)",
         // Focus rings are `--border-strong` everywhere (spec §4 / hard rules),
-        // including primitives from `@yourcrm/ui` that use `ring-ring`.
+        // including primitives from `@unsealed-crm/ui` that use `ring-ring`.
         ring: "var(--border-strong)",
         sidebar: {
           DEFAULT: "var(--surface-1)",

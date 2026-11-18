@@ -2,14 +2,14 @@ import {
   PermissionDeniedError,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import type { AiAssistantServiceContext, AiConversationRecord, AiConversationScope } from "./types"
 
 /**
  * Assistant access policy.
  *
  * Layers record-level rules ON TOP of the shared foundation policy in
- * `@yourcrm/permissions` — it never replaces it and never invents a second
+ * `@unsealed-crm/permissions` — it never replaces it and never invents a second
  * role model. Mirrors `../reports/access.ts`, which solves the same problem
  * for report execution.
  *

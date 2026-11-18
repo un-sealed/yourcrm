@@ -1,9 +1,9 @@
 {
-  "title": "YourCRM API",
-  "uid": "yourcrm-api",
+  "title": "Unsealed CRM API",
+  "uid": "unsealed-crm-api",
   "schemaVersion": 39,
   "version": 1,
-  "tags": ["yourcrm"],
+  "tags": ["unsealed-crm"],
   "timezone": "browser",
   "panels": [
     {
@@ -12,7 +12,7 @@
       "title": "Request rate by route",
       "targets": [
         {
-          "expr": "sum by (route) (rate(yourcrm_http_requests_total[5m]))",
+          "expr": "sum by (route) (rate(unsealed_crm_http_requests_total[5m]))",
           "legendFormat": "{{route}}"
         }
       ]
@@ -23,7 +23,7 @@
       "title": "Error rate (5xx share)",
       "targets": [
         {
-          "expr": "sum by (route) (rate(yourcrm_http_requests_total{status=~\"5..\"}[5m])) / sum by (route) (rate(yourcrm_http_requests_total[5m]))",
+          "expr": "sum by (route) (rate(unsealed_crm_http_requests_total{status=~\"5..\"}[5m])) / sum by (route) (rate(unsealed_crm_http_requests_total[5m]))",
           "legendFormat": "{{route}}"
         }
       ]
@@ -34,7 +34,7 @@
       "title": "p95 latency by route",
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (route, le) (rate(yourcrm_http_request_duration_ms_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (route, le) (rate(unsealed_crm_http_request_duration_ms_bucket[5m])))",
           "legendFormat": "{{route}}"
         }
       ]
@@ -45,7 +45,7 @@
       "title": "Dependency status",
       "targets": [
         {
-          "expr": "yourcrm_dependency_up",
+          "expr": "unsealed_crm_dependency_up",
           "legendFormat": "{{name}}"
         }
       ]
@@ -56,7 +56,7 @@
       "title": "Queue depth",
       "targets": [
         {
-          "expr": "yourcrm_queue_depth",
+          "expr": "unsealed_crm_queue_depth",
           "legendFormat": "{{queue}}"
         }
       ]
@@ -67,7 +67,7 @@
       "title": "Process memory",
       "targets": [
         {
-          "expr": "yourcrm_process_memory_bytes",
+          "expr": "unsealed_crm_process_memory_bytes",
           "legendFormat": "{{kind}}"
         }
       ]

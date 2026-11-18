@@ -1,4 +1,4 @@
-import { loadEnv, type Env } from "@yourcrm/config"
+import { loadEnv, type Env } from "@unsealed-crm/config"
 
 let env: Env | null = null
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { Button } from "@yourcrm/ui"
+import { Button } from "@unsealed-crm/ui"
 import { logoutPortal } from "./portal-client"
 
 /**

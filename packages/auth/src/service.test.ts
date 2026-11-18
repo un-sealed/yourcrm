@@ -21,7 +21,7 @@ async function seededStore() {
   const store = createMemoryAuthStore()
   const passwordHash = await hashPassword("CorrectHorse123!")
   const { userId, workspaceId } = await store.createUserWithWorkspace({
-    email: "ada@yourcrm.local",
+    email: "ada@unsealed.local",
     name: "Ada",
     passwordHash,
     workspaceName: "Acme",
@@ -35,10 +35,10 @@ describe("auth/service login", () => {
     const { store } = await seededStore()
     const result = await loginUser(
       store,
-      { email: "ada@yourcrm.local", password: "CorrectHorse123!" },
+      { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.1" },
     )
-    expect(result.session.user.email).toBe("ada@yourcrm.local")
+    expect(result.session.user.email).toBe("ada@unsealed.local")
     expect(result.session.workspaceId).toBe("ws_mem_1")
     expect(result.session.memberships).toHaveLength(1)
     expect(roleInWorkspace(result.session)).toBe("owner")
@@ -49,7 +49,7 @@ describe("auth/service login", () => {
     const { store } = await seededStore()
     const err: unknown = await loginUser(
       store,
-      { email: "ada@yourcrm.local", password: "wrong-password" },
+      { email: "ada@unsealed.local", password: "wrong-password" },
       { ip: "10.0.0.2" },
     ).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(Error)
@@ -62,12 +62,12 @@ describe("auth/service login", () => {
     const { store } = await seededStore()
     const wrongPassword: unknown = await loginUser(
       store,
-      { email: "ada@yourcrm.local", password: "nope" },
+      { email: "ada@unsealed.local", password: "nope" },
       { ip: "10.0.0.3" },
     ).catch((e: unknown) => (e as Error).message)
     const unknownEmail: unknown = await loginUser(
       store,
-      { email: "nobody@yourcrm.local", password: "nope" },
+      { email: "nobody@unsealed.local", password: "nope" },
       { ip: "10.0.0.4" },
     ).catch((e: unknown) => (e as Error).message)
     expect(wrongPassword).toBe(unknownEmail)
@@ -78,22 +78,22 @@ describe("auth/service login", () => {
     const { store } = await seededStore()
     const result = await loginUser(
       store,
-      { email: "  ADA@yourcrm.local ", password: "CorrectHorse123!" },
+      { email: "  ADA@unsealed.local ", password: "CorrectHorse123!" },
       { ip: "10.0.0.5" },
     )
-    expect(result.session.user.email).toBe("ada@yourcrm.local")
+    expect(result.session.user.email).toBe("ada@unsealed.local")
   })
 
   test("every login mints a fresh token (fixation-safe)", async () => {
     const { store } = await seededStore()
     const first = await loginUser(
       store,
-      { email: "ada@yourcrm.local", password: "CorrectHorse123!" },
+      { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.6" },
     )
     const second = await loginUser(
       store,
-      { email: "ada@yourcrm.local", password: "CorrectHorse123!" },
+      { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.6" },
     )
     expect(first.token).not.toBe(second.token)
@@ -110,7 +110,7 @@ describe("auth/service login", () => {
     for (let i = 0; i < 10; i++) {
       await loginUser(
         store,
-        { email: "ada@yourcrm.local", password: "wrong" },
+        { email: "ada@unsealed.local", password: "wrong" },
         { ip: "10.0.0.7" },
         limiters,
         now + i,
@@ -118,7 +118,7 @@ describe("auth/service login", () => {
     }
     const limited: unknown = await loginUser(
       store,
-      { email: "ada@yourcrm.local", password: "wrong" },
+      { email: "ada@unsealed.local", password: "wrong" },
       { ip: "10.0.0.7" },
       limiters,
       now + 11,
@@ -133,7 +133,7 @@ describe("auth/service resolveSession", () => {
     const store = createMemoryAuthStore()
     const passwordHash = await hashPassword("CorrectHorse123!")
     const { userId, workspaceId } = await store.createUserWithWorkspace({
-      email: "ada@yourcrm.local",
+      email: "ada@unsealed.local",
       name: "Ada",
       passwordHash,
       workspaceName: "Acme",
@@ -154,7 +154,7 @@ describe("auth/service resolveSession", () => {
     const { store } = await seededStore()
     const { token } = await loginUser(
       store,
-      { email: "ada@yourcrm.local", password: "CorrectHorse123!" },
+      { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.8" },
     )
     expect(await resolveSession(store, token)).not.toBeNull()
@@ -189,14 +189,14 @@ describe("auth/service signup", () => {
     const store = createMemoryAuthStore()
     const result = await signupUser(store, {
       name: "Grace",
-      email: "grace@yourcrm.local",
+      email: "grace@unsealed.local",
       password: "Sup3rSecret!!",
     })
     expect(roleInWorkspace(result.session)).toBe("owner")
-    expect(result.session.user.email).toBe("grace@yourcrm.local")
+    expect(result.session.user.email).toBe("grace@unsealed.local")
     const duplicate: unknown = await signupUser(store, {
       name: "Grace",
-      email: "grace@yourcrm.local",
+      email: "grace@unsealed.local",
       password: "Sup3rSecret!!",
     }).catch((e: unknown) => e)
     expect((duplicate as { code?: string }).code).toBe("EMAIL_TAKEN")
@@ -206,7 +206,7 @@ describe("auth/service signup", () => {
 describe("auth/session shape for permissions", () => {
   test("a viewer session carries role=viewer for server-side denial", async () => {
     const session = {
-      user: { id: "user_viewer", email: "viewer@yourcrm.local" },
+      user: { id: "user_viewer", email: "viewer@unsealed.local" },
       memberships: [{ workspaceId: "ws_1", role: "viewer" as const }],
       workspaceId: "ws_1",
     }

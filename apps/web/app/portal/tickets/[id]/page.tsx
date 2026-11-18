@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { Badge, EmptyState, ErrorState, Skeleton } from "@yourcrm/ui"
+import { Badge, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import {
   formatPortalDate,
   getPortalTicket,

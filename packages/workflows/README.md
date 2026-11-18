@@ -1,4 +1,4 @@
-# `@yourcrm/workflows`
+# `@unsealed-crm/workflows`
 
 Transport boundary for the workflow automation engine (spec 25, P0).
 
@@ -6,10 +6,10 @@ Transport boundary for the workflow automation engine (spec 25, P0).
 
 | Concern                                                                                                             | Home                                                  |
 | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Engine decisions — trigger matching, FilterTree conditions, permission inheritance, run/step records, cascade depth | `@yourcrm/crm/src/automation`                         |
+| Engine decisions — trigger matching, FilterTree conditions, permission inheritance, run/step records, cascade depth | `@unsealed-crm/crm/src/automation`                         |
 | Queue seam — job name, validated payload, deterministic job id, depth guard, ports                                  | **here** (`src/queue.ts`)                             |
 | BullMQ handler                                                                                                      | `apps/worker/src/jobs/automation.ts`                  |
-| `workflows` / `workflow_runs` / `workflow_run_steps`                                                                | `@yourcrm/database` (migration `0190_automation.sql`) |
+| `workflows` / `workflow_runs` / `workflow_run_steps`                                                                | `@unsealed-crm/database` (migration `0190_automation.sql`) |
 
 The split is disjoint: no logic is duplicated across it, and this package
 stays free of Hono, Postgres, Redis and BullMQ so it can be imported from
@@ -22,7 +22,7 @@ import {
   workflowRunJobId,
   workflowRunJobPayloadSchema,
   createInMemoryWorkflowRunQueue,
-} from "@yourcrm/workflows"
+} from "@unsealed-crm/workflows"
 ```
 
 ## Idempotency
@@ -38,7 +38,7 @@ run row — the two guards use the same key and cannot disagree.
 `depth` and `maxDepth` travel in the payload;
 `assertWorkflowCascadeDepth()` refuses anything past the ceiling. The
 ceiling itself is a domain rule (`WORKFLOW_MAX_CASCADE_DEPTH` in
-`@yourcrm/crm/src/automation`) rather than a second constant here.
+`@unsealed-crm/crm/src/automation`) rather than a second constant here.
 
 ## Extension points
 
@@ -48,9 +48,9 @@ ceiling itself is a domain rule (`WORKFLOW_MAX_CASCADE_DEPTH` in
 
 ## Dependency note
 
-No workspace package declares `@yourcrm/workflows` yet, and module agents
+No workspace package declares `@unsealed-crm/workflows` yet, and module agents
 may not edit `package.json`. Until an integrator adds it to
-`@yourcrm/crm`, `@yourcrm/api` and `@yourcrm/worker`, those three restate
+`@unsealed-crm/crm`, `@unsealed-crm/api` and `@unsealed-crm/worker`, those three restate
 the small structural contracts they need (the queue port, the payload
 schema) with a comment pointing back here. This package is the canonical
 definition.

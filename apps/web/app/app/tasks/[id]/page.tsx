@@ -19,7 +19,7 @@ import {
   TextField,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { formatDueDate, isOverdue, type Task } from "../_components/task-helpers"
 

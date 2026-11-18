@@ -1,6 +1,6 @@
-# YourCRM — Agent-Ready Product Specification
+# Unsealed CRM — Agent-Ready Product Specification
 
-Working name: `YourCRM`  
+Working name: `Unsealed CRM`  
 Source basis: `open-source-crm-feature-spec-2026.md` supplied by the product owner.  
 Purpose: split the CRM into independently implementable page/module specifications so multiple coding agents can work in parallel.
 

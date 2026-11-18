@@ -21,7 +21,7 @@ import {
   toast,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { treeToCallingParams } from "./filters"
 import {
@@ -34,7 +34,7 @@ import {
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.calling.views"
+const VIEWS_KEY = "unsealed-crm.calling.views"
 
 function readViews(): SavedViewState[] {
   try {

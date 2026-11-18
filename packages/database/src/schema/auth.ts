@@ -10,9 +10,9 @@ import { memberships, users, workspaces } from "./core"
  * NOTE (wave-1 integration): this file is not yet re-exported from
  * `schema/index.ts` (owned by the shared-tables agent this wave). Until the
  * integrator wires the barrel, server code imports it via the subpath
- * `@yourcrm/database/src/schema/auth`.
+ * `@unsealed-crm/database/src/schema/auth`.
  *
- * Layering: this is the ONLY place auth SQL lives. `@yourcrm/auth` defines
+ * Layering: this is the ONLY place auth SQL lives. `@unsealed-crm/auth` defines
  * the service logic against structurally-compatible record shapes and never
  * imports this module (base packages must not import infra); `apps/api`
  * adapts these functions to the `AuthStore` port.

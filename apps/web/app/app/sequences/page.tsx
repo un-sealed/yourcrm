@@ -11,7 +11,7 @@ import {
   Select,
   Skeleton,
   TextField,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import {
   DEFAULT_SEQUENCE_FILTERS,

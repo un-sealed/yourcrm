@@ -1,23 +1,23 @@
 import { z } from "zod"
-import { AutomationEvents } from "@yourcrm/events"
+import { AutomationEvents } from "@unsealed-crm/events"
 
 /**
  * The workflow-run queue seam.
  *
- * This is the boundary the `@yourcrm/workflows` placeholder reserved:
+ * This is the boundary the `@unsealed-crm/workflows` placeholder reserved:
  * "keep the BullMQ abstraction here so Temporal can replace the backend
  * later without touching domain code". It holds the *contract* — job name,
  * payload, deterministic job id, port — and deliberately no transport.
  * BullMQ lives in `apps/worker/src/queues.ts`; the domain service in
- * `@yourcrm/crm/src/automation` depends on `WorkflowRunQueuePort` and
+ * `@unsealed-crm/crm/src/automation` depends on `WorkflowRunQueuePort` and
  * nothing else, so swapping the backend touches one adapter.
  *
  * Division of labour with the domain layer:
  *
- *   @yourcrm/crm/src/automation   decides WHAT runs (trigger matching,
+ *   @unsealed-crm/crm/src/automation   decides WHAT runs (trigger matching,
  *                                 conditions, permission inheritance,
  *                                 run + step records, cascade depth)
- *   @yourcrm/workflows (here)     decides HOW a decision travels to a
+ *   @unsealed-crm/workflows (here)     decides HOW a decision travels to a
  *                                 worker (payload, id, dedupe, guards)
  *   apps/worker                   decides WHERE it executes (BullMQ)
  *
@@ -33,7 +33,7 @@ export const WORKFLOW_RUN_JOB_NAME = "automation.run"
  *
  * `maxDepth` travels with the job instead of being a constant here: the
  * cascade ceiling is a domain rule owned by
- * `@yourcrm/crm/src/automation`'s `WORKFLOW_MAX_CASCADE_DEPTH`, and a
+ * `@unsealed-crm/crm/src/automation`'s `WORKFLOW_MAX_CASCADE_DEPTH`, and a
  * second copy in the transport is a second copy that can drift.
  */
 export const workflowRunJobPayloadSchema = z.object({
@@ -138,7 +138,7 @@ export function createInMemoryWorkflowRunQueue(
 export type InMemoryWorkflowRunQueue = ReturnType<typeof createInMemoryWorkflowRunQueue>
 
 /**
- * Engine events a run produces, re-exported from `@yourcrm/events` so a
+ * Engine events a run produces, re-exported from `@unsealed-crm/events` so a
  * worker or transport adapter has one import for the whole seam. Always
  * the constants, never literals.
  */

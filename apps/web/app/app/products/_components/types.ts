@@ -1,4 +1,4 @@
-import type { FilterFieldDef } from "@yourcrm/ui"
+import type { FilterFieldDef } from "@unsealed-crm/ui"
 
 /** Product record as returned by `GET /api/v1/products` (envelope `data` item). */
 export type Product = {

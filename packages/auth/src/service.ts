@@ -9,7 +9,7 @@ import { generateSessionToken, hashSessionToken, tokenHashesEqual } from "./toke
 /**
  * Email+password auth service (Wave-1, spec 04). Framework-free: Hono
  * handlers and Next.js code call these functions with an `AuthStore`; all
- * SQL lives in `@yourcrm/database`. The `Session` shape returned here is
+ * SQL lives in `@unsealed-crm/database`. The `Session` shape returned here is
  * the unchanged contract `requirePermission()` consumes.
  */
 

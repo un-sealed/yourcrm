@@ -4,8 +4,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * People service ports (the pattern every module agent mirrors).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository (`people-repository.ts`) and
  * `writeAudit` to them. Any object with matching methods satisfies the
  * port — including the `createStore` fake in hermetic tests.

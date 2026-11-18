@@ -3,7 +3,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * WhatsApp service ports (spec 16-whatsapp, P0), following the `people`
- * reference pattern: `@yourcrm/crm` has no database dependency, so the
+ * reference pattern: `@unsealed-crm/crm` has no database dependency, so the
  * service talks to these structural stores. `apps/api` adapts the drizzle
  * `whatsapp-repository.ts` to them; hermetic tests satisfy them with fakes.
  */

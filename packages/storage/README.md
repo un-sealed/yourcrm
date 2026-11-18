@@ -1,4 +1,4 @@
-# `@yourcrm/storage`
+# `@unsealed-crm/storage`
 
 S3-compatible storage abstraction (MinIO locally, S3 in production).
 

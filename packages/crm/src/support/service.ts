@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   createSupportTicketCommentSchema,
   createSupportTicketSchema,
@@ -26,7 +26,7 @@ import type {
  * ticket/support event group (spec 21 section 9 wants `ticket.created`,
  * `ticket.assigned`, `ticket.escalated`, `ticket.resolved`). Per the module's
  * hard rules, event names must come from a constant exported by
- * `@yourcrm/events`, string literals are forbidden, and this agent may not
+ * `@unsealed-crm/events`, string literals are forbidden, and this agent may not
  * add the missing group itself (`packages/events` is out of this worktree's
  * scope and is shared across every module). So every mutation below writes
  * an audit row (the `AuditWriter` port, backed by `writeAudit` in the route

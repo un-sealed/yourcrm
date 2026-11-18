@@ -10,7 +10,7 @@
 import { useState, type FormEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button } from "@yourcrm/ui"
+import { Button } from "@unsealed-crm/ui"
 import { getClientEnv } from "@/lib/env"
 
 export default function SignupPage() {

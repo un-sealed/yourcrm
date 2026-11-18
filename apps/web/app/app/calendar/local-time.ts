@@ -5,7 +5,7 @@
  * (the source of truth, unit-tested there) rather than importing it: per
  * `docs/architecture.md`, "the web app talks to the API via
  * `lib/api-client.ts` only" and never imports domain packages directly —
- * `apps/web/package.json` has no `@yourcrm/crm` dependency, and this module
+ * `apps/web/package.json` has no `@unsealed-crm/crm` dependency, and this module
  * may not add one (see `CLAUDE.md` hard rules: no `bun add`, no editing
  * `package.json`). The logic is small, pure and framework-free, so the
  * duplication is cheap and keeps the architecture boundary intact.

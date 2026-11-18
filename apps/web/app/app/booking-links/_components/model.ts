@@ -1,4 +1,4 @@
-import type { FilterCondition, FilterFieldDef, FilterNode, FilterTree } from "@yourcrm/ui"
+import type { FilterCondition, FilterFieldDef, FilterNode, FilterTree } from "@unsealed-crm/ui"
 
 export type { FilterTree }
 
@@ -8,7 +8,7 @@ export type { FilterTree }
  * `_components/` because Next.js route modules (`page.tsx`) may only export
  * the default component — mirrors `app/app/forms/_components/model.ts`.
  *
- * TIMEZONE NOTE: `apps/web` has no `@yourcrm/crm` dependency (architecture
+ * TIMEZONE NOTE: `apps/web` has no `@unsealed-crm/crm` dependency (architecture
  * boundary — the web app talks to the API only), so the DST-aware
  * `Intl`-based wall-clock <-> UTC helpers are duplicated here rather than
  * imported, exactly like `app/app/calendar/local-time.ts` already does for

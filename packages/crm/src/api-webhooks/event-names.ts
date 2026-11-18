@@ -17,7 +17,7 @@ import {
   ReportEvents,
   SearchEvents,
   TransferEvents,
-} from "@yourcrm/events"
+} from "@unsealed-crm/events"
 
 /**
  * Event names this module PRODUCES, and the catalogue of names a
@@ -25,10 +25,10 @@ import {
  *
  * ## Produced names — BLOCKER (integrator)
  *
- * `@yourcrm/events` has no webhook or api-key group. Spec 32 §9 asks for
+ * `@unsealed-crm/events` has no webhook or api-key group. Spec 32 §9 asks for
  * `webhook.delivery_succeeded`, `webhook.delivery_failed` and
  * `api_key.created`, and the house rule is "event constants from
- * `@yourcrm/events`, never string literals; a missing one is a blocker".
+ * `@unsealed-crm/events`, never string literals; a missing one is a blocker".
  * `packages/events` is not this agent's to edit and sibling agents may be
  * in that file this wave, so the three constants are declared here ONCE and
  * imported everywhere in this module — no literal appears anywhere else.
@@ -38,7 +38,7 @@ import {
  * reduce this half of the file to
  *
  * ```ts
- * export { WebhookEvents } from "@yourcrm/events"
+ * export { WebhookEvents } from "@unsealed-crm/events"
  * ```
  *
  * Nothing else in this module changes. (`packages/crm/src/integrations/
@@ -47,7 +47,7 @@ import {
  *
  * ## Subscribable names — derived, never hand-listed
  *
- * `SUBSCRIBABLE_EVENT_NAMES` is computed from the exported `@yourcrm/events`
+ * `SUBSCRIBABLE_EVENT_NAMES` is computed from the exported `@unsealed-crm/events`
  * constant groups. A hand-maintained copy would drift the first time a
  * module adds an event: with this, a new constant is subscribable the moment
  * it lands, and a subscription can never name an event that does not exist.
@@ -62,7 +62,7 @@ export const WebhookEvents = {
 export type WebhookEventName = (typeof WebhookEvents)[keyof typeof WebhookEvents]
 
 /**
- * Every domain event group `@yourcrm/events` exports.
+ * Every domain event group `@unsealed-crm/events` exports.
  *
  * `WebhookEvents` is deliberately NOT in this list. A subscription that
  * could subscribe to `webhook.delivery_failed` would enqueue a delivery for

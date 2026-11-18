@@ -17,9 +17,9 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  */
 
 /**
- * Persistence mirror of the `FilterTree` exported by `@yourcrm/ui`
+ * Persistence mirror of the `FilterTree` exported by `@unsealed-crm/ui`
  * (`packages/ui/src/filter-builder.tsx`). There is exactly ONE filter model
- * in the product: the builder's. `@yourcrm/database` is infrastructure and
+ * in the product: the builder's. `@unsealed-crm/database` is infrastructure and
  * must not import UI, so the shape is restated here and validated
  * structurally at the repository boundary — never widened or re-invented.
  *

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "yourcrm",
+      "name": "unsealed-crm",
       "devDependencies": {
         "eslint": "^9.34.0",
         "prettier": "3.6.2",
@@ -13,23 +13,23 @@
       },
     },
     "apps/api": {
-      "name": "@yourcrm/api",
+      "name": "@unsealed-crm/api",
       "version": "0.1.0",
       "dependencies": {
         "@hono/zod-validator": "^0.7.2",
-        "@yourcrm/ai": "workspace:*",
-        "@yourcrm/auth": "workspace:*",
-        "@yourcrm/config": "workspace:*",
-        "@yourcrm/crm": "workspace:*",
-        "@yourcrm/database": "workspace:*",
-        "@yourcrm/events": "workspace:*",
-        "@yourcrm/integrations": "workspace:*",
-        "@yourcrm/notifications": "workspace:*",
-        "@yourcrm/permissions": "workspace:*",
-        "@yourcrm/search": "workspace:*",
-        "@yourcrm/storage": "workspace:*",
-        "@yourcrm/validation": "workspace:*",
-        "@yourcrm/workflows": "workspace:*",
+        "@unsealed-crm/ai": "workspace:*",
+        "@unsealed-crm/auth": "workspace:*",
+        "@unsealed-crm/config": "workspace:*",
+        "@unsealed-crm/crm": "workspace:*",
+        "@unsealed-crm/database": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
+        "@unsealed-crm/integrations": "workspace:*",
+        "@unsealed-crm/notifications": "workspace:*",
+        "@unsealed-crm/permissions": "workspace:*",
+        "@unsealed-crm/search": "workspace:*",
+        "@unsealed-crm/storage": "workspace:*",
+        "@unsealed-crm/validation": "workspace:*",
+        "@unsealed-crm/workflows": "workspace:*",
         "drizzle-orm": "^0.44.2",
         "hono": "^4.7.5",
         "ioredis": "^5.6.1",
@@ -37,22 +37,22 @@
       },
       "devDependencies": {
         "@types/bun": "latest",
-        "@yourcrm/testing": "workspace:*",
+        "@unsealed-crm/testing": "workspace:*",
         "eslint": "^9.34.0",
         "typescript": "^5.9.2",
       },
     },
     "apps/mcp": {
-      "name": "@yourcrm/mcp",
+      "name": "@unsealed-crm/mcp",
       "version": "0.1.0",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.17.0",
-        "@yourcrm/auth": "workspace:*",
-        "@yourcrm/config": "workspace:*",
-        "@yourcrm/crm": "workspace:*",
-        "@yourcrm/events": "workspace:*",
-        "@yourcrm/permissions": "workspace:*",
-        "@yourcrm/validation": "workspace:*",
+        "@unsealed-crm/auth": "workspace:*",
+        "@unsealed-crm/config": "workspace:*",
+        "@unsealed-crm/crm": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
+        "@unsealed-crm/permissions": "workspace:*",
+        "@unsealed-crm/validation": "workspace:*",
         "zod": "^3.23.8",
       },
       "devDependencies": {
@@ -62,15 +62,15 @@
       },
     },
     "apps/mobile": {
-      "name": "@yourcrm/mobile",
+      "name": "@unsealed-crm/mobile",
       "version": "0.1.0",
     },
     "apps/web": {
-      "name": "@yourcrm/web",
+      "name": "@unsealed-crm/web",
       "version": "0.1.0",
       "dependencies": {
         "@tanstack/react-query": "^5.85.5",
-        "@yourcrm/ui": "workspace:*",
+        "@unsealed-crm/ui": "workspace:*",
         "next": "15.5.4",
         "next-themes": "^0.4.6",
         "react": "^19.1.1",
@@ -92,14 +92,14 @@
       },
     },
     "apps/worker": {
-      "name": "@yourcrm/worker",
+      "name": "@unsealed-crm/worker",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/config": "workspace:*",
-        "@yourcrm/crm": "workspace:*",
-        "@yourcrm/database": "workspace:*",
-        "@yourcrm/events": "workspace:*",
-        "@yourcrm/workflows": "workspace:*",
+        "@unsealed-crm/config": "workspace:*",
+        "@unsealed-crm/crm": "workspace:*",
+        "@unsealed-crm/database": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
+        "@unsealed-crm/workflows": "workspace:*",
         "bullmq": "^5.29.0",
         "ioredis": "^5.6.1",
         "zod": "^3.23.8",
@@ -111,10 +111,10 @@
       },
     },
     "packages/agents": {
-      "name": "@yourcrm/agents",
+      "name": "@unsealed-crm/agents",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/events": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
         "zod": "^3.23.8",
       },
       "devDependencies": {
@@ -124,10 +124,10 @@
       },
     },
     "packages/ai": {
-      "name": "@yourcrm/ai",
+      "name": "@unsealed-crm/ai",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/events": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
         "zod": "^3.23.8",
       },
       "devDependencies": {
@@ -137,7 +137,7 @@
       },
     },
     "packages/auth": {
-      "name": "@yourcrm/auth",
+      "name": "@unsealed-crm/auth",
       "version": "0.1.0",
       "dependencies": {
         "zod": "^3.23.8",
@@ -149,7 +149,7 @@
       },
     },
     "packages/config": {
-      "name": "@yourcrm/config",
+      "name": "@unsealed-crm/config",
       "version": "0.1.0",
       "dependencies": {
         "zod": "^3.23.8",
@@ -161,29 +161,29 @@
       },
     },
     "packages/crm": {
-      "name": "@yourcrm/crm",
+      "name": "@unsealed-crm/crm",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/ai": "workspace:*",
-        "@yourcrm/events": "workspace:*",
-        "@yourcrm/integrations": "workspace:*",
-        "@yourcrm/permissions": "workspace:*",
-        "@yourcrm/validation": "workspace:*",
-        "@yourcrm/workflows": "workspace:*",
+        "@unsealed-crm/ai": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
+        "@unsealed-crm/integrations": "workspace:*",
+        "@unsealed-crm/permissions": "workspace:*",
+        "@unsealed-crm/validation": "workspace:*",
+        "@unsealed-crm/workflows": "workspace:*",
         "zod": "^3.23.8",
       },
       "devDependencies": {
         "@types/bun": "latest",
-        "@yourcrm/testing": "workspace:*",
+        "@unsealed-crm/testing": "workspace:*",
         "eslint": "^9.34.0",
         "typescript": "^5.9.2",
       },
     },
     "packages/database": {
-      "name": "@yourcrm/database",
+      "name": "@unsealed-crm/database",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/config": "workspace:*",
+        "@unsealed-crm/config": "workspace:*",
         "drizzle-orm": "^0.44.2",
         "drizzle-zod": "^0.8.2",
         "postgres": "^3.4.5",
@@ -197,7 +197,7 @@
       },
     },
     "packages/events": {
-      "name": "@yourcrm/events",
+      "name": "@unsealed-crm/events",
       "version": "0.1.0",
       "dependencies": {
         "zod": "^3.23.8",
@@ -209,10 +209,10 @@
       },
     },
     "packages/integrations": {
-      "name": "@yourcrm/integrations",
+      "name": "@unsealed-crm/integrations",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/events": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
         "zod": "^3.23.8",
       },
       "devDependencies": {
@@ -222,10 +222,10 @@
       },
     },
     "packages/notifications": {
-      "name": "@yourcrm/notifications",
+      "name": "@unsealed-crm/notifications",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/events": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
         "zod": "^3.23.8",
       },
       "devDependencies": {
@@ -235,7 +235,7 @@
       },
     },
     "packages/permissions": {
-      "name": "@yourcrm/permissions",
+      "name": "@unsealed-crm/permissions",
       "version": "0.1.0",
       "dependencies": {
         "zod": "^3.23.8",
@@ -247,7 +247,7 @@
       },
     },
     "packages/search": {
-      "name": "@yourcrm/search",
+      "name": "@unsealed-crm/search",
       "version": "0.1.0",
       "dependencies": {
         "zod": "^3.23.8",
@@ -259,7 +259,7 @@
       },
     },
     "packages/storage": {
-      "name": "@yourcrm/storage",
+      "name": "@unsealed-crm/storage",
       "version": "0.1.0",
       "dependencies": {
         "@aws-sdk/client-s3": "^3.879.0",
@@ -273,13 +273,13 @@
       },
     },
     "packages/testing": {
-      "name": "@yourcrm/testing",
+      "name": "@unsealed-crm/testing",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/auth": "workspace:*",
-        "@yourcrm/events": "workspace:*",
-        "@yourcrm/permissions": "workspace:*",
-        "@yourcrm/validation": "workspace:*",
+        "@unsealed-crm/auth": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
+        "@unsealed-crm/permissions": "workspace:*",
+        "@unsealed-crm/validation": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -288,7 +288,7 @@
       },
     },
     "packages/ui": {
-      "name": "@yourcrm/ui",
+      "name": "@unsealed-crm/ui",
       "version": "0.1.0",
       "dependencies": {
         "class-variance-authority": "^0.7.1",
@@ -306,7 +306,7 @@
       },
     },
     "packages/validation": {
-      "name": "@yourcrm/validation",
+      "name": "@unsealed-crm/validation",
       "version": "0.1.0",
       "dependencies": {
         "zod": "^3.23.8",
@@ -318,10 +318,10 @@
       },
     },
     "packages/workflows": {
-      "name": "@yourcrm/workflows",
+      "name": "@unsealed-crm/workflows",
       "version": "0.1.0",
       "dependencies": {
-        "@yourcrm/events": "workspace:*",
+        "@unsealed-crm/events": "workspace:*",
         "zod": "^3.23.8",
       },
       "devDependencies": {
@@ -614,47 +614,47 @@
 
     "@typescript-eslint/visitor-keys": ["@typescript-eslint/visitor-keys@8.70.0", "", { "dependencies": { "@typescript-eslint/types": "8.70.0", "eslint-visitor-keys": "^5.0.0" } }, "sha512-BoC8PiO4Hkdo0TVJh9Ntxr5MxPDI7/oFsrygN5ADelFSeXG/qgNuucIGA+L5Z6JpPTE/uRfcTWtscjbUaufepQ=="],
 
-    "@yourcrm/agents": ["@yourcrm/agents@workspace:packages/agents"],
+    "@unsealed-crm/agents": ["@unsealed-crm/agents@workspace:packages/agents"],
 
-    "@yourcrm/ai": ["@yourcrm/ai@workspace:packages/ai"],
+    "@unsealed-crm/ai": ["@unsealed-crm/ai@workspace:packages/ai"],
 
-    "@yourcrm/api": ["@yourcrm/api@workspace:apps/api"],
+    "@unsealed-crm/api": ["@unsealed-crm/api@workspace:apps/api"],
 
-    "@yourcrm/auth": ["@yourcrm/auth@workspace:packages/auth"],
+    "@unsealed-crm/auth": ["@unsealed-crm/auth@workspace:packages/auth"],
 
-    "@yourcrm/config": ["@yourcrm/config@workspace:packages/config"],
+    "@unsealed-crm/config": ["@unsealed-crm/config@workspace:packages/config"],
 
-    "@yourcrm/crm": ["@yourcrm/crm@workspace:packages/crm"],
+    "@unsealed-crm/crm": ["@unsealed-crm/crm@workspace:packages/crm"],
 
-    "@yourcrm/database": ["@yourcrm/database@workspace:packages/database"],
+    "@unsealed-crm/database": ["@unsealed-crm/database@workspace:packages/database"],
 
-    "@yourcrm/events": ["@yourcrm/events@workspace:packages/events"],
+    "@unsealed-crm/events": ["@unsealed-crm/events@workspace:packages/events"],
 
-    "@yourcrm/integrations": ["@yourcrm/integrations@workspace:packages/integrations"],
+    "@unsealed-crm/integrations": ["@unsealed-crm/integrations@workspace:packages/integrations"],
 
-    "@yourcrm/mcp": ["@yourcrm/mcp@workspace:apps/mcp"],
+    "@unsealed-crm/mcp": ["@unsealed-crm/mcp@workspace:apps/mcp"],
 
-    "@yourcrm/mobile": ["@yourcrm/mobile@workspace:apps/mobile"],
+    "@unsealed-crm/mobile": ["@unsealed-crm/mobile@workspace:apps/mobile"],
 
-    "@yourcrm/notifications": ["@yourcrm/notifications@workspace:packages/notifications"],
+    "@unsealed-crm/notifications": ["@unsealed-crm/notifications@workspace:packages/notifications"],
 
-    "@yourcrm/permissions": ["@yourcrm/permissions@workspace:packages/permissions"],
+    "@unsealed-crm/permissions": ["@unsealed-crm/permissions@workspace:packages/permissions"],
 
-    "@yourcrm/search": ["@yourcrm/search@workspace:packages/search"],
+    "@unsealed-crm/search": ["@unsealed-crm/search@workspace:packages/search"],
 
-    "@yourcrm/storage": ["@yourcrm/storage@workspace:packages/storage"],
+    "@unsealed-crm/storage": ["@unsealed-crm/storage@workspace:packages/storage"],
 
-    "@yourcrm/testing": ["@yourcrm/testing@workspace:packages/testing"],
+    "@unsealed-crm/testing": ["@unsealed-crm/testing@workspace:packages/testing"],
 
-    "@yourcrm/ui": ["@yourcrm/ui@workspace:packages/ui"],
+    "@unsealed-crm/ui": ["@unsealed-crm/ui@workspace:packages/ui"],
 
-    "@yourcrm/validation": ["@yourcrm/validation@workspace:packages/validation"],
+    "@unsealed-crm/validation": ["@unsealed-crm/validation@workspace:packages/validation"],
 
-    "@yourcrm/web": ["@yourcrm/web@workspace:apps/web"],
+    "@unsealed-crm/web": ["@unsealed-crm/web@workspace:apps/web"],
 
-    "@yourcrm/worker": ["@yourcrm/worker@workspace:apps/worker"],
+    "@unsealed-crm/worker": ["@unsealed-crm/worker@workspace:apps/worker"],
 
-    "@yourcrm/workflows": ["@yourcrm/workflows@workspace:packages/workflows"],
+    "@unsealed-crm/workflows": ["@unsealed-crm/workflows@workspace:packages/workflows"],
 
     "accepts": ["accepts@2.0.0", "", { "dependencies": { "mime-types": "^3.0.0", "negotiator": "^1.0.0" } }, "sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng=="],
 

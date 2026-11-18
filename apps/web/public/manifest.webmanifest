@@ -1,6 +1,6 @@
 {
-  "name": "YourCRM",
-  "short_name": "YourCRM",
+  "name": "Unsealed CRM",
+  "short_name": "Unsealed CRM",
   "description": "AI-native, self-hostable open-source CRM",
   "start_url": "/app",
   "id": "/app",

@@ -6,7 +6,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  * Files module tables (spec 29-files, P0).
  *
  * - `files`: one metadata row per stored object. Bytes live in S3/MinIO
- *   (`@yourcrm/storage`); Postgres keeps metadata only. The API mints
+ *   (`@unsealed-crm/storage`); Postgres keeps metadata only. The API mints
  *   presigned upload/download URLs and never proxies bytes.
  * - `subject_type` + `subject_id` are PLAIN columns with NO foreign key: the
  *   people/companies/deals tables may not exist yet when this migration runs

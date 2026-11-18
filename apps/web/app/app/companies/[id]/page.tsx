@@ -18,7 +18,7 @@ import {
   TextField,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import type { CompanyDetail, CompanyPerson } from "../types"
 

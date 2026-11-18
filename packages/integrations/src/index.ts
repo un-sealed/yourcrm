@@ -1,5 +1,5 @@
 /**
- * `@yourcrm/integrations` — the connector framework's provider SDK.
+ * `@unsealed-crm/integrations` — the connector framework's provider SDK.
  *
  * This package answers one question: *what is a provider?* It owns the typed
  * `IntegrationProvider` contract and the registry providers register into.
@@ -20,9 +20,9 @@
  * - HTTP surface (admin routes + the public webhook endpoint)
  *   -> `apps/api/src/routes/modules/integrations.ts`
  *
- * BLOCKER (integrator): neither `@yourcrm/crm` nor `apps/api` declares
- * `@yourcrm/integrations`, so bun does not symlink it into their
- * `node_modules` and `import "@yourcrm/integrations"` does not resolve from
+ * BLOCKER (integrator): neither `@unsealed-crm/crm` nor `apps/api` declares
+ * `@unsealed-crm/integrations`, so bun does not symlink it into their
+ * `node_modules` and `import "@unsealed-crm/integrations"` does not resolve from
  * either. Until that dependency is declared, `packages/crm/src/integrations/
  * types.ts` carries a structural mirror of the contract below
  * (`IntegrationProviderPort`) and the API route ships an empty provider

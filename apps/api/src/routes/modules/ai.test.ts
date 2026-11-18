@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createAiAssistantService,
   createAiCrmTools,
@@ -12,15 +12,15 @@ import {
   type AiRunInsert,
   type AiRunRecord,
   type StubAiScriptStep,
-} from "@yourcrm/crm/src/ai-assistant"
+} from "@unsealed-crm/crm/src/ai-assistant"
 import {
   describeReportObjects,
   planReportExecution,
   type ReportExecutionRequest,
   type ReportRowScope,
-} from "@yourcrm/database/src/repositories/reports-repository"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/reports-repository"
+import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./ai"
@@ -31,7 +31,7 @@ import { createRoutes } from "./ai"
  * stub provider — no network, no key, no Postgres.
  *
  * The query tool still runs the REAL report planner from
- * `@yourcrm/database`, so the allowlist and the row-scope contract are
+ * `@unsealed-crm/database`, so the allowlist and the row-scope contract are
  * exercised exactly as in production.
  */
 

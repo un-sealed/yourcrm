@@ -1,9 +1,9 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Wire types for `/app/marketplace`.
  *
- * Mirrors the API DTOs in `@yourcrm/crm/src/marketplace/schemas.ts`. There
+ * Mirrors the API DTOs in `@unsealed-crm/crm/src/marketplace/schemas.ts`. There
  * is no field anywhere here for app code, a bundle URL, or a secret this
  * app authenticates with — P0 has none of those (see
  * `packages/integrations/MARKETPLACE.md`, "Not built in P0").

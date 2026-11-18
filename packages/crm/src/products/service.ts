@@ -1,5 +1,5 @@
-import { createEvent, getEventBus, ProductEvents } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { createEvent, getEventBus, ProductEvents } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { createProductSchema, productQuerySchema, updateProductSchema } from "./schemas"
 import type {
   ProductListResult,

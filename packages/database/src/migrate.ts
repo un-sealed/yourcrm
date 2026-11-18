@@ -3,7 +3,7 @@
  * in filename order inside a single transaction per file, recording applied
  * filenames in `schema_migrations` so re-runs are no-ops.
  *
- * Usage: `bun run db:migrate` (root) or `bun run --filter @yourcrm/database db:migrate`.
+ * Usage: `bun run db:migrate` (root) or `bun run --filter @unsealed-crm/database db:migrate`.
  */
 import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"

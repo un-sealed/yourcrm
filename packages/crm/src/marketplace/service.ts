@@ -1,5 +1,5 @@
-import { createEvent, getEventBus, MarketplaceEvents } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { createEvent, getEventBus, MarketplaceEvents } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   assertAppScopeGranted,
   MARKETPLACE_APP_OBJECT,

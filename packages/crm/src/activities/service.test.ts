@@ -8,8 +8,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createActivitiesService, type ActivitiesService, type ActivityRecord } from "./index"
 import type { ActivityAuditInput, ActivityListQuery, ActivityTimelineQuery } from "./types"
 

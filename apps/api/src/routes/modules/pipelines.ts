@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createPipelineSchema,
   createPipelinesService,
@@ -11,12 +11,12 @@ import {
   updatePipelineSchema,
   updateStageSchema,
   type PipelinesService,
-} from "@yourcrm/crm/src/pipelines"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createPipelinesRepository } from "@yourcrm/database/src/repositories/pipelines-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/pipelines"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createPipelinesRepository } from "@unsealed-crm/database/src/repositories/pipelines-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"

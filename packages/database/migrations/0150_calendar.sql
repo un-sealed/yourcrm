@@ -5,7 +5,7 @@
 -- SCOPE: internal calendar events only. No external sync (Google Calendar,
 -- Microsoft/Outlook, CalDAV), no OAuth, no booking pages, no recurrence —
 -- those need an integrations framework and OAuth credential storage that do
--- not exist in this repo yet (see docs/yourcrm-agent-spec-pack/13-calendar.md,
+-- not exist in this repo yet (see docs/unsealed-crm-agent-spec-pack/13-calendar.md,
 -- P1/P2 scope).
 --
 -- start_at / end_at are TIMESTAMPTZ (UTC). Rendering in the workspace's

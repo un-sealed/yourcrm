@@ -153,11 +153,11 @@ export function createConsoleEmailProvider(
       // The framework verifies this in constant time against the
       // connection's stored webhook_secret BEFORE handle() is called. This
       // file must not, and does not, compute an HMAC.
-      signatureHeader: "x-yourcrm-signature",
+      signatureHeader: "x-unsealed-crm-signature",
       algorithm: "sha256",
       encoding: "hex",
       signaturePrefix: "sha256=",
-      eventIdHeader: "x-yourcrm-event-id",
+      eventIdHeader: "x-unsealed-crm-event-id",
       extractEventId: (payload) => {
         if (typeof payload !== "object" || payload === null) return null
         const id = (payload as Record<string, unknown>).id

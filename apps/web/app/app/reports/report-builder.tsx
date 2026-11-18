@@ -10,7 +10,7 @@ import {
   TextField,
   emptyFilterTree,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import {
   AGGREGATE_OPTIONS,
   VISIBILITY_OPTIONS,

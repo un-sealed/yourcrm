@@ -31,7 +31,7 @@ import { baseColumns, workspaceColumn } from "./base"
  * `whatsapp_conversations.last_inbound_at` — there is no DB constraint for
  * it, since "is a template" is a service-level decision, not a data shape.
  *
- * Media: bytes live in `@yourcrm/storage` (S3/MinIO); only the storage key
+ * Media: bytes live in `@unsealed-crm/storage` (S3/MinIO); only the storage key
  * and content metadata are stored here.
  */
 

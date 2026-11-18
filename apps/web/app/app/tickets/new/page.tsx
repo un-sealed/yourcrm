@@ -12,7 +12,7 @@ import {
   TextField,
   toast,
   type ComboboxOption,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import {

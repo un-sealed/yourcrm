@@ -1,4 +1,4 @@
-# `@yourcrm/database`
+# `@unsealed-crm/database`
 
 Shared database access layer — the ONLY place postgres connections are created.
 
@@ -27,7 +27,7 @@ are added by module agents following the `0001_foundation.sql` pattern.
   wraps `createBaseRepository(people)` and adds search, contact methods
   and one-primary-per-channel enforcement. Import via subpath (repositories
   are not barrelled):
-  `import { createPeopleRepository } from "@yourcrm/database/src/repositories/people-repository"`
+  `import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/people-repository"`
 - `migrations/0010_people.sql` — the DDL mirror of the schema file.
 
 ## Search index (cross-module contract)
@@ -44,7 +44,7 @@ are added by module agents following the `0001_foundation.sql` pattern.
 - `migrations/0110_search.sql` — the DDL mirror of the schema file.
 
 Modules do not write this table directly: they call the indexing service in
-`@yourcrm/crm/src/search`, which applies permissions and audit.
+`@unsealed-crm/crm/src/search`, which applies permissions and audit.
 
 ## Workflow automation tables (engine contract)
 
@@ -112,7 +112,7 @@ NULL`, so a scope has one live rule and can be re-created after
   `support_email` next to the existing name/timezone/currency, so a
   workspace has exactly one source of truth.
 - `workspace_invites.token_hash` is the SHA-256 hex of a 32-byte CSPRNG
-  token (`@yourcrm/auth` `tokens.ts` — the session primitive). The raw
+  token (`@unsealed-crm/auth` `tokens.ts` — the session primitive). The raw
   token is never stored; resending rotates the hash and the expiry.
 - `data_requests` (GDPR/DPDP) stores ids and status only. An export is
   assembled live from the owning module when it is downloaded, so

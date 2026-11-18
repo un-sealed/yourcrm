@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Badge, EmptyState, ErrorState, Skeleton } from "@yourcrm/ui"
+import { Badge, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import {
   formatPortalDate,
   listPortalTickets,

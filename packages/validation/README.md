@@ -1,4 +1,4 @@
-# `@yourcrm/validation`
+# `@unsealed-crm/validation`
 
 Boundary validation shared by API routes, workers, and MCP tools.
 

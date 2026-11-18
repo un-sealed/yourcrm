@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Badge, Button, ConfirmDialog, ErrorState, Skeleton } from "@yourcrm/ui"
+import { Badge, Button, ConfirmDialog, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 
 type OnboardingStep = {

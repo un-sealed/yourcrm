@@ -18,7 +18,7 @@ import {
   TextField,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { displayName, type PersonDetail } from "../types"
 import { toWhatsAppLink } from "../whatsapp-link"

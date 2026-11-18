@@ -1,4 +1,4 @@
-# `@yourcrm/config`
+# `@unsealed-crm/config`
 
 Single source of truth for environment configuration.
 

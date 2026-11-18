@@ -10,8 +10,8 @@ import {
   makeServiceContext,
   makeSession,
   nextId,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createNotificationsService, type NotificationsService } from "./index"
 import type {
   AppNotification,

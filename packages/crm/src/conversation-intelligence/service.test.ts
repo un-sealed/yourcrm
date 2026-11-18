@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { createStore, expectDenied, makeBaseRecord, makeServiceContext } from "@yourcrm/testing"
-import type { BaseRecord, ServiceContext } from "@yourcrm/validation"
+import { createStore, expectDenied, makeBaseRecord, makeServiceContext } from "@unsealed-crm/testing"
+import type { BaseRecord, ServiceContext } from "@unsealed-crm/validation"
 import {
   createStubAiProvider,
   type StubAiScriptStep,
@@ -47,7 +47,7 @@ import type {
  * else here exists to make those four believable.
  *
  * Note what the stub provider proves on its own: it satisfies
- * `AiProvider` from `@yourcrm/ai` by structure, which is why this module
+ * `AiProvider` from `@unsealed-crm/ai` by structure, which is why this module
  * could import the real port instead of mirroring it.
  */
 

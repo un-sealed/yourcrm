@@ -1,39 +1,39 @@
-# Alert-rule examples for YourCRM. Tune thresholds to your traffic.
+# Alert-rule examples for Unsealed CRM. Tune thresholds to your traffic.
 groups:
-  - name: yourcrm-api
+  - name: unsealed-crm-api
     interval: 30s
     rules:
-      - alert: YourCrmApiDown
-        expr: up{job="yourcrm-api"} == 0
+      - alert: UnsealedCrmApiDown
+        expr: up{job="unsealed-crm-api"} == 0
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "YourCRM API is not scrapeable (process down or /metrics disabled?)"
+          summary: "Unsealed CRM API is not scrapeable (process down or /metrics disabled?)"
 
-      - alert: YourCrmDependencyDown
-        expr: yourcrm_dependency_up == 0
+      - alert: UnsealedCrmDependencyDown
+        expr: unsealed_crm_dependency_up == 0
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: "Dependency {{ $labels.name }} failing readiness checks"
 
-      - alert: YourCrmHighErrorRate
+      - alert: UnsealedCrmHighErrorRate
         expr: |
-          sum by (route) (rate(yourcrm_http_requests_total{status=~"5.."}[5m]))
+          sum by (route) (rate(unsealed_crm_http_requests_total{status=~"5.."}[5m]))
           /
-          sum by (route) (rate(yourcrm_http_requests_total[5m])) > 0.05
+          sum by (route) (rate(unsealed_crm_http_requests_total[5m])) > 0.05
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "5xx rate above 5% on {{ $labels.route }}"
 
-      - alert: YourCrmHighLatency
+      - alert: UnsealedCrmHighLatency
         expr: |
           histogram_quantile(0.95,
-            sum by (route, le) (rate(yourcrm_http_request_duration_ms_bucket[5m]))
+            sum by (route, le) (rate(unsealed_crm_http_request_duration_ms_bucket[5m]))
           ) > 1000
         for: 5m
         labels:
@@ -41,8 +41,8 @@ groups:
         annotations:
           summary: "p95 latency above 1s on {{ $labels.route }}"
 
-      - alert: YourCrmQueueBacklog
-        expr: yourcrm_queue_depth > 1000
+      - alert: UnsealedCrmQueueBacklog
+        expr: unsealed_crm_queue_depth > 1000
         for: 10m
         labels:
           severity: warning

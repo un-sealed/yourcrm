@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createReportsService, type ReportsService } from "@yourcrm/crm/src/reports"
+import type { Session } from "@unsealed-crm/auth"
+import { createReportsService, type ReportsService } from "@unsealed-crm/crm/src/reports"
 import type {
   ReportExecutionRequest,
   ReportListQuery,
@@ -8,21 +8,21 @@ import type {
   ReportRecord,
   ReportRowScope,
   ReportsStore,
-} from "@yourcrm/crm/src/reports"
+} from "@unsealed-crm/crm/src/reports"
 import {
   describeReportObjects,
   planReportExecution,
   validateReportDefinition,
   ReportDefinitionError,
-} from "@yourcrm/database/src/repositories/reports-repository"
+} from "@unsealed-crm/database/src/repositories/reports-repository"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./reports"
@@ -50,7 +50,7 @@ function asRecord(row: StoredReport): ReportRecord {
 /**
  * Hermetic API test: the route factory takes a service, so tests inject the
  * real domain service over an in-memory store. The fake store still runs
- * the REAL planner and definition validator from `@yourcrm/database`, so
+ * the REAL planner and definition validator from `@unsealed-crm/database`, so
  * the allowlist and the row-scope contract are exercised without Postgres.
  */
 function makeFakeService(targets: TargetRow[]) {

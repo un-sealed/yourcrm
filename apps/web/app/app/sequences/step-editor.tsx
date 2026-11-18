@@ -1,6 +1,6 @@
 "use client"
 
-import { Badge, Button, Field, Select, TextArea, TextField } from "@yourcrm/ui"
+import { Badge, Button, Field, Select, TextArea, TextField } from "@unsealed-crm/ui"
 import { formatDelay, type SequenceCatalogue, type SequenceStepType } from "./types"
 
 /**

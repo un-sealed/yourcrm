@@ -7,8 +7,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createConsoleEmailProvider } from "./console-email-provider"
 import {
   createEmailService,
@@ -313,7 +313,7 @@ function setup(options: SetupOptions = {}) {
         return {
           id: CONNECTION_ID,
           providerId: transport.id,
-          config: { fromAddress: "sales@yourcrm.test", fromName: "YourCRM Sales" },
+          config: { fromAddress: "sales@unsealed.test", fromName: "Unsealed CRM Sales" },
         }
       },
     },
@@ -339,7 +339,7 @@ function setup(options: SetupOptions = {}) {
     now: () => new Date("2026-03-01T10:00:00.000Z"),
     newMessageId: () => {
       messageIdCounter += 1
-      return `out-${messageIdCounter}@yourcrm.test`
+      return `out-${messageIdCounter}@unsealed.test`
     },
   })
 
@@ -363,7 +363,7 @@ function inboundInput(workspaceId: string, overrides: Record<string, unknown> = 
     messageId: "<in-1@example.com>",
     subject: "Q3 Budget",
     from: { address: "ada@example.com", name: "Ada" },
-    to: [{ address: "sales@yourcrm.test" }],
+    to: [{ address: "sales@unsealed.test" }],
     bodyText: "Here they are.",
     ...overrides,
   }
@@ -421,7 +421,7 @@ describe("email/service/send", () => {
 
       // from/to/cc land as participant rows.
       expect(sent.participants.map((p) => `${p.role}:${p.address}`)).toEqual([
-        "from:sales@yourcrm.test",
+        "from:sales@unsealed.test",
         "to:ada@example.com",
       ])
 
@@ -445,8 +445,8 @@ describe("email/service/send", () => {
   test("the default from address comes from the connection config", async () => {
     const { ctx, service } = setup()
     const sent = await service.sendMessage(ctx, sendInput())
-    expect(sent.message.fromAddress).toBe("sales@yourcrm.test")
-    expect(sent.message.fromName).toBe("YourCRM Sales")
+    expect(sent.message.fromAddress).toBe("sales@unsealed.test")
+    expect(sent.message.fromName).toBe("Unsealed CRM Sales")
   })
 
   test("the event and audit payloads carry no message body", async () => {
@@ -649,7 +649,7 @@ describe("email/service/inbound", () => {
         references: "<m1@example.com> <m2@example.com>",
         // Subject rewritten: the headers alone must hold the thread together.
         subject: "Q3 Budget — final",
-        to: [{ address: "sales@yourcrm.test" }, { address: "cfo@yourcrm.test" }],
+        to: [{ address: "sales@unsealed.test" }, { address: "cfo@unsealed.test" }],
       }),
     )
 
@@ -670,7 +670,7 @@ describe("email/service/inbound", () => {
         messageId: "<a1@example.com>",
         subject: "Invoice",
         from: { address: "billing@acme.test" },
-        to: [{ address: "sales@yourcrm.test" }],
+        to: [{ address: "sales@unsealed.test" }],
       }),
     )
     const two = await service.receiveInboundEmail(
@@ -678,7 +678,7 @@ describe("email/service/inbound", () => {
         messageId: "<b1@other.test>",
         subject: "Invoice",
         from: { address: "accounts@zeta.test" },
-        to: [{ address: "sales@yourcrm.test" }],
+        to: [{ address: "sales@unsealed.test" }],
       }),
     )
     expect(two.threadId).not.toBe(one.threadId)
@@ -696,7 +696,7 @@ describe("email/service/inbound", () => {
         messageId: "<s2@example.com>",
         subject: "Re: Renewal",
         // Same two addresses, reversed — the participant key ignores order.
-        from: { address: "sales@yourcrm.test" },
+        from: { address: "sales@unsealed.test" },
         to: [{ address: "ada@example.com" }],
       }),
     )

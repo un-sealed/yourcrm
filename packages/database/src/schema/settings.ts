@@ -27,7 +27,7 @@ import { users, workspaces } from "./core"
  *   dataRequests         — GDPR/DPDP export + deletion requests
  *
  * There is deliberately no roles table: `memberships.role` plus the role-rank
- * policy in `@yourcrm/permissions` is the role model, and this module
+ * policy in `@unsealed-crm/permissions` is the role model, and this module
  * configures it rather than replacing it.
  *
  * Export names are prefixed (`workspaceTeams`, not `teams`) because one

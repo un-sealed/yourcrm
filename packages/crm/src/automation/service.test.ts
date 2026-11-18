@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { AutomationEvents, createEvent, CrmEvents, EventBus } from "@yourcrm/events"
-import type { DomainEvent } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
+import { AutomationEvents, createEvent, CrmEvents, EventBus } from "@unsealed-crm/events"
+import type { DomainEvent } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import {
   createStore,
   expectDenied,
   makeBaseRecord,
   makeServiceContext,
   nextId,
-} from "@yourcrm/testing"
-import type { BaseRecord, ServiceContext } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord, ServiceContext } from "@unsealed-crm/validation"
 import { WORKFLOW_MAX_CASCADE_DEPTH } from "./schemas"
 import {
   createWorkflowAutomationService,

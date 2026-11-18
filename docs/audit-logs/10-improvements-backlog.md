@@ -39,7 +39,7 @@ items that block a credible "done" claim.
 15. **Remove the route→repo double-casts** by aligning service and repository
     input types. (`04.6`, `06.3`)
 16. **De-duplicate the AI provider contract** — depend `packages/crm` on
-    `@yourcrm/ai`, delete the structural mirror. (`04.2`)
+    `@unsealed-crm/ai`, delete the structural mirror. (`04.2`)
 17. **Schema fixes before there is data**: `files.size_bytes` → BIGINT;
     standardize currency width. (`05.1`, `05.2`)
 18. **Migration hygiene**: checksums in `schema_migrations`; decide a rollback

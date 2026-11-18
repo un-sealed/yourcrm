@@ -1,6 +1,6 @@
 "use client"
 
-import { Badge, EmptyState, ErrorState, Skeleton } from "@yourcrm/ui"
+import { Badge, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import {
   formatMoneyCents,
   formatPortalDate,

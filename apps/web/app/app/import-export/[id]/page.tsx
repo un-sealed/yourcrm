@@ -17,7 +17,7 @@ import {
   TextArea,
   TextField,
   Timeline,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 
 type Job = {

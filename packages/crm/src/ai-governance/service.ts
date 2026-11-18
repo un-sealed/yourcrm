@@ -1,5 +1,5 @@
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   assertAiActionAllowed,
   assertAiActorResolved,
@@ -603,7 +603,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       approverRole: approver.role,
       reason: input.reason,
     })
-    // NOTE: `@yourcrm/events` has no `ai.action_rejected` constant. A
+    // NOTE: `@unsealed-crm/events` has no `ai.action_rejected` constant. A
     // missing constant is a blocker to report, never a string literal —
     // the rejection is fully recorded in the audit trail meanwhile.
     return { request: rejected, approval, applied: false }

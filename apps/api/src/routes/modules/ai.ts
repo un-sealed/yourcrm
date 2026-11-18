@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
-import { loadEnv } from "@yourcrm/config"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { loadEnv } from "@unsealed-crm/config"
 import {
   aiConversationQuerySchema,
   aiConversationSchema,
@@ -14,22 +14,22 @@ import {
   createOpenAiCompatibleAiProvider,
   updateAiConversationSchema,
   type AiAssistantService,
-} from "@yourcrm/crm/src/ai-assistant"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/ai-assistant"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiRepository,
   type AppendAiMessageInput,
   type RecordAiRunInput,
-} from "@yourcrm/database/src/repositories/ai-repository"
+} from "@unsealed-crm/database/src/repositories/ai-repository"
 import {
   createReportsRepository,
   describeReportObjects,
   type ReportExecutionRequest,
   type ReportRowScope,
-} from "@yourcrm/database/src/repositories/reports-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/reports-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -42,7 +42,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service. The interesting
- * guarantees all live in `@yourcrm/crm/src/ai-assistant`:
+ * guarantees all live in `@unsealed-crm/crm/src/ai-assistant`:
  *
  *  - tools execute under the caller's `ServiceContext`, so an answer can
  *    never contain a record the asker could not read;
@@ -90,7 +90,7 @@ export type AiRouteDeps = {
 /**
  * Composition root for the assistant.
  *
- * The provider is built from validated env (`@yourcrm/config`). The tool
+ * The provider is built from validated env (`@unsealed-crm/config`). The tool
  * set is handed the *reports* repository — the assistant answers questions
  * through the same allowlisted, row-scoped query engine the reports module
  * uses, never through SQL of its own.

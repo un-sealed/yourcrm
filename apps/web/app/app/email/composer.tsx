@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Button, Field, TextArea, TextField, toast } from "@yourcrm/ui"
+import { Button, Field, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { parseEmailRecipients, type EmailMessageDetailResponse } from "./types"

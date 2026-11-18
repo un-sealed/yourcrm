@@ -16,7 +16,7 @@ import {
   emptyFilterTree,
   toast,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { ReportBuilder, draftToBody, emptyDraft, type ReportDraft } from "../report-builder"
 import {

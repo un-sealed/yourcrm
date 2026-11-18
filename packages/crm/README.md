@@ -1,4 +1,4 @@
-# `@yourcrm/crm`
+# `@unsealed-crm/crm`
 
 Domain-service boundary for all CRM modules (people, companies, leads,
 deals, pipelines, activities, tasks, …). Placeholder in Phase 0 — it
@@ -12,7 +12,7 @@ via subpath until the integrator extends `scripts/gen-barrels.ts` past
 top-level files:
 
 ```ts
-import { createPeopleService } from "@yourcrm/crm/src/people"
+import { createPeopleService } from "@unsealed-crm/crm/src/people"
 ```
 
 The service takes structural ports — no database dependency in this
@@ -32,14 +32,14 @@ An engine rather than a CRUD module: the other modules already emit
 domain events, and a workflow is stored reaction to one of them.
 
 ```ts
-import { createWorkflowAutomationService } from "@yourcrm/crm/src/automation"
+import { createWorkflowAutomationService } from "@unsealed-crm/crm/src/automation"
 ```
 
 Beyond the usual `store` / `audit` / `events` ports it takes three more,
 each guarding one property:
 
 - `queue: WorkflowRunQueuePort` — runs are queued, never executed in the
-  request path. Canonical definition in `@yourcrm/workflows`; restated
+  request path. Canonical definition in `@unsealed-crm/workflows`; restated
   structurally here for the same reason `AuditWriter` is.
 - `executor: WorkflowActionExecutorPort` — the bindings to the modules
   that actually do the work (tasks service, record update, tag, in-app
@@ -74,7 +74,7 @@ records — it proposes an action, a human decides, and only then does the
 governance service call the owning module's domain service.
 
 ```ts
-import { createAiGovernanceService } from "@yourcrm/crm/src/ai-governance"
+import { createAiGovernanceService } from "@unsealed-crm/crm/src/ai-governance"
 ```
 
 The port an AI agent calls is `AiActionProposalPort.requestAction(ctx,
@@ -123,13 +123,13 @@ import {
   createWorkspaceSettingsService, // workspace profile, members, invitations
   createWorkspaceTeamService, // teams + membership edges
   createComplianceService, // audit-log viewer + GDPR/DPDP requests
-} from "@yourcrm/crm/src/settings"
+} from "@unsealed-crm/crm/src/settings"
 ```
 
 **Privilege escalation is the risk in this module**, so every mutation
 passes two gates: `requirePermission({ action: "admin" })` (the shared
 role-rank policy), then a relational guard from `settings/roles.ts` that
-`@yourcrm/permissions` cannot express because it depends on the target row
+`@unsealed-crm/permissions` cannot express because it depends on the target row
 and the rest of the workspace:
 
 1. nobody changes their own role (self-promotion),
@@ -141,7 +141,7 @@ Both kinds of denial surface as the same `PermissionDeniedError` / 403.
 
 **Invites are tokens, not passwords.** `invite()` takes a
 `WorkspaceInviteTokenPort` (the API binds it to `generateSessionToken` /
-`hashSessionToken`; this package does not depend on `@yourcrm/auth`),
+`hashSessionToken`; this package does not depend on `@unsealed-crm/auth`),
 returns the raw token exactly once and stores only its hash with an
 expiry. `checkInviteUsable()` is the pure expiry/revocation rule the
 signup flow will call.
@@ -150,7 +150,7 @@ signup flow will call.
 `list` and `findById` and nothing else, so no service, route or refactor
 can modify an audit row; the table also rejects mutation in Postgres.
 
-**No domain events in P0 (blocker, not an omission):** `@yourcrm/events`
+**No domain events in P0 (blocker, not an omission):** `@unsealed-crm/events`
 has no settings/team/security group (`security.setting_changed`,
 `user.invited`, `role.updated`, `team.member_added`), and this module may
 neither add one nor use string literals — so it audits every mutation and
@@ -166,7 +166,7 @@ allowlisted subset of the ASSISTANT's read tools, a trigger (manual or a
 domain event), an owner whose permissions it inherits, and hard budgets.
 
 ```ts
-import { createAiAgentService, createAiAgentToolRegistry } from "@yourcrm/crm/src/ai-agents"
+import { createAiAgentService, createAiAgentToolRegistry } from "@unsealed-crm/crm/src/ai-agents"
 ```
 
 **Reads happen. Writes never do.** The tool registry holds the

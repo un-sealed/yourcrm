@@ -1,7 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js"
-import { loadEnv } from "@yourcrm/config"
+import { loadEnv } from "@unsealed-crm/config"
 import { z } from "zod"
 import { anonymousMcpSession, devMcpSession, type McpSessionResolver } from "./auth"
 import { createDevMcpRuntime } from "./dev-runtime"
@@ -9,7 +9,7 @@ import { createUnconfiguredMcpRuntime, type McpRuntime } from "./runtime"
 import { createMcpToolset } from "./tools"
 
 /**
- * YourCRM MCP server — stdio transport (spec 39-mcp, P0).
+ * Unsealed CRM MCP server — stdio transport (spec 39-mcp, P0).
  *
  * ## Why the low-level `Server` and not `McpServer.registerTool`
  *
@@ -40,7 +40,7 @@ export type McpServerDeps = {
   resolveCaller: McpSessionResolver
 }
 
-const SERVER_INFO = { name: "yourcrm", version: "0.1.0" } as const
+const SERVER_INFO = { name: "unsealed-crm", version: "0.1.0" } as const
 
 /** Error payload handed back to the client. Never carries record content. */
 function errorPayload(err: unknown): { error: { code: string; message: string } } {
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
   })
   const transport = new StdioServerTransport()
   await server.connect(transport)
-  console.error(`YourCRM MCP server running on stdio (${env.NODE_ENV})`)
+  console.error(`Unsealed CRM MCP server running on stdio (${env.NODE_ENV})`)
 }
 
 if (import.meta.main) {

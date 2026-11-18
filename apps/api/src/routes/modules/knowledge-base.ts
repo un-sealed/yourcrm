@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createKbArticleSchema,
   createKbCategorySchema,
@@ -10,23 +10,23 @@ import {
   updateKbArticleSchema,
   updateKbCategorySchema,
   type KnowledgeBaseService,
-} from "@yourcrm/crm/src/knowledge-base"
-import { createSearchService } from "@yourcrm/crm/src/search"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/knowledge-base"
+import { createSearchService } from "@unsealed-crm/crm/src/search"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createKbArticleRepository,
   createKbCategoryRepository,
-} from "@yourcrm/database/src/repositories/knowledge-base-repository"
+} from "@unsealed-crm/database/src/repositories/knowledge-base-repository"
 import type {
   CreateKbArticleInput,
   CreateKbCategoryInput,
   UpdateKbArticleInput,
   UpdateKbCategoryInput,
-} from "@yourcrm/database/src/repositories/knowledge-base-repository"
-import { createSearchRepository } from "@yourcrm/database/src/repositories/search-repository"
-import type { UpsertSearchDocumentInput } from "@yourcrm/database/src/repositories/search-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/knowledge-base-repository"
+import { createSearchRepository } from "@unsealed-crm/database/src/repositories/search-repository"
+import type { UpsertSearchDocumentInput } from "@unsealed-crm/database/src/repositories/search-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"

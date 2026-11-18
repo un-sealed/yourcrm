@@ -1,4 +1,4 @@
-# `@yourcrm/events`
+# `@unsealed-crm/events`
 
 Canonical domain-event envelope + in-process bus.
 

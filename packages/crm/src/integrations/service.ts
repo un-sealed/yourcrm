@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
-import { createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { IntegrationEvents } from "./event-names"
 import {
   connectIntegrationSchema,

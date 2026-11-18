@@ -3,8 +3,8 @@
  * directly; this helper is for the rare route-level gate (e.g. admin-only
  * endpoints) so Hono handlers still contain zero business logic.
  */
-import { requireWorkspace, roleInWorkspace, type Session } from "@yourcrm/auth"
-import { requirePermission, type PermissionAction } from "@yourcrm/permissions"
+import { requireWorkspace, roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { requirePermission, type PermissionAction } from "@unsealed-crm/permissions"
 
 export function authorize(
   session: Session | null,

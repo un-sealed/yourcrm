@@ -13,7 +13,7 @@ import {
   TextField,
   buttonVariants,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import {
   EMAIL_THREAD_STATUS_OPTIONS,

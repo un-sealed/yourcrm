@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createUnifiedInboxService,
   type InboxAuditInput,
@@ -9,8 +9,8 @@ import {
   type InboxStore,
   type InboxVisibility,
   type UnifiedInboxService,
-} from "@yourcrm/crm/src/unified-inbox"
-import { createApiClient, expectDenied, makeSession } from "@yourcrm/testing"
+} from "@unsealed-crm/crm/src/unified-inbox"
+import { createApiClient, expectDenied, makeSession } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./unified-inbox"

@@ -3,7 +3,7 @@ import {
   requirePermission,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { WorkflowActionType } from "./schemas"
 import type { WorkflowActionTarget } from "./types"
@@ -27,7 +27,7 @@ import type { WorkflowActionTarget } from "./types"
  *     exactly as powerful as its owner is *right now*: demote the owner to
  *     viewer and their automation stops being able to write.
  *
- * Both layers use the shared foundation policy from `@yourcrm/permissions`.
+ * Both layers use the shared foundation policy from `@unsealed-crm/permissions`.
  * There is no second role model here.
  */
 
@@ -53,7 +53,7 @@ export function workflowPermission(
  * belongs to" — updating a deal is a `deal:update`, not a generic write.
  *
  * EXTENSION POINT: a future `send_email` / `send_sms` / `send_whatsapp`
- * action maps to the `send_external` action that `@yourcrm/permissions`
+ * action maps to the `send_external` action that `@unsealed-crm/permissions`
  * already defines for exactly that purpose.
  */
 export const WORKFLOW_ACTION_PERMISSIONS: Record<

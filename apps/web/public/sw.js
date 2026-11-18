@@ -52,8 +52,8 @@
 importScripts("/sw-cache-policy.js")
 
 const VERSION = "v1"
-const SHELL_CACHE = `yourcrm-shell-${VERSION}`
-const RUNTIME_CACHE = `yourcrm-runtime-${VERSION}`
+const SHELL_CACHE = `unsealed-crm-shell-${VERSION}`
+const RUNTIME_CACHE = `unsealed-crm-runtime-${VERSION}`
 const OFFLINE_URL = "/offline.html"
 const PRECACHE_URLS = [OFFLINE_URL, "/manifest.webmanifest"]
 

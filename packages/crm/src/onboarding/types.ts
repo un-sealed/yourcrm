@@ -3,7 +3,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Onboarding service ports (mirrors the people module pattern, see
- * `../ports.ts`). `@yourcrm/crm` has no database dependency, so the service
+ * `../ports.ts`). `@unsealed-crm/crm` has no database dependency, so the service
  * depends on these structural ports instead; the API layer adapts the
  * drizzle repository (`onboarding-repository.ts`) — and, for sample-data
  * seeding, the People/Deals/Pipelines domain services — to them.

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { CommunicationEvents, createEvent, EventBus } from "@yourcrm/events"
+import { CommunicationEvents, createEvent, EventBus } from "@unsealed-crm/events"
 import {
   createStore,
   expectDenied,
   makeBaseRecord,
   makeServiceContext,
   nextId,
-} from "@yourcrm/testing"
-import type { BaseRecord, ServiceContext } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord, ServiceContext } from "@unsealed-crm/validation"
 import {
   createSalesSequenceService,
   salesSequenceCorrelationId,

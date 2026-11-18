@@ -1,5 +1,5 @@
 /**
- * `AiProvider` — the LLM provider port every AI feature in YourCRM is built
+ * `AiProvider` — the LLM provider port every AI feature in Unsealed CRM is built
  * on (spec 34-ai-assistant, P0).
  *
  * ONE PORT, MANY BACKENDS
@@ -28,7 +28,7 @@
  *  4. **No secret ever reaches an error.** Implementations must run every
  *     message they raise through a redactor before it becomes an
  *     {@link AiProviderError} (see `redactIntegrationSecrets` in
- *     `@yourcrm/crm/src/integrations`).
+ *     `@unsealed-crm/crm/src/integrations`).
  *  5. **Streaming is a P1 extension, not a second port.** It arrives as an
  *     optional `streamComplete()` member on this same type so that existing
  *     implementations stay valid.
@@ -36,10 +36,10 @@
  * WHERE THE IMPLEMENTATIONS LIVE (read before "fixing" this)
  * ----------------------------------------------------------
  * `packages/ai` is not yet a declared dependency of `apps/api`,
- * `apps/worker`, `apps/mcp` or `packages/crm`, so `import "@yourcrm/ai"`
+ * `apps/worker`, `apps/mcp` or `packages/crm`, so `import "@unsealed-crm/ai"`
  * does not resolve from any of them (bun symlinks only declared
  * dependencies — verified, and the same gap `packages/crm/src/integrations`
- * documents for `@yourcrm/integrations`). Editing `package.json` is outside
+ * documents for `@unsealed-crm/integrations`). Editing `package.json` is outside
  * an agent's scope, so it is reported as a blocker instead.
  *
  * Until that dependency is declared, the shipping implementations live in
@@ -49,7 +49,7 @@
  *
  * ```ts
  * // packages/crm/src/ai-assistant/types.ts
- * import type { AiProvider } from "@yourcrm/ai"
+ * import type { AiProvider } from "@unsealed-crm/ai"
  * export type AiProviderPort = AiProvider
  * ```
  *

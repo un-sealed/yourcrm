@@ -5,10 +5,10 @@ import { redirect } from "next/navigation"
  * Wave-1 auth session helpers for server components (spec 04).
  * The web app never touches the database: it forwards its session cookie
  * to the API (`GET /api/v1/me`) and trusts the `{ data }` envelope.
- * No `@yourcrm/*` imports here by design (see `docs/architecture.md`).
+ * No `@unsealed-crm/*` imports here by design (see `docs/architecture.md`).
  */
 
-export const SESSION_COOKIE_NAME = "yourcrm_session"
+export const SESSION_COOKIE_NAME = "unsealed_crm_session"
 
 export type WebSession = {
   user: { id: string; email: string; name?: string }

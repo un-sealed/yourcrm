@@ -15,7 +15,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  * Global search index (spec 28-search, P0).
  *
  * One denormalized row per indexed record. Modules push their records here
- * through the indexing service (`@yourcrm/crm` search module); nothing reads
+ * through the indexing service (`@unsealed-crm/crm` search module); nothing reads
  * another module's tables to build results, which keeps the search query one
  * index scan instead of a dozen joins.
  *
@@ -31,7 +31,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  *   pagination (see `search-repository.ts`).
  */
 
-/** Object types the index accepts. Mirrored by `@yourcrm/crm` search schemas. */
+/** Object types the index accepts. Mirrored by `@unsealed-crm/crm` search schemas. */
 export const SEARCH_OBJECT_TYPES = [
   "person",
   "company",

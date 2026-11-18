@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Button } from "@yourcrm/ui"
+import { Button } from "@unsealed-crm/ui"
 
 /**
  * Confirmation dialog primitive. Domain agents use this for destructive

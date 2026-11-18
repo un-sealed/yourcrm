@@ -1,4 +1,4 @@
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import {
   CALL_TRANSCRIPT_MAX_CHARS,
@@ -21,8 +21,8 @@ import {
  *
  * The vocabulary is the canonical one for the domain layer and is
  * mirrored — never widened — in
- * `@yourcrm/database/src/schema/conversation-intelligence.ts` and in that
- * table's CHECK constraints. `@yourcrm/crm` has no database dependency,
+ * `@unsealed-crm/database/src/schema/conversation-intelligence.ts` and in that
+ * table's CHECK constraints. `@unsealed-crm/crm` has no database dependency,
  * so the lists cannot simply be imported; keep the three in step.
  *
  * Note what these schemas DO NOT accept: nowhere can a caller supply the

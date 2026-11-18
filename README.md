@@ -1,4 +1,4 @@
-# YourCRM
+# Unsealed CRM
 
 AI-native, self-hostable open-source CRM. Bun + Turborepo monorepo:
 TypeScript end to end, Hono API, Next.js web, BullMQ workers, MCP server.
@@ -61,7 +61,7 @@ Verify: `curl localhost:4000/health` → `{"status":"ok",...}`; open
 | `bun run dev`                            | `turbo run dev` — all apps in watch mode             |
 | `bun run build`                          | `turbo run build` — all apps + dependent packages    |
 | `bun run test`                           | `turbo run test` — `bun test` per workspace          |
-| `bun --filter @yourcrm/web run test:e2e` | Playwright smoke suite vs live web + API servers     |
+| `bun --filter @unsealed-crm/web run test:e2e` | Playwright smoke suite vs live web + API servers     |
 | `bun run lint`                           | `turbo run lint` — eslint per workspace              |
 | `bun run typecheck`                      | `turbo run typecheck` — `tsc --noEmit` per workspace |
 | `bun run format` / `format:check`        | prettier write / check                               |
@@ -70,12 +70,12 @@ Verify: `curl localhost:4000/health` → `{"status":"ok",...}`; open
 | `bun run db:seed`                        | deterministic demo data (`SEED_RESET=1` removes it)  |
 
 Per-workspace: `bun --filter <name> run <script>` (e.g.
-`bun --filter @yourcrm/api run dev`).
+`bun --filter @unsealed-crm/api run dev`).
 
 ## Environment
 
 Copy `.env.example` → `.env`. Every app validates env at startup via
-`@yourcrm/config` and refuses to boot on invalid config. Never commit
+`@unsealed-crm/config` and refuses to boot on invalid config. Never commit
 real credentials. Local ports avoid clashes: PostgreSQL maps host
 **5442**, Redis **6379**, MinIO **9000** (API) / **9001** (console).
 
@@ -83,8 +83,8 @@ real credentials. Local ports avoid clashes: PostgreSQL maps host
 
 ```text
 HTTP Request -> Hono Route -> Middleware -> Validation (zod)
-  -> Permission Check -> Domain Service (@yourcrm/crm)
-  -> Repository (@yourcrm/database) -> PostgreSQL
+  -> Permission Check -> Domain Service (@unsealed-crm/crm)
+  -> Repository (@unsealed-crm/database) -> PostgreSQL
 ```
 
 - Business logic never lives in route handlers; Hono stays thin.

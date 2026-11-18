@@ -11,7 +11,7 @@ import {
   Skeleton,
   buttonVariants,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { CustomRecordFields } from "../../../record-fields"

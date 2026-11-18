@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Button, ErrorState, Field, Select, Skeleton, TextField } from "@yourcrm/ui"
+import { Button, ErrorState, Field, Select, Skeleton, TextField } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { WorkspaceSettings } from "./types"
 

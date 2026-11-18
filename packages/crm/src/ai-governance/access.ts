@@ -3,7 +3,7 @@ import {
   requirePermission,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import type { AiActionType } from "./schemas"
 import type { AiGovernanceServiceContext } from "./types"
 
@@ -28,7 +28,7 @@ import type { AiGovernanceServiceContext } from "./types"
  *     the requesting actor's and the approver's LIVE workspace roles. See
  *     `assertAiActionAllowed`.
  *
- * All three use the shared foundation policy from `@yourcrm/permissions`.
+ * All three use the shared foundation policy from `@unsealed-crm/permissions`.
  * There is no second role model here, and no AI-specific permission: an AI
  * action is an ordinary `person:update` that happens to have a model
  * attached. This mirrors `automation/access.ts` on purpose — the product
@@ -55,7 +55,7 @@ export function aiGovernancePermission(
 
 /**
  * What each proposed action needs, in the shared permission vocabulary.
- * `send_external` is the action `@yourcrm/permissions` already defines for
+ * `send_external` is the action `@unsealed-crm/permissions` already defines for
  * "this leaves the building" — an AI-drafted email is governed by the same
  * permission as a hand-written one.
  */

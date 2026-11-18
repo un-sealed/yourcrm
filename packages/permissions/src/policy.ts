@@ -22,7 +22,7 @@ export type PermissionAction = (typeof PERMISSION_ACTIONS)[number]
 export type PermissionContext = {
   workspaceId: string
   actorId: string
-  /** Workspace role, resolved by @yourcrm/auth. */
+  /** Workspace role, resolved by @unsealed-crm/auth. */
   role?: "owner" | "admin" | "member" | "viewer" | string
   object?: string
   recordId?: string

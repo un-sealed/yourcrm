@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createComplianceService,
   createWorkspaceSettingsService,
@@ -16,8 +16,8 @@ import {
   type WorkspaceTeamMemberRecord,
   type WorkspaceTeamRecord,
   type WorkspaceTeamService,
-} from "@yourcrm/crm/src/settings"
-import { createApiClient, makeSession } from "@yourcrm/testing"
+} from "@unsealed-crm/crm/src/settings"
+import { createApiClient, makeSession } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./settings"

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createConsoleEmailProvider,
   createEmailService,
@@ -12,10 +12,10 @@ import {
   type EmailThreadListQuery,
   type EmailThreadRecord,
   type EmailThreadStore,
-} from "@yourcrm/crm/src/email"
-import { getIntegrationProviderRegistry } from "@yourcrm/integrations"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/email"
+import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
+import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./email"
@@ -224,7 +224,7 @@ function makeFakeService() {
       findSendable: async () => ({
         id: CONNECTION_ID,
         providerId: provider.id,
-        config: { fromAddress: "sales@yourcrm.test" },
+        config: { fromAddress: "sales@unsealed.test" },
       }),
     },
     secrets: { readApiKey: async () => SECRET },
@@ -410,7 +410,7 @@ describe("api/email", () => {
     expect(provider?.category).toBe("email")
     expect(registry.byCapability("email.send").map((p) => p.id)).toContain("console-email")
     expect(registry.byCapability("email.receive").map((p) => p.id)).toContain("console-email")
-    expect(provider?.webhook?.signatureHeader).toBe("x-yourcrm-signature")
+    expect(provider?.webhook?.signatureHeader).toBe("x-unsealed-crm-signature")
     // API-key only in P0 — no OAuth anywhere.
     expect(provider?.authKind).toBe("api_key")
   })

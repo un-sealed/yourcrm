@@ -1,6 +1,6 @@
 # Coding Agent Prompt Template
 
-You are implementing one YourCRM module from its specification.
+You are implementing one Unsealed CRM module from its specification.
 
 ## Rules
 

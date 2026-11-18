@@ -1,4 +1,4 @@
-# YourCRM — Technology Stack
+# Unsealed CRM — Technology Stack
 
 ## 1. Core Runtime
 
@@ -242,10 +242,10 @@ Use **Docker Compose**.
 Services:
 
 ```text
-yourcrm-web
-yourcrm-api
-yourcrm-worker
-yourcrm-mcp
+unsealed-crm-web
+unsealed-crm-api
+unsealed-crm-worker
+unsealed-crm-mcp
 postgres
 redis
 minio
@@ -290,7 +290,7 @@ Container images should be buildable independently for web, api, worker, and mcp
 # 15. Monorepo Architecture
 
 ```text
-yourcrm/
+unsealed-crm/
 │
 ├── apps/
 │   ├── web/                 # Next.js
@@ -327,7 +327,7 @@ yourcrm/
 
 # 16. Architectural Principle
 
-YourCRM should use a:
+Unsealed CRM should use a:
 
 > **Modular monolith + background workers architecture.**
 

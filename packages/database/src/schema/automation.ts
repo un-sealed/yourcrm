@@ -17,7 +17,7 @@ import { baseColumns, ownerColumn, uuid, workspaceColumn } from "./base"
  * This is an ENGINE, not a CRUD module. Seventeen modules already emit
  * domain events; a workflow is a stored reaction to one of them:
  *
- *   trigger (a `@yourcrm/events` event name)
+ *   trigger (a `@unsealed-crm/events` event name)
  *     -> conditions (filter tree evaluated against the event payload)
  *     -> ordered actions (create task / update field / add tag / notify)
  *
@@ -39,7 +39,7 @@ import { baseColumns, ownerColumn, uuid, workspaceColumn } from "./base"
  * `workflow_runs.depth` carries the LOOP PROTECTION counter: an action
  * emits events, those events can trigger workflows, and each generation
  * increments `depth`. The domain service refuses to dispatch beyond
- * `WORKFLOW_MAX_CASCADE_DEPTH` (`@yourcrm/crm/src/automation`), recording a
+ * `WORKFLOW_MAX_CASCADE_DEPTH` (`@unsealed-crm/crm/src/automation`), recording a
  * `skipped` run instead, so a self-triggering workflow terminates.
  *
  * FK policy: `workflow_runs.workflow_id` and `workflow_run_steps.run_id`
@@ -51,9 +51,9 @@ import { baseColumns, ownerColumn, uuid, workspaceColumn } from "./base"
 /* ------------------------------ filter model ------------------------------ */
 
 /**
- * Persistence mirror of the `FilterTree` exported by `@yourcrm/ui`
+ * Persistence mirror of the `FilterTree` exported by `@unsealed-crm/ui`
  * (`packages/ui/src/filter-builder.tsx`). There is exactly ONE filter model
- * in the product: the builder's. `@yourcrm/database` is infrastructure and
+ * in the product: the builder's. `@unsealed-crm/database` is infrastructure and
  * must not import UI, so the shape is restated here exactly as
  * `schema/reports.ts` restates it — never widened, never re-invented.
  *
@@ -88,7 +88,7 @@ export type WorkflowFilterTree = WorkflowFilterGroup
  * contract, so the engine never duplicates business rules.
  *
  * EXTENSION POINT — add a member here, a zod variant in
- * `@yourcrm/crm/src/automation/schemas.ts` and a method on
+ * `@unsealed-crm/crm/src/automation/schemas.ts` and a method on
  * `WorkflowActionExecutorPort`. Deferred on purpose:
  *   `send_email`, `send_sms`, `send_whatsapp` — those modules do not exist
  *   yet (no email/SMS/WhatsApp transport is implemented);
@@ -170,8 +170,8 @@ export const workflows = pgTable(
     description: text("description"),
     /**
      * Domain event that fires this workflow, e.g. `person.created`. Always
-     * one of the exported `@yourcrm/events` constants — the allowlist lives
-     * in `@yourcrm/crm/src/automation/schemas.ts` (`WORKFLOW_TRIGGER_EVENTS`),
+     * one of the exported `@unsealed-crm/events` constants — the allowlist lives
+     * in `@unsealed-crm/crm/src/automation/schemas.ts` (`WORKFLOW_TRIGGER_EVENTS`),
      * which is derived from the event package, never from string literals.
      *
      * EXTENSION POINT: cron/schedule triggers are out of scope for P0. They

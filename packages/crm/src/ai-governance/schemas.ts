@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 
 /**
  * AI governance zod schemas (spec 38-ai-governance, P0).
@@ -8,16 +8,16 @@ import { paginationQuerySchema } from "@yourcrm/validation"
  * boundary via `@hono/zod-validator`.
  *
  * The vocabulary here is the canonical one for the domain layer and is
- * mirrored — never widened — in `@yourcrm/database`'s
+ * mirrored — never widened — in `@unsealed-crm/database`'s
  * `schema/ai-governance.ts`, exactly as the automation module mirrors its
- * action types. `@yourcrm/crm` has no database dependency, so the lists
+ * action types. `@unsealed-crm/crm` has no database dependency, so the lists
  * cannot simply be imported; keep the two in step.
  */
 
 /* ------------------------------- vocabulary ------------------------------- */
 
 /**
- * What an AI may propose to do. Each one maps to a `@yourcrm/permissions`
+ * What an AI may propose to do. Each one maps to a `@unsealed-crm/permissions`
  * action in `access.ts` — there is no AI-specific permission model.
  *
  * EXTENSION POINT: a new member needs a matching entry in

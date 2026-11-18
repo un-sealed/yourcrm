@@ -12,7 +12,7 @@ import {
   buttonVariants,
   cn,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { getOverview, type OverviewResponse } from "@/lib/api-client"
 import { OnboardingChecklist } from "@/components/onboarding-checklist"
 

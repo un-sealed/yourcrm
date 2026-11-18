@@ -9,7 +9,7 @@ import {
   ErrorState,
   Skeleton,
   TextArea,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { AnswerBody, ToolDataPanel } from "./answer-view"
 import { parseToolDataset } from "./answer"

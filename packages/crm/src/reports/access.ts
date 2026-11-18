@@ -3,14 +3,14 @@ import {
   PermissionDeniedError,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import type { ReportListScope, ReportRecord, ReportRowScope, ReportsServiceContext } from "./types"
 
 /**
  * Report access policy.
  *
  * This layers record- and row-level rules ON TOP of the shared foundation
- * policy in `@yourcrm/permissions` — it never replaces it and never invents
+ * policy in `@unsealed-crm/permissions` — it never replaces it and never invents
  * a second role model: every decision here is expressed with
  * `checkPermission` / `PermissionDeniedError` from that package.
  *

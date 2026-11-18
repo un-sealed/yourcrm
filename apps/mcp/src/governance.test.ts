@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { Session, WorkspaceRole } from "@yourcrm/auth"
+import type { Session, WorkspaceRole } from "@unsealed-crm/auth"
 import type { McpSession } from "./auth"
 import { createDevMcpRuntime, DEV_WORKSPACE_ID } from "./dev-runtime"
 import { createMcpToolset } from "./tools"
@@ -22,7 +22,7 @@ import { createMcpToolset } from "./tools"
 
 function callerFor(actorId: string, role: WorkspaceRole): McpSession {
   const session: Session = {
-    user: { id: actorId, email: `${actorId}@yourcrm.test` },
+    user: { id: actorId, email: `${actorId}@unsealed.test` },
     memberships: [{ workspaceId: DEV_WORKSPACE_ID, role }],
     workspaceId: DEV_WORKSPACE_ID,
   }
@@ -45,7 +45,7 @@ describe("mcp/governed-writes", () => {
   test("propose_create_task queues a pending request and changes nothing", async () => {
     const { dev, toolset, before } = setup()
     const outcome = await toolset.call(
-      "yourcrm_propose_create_task",
+      "unsealed_crm_propose_create_task",
       { title: "Send the signed order form", priority: "high", rationale: "Ada asked on the call" },
       callerFor("user_member", "member"),
     )
@@ -84,7 +84,7 @@ describe("mcp/governed-writes", () => {
   test("propose_update_record records before and after, and still writes nothing", async () => {
     const { dev, toolset, before } = setup()
     const outcome = await toolset.call(
-      "yourcrm_propose_update_record",
+      "unsealed_crm_propose_update_record",
       {
         objectType: "deal",
         recordId: "deal_1",
@@ -116,7 +116,7 @@ describe("mcp/governed-writes", () => {
     // and MCP does not get to relax it.
     await expect(
       toolset.call(
-        "yourcrm_propose_create_record",
+        "unsealed_crm_propose_create_record",
         { objectType: "person", values: {}, rationale: "" },
         callerFor("user_member", "member"),
       ),
@@ -127,7 +127,7 @@ describe("mcp/governed-writes", () => {
   test("the proposal is attributable: audit trail names actor, model surface and request", async () => {
     const { dev, toolset } = setup()
     await toolset.call(
-      "yourcrm_propose_create_task",
+      "unsealed_crm_propose_create_task",
       { title: "Follow up", rationale: "asked on the call" },
       callerFor("user_member", "member"),
     )
@@ -145,7 +145,7 @@ describe("mcp/governed-writes", () => {
     // falling back to a role.
     await expect(
       toolset.call(
-        "yourcrm_propose_create_task",
+        "unsealed_crm_propose_create_task",
         { title: "x", rationale: "y" },
         callerFor("user_departed", "member"),
       ),

@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
-import { loadEnv } from "@yourcrm/config"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { loadEnv } from "@unsealed-crm/config"
 import {
   aiAgentQuerySchema,
   aiAgentRunQuerySchema,
@@ -22,26 +22,26 @@ import {
   AI_AGENT_TRIGGER_TYPES,
   type AiAgentRunJobRequest,
   type AiAgentService,
-} from "@yourcrm/crm/src/ai-agents"
-import { createAiCrmTools, createOpenAiCompatibleAiProvider } from "@yourcrm/crm/src/ai-assistant"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/ai-agents"
+import { createAiCrmTools, createOpenAiCompatibleAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiAgentsRepository,
   type CreateAiAgentRecordInput,
   type CreateAiAgentRunInput,
   type UpdateAiAgentRecordInput,
   type UpdateAiAgentRunInput,
-} from "@yourcrm/database/src/repositories/ai-agents-repository"
+} from "@unsealed-crm/database/src/repositories/ai-agents-repository"
 import {
   createReportsRepository,
   describeReportObjects,
   type ReportExecutionRequest,
   type ReportRowScope,
-} from "@yourcrm/database/src/repositories/reports-repository"
-import { listMembershipsForUser } from "@yourcrm/database/src/schema/auth"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/reports-repository"
+import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -57,7 +57,7 @@ import { createDefaultAiGovernanceService } from "./ai-governance"
  * auth middleware, then straight into the domain service. The properties
  * that matter — no unapproved writes, bounded loops, live permission
  * inheritance, idempotency, recorded cost — all live in
- * `@yourcrm/crm/src/ai-agents`; this file only BINDS them:
+ * `@unsealed-crm/crm/src/ai-agents`; this file only BINDS them:
  *
  *   store            -> the AI agents repository (migration 0400)
  *   provider         -> the OpenAI-compatible provider, from validated env
@@ -114,7 +114,7 @@ class AiAgentsNotConfiguredError extends Error {
  * `apps/worker/src/jobs/ai-agent.ts`.
  *
  * Replace the body with, once `bullmq` is a declared dependency of
- * `@yourcrm/api`:
+ * `@unsealed-crm/api`:
  *
  * ```ts
  * await getQueue(QueueNames.Ai).add(AI_AGENT_RUN_JOB_NAME, request, {

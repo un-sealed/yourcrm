@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useTheme } from "next-themes"
-import { cn } from "@yourcrm/ui"
+import { cn } from "@unsealed-crm/ui"
 
 /** Theme toggle for the topbar (spec §2, right cluster). Uses next-themes. */
 export function ThemeToggle({ className }: { className?: string }) {

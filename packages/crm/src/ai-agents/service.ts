@@ -1,6 +1,6 @@
-import { sumAiUsage, type AiMessage, type AiToolCall, type AiUsage } from "@yourcrm/ai"
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
+import { sumAiUsage, type AiMessage, type AiToolCall, type AiUsage } from "@unsealed-crm/ai"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import { computeAiCostMicros } from "../ai-assistant/service"
 import { redactIntegrationSecrets } from "../integrations/service"
 import {
@@ -233,7 +233,7 @@ export function buildAiAgentSystemPrompt(input: {
   canPropose: boolean
 }): string {
   const lines = [
-    `You are "${input.name}", an automated agent working inside YourCRM on behalf of one user.`,
+    `You are "${input.name}", an automated agent working inside Unsealed CRM on behalf of one user.`,
     `Today is ${input.now.toISOString().slice(0, 10)} (UTC). Resolve relative dates against it and pass absolute ISO-8601 dates to tools.`,
     input.toolNames.length === 0
       ? "You have no tools available: answer from the task description alone."

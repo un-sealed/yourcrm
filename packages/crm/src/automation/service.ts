@@ -1,5 +1,5 @@
-import { AutomationEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
+import { AutomationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import {
   assertWorkflowActionAllowed,
   assertWorkflowActorResolved,

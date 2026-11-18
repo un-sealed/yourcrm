@@ -77,8 +77,8 @@ describe("api-webhooks/signing", () => {
       signWebhookDelivery({ secret, body, timestamp: 1_700_000_000 }),
     )
     expect(headers[WEBHOOK_TIMESTAMP_HEADER]).toBe("1700000000")
-    expect(headers["x-yourcrm-event"]).toBe("person.created")
-    expect(headers["x-yourcrm-attempt"]).toBe("2")
+    expect(headers["x-unsealed-crm-event"]).toBe("person.created")
+    expect(headers["x-unsealed-crm-attempt"]).toBe("2")
     expect(Object.values(headers).join("|")).not.toContain(secret)
   })
 

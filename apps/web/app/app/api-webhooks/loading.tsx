@@ -1,4 +1,4 @@
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 
 /** Loading skeleton for the API & webhooks page: preserves the layout. */
 export default function ApiWebhooksLoading() {

@@ -7,8 +7,8 @@ import { searchQuerySchema, type SearchHit, type SearchProvider, type SearchResu
  * AI tools, MCP and the worker.
  *
  * It is a thin adapter on purpose. All ranking and SQL live in
- * `@yourcrm/database`'s `search-repository.ts`; all permission filtering
- * lives in `@yourcrm/crm`'s search service. This package depends on neither
+ * `@unsealed-crm/database`'s `search-repository.ts`; all permission filtering
+ * lives in `@unsealed-crm/crm`'s search service. This package depends on neither
  * (it ships with `zod` only), so both arrive through the structural
  * {@link PermissionAwareSearchStore} port — which is satisfied as-is by
  * `createSearchService(...)`.
@@ -25,7 +25,7 @@ import { searchQuerySchema, type SearchHit, type SearchProvider, type SearchResu
 /** The principal whose permissions results are filtered by. */
 export type SearchActor = {
   actorId: string
-  /** Workspace role, resolved by `@yourcrm/auth`. */
+  /** Workspace role, resolved by `@unsealed-crm/auth`. */
   role?: string
 }
 
@@ -43,7 +43,7 @@ type StoreHit = Record<string, unknown> & {
 }
 
 /**
- * Structural mirror of the `@yourcrm/crm` search service. Any object with
+ * Structural mirror of the `@unsealed-crm/crm` search service. Any object with
  * these methods satisfies it, including the hermetic test fake.
  */
 export type PermissionAwareSearchStore = {

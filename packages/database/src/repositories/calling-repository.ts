@@ -17,7 +17,7 @@ import { createBaseRepository } from "./base-repository"
  *
  * This is a deliberate, minimal duplicate of
  * `packages/crm/src/calling/phone.ts` (repositories cannot import
- * `@yourcrm/crm` — see that file's header and `people-repository.ts`'s own
+ * `@unsealed-crm/crm` — see that file's header and `people-repository.ts`'s own
  * local `validatePersonEmail`/`validatePersonPhone` for the same pattern).
  * Unlike the crm-layer helper, this one has no "default calling code"
  * fallback: at persistence time a number must already carry an
@@ -52,7 +52,7 @@ export function normalizeCallPhoneE164(raw: string): string {
 
 /**
  * Status-rank guard, mirroring `packages/crm/src/calling/status.ts`
- * (duplicated on purpose — repositories cannot import `@yourcrm/crm`). The
+ * (duplicated on purpose — repositories cannot import `@unsealed-crm/crm`). The
  * crm package owns the tested business rule; this SQL fragment is a
  * defense-in-depth backstop so a race between two concurrent webhook
  * deliveries cannot regress a call even if the service-layer check is

@@ -1,8 +1,8 @@
 /**
- * Notification DTOs, mirroring `@yourcrm/crm/src/notifications/schemas.ts`.
+ * Notification DTOs, mirroring `@unsealed-crm/crm/src/notifications/schemas.ts`.
  * Not imported directly: `docs/architecture.md` says the web app talks to
  * the API via `lib/api-client.ts` only, `apps/web/package.json` has no
- * `@yourcrm/crm` dependency, and this module may not add one (CLAUDE.md
+ * `@unsealed-crm/crm` dependency, and this module may not add one (CLAUDE.md
  * hard rule: no `bun add`, no editing `package.json`) — same choice
  * `apps/web/app/app/calendar/local-time.ts` documents for the timezone
  * helper. The category/channel lists are small and change rarely, so the
@@ -27,7 +27,7 @@ export type NotificationListResponse = {
   pagination: { nextCursor: string | null; limit: number }
 }
 
-/** Keep in sync with `NOTIFICATION_CATEGORIES` in `@yourcrm/crm/src/notifications/schemas.ts`. */
+/** Keep in sync with `NOTIFICATION_CATEGORIES` in `@unsealed-crm/crm/src/notifications/schemas.ts`. */
 export const NOTIFICATION_CATEGORY_LABELS: Record<string, string> = {
   mention: "Mentions",
   assignment: "Assignments",

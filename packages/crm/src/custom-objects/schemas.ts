@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { CUSTOM_OBJECT_FIELD_TYPES } from "./field-schema"
 
 /**

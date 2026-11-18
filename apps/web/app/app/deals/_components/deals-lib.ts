@@ -1,4 +1,4 @@
-import type { FilterCondition, FilterFieldDef, FilterNode, FilterTree } from "@yourcrm/ui"
+import type { FilterCondition, FilterFieldDef, FilterNode, FilterTree } from "@unsealed-crm/ui"
 
 /** Deal record as returned by `GET /api/v1/deals` (envelope `data` item). */
 export type Deal = {

@@ -1,4 +1,4 @@
-import type { FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /** Call record as returned by `GET /api/v1/calling` (envelope `data` item). */
 export type CallRecord = {

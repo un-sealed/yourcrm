@@ -8,8 +8,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createTasksService, type TasksService, type TaskRecord } from "./index"
 import type { TaskAuditInput, TaskListQuery } from "./types"
 

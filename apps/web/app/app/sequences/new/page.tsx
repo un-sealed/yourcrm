@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, buttonVariants, Checkbox, Field, TextArea, TextField } from "@yourcrm/ui"
+import { Button, buttonVariants, Checkbox, Field, TextArea, TextField } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { Sequence } from "../types"
 

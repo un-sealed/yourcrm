@@ -6,15 +6,15 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * reference module; status lifecycle mirrors the quotes explicit-transition
  * pattern.
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository
  * (`packages/database/src/repositories/support-repository.ts`) and
  * `writeAudit` to them. Any object with matching methods satisfies the
  * port — including the `createStore` fake in hermetic tests.
  *
  * All exports here are prefixed `SupportTicket*` rather than `Ticket*`: the
- * `@yourcrm/crm` barrel (`../index.ts`) is `export *` across every module, so
+ * `@unsealed-crm/crm` barrel (`../index.ts`) is `export *` across every module, so
  * a bare `Ticket` name would be a fresh TS2308 collision risk for whichever
  * module claims it next (see `../ports.ts` for the story on how that already
  * happened once with `AuditWriter`/`EventEmitter`).

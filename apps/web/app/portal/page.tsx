@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { EmptyState, ErrorState, Skeleton } from "@yourcrm/ui"
+import { EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { fetchPortalIdentity, type PortalIdentity } from "./portal-client"
 import { usePortalResource } from "./use-portal-resource"
 

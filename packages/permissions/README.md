@@ -1,4 +1,4 @@
-# `@yourcrm/permissions`
+# `@unsealed-crm/permissions`
 
 Workspace -> object -> record -> field -> action policy foundation.
 

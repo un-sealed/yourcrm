@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Button, Checkbox, DatePicker, Field, Select, TextArea, TextField } from "@yourcrm/ui"
+import { Button, Checkbox, DatePicker, Field, Select, TextArea, TextField } from "@unsealed-crm/ui"
 import { fromWorkspaceLocalParts, toWorkspaceLocalParts } from "./local-time"
 import type { AttendeeDraft, CalendarEventDetail } from "./types"
 

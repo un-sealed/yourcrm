@@ -34,7 +34,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  *   (title, status, due date, assignee) — those live in `tasks`, owned by
  *   the tasks module. `task_id` is a PLAIN uuid, NO foreign key, created
  *   through the tasks module's own service (`TasksPort` in
- *   `@yourcrm/crm/src/customer-success`), so this module never re-implements
+ *   `@unsealed-crm/crm/src/customer-success`), so this module never re-implements
  *   a task engine. `playbook_key` is validated against the allowlist in
  *   `repositories/customer-success-repository.ts` (`CS_PLAYBOOKS`), never a
  *   free-form string.

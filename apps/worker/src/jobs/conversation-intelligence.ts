@@ -13,7 +13,7 @@ import { z } from "zod"
  * restated here rather than imported: this file is the process boundary,
  * and spec 01 requires a job to be a pure function of ITS OWN validated
  * input. The canonical contract is `ConversationAnalysisJob` in
- * `@yourcrm/crm/src/conversation-intelligence/types.ts`; keep the two in
+ * `@unsealed-crm/crm/src/conversation-intelligence/types.ts`; keep the two in
  * step.
  *
  * WHY THE RUNNER IS INJECTED

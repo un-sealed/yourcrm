@@ -8,7 +8,7 @@ import {
   TextField,
   emptyFilterTree,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { MARKETING_SEGMENT_FILTER_FIELDS } from "./types"
 
 /** Editable shape of a segment definition (create and edit share it). */

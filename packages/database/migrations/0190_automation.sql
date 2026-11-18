@@ -1,7 +1,7 @@
 -- 0190_automation: Workflow automation engine (spec 25-automation, P0).
 --
 -- A workflow is a stored reaction to a domain event:
---   trigger (a @yourcrm/events event name)
+--   trigger (a @unsealed-crm/events event name)
 --     -> conditions (FilterTree, the one filter model in the product)
 --     -> ordered actions (create task / update field / add tag / notify)
 --
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS workflows (
   name VARCHAR(255) NOT NULL,
   description TEXT,
   -- Domain event name, e.g. 'person.created'. Validated against the
-  -- allowlist derived from @yourcrm/events in the domain layer
+  -- allowlist derived from @unsealed-crm/events in the domain layer
   -- (WORKFLOW_TRIGGER_EVENTS); workflow.* events are deliberately NOT
   -- triggerable, which is a second layer of loop protection.
   -- EXTENSION POINT: cron/schedule triggers (P1) add a nullable
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS workflows (
   trigger_event VARCHAR(64) NOT NULL,
   -- Optional narrowing by entity type when one event covers many objects.
   trigger_entity_type VARCHAR(64),
-  -- FilterTree in the @yourcrm/ui FilterBuilder encoding:
+  -- FilterTree in the @unsealed-crm/ui FilterBuilder encoding:
   -- { type: 'group', id, combinator: 'and'|'or', children: [...] }
   conditions JSONB,
   -- Ordered [{ type: 'create_task'|'update_field'|'add_tag'|'notify', ... }]

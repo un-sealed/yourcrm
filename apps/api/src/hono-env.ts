@@ -1,4 +1,4 @@
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 
 /** Shared Hono context variables (request id, session). */
 export type AppEnv = {

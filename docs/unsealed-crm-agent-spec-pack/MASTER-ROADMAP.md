@@ -1,4 +1,4 @@
-# YourCRM — Master Roadmap
+# Unsealed CRM — Master Roadmap
 
 ## Phase 0 — Foundation
 - Project initialization

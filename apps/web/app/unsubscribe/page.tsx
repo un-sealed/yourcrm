@@ -11,7 +11,7 @@
 
 import { useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "next/navigation"
-import { Button } from "@yourcrm/ui"
+import { Button } from "@unsealed-crm/ui"
 import { getClientEnv } from "@/lib/env"
 
 type Status = "idle" | "pending" | "done" | "error"

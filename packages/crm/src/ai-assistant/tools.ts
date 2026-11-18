@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { reportPermission, resolveReportRowScope } from "../reports/access"
 import type { ReportExecutionRequest, ReportFilterTree } from "../reports/types"
 import { aiQueryToolArgsSchema } from "./schemas"

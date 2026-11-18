@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createWhatsAppService,
   type WhatsAppConnectionPort,
@@ -9,9 +9,9 @@ import {
   type WhatsAppProviderAdapter,
   type WhatsAppService,
   type WhatsAppTemplateRecord,
-} from "@yourcrm/crm/src/whatsapp"
-import { createApiClient, createStore, makeBaseRecord, makeSession, nextId } from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/whatsapp"
+import { createApiClient, createStore, makeBaseRecord, makeSession, nextId } from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./whatsapp"

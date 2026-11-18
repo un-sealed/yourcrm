@@ -27,7 +27,7 @@ import { workspaceInvites } from "../schema/settings"
  *  2. **`memberships.role` stays the authoritative role.** Member management
  *     writes that column; it does not introduce a second role store. All the
  *     escalation rules that decide *whether* a write is allowed live in the
- *     domain layer (`@yourcrm/crm` settings/roles.ts), never here.
+ *     domain layer (`@unsealed-crm/crm` settings/roles.ts), never here.
  *  3. **Invites store a hash.** `createInvite` takes an already-hashed token;
  *     this layer has no way to reconstruct the raw one, so it cannot leak it.
  *

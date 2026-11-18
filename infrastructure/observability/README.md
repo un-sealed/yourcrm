@@ -1,6 +1,6 @@
 # Observability
 
-Application-level observability for YourCRM. The code (health/readiness/metrics
+Application-level observability for Unsealed CRM. The code (health/readiness/metrics
 routes) lives in `apps/api/src/routes/health.ts`; this directory holds the
 operator-side config that consumes it.
 

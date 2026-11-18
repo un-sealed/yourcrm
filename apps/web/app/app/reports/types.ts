@@ -1,4 +1,4 @@
-import type { FilterFieldDef, FilterFieldType, FilterTree } from "@yourcrm/ui"
+import type { FilterFieldDef, FilterFieldType, FilterTree } from "@unsealed-crm/ui"
 
 /** Report definition as returned by `GET /api/v1/reports` (envelope `data`). */
 export type Report = {

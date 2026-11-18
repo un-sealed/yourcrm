@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
 
 /** Recoverable error boundary for the public booking page, with retry. */
 export default function PublicBookingError({

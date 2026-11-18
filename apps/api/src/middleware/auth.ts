@@ -8,10 +8,10 @@ import {
   SESSION_COOKIE_NAME,
   type AuthStore,
   type Session,
-} from "@yourcrm/auth"
-import { getDb } from "@yourcrm/database"
+} from "@unsealed-crm/auth"
+import { getDb } from "@unsealed-crm/database"
 // NOTE (wave-1 integration): `schema/auth.ts` is not yet re-exported from
-// `@yourcrm/database`'s barrel (owned by the shared-tables agent this wave),
+// `@unsealed-crm/database`'s barrel (owned by the shared-tables agent this wave),
 // so the store adapter imports it via subpath. The integrator replaces this
 // with a barrel import; the function names are the contract.
 import {
@@ -26,12 +26,12 @@ import {
   touchLastLogin,
   touchSession,
   type AuthDb,
-} from "@yourcrm/database/src/schema/auth"
+} from "@unsealed-crm/database/src/schema/auth"
 
 /**
- * Authentication middleware. Resolves the `yourcrm_session` cookie (or an
+ * Authentication middleware. Resolves the `unsealed_crm_session` cookie (or an
  * `Authorization: Bearer` token for API/MCP clients) into the stable
- * `Session` contract via `@yourcrm/auth` + the drizzle auth store, so
+ * `Session` contract via `@unsealed-crm/auth` + the drizzle auth store, so
  * `requireSession()` and `/api/v1/me` see the real user.
  *
  * No session (or no reachable database, e.g. in unit tests) yields a null

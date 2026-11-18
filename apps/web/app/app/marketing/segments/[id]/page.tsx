@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
-import { Button, ConfirmDialog, ErrorState, RecordHeader, Skeleton, toast } from "@yourcrm/ui"
+import { Button, ConfirmDialog, ErrorState, RecordHeader, Skeleton, toast } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import {
   MarketingSegmentBuilder,

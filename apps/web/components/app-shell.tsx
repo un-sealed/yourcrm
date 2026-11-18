@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button } from "@yourcrm/ui"
+import { Button } from "@unsealed-crm/ui"
 import { ALL_ROUTES } from "./nav-sections"
 import { NotificationBell } from "./notification-bell"
 import { OfflineBanner } from "./offline-banner"
@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const workspaceName = useWorkspaceStore((s) => s.workspaceName)
   const [paletteOpen, setPaletteOpen] = useState(false)
 
-  const label = workspaceName && workspaceName !== "Select workspace" ? workspaceName : "YourCRM"
+  const label = workspaceName && workspaceName !== "Select workspace" ? workspaceName : "Unsealed CRM"
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

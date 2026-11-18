@@ -6,8 +6,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import type { ServiceContext } from "../index"
 import { createKnowledgeBaseService, type KnowledgeBaseService } from "./index"
 import type {

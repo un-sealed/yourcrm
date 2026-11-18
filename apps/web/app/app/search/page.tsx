@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { Badge, Button, EmptyState, ErrorState, Select, Skeleton, TextField } from "@yourcrm/ui"
+import { Badge, Button, EmptyState, ErrorState, Select, Skeleton, TextField } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import {
   flattenGroups,

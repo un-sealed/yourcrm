@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { PermissionDeniedError } from "@yourcrm/permissions"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import {
   captureEvents,
   createStore,
@@ -7,8 +7,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   resetIdCounter,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import type {
   ReportExecutionRequest,
   ReportExecutionResult,

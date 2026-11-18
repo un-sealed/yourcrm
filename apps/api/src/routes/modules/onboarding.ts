@@ -1,4 +1,4 @@
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createOnboardingService,
   onboardingProgressSchema,
@@ -7,31 +7,31 @@ import {
   type OnboardingStore,
   type SampleDataPort,
   type SampleDataRecord,
-} from "@yourcrm/crm/src/onboarding"
-import { createDealsService, type DealsStore } from "@yourcrm/crm/src/deals"
-import { createPeopleService, type PeopleStore } from "@yourcrm/crm/src/people"
-import { getDb, writeAudit, type Database } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/onboarding"
+import { createDealsService, type DealsStore } from "@unsealed-crm/crm/src/deals"
+import { createPeopleService, type PeopleStore } from "@unsealed-crm/crm/src/people"
+import { getDb, writeAudit, type Database } from "@unsealed-crm/database"
 import {
   createOnboardingRepository,
   readSampleData,
   readStepCompletedAt,
-} from "@yourcrm/database/src/repositories/onboarding-repository"
-import type { OnboardingProgressRow } from "@yourcrm/database/src/schema/onboarding"
-import { createPeopleRepository } from "@yourcrm/database/src/repositories/people-repository"
+} from "@unsealed-crm/database/src/repositories/onboarding-repository"
+import type { OnboardingProgressRow } from "@unsealed-crm/database/src/schema/onboarding"
+import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/people-repository"
 import type {
   CreatePersonInput,
   UpdatePersonInput,
-} from "@yourcrm/database/src/repositories/people-repository"
-import { createDealsRepository } from "@yourcrm/database/src/repositories/deals-repository"
+} from "@unsealed-crm/database/src/repositories/people-repository"
+import { createDealsRepository } from "@unsealed-crm/database/src/repositories/deals-repository"
 import type {
   ChangeDealStageInput,
   CloseDealInput,
   CreateDealInput,
   UpdateDealInput,
-} from "@yourcrm/database/src/repositories/deals-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/deals-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -97,7 +97,7 @@ function defaultStore(db: Database): OnboardingStore {
  * found and removed later; removal goes through the same services'
  * `softDelete`, so it stays fully auditable and permission-checked.
  */
-const SAMPLE_DATA_TAG = "Sample data created by YourCRM onboarding — safe to delete."
+const SAMPLE_DATA_TAG = "Sample data created by Unsealed CRM onboarding — safe to delete."
 
 function peopleServiceFor(db: Database) {
   const repository = createPeopleRepository()

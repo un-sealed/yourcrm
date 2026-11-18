@@ -1,5 +1,5 @@
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   CALL_TRANSCRIPT_OBJECT,
   CONVERSATION_ANALYSIS_OBJECT,
@@ -127,7 +127,7 @@ import type { AiActionRequestOutcome } from "../ai-governance/types"
  * ## BLOCKER — missing event constants
  *
  * Spec 37 §9 names `transcript.ready`, `insight.created` and
- * `action_item.created`. `@yourcrm/events` defines none of them, and this
+ * `action_item.created`. `@unsealed-crm/events` defines none of them, and this
  * agent may not edit that package (a missing constant is a blocker to
  * report, not to add). Completed analyses therefore emit the existing
  * `AiEvents.AgentCompleted` with `entityType: "conversation_analysis"` —

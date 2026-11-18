@@ -3,7 +3,7 @@
 -- indexes beside tables).
 --
 -- marketing_segments: a NAMED FILTER TREE over people (the same encoding as
---   reports.filter / @yourcrm/ui's FilterBuilder — there is exactly one
+--   reports.filter / @unsealed-crm/ui's FilterBuilder — there is exactly one
 --   filter model in the product). Evaluated at send time, never
 --   materialised as membership rows.
 -- campaigns: name/subject/body + segment + lifecycle status + counters.
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS marketing_segments (
   owner_id UUID,
   name VARCHAR(255) NOT NULL,
   description TEXT,
-  -- Filter tree in the @yourcrm/ui FilterBuilder encoding:
+  -- Filter tree in the @unsealed-crm/ui FilterBuilder encoding:
   -- { type: 'group', id, combinator: 'and'|'or', children: [...] }.
   -- Same restated model as reports.filter (packages/database/src/schema/reports.ts).
   filter JSONB NOT NULL DEFAULT '{"type":"group","id":"root","combinator":"and","children":[]}',

@@ -44,7 +44,7 @@ import { quoteLineItems, quotes } from "../schema/quotes"
  * The complete set of records a portal identity may read, resolved from its
  * live `portal_access_grants` rows for ONE resource kind.
  *
- * Structurally mirrored by `PortalScope` in `@yourcrm/crm`'s portal module
+ * Structurally mirrored by `PortalScope` in `@unsealed-crm/crm`'s portal module
  * (the domain package has no database dependency, so the shape is declared on
  * both sides and matched structurally — same arrangement as every other port
  * in this repo).

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { makeServiceContext, makeSession } from "@yourcrm/testing"
+import { makeServiceContext, makeSession } from "@unsealed-crm/testing"
 import {
   INBOX_CHANNEL_PERMISSION_OBJECTS,
   INBOX_PERMISSION_OBJECT,

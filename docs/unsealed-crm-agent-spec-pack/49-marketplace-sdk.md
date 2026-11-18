@@ -1,7 +1,7 @@
 # Plugin / App SDK & Marketplace
 
 ## 1. Purpose
-Allow developers to extend YourCRM safely.
+Allow developers to extend Unsealed CRM safely.
 
 ## 2. Routes
 /app/settings/apps, /app/marketplace

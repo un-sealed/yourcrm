@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { cn } from "@yourcrm/ui"
+import { cn } from "@unsealed-crm/ui"
 import { dayOfKey, isInMonth } from "./calendar-math"
 
 export type MonthGridEvent = {
@@ -26,11 +26,11 @@ const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 /**
  * Month-grid layout — the one UI primitive this module builds itself (no
- * `@yourcrm/ui` component covers a calendar grid). Everything else (cells'
+ * `@unsealed-crm/ui` component covers a calendar grid). Everything else (cells'
  * content, buttons, empty/loading/error states) reuses shared primitives.
  *
  * Pure presentation: date-key -> events bucketing happens in the page
- * component using `@yourcrm/crm/src/calendar/timezone`'s
+ * component using `@unsealed-crm/crm/src/calendar/timezone`'s
  * `localCalendarDateKey`, so this component never touches `Date` math
  * beyond what `./calendar-math` already resolved into keys.
  */

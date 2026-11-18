@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { CommunicationEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { CommunicationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { redactIntegrationSecrets } from "../integrations"
 import { emailDisplayText, emailSnippetOf, sanitizeEmailHtml } from "./sanitize"
 import {
@@ -95,7 +95,7 @@ function toTransportAddress(input: EmailAddressInput): EmailTransportAddress {
 function domainOf(address: string): string {
   const at = address.lastIndexOf("@")
   const domain = at === -1 ? "" : address.slice(at + 1).trim()
-  return domain.length === 0 ? "yourcrm.local" : domain
+  return domain.length === 0 ? "unsealed.local" : domain
 }
 
 function reasonOf(err: unknown, secret: string | null): string {
@@ -186,7 +186,7 @@ export function createEmailService(deps: EmailServiceDeps) {
     const raw =
       deps.newMessageId?.({ workspaceId, fromAddress }) ??
       `${randomUUID()}@${domainOf(fromAddress)}`
-    return normalizeEmailMessageId(raw) ?? `${randomUUID()}@yourcrm.local`
+    return normalizeEmailMessageId(raw) ?? `${randomUUID()}@unsealed.local`
   }
 
   /**

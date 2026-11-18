@@ -28,14 +28,14 @@ each invent their own.
       inline edit), FilterBuilder, SavedViews, BulkBar, RecordHeader,
       Timeline, form fields, Skeleton / EmptyState / ErrorState. Today it
       exports only `Button`.
-- [ ] **Audit helper exists** — e.g. `writeAudit()` in `@yourcrm/database`.
+- [ ] **Audit helper exists** — e.g. `writeAudit()` in `@unsealed-crm/database`.
       `AGENTS.md` mandates an audit row per mutation; there is no helper yet.
 - [ ] **API module registry** at `apps/api/src/routes/modules/`, auto-mounted
       by `v1.ts`, so agents never edit `v1.ts`.
 - [ ] **Barrel strategy** for `packages/crm/src/index.ts` and
       `packages/database/src/schema/index.ts` — either auto-generated, or
       accepted as a central merge step you do by hand.
-- [ ] **`@yourcrm/events` exports every Wave-2 event constant.** Run
+- [ ] **`@unsealed-crm/events` exports every Wave-2 event constant.** Run
       `--list` and cross-check `modules.ts` against `packages/events`:
       `pipeline.*`, `product.*`, `form.*`, `file.*`, `import.*`, `export.*`
       and `*.deleted` are **not** declared today. Agents are forbidden from
@@ -51,7 +51,7 @@ each invent their own.
 bun run docs/agent-prompts/render.ts --worktrees | sh
 ```
 
-One worktree per module under `../yourcrm-<slug>`, each on `agent/<slug>`.
+One worktree per module under `../unsealed-crm-<slug>`, each on `agent/<slug>`.
 Point one opencode session at each directory and paste that module's rendered
 prompt as the opening message.
 
@@ -104,8 +104,8 @@ weak models produce most often:
 - `requirePermission()` is the **first** statement in every service method
 - At least one test asserts a permission **denial**, not just the happy path
 - No `any`, no `eslint-disable`, no `.skip()` added to make gates pass
-- Event constants imported from `@yourcrm/events`, not string literals
-- UI imports primitives from `@yourcrm/ui` instead of redefining a table
+- Event constants imported from `@unsealed-crm/events`, not string literals
+- UI imports primitives from `@unsealed-crm/ui` instead of redefining a table
 
 A `BLOCKED` report naming a missing seam is a better outcome than a
 `COMPLETE` report that worked around one. Fix the seam centrally, then re-run
@@ -201,7 +201,7 @@ not "broken". The only authoritative check is running the gates against the
 branch:
 
 ```bash
-cd ../yourcrm-<slug> && bun run typecheck && bun test
+cd ../unsealed-crm-<slug> && bun run typecheck && bun test
 ```
 
 Long runs are the most affected: both stream deaths hit agents above ~190k

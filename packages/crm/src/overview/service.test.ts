@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { expectAllowed, expectDenied, makeServiceContext } from "@yourcrm/testing"
+import { expectAllowed, expectDenied, makeServiceContext } from "@unsealed-crm/testing"
 import { createOverviewService } from "./index"
 import type { OverviewSignals, OverviewStore } from "./types"
 

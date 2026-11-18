@@ -1,8 +1,8 @@
 {
-  "name": "yourcrm",
+  "name": "unsealed-crm",
   "private": true,
   "version": "0.1.0",
-  "description": "YourCRM — AI-native, self-hostable open-source CRM (Bun + Turborepo monorepo)",
+  "description": "Unsealed CRM — AI-native, self-hostable open-source CRM (Bun + Turborepo monorepo)",
   "packageManager": "bun@1.4.2",
   "workspaces": [
     "apps/*",

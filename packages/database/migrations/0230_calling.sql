@@ -13,7 +13,7 @@
 -- call_recordings IS a real FK — both tables are defined in this migration.
 --
 -- RECORDINGS: call_recordings stores url/duration_bytes/size only. Bytes
--- live in S3/MinIO via @yourcrm/storage; this table has no bytea/blob
+-- live in S3/MinIO via @unsealed-crm/storage; this table has no bytea/blob
 -- column, on purpose, so nothing here can grow unbounded or leak audio into
 -- a database backup. `calls.recording_consent` defaults to false and must
 -- be set explicitly — consent policy varies by jurisdiction and must never

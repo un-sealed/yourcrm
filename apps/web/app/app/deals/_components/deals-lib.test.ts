@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { emptyFilterTree, type FilterTree } from "@yourcrm/ui"
+import { emptyFilterTree, type FilterTree } from "@unsealed-crm/ui"
 import { treeToDealsParams, weightedValue } from "./deals-lib"
 
 function treeWith(children: FilterTree["children"]): FilterTree {

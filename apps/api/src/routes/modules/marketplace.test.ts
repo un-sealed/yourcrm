@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createMarketplaceService,
   type AppInstallation,
   type AppScopeGrant,
   type MarketplaceApp,
   type MarketplaceService,
-} from "@yourcrm/crm/src/marketplace"
+} from "@unsealed-crm/crm/src/marketplace"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./marketplace"

@@ -4,7 +4,7 @@ import {
   createMemoryAuthStore,
   hashSessionToken,
   SESSION_COOKIE_NAME,
-} from "@yourcrm/auth"
+} from "@unsealed-crm/auth"
 import {
   createPortalService,
   type PortalBillingReader,
@@ -17,7 +17,7 @@ import {
   type PortalSessionStore,
   type PortalSourceRecord,
   type PortalTicketReader,
-} from "@yourcrm/crm/src/portal"
+} from "@unsealed-crm/crm/src/portal"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { auth } from "../../middleware/auth"

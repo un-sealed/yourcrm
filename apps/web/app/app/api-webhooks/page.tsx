@@ -15,7 +15,7 @@ import {
   Tabs,
   TextArea,
   TextField,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import {
   canReplay,
@@ -278,7 +278,7 @@ export default function ApiWebhooksPage() {
   ) : subscriptions.length === 0 ? (
     <EmptyState
       title="No webhook subscriptions yet"
-      description="Point YourCRM at an HTTPS endpoint and it will POST a signed copy of every event you choose."
+      description="Point Unsealed CRM at an HTTPS endpoint and it will POST a signed copy of every event you choose."
       action={
         <Button
           type="button"
@@ -629,7 +629,7 @@ export default function ApiWebhooksPage() {
                 id="hook-url"
                 type="url"
                 inputMode="url"
-                placeholder="https://example.com/webhooks/yourcrm"
+                placeholder="https://example.com/webhooks/unsealed-crm"
                 value={subscriptionDraft.targetUrl}
                 required
                 onChange={(event) =>

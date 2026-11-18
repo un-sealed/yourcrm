@@ -1,13 +1,13 @@
 "use client"
 
-import { Checkbox, DatePicker, Field, Select, TextField } from "@yourcrm/ui"
+import { Checkbox, DatePicker, Field, Select, TextField } from "@unsealed-crm/ui"
 import { optionValuesOf, type CustomObjectFieldDef } from "./types"
 import type { CustomFieldFormValue, CustomObjectFormState } from "./values"
 
 /**
  * Generic record form: one control per field definition, chosen by the
  * field's type at render time. There is no per-object form component and no
- * bespoke input — every control is a `@yourcrm/ui` primitive.
+ * bespoke input — every control is a `@unsealed-crm/ui` primitive.
  *
  * The server is the authority: this only renders the right control and
  * flags blank required fields. Everything else is validated by the zod

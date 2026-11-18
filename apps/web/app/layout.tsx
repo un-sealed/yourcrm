@@ -5,7 +5,7 @@ import { Toaster } from "@/components/toaster"
 import { ServiceWorkerRegister } from "@/components/service-worker-register"
 
 export const metadata: Metadata = {
-  title: "YourCRM",
+  title: "Unsealed CRM",
   description: "AI-native, self-hostable open-source CRM",
   manifest: "/manifest.webmanifest",
   icons: {

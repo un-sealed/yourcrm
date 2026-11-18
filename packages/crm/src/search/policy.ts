@@ -1,4 +1,4 @@
-import { checkPermission } from "@yourcrm/permissions"
+import { checkPermission } from "@unsealed-crm/permissions"
 import { SEARCH_OBJECT_TYPES, type SearchDocumentRecord, type SearchObjectType } from "./types"
 import type { SearchServiceContext } from "./types"
 
@@ -12,7 +12,7 @@ import type { SearchServiceContext } from "./types"
  * pushed down into the SQL WHERE clause — filtering after the fact would hand
  * back short pages and leak row counts.
  *
- * These build on `@yourcrm/permissions`; they never replace it. Every service
+ * These build on `@unsealed-crm/permissions`; they never replace it. Every service
  * method still calls `requirePermission()` first.
  */
 

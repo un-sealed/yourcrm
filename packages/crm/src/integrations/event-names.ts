@@ -1,10 +1,10 @@
 /**
  * Integration domain event names.
  *
- * BLOCKER (integrator): `@yourcrm/events` has no integration group. Every
+ * BLOCKER (integrator): `@unsealed-crm/events` has no integration group. Every
  * other domain's constants live in `packages/events/src/envelope.ts`
  * (`CrmEvents`, `CommunicationEvents`, …) and the house rule is "event
- * constants from `@yourcrm/events`, never string literals; missing constant
+ * constants from `@unsealed-crm/events`, never string literals; missing constant
  * => blocker". `packages/events` is not this agent's to edit and another
  * agent may be in that file this wave, so the constants are declared here,
  * ONCE, and imported everywhere in this module — no literals anywhere.
@@ -13,7 +13,7 @@
  * as `IntegrationEvents`, add it to the barrel, then reduce this file to
  *
  * ```ts
- * export { IntegrationEvents } from "@yourcrm/events"
+ * export { IntegrationEvents } from "@unsealed-crm/events"
  * ```
  *
  * The names below are the ones spec 31 §9 asks for. `sync.started` /

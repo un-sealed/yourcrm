@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, Checkbox, Field, TextArea, TextField, toast } from "@yourcrm/ui"
+import { Button, Checkbox, Field, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { WEEKDAY_LABELS, labelToMinutes, type BookingLink } from "../_components/model"
@@ -141,7 +141,7 @@ export default function NewBookingLinkPage() {
           label="Booking page URL"
           htmlFor="bl-slug"
           required
-          hint={`yourcrm.app/book/${effectiveSlug || "your-slug"}`}
+          hint={`crm.unsealed.dev/book/${effectiveSlug || "your-slug"}`}
         >
           <TextField
             id="bl-slug"

@@ -1,5 +1,5 @@
 {
-  "name": "@yourcrm/database",
+  "name": "@unsealed-crm/database",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "db:seed": "bun run ./src/seed.ts"
   },
   "dependencies": {
-    "@yourcrm/config": "workspace:*",
+    "@unsealed-crm/config": "workspace:*",
     "drizzle-orm": "^0.44.2",
     "drizzle-zod": "^0.8.2",
     "postgres": "^3.4.5",

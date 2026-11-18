@@ -154,7 +154,7 @@ export const WAVE_2: ModuleSpec[] = [
     tables: ["files"],
     events: ["file.uploaded", "file.deleted"],
     p0Extra: [
-      "- Bytes go to S3/MinIO via `@yourcrm/storage`; metadata rows in Postgres",
+      "- Bytes go to S3/MinIO via `@unsealed-crm/storage`; metadata rows in Postgres",
       "- Presigned upload + download URLs, never proxy bytes through the API",
       "- Polymorphic attachment: `subject_type` + `subject_id` plain columns",
       "- Reject uploads above the configured size limit with a clear envelope error",
@@ -170,7 +170,7 @@ export const WAVE_2: ModuleSpec[] = [
     tables: ["search_index"],
     events: [],
     p0Extra: [
-      "- Implement behind the existing `SearchProvider` interface in `@yourcrm/search`",
+      "- Implement behind the existing `SearchProvider` interface in `@unsealed-crm/search`",
       "- Postgres full-text search only; no Elasticsearch, no pgvector yet",
       "- A single denormalized index table written by an indexing service",
       "- Global search UI with grouped results and keyboard navigation",
@@ -258,7 +258,7 @@ export const WAVE_2: ModuleSpec[] = [
       "- Execute against existing module APIs; results MUST be permission-filtered",
       "  for the calling actor, not merely workspace-scoped",
       "- Table output only in P0; charts come with Dashboards",
-      "- Reuse the filter tree type from @yourcrm/ui — do not define a second one",
+      "- Reuse the filter tree type from @unsealed-crm/ui — do not define a second one",
     ],
     softRefs: [],
   },

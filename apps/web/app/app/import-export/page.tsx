@@ -15,7 +15,7 @@ import {
   TextArea,
   TextField,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 
 type ImportJob = {

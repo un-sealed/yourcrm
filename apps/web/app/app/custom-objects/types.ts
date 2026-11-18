@@ -1,4 +1,4 @@
-import type { FilterFieldDef, FilterFieldType } from "@yourcrm/ui"
+import type { FilterFieldDef, FilterFieldType } from "@unsealed-crm/ui"
 
 /**
  * Wire types for the custom-objects API (`/api/v1/custom-objects`).

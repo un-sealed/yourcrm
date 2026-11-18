@@ -1,4 +1,4 @@
-import { checkPermission, requirePermission } from "@yourcrm/permissions"
+import { checkPermission, requirePermission } from "@unsealed-crm/permissions"
 import { KbArticleNotFoundError, KbCategoryNotFoundError, KbConflictError } from "./errors"
 import {
   createKbArticleSchema,
@@ -68,7 +68,7 @@ function canEditArticles(ctx: KnowledgeBaseServiceContext): boolean {
  * full-text implementation.
  *
  * EVENTS: spec 22 §9 names `article.created`, `article.updated`,
- * `article.published`, but `@yourcrm/events` exports no Knowledge Base event
+ * `article.published`, but `@unsealed-crm/events` exports no Knowledge Base event
  * group and event names may never be string literals (hard rule). No domain
  * events are emitted — this is a BLOCKER, reported alongside this module —
  * audit rows cover every mutation in the meantime (same posture as

@@ -1,11 +1,11 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
-import { loadEnv } from "@yourcrm/config"
-import { createOpenAiCompatibleAiProvider } from "@yourcrm/crm/src/ai-assistant"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { loadEnv } from "@unsealed-crm/config"
+import { createOpenAiCompatibleAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
 import {
   createAiGovernanceService,
   type AiActionProposalPort,
-} from "@yourcrm/crm/src/ai-governance"
+} from "@unsealed-crm/crm/src/ai-governance"
 import {
   callTranscriptSchema,
   conversationAnalysisQuerySchema,
@@ -24,27 +24,27 @@ import {
   type ConversationIntelligenceService,
   type ConversationSubjectReading,
   type ConversationTurn,
-} from "@yourcrm/crm/src/conversation-intelligence"
-import { emailDisplayText } from "@yourcrm/crm/src/email"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/conversation-intelligence"
+import { emailDisplayText } from "@unsealed-crm/crm/src/email"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiGovernanceRepository,
   type CreateAiActionRequestInput,
   type CreateAiPolicyInput,
   type UpdateAiActionRequestInput,
   type UpdateAiPolicyInput,
-} from "@yourcrm/database/src/repositories/ai-governance-repository"
-import { createCallingRepository } from "@yourcrm/database/src/repositories/calling-repository"
+} from "@unsealed-crm/database/src/repositories/ai-governance-repository"
+import { createCallingRepository } from "@unsealed-crm/database/src/repositories/calling-repository"
 import {
   createConversationIntelligenceRepository,
   type CreateConversationAnalysisInput,
   type UpsertCallTranscriptInput,
-} from "@yourcrm/database/src/repositories/conversation-intelligence-repository"
-import { createEmailRepository } from "@yourcrm/database/src/repositories/email-repository"
-import { listMembershipsForUser } from "@yourcrm/database/src/schema/auth"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, type ServiceContext } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/conversation-intelligence-repository"
+import { createEmailRepository } from "@unsealed-crm/database/src/repositories/email-repository"
+import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema, type ServiceContext } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -57,7 +57,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service. The guarantees
- * live in `@yourcrm/crm/src/conversation-intelligence` and are restated
+ * live in `@unsealed-crm/crm/src/conversation-intelligence` and are restated
  * there; this file is the COMPOSITION ROOT and its only interesting job
  * is deciding what the service is allowed to reach.
  *
@@ -135,7 +135,7 @@ class ConversationIntelligenceNotConfiguredError extends Error {
 /**
  * Queue binding.
  *
- * BLOCKER (a dependency change an agent may not make): `@yourcrm/api`
+ * BLOCKER (a dependency change an agent may not make): `@unsealed-crm/api`
  * does not declare `bullmq`, so this cannot push to
  * `getQueue(QueueNames.Ai)` yet. Exactly the same gap
  * `routes/modules/automation.ts` documents for workflow runs. Until the

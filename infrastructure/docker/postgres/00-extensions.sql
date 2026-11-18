@@ -1,4 +1,4 @@
--- YourCRM — Postgres initialization for production compose.
+-- Unsealed CRM — Postgres initialization for production compose.
 -- Mounted read-only into /docker-entrypoint-initdb.d (see
 -- docker-compose.prod.yml). Runs once, on first volume creation.
 -- Enables the extensions the data layer expects (architecture: pgvector

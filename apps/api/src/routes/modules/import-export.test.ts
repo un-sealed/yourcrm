@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createImportExportService, type ImportExportService } from "@yourcrm/crm/src/import-export"
+import type { Session } from "@unsealed-crm/auth"
+import { createImportExportService, type ImportExportService } from "@unsealed-crm/crm/src/import-export"
 import type {
   ExportJobRecord,
   ImportExportStore,
   ImportJobRecord,
-} from "@yourcrm/crm/src/import-export"
+} from "@unsealed-crm/crm/src/import-export"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./import-export"

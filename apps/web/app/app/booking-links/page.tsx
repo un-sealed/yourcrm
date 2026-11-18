@@ -19,7 +19,7 @@ import {
   emptyFilterTree,
   encodeFilterTree,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import {
   BOOKING_LINK_FILTER_FIELDS,
@@ -32,7 +32,7 @@ import {
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.booking-links.views"
+const VIEWS_KEY = "unsealed-crm.booking-links.views"
 
 function readViews(): SavedViewState[] {
   try {

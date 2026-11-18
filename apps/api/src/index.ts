@@ -29,4 +29,4 @@ Bun.serve({
   },
 })
 
-console.log(`YourCRM API listening on http://localhost:${port}`)
+console.log(`Unsealed CRM API listening on http://localhost:${port}`)

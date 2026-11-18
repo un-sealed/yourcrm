@@ -19,7 +19,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  *
  * SCOPE: provider-delivered email only. No IMAP/POP polling, no OAuth, no
  * raw RFC822/MIME parsing — the module accepts *structured* payloads from an
- * `@yourcrm/integrations` provider (outbound through the provider adapter,
+ * `@unsealed-crm/integrations` provider (outbound through the provider adapter,
  * inbound through the framework's signed webhook) and stores the result.
  * Templates, tracking pixels, scheduled send and sequences are P1.
  *
@@ -40,7 +40,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  *   lookup instead of a set comparison in SQL.
  *
  * ATTACHMENTS hold metadata only. Bytes live in S3/MinIO via
- * `@yourcrm/storage` and are addressed by `storage_key`, exactly like the
+ * `@unsealed-crm/storage` and are addressed by `storage_key`, exactly like the
  * `files` table (spec 29). Nothing in this module writes bytes to Postgres.
  *
  * CROSS-MODULE LINKS: `person_id`, `company_id` and `deal_id` are PLAIN uuid
@@ -246,7 +246,7 @@ export type NewEmailParticipant = typeof emailParticipants.$inferInsert
 
 /**
  * Attachment METADATA only. `storage_key` addresses the object in S3/MinIO
- * (`@yourcrm/storage`); there is deliberately no bytea/base64 column for a
+ * (`@unsealed-crm/storage`); there is deliberately no bytea/base64 column for a
  * payload to land in.
  */
 export const emailAttachments = pgTable(
@@ -260,7 +260,7 @@ export const emailAttachments = pgTable(
     fileName: varchar("file_name", { length: 255 }).notNull(),
     mimeType: varchar("mime_type", { length: 128 }),
     sizeBytes: integer("size_bytes").notNull().default(0),
-    /** Object key in @yourcrm/storage. Null until the bytes are fetched. */
+    /** Object key in @unsealed-crm/storage. Null until the bytes are fetched. */
     storageKey: text("storage_key"),
     /** RFC 2392 Content-ID for inline images. */
     contentId: varchar("content_id", { length: 255 }),

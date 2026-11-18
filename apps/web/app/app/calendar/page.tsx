@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Button, buttonVariants, EmptyState, ErrorState, Skeleton } from "@yourcrm/ui"
+import { Button, buttonVariants, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import { buildMonthGrid, monthLabel, monthRangeUtcPadded, shiftMonth } from "./calendar-math"
 import { formatEventTime, localCalendarDateKey } from "./local-time"
