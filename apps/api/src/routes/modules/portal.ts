@@ -90,7 +90,7 @@ export type PortalRouteDeps = {
 /**
  * Dev delivery fallback.
  *
- * Mirrors `console-email-provider.ts`: a self-hoster with nothing but
+ * Mirrors `console-email-provider.ts`: a developer with nothing but
  * Postgres running must be able to complete a login. Outside development the
  * fallback refuses to print the link — it logs that no deliverer is wired and
  * the customer simply never receives one, which is the safe failure.

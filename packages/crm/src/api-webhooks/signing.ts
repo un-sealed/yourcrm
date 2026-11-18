@@ -8,7 +8,7 @@ import { signIntegrationWebhookBody } from "../integrations/webhook-signature"
  * already implements inbound, so it calls that module's
  * `signIntegrationWebhookBody()` rather than reaching for `createHmac`
  * again. One HMAC implementation, one place to audit, and a subscriber can
- * verify a Unsealed CRM delivery with exactly the code Unsealed CRM uses to verify
+ * verify an Unsealed CRM delivery with exactly the code Unsealed CRM uses to verify
  * a provider's.
  *
  * WHAT IS SIGNED — `${timestamp}.${body}`, not the body alone. Signing the

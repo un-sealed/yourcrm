@@ -149,7 +149,7 @@ describe("email/console-provider/contract", () => {
 
   test("the config schema requires a from address", () => {
     expect(() => consoleEmailConfigSchema.parse({})).toThrow()
-    expect(consoleEmailConfigSchema.parse({ fromAddress: "Sales@Unsealed CRM.test" }).fromAddress).toBe(
+    expect(consoleEmailConfigSchema.parse({ fromAddress: "Sales@Unsealed.test" }).fromAddress).toBe(
       "sales@unsealed.test",
     )
   })

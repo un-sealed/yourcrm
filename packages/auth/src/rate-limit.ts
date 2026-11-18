@@ -1,7 +1,7 @@
 /**
  * In-memory sliding-window rate limiter for login attempts (Wave-1).
  * Keyed per IP and per account, as required by spec 04. Process-local:
- * sufficient for single-instance dev/self-host; a Redis-backed limiter
+ * sufficient for single-instance dev; a Redis-backed limiter
  * replaces this when the worker/HA story lands (no caller changes — the
  * `consume` shape is the contract).
  */

@@ -95,13 +95,17 @@ export class WorkspaceInviteConflictError extends Error {
   }
 }
 
-function permissionOf(ctx: SettingsServiceContext, object: string) {
+function permissionOf(
+  ctx: SettingsServiceContext,
+  object: string,
+  action: "read" | "admin" = "admin",
+) {
   return {
     workspaceId: ctx.workspaceId,
     actorId: ctx.actorId,
     role: ctx.role ?? "viewer",
     object,
-    action: "admin" as const,
+    action,
   }
 }
 
@@ -126,7 +130,11 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
   // --- workspace profile ---------------------------------------------------
 
   async function getWorkspace(ctx: SettingsServiceContext): Promise<WorkspaceSettingsRecord> {
-    requirePermission(permissionOf(ctx, "workspace_settings"))
+    // READING the profile is open to every member: the name, timezone,
+    // currency and date format drive how the whole app renders for them
+    // (the sidebar's workspace switcher reads it for everyone). Changing
+    // it — `updateWorkspace` — stays owner/admin.
+    requirePermission(permissionOf(ctx, "workspace_settings", "read"))
     const found = await deps.store.getWorkspace(ctx.workspaceId)
     if (!found) throw new WorkspaceSettingsNotFoundError(ctx.workspaceId)
     return found

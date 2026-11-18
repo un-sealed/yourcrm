@@ -396,5 +396,36 @@ describe("pipelines/service", () => {
       await expectAllowed(() => service.list(ctx, {}))
       await expectAllowed(() => service.get(ctx, pipelineId))
     })
+
+    // Pipelines are workspace configuration (spec 10 §8): members work
+    // deals THROUGH them but cannot reshape them.
+    test("member cannot create, rename or restore a pipeline (admin-only config)", async () => {
+      const { ctx, service } = asRole("member")
+      await expectDenied(() => service.create(ctx, { name: "Shadow" }))
+      await expectDenied(() => service.update(ctx, pipelineId, { name: "Renamed" }))
+      await expectDenied(() => service.restore(ctx, pipelineId))
+    })
+
+    test("member cannot add, edit, remove or reorder stages (admin-only config)", async () => {
+      const { ctx, service } = asRole("member")
+      const stageId = (await service.get(ctx, pipelineId)).stages[0]?.id ?? "missing"
+      await expectDenied(() => service.addStage(ctx, pipelineId, { name: "Extra" }))
+      await expectDenied(() => service.updateStage(ctx, pipelineId, stageId, { name: "X" }))
+      await expectDenied(() => service.removeStage(ctx, pipelineId, stageId))
+      await expectDenied(() => service.reorderStages(ctx, pipelineId, { order: [stageId] }))
+    })
+
+    test("member may fetch the existing default pipeline but not create one", async () => {
+      const member = asRole("member")
+      await expectAllowed(() => member.service.ensureDefault(member.ctx))
+      const empty = setup("member")
+      await expectDenied(() => empty.service.ensureDefault(empty.ctx))
+    })
+
+    test("admin can configure pipelines and stages", async () => {
+      const { ctx, service } = asRole("admin")
+      await expectAllowed(() => service.update(ctx, pipelineId, { name: "Renamed" }))
+      await expectAllowed(() => service.addStage(ctx, pipelineId, { name: "Extra" }))
+    })
   })
 })

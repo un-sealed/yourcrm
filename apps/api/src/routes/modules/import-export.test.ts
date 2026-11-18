@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import type { Session } from "@unsealed-crm/auth"
-import { createImportExportService, type ImportExportService } from "@unsealed-crm/crm/src/import-export"
+import {
+  createImportExportService,
+  type ImportExportService,
+} from "@unsealed-crm/crm/src/import-export"
 import type {
   ExportJobRecord,
   ImportExportStore,
@@ -185,7 +188,21 @@ describe("api/import-export", () => {
     const res = await api.post("/api/v1/import-export/imports", { objectType: "person" })
     expect(res.status).toBe(403)
     const err = res.expectError("FORBIDDEN")
-    expect(err.error.message).toContain("create")
+    expect(err.error.message).toContain("admin")
+  })
+
+  test("member import/export is FORBIDDEN, including the job lists (admin-only tool)", async () => {
+    session.current = makeSession({ role: "member", workspaceId: ctx.workspaceId })
+    const api = createApiClient({ app: makeTestApp(session, service) })
+    for (const res of [
+      await api.post("/api/v1/import-export/imports", { objectType: "person" }),
+      await api.post("/api/v1/import-export/exports", { objectType: "person" }),
+      await api.get("/api/v1/import-export/imports"),
+      await api.get("/api/v1/import-export/exports"),
+    ]) {
+      expect(res.status).toBe(403)
+      res.expectError("FORBIDDEN")
+    }
   })
 
   test("viewer export create is FORBIDDEN (permission-aware exports)", async () => {

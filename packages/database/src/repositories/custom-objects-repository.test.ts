@@ -260,9 +260,7 @@ describe("custom-objects/repository", () => {
 
   test("findRecordById scopes by object and returns null when missing", async () => {
     const repo = createCustomObjectsRepository()
-    await expect(
-      repo.findRecordById(mockDb([[]]), WS, OBJECT_ID, "missing"),
-    ).resolves.toBeNull()
+    await expect(repo.findRecordById(mockDb([[]]), WS, OBJECT_ID, "missing")).resolves.toBeNull()
     const row = makeRecord()
     await expect(repo.findRecordById(mockDb([[row]]), WS, OBJECT_ID, RECORD_ID)).resolves.toBe(row)
   })

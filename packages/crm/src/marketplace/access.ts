@@ -1,4 +1,8 @@
-import { checkPermission, PermissionDeniedError, type PermissionAction } from "@unsealed-crm/permissions"
+import {
+  checkPermission,
+  PermissionDeniedError,
+  type PermissionAction,
+} from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { AppScope, AppScopeGrant } from "./types"
 

@@ -127,10 +127,14 @@ export class PipelineStageNotFoundError extends Error {
   }
 }
 
-function permissionOf(
-  ctx: PipelinesServiceContext,
-  action: "read" | "create" | "update" | "delete",
-) {
+/**
+ * Pipelines are workspace CONFIGURATION (spec 10 §8: "admin/configuration
+ * permission"): reading them is open to every role — members need the
+ * stages to work their deals — but creating, renaming, deleting or
+ * restoring a pipeline and every stage edit/reorder is owner/admin only.
+ * Moving a DEAL between stages is a deal update, governed by `../deals`.
+ */
+function permissionOf(ctx: PipelinesServiceContext, action: "read" | "admin") {
   return {
     workspaceId: ctx.workspaceId,
     actorId: ctx.actorId,
@@ -208,7 +212,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
     ctx: PipelinesServiceContext,
     rawInput: unknown,
   ): Promise<PipelineWithStages> {
-    requirePermission(permissionOf(ctx, "create"))
+    requirePermission(permissionOf(ctx, "admin"))
     const input = createPipelineSchema.parse(rawInput)
     const created = await deps.store.create(
       ctx.workspaceId,
@@ -231,13 +235,16 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
    * sales pipeline from `DEFAULT_SALES_PIPELINE`.
    */
   async function ensureDefault(ctx: PipelinesServiceContext): Promise<PipelineWithStages> {
-    requirePermission(permissionOf(ctx, "create"))
+    // Returning an existing pipeline is a read; only CREATING the default
+    // is configuration and needs owner/admin.
+    requirePermission(permissionOf(ctx, "read"))
     const existing = await deps.store.list(ctx.workspaceId, { limit: 1 })
     const first = existing.data[0]
     if (first) {
       const found = await deps.store.findWithStages(ctx.workspaceId, first.id)
       if (found) return found
     }
+    requirePermission(permissionOf(ctx, "admin"))
     const created = await deps.store.createDefault(ctx.workspaceId, ctx.actorId)
     await emitAndAudit({
       event: PipelineEvents.PipelineCreated,
@@ -254,7 +261,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
     id: string,
     rawPatch: unknown,
   ): Promise<PipelineRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx, "admin"))
     const patch = updatePipelineSchema.parse(rawPatch)
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new PipelineNotFoundError(id)
@@ -277,7 +284,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
   }
 
   async function softDelete(ctx: PipelinesServiceContext, id: string): Promise<PipelineRecord> {
-    requirePermission(permissionOf(ctx, "delete"))
+    requirePermission(permissionOf(ctx, "admin"))
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new PipelineNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
@@ -292,7 +299,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
   }
 
   async function restore(ctx: PipelinesServiceContext, id: string): Promise<PipelineRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx, "admin"))
     await deps.store.restore(ctx.workspaceId, id)
     const after = await deps.store.findById(ctx.workspaceId, id)
     if (!after) throw new PipelineNotFoundError(id)
@@ -311,7 +318,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
     pipelineId: string,
     rawInput: unknown,
   ): Promise<PipelineStageRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx, "admin"))
     const input = createStageSchema.parse(rawInput)
     const stage = await deps.store.addStage(
       ctx.workspaceId,
@@ -336,7 +343,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
     stageId: string,
     rawPatch: unknown,
   ): Promise<PipelineStageRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx, "admin"))
     const patch = updateStageSchema.parse(rawPatch)
     const before = await get(ctx, pipelineId)
     const existing = before.stages.find((s) => s.id === stageId)
@@ -365,7 +372,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
     pipelineId: string,
     stageId: string,
   ): Promise<void> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx, "admin"))
     const before = await get(ctx, pipelineId)
     const existing = before.stages.find((s) => s.id === stageId)
     if (!existing) throw new PipelineStageNotFoundError(stageId)
@@ -384,7 +391,7 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
     pipelineId: string,
     rawInput: unknown,
   ): Promise<PipelineStageRecord[]> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx, "admin"))
     const input = reorderStagesSchema.parse(rawInput)
     const before = await get(ctx, pipelineId)
     const stages = await deps.store.reorderStages(

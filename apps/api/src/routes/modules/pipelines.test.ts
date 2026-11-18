@@ -227,7 +227,24 @@ describe("api/pipelines", () => {
     const res = await api.post("/api/v1/pipelines", { name: "Nope" })
     expect(res.status).toBe(403)
     const err = res.expectError("FORBIDDEN")
-    expect(err.error.message).toContain("create")
+    expect(err.error.message).toContain("admin")
+  })
+
+  test("member pipeline + stage configuration is FORBIDDEN (admin-only config)", async () => {
+    const created = await service.create(ctx, { name: "Sales" })
+    session.current = makeSession({ role: "member", workspaceId: ctx.workspaceId })
+    const api = createApiClient({ app: makeTestApp(session, service) })
+    for (const res of [
+      await api.post("/api/v1/pipelines", { name: "Shadow" }),
+      await api.patch(`/api/v1/pipelines/${created.pipeline.id}`, { name: "Renamed" }),
+      await api.delete(`/api/v1/pipelines/${created.pipeline.id}`),
+    ]) {
+      expect(res.status).toBe(403)
+      res.expectError("FORBIDDEN")
+    }
+    // Reading stays open: members need the stages to work their deals.
+    const read = await api.get(`/api/v1/pipelines/${created.pipeline.id}`)
+    expect(read.status).toBe(200)
   })
 
   test("update, delete and restore round-trip", async () => {

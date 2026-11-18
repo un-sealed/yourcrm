@@ -39,7 +39,9 @@ describe("crm/portal: no member surface", () => {
   test("the module never imports the member permission policy", async () => {
     for (const file of MODULE_FILES) {
       const source = code(await sourceOf(file))
-      expect(source, `${file} imports @unsealed-crm/permissions`).not.toContain("@unsealed-crm/permissions")
+      expect(source, `${file} imports @unsealed-crm/permissions`).not.toContain(
+        "@unsealed-crm/permissions",
+      )
       expect(source, `${file} calls requirePermission`).not.toContain("requirePermission")
       expect(source, `${file} calls checkPermission`).not.toContain("checkPermission")
     }

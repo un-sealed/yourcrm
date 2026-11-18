@@ -187,7 +187,9 @@ export function renderMetrics(): string {
       while (cumulative < sorted.length && (sorted[cumulative] ?? Infinity) <= bucket) {
         cumulative += 1
       }
-      lines.push(`unsealed_crm_http_request_duration_ms_bucket{${labels},le="${bucket}"} ${cumulative}`)
+      lines.push(
+        `unsealed_crm_http_request_duration_ms_bucket{${labels},le="${bucket}"} ${cumulative}`,
+      )
     }
     lines.push(`unsealed_crm_http_request_duration_ms_bucket{${labels},le="+Inf"} ${sorted.length}`)
     const sum = sorted.reduce((acc, v) => acc + v, 0)
@@ -222,7 +224,9 @@ export function renderMetrics(): string {
 
   lines.push("# HELP unsealed_crm_process_uptime_seconds Seconds since the API process started.")
   lines.push("# TYPE unsealed_crm_process_uptime_seconds gauge")
-  lines.push(`unsealed_crm_process_uptime_seconds ${Math.floor((Date.now() - PROCESS_START) / 1000)}`)
+  lines.push(
+    `unsealed_crm_process_uptime_seconds ${Math.floor((Date.now() - PROCESS_START) / 1000)}`,
+  )
 
   lines.push("# HELP unsealed_crm_process_memory_bytes Resident/set memory of the API process.")
   lines.push("# TYPE unsealed_crm_process_memory_bytes gauge")

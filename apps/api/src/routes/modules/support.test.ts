@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import type { Session } from "@unsealed-crm/auth"
-import { createSupportTicketService, type SupportTicketService } from "@unsealed-crm/crm/src/support"
+import {
+  createSupportTicketService,
+  type SupportTicketService,
+} from "@unsealed-crm/crm/src/support"
 import type {
   SupportTicketCommentRecord,
   SupportTicketRecord,

@@ -5,7 +5,10 @@ import type {
   CalendarAttendeeRecord,
   CalendarEventListQuery,
 } from "@unsealed-crm/crm/src/calendar/types"
-import { createBookingLinksService, type BookingLinksService } from "@unsealed-crm/crm/src/booking-links"
+import {
+  createBookingLinksService,
+  type BookingLinksService,
+} from "@unsealed-crm/crm/src/booking-links"
 import type {
   BookingAvailabilityRuleRecord,
   BookingBusyInterval,
