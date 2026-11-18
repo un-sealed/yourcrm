@@ -175,3 +175,5 @@ export type {
   WidgetPickerRowProps,
 } from "./widget-picker"
 
+export { Tooltip, TooltipBubble, placeTooltip } from "./tooltip"
+export type { TooltipBubbleProps, TooltipPlacement, TooltipProps, TooltipSide } from "./tooltip"
