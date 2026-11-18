@@ -1,15 +1,27 @@
 import type { Config } from "tailwindcss"
 
 /**
- * Tailwind theme keys map 1:1 onto the spec tokens in `app/globals.css`
- * (docs/design/DASHBOARD-REDESIGN.md §1). Every color value is a
- * `var(--…)` reference — no hex lives here or in any component.
+ * Tailwind theme keys map 1:1 onto the "Ink & Volt" tokens in
+ * `app/globals.css` (docs/design/DASHBOARD-REDESIGN.md §1). Every color value
+ * is a `var(--…)` reference — no hex lives here or in any component.
  *
  * The legacy shadcn-style keys (`background`, `card`, `muted`, `accent`,
  * `popover`, …) are kept as aliases onto the same tokens so components
  * outside this redesign's scope keep rendering while sibling agents
  * restyle their pages.
  */
+/**
+ * A token colour that also supports Tailwind's opacity modifiers
+ * (`ring-brand/10`, `bg-volt/25`). Plain `var(--x)` colours can't: Tailwind
+ * has no channels to apply an alpha to, so every `/NN` class silently
+ * generated nothing. `color-mix` against transparent applies the alpha to
+ * any colour the variable holds; without a modifier `<alpha-value>` is 1 and
+ * the colour is unchanged.
+ */
+function token(name: string): string {
+  return `color-mix(in srgb, var(--${name}) calc(<alpha-value> * 100%), transparent)`
+}
+
 const config: Config = {
   darkMode: "class",
   content: [
@@ -19,83 +31,105 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        // Manrope via next/font (app/layout.tsx), with a system fallback.
+        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
+      },
       colors: {
         // Spec §1 — surfaces & ink.
-        page: "var(--page)",
-        surface: { 1: "var(--surface-1)", 2: "var(--surface-2)" },
+        page: token("page"),
+        surface: { 1: token("surface-1"), 2: token("surface-2") },
         ink: {
-          primary: "var(--text-primary)",
-          secondary: "var(--text-secondary)",
-          muted: "var(--text-muted)",
+          primary: token("text-primary"),
+          secondary: token("text-secondary"),
+          muted: token("text-muted"),
         },
-        border: { DEFAULT: "var(--border)", strong: "var(--border-strong)" },
+        border: { DEFAULT: token("border"), strong: token("border-strong") },
         // The navigation panel's own scale. Deliberately NOT an alias onto
         // `surface`/`ink`: the sidebar is a tinted ground with a raised active
         // pill (see globals.css), and naming it separately keeps nav styling
         // from drifting into page styling.
         nav: {
-          DEFAULT: "var(--nav-bg)",
-          hover: "var(--nav-hover)",
-          active: "var(--nav-active)",
-          border: "var(--nav-border)",
-          ink: "var(--nav-ink)",
-          "ink-2": "var(--nav-ink-2)",
-          "ink-muted": "var(--nav-ink-muted)",
-          brand: "var(--nav-brand)",
+          DEFAULT: token("nav-bg"),
+          hover: token("nav-hover"),
+          selected: token("nav-selected"),
+          active: token("nav-active"),
+          "active-ink": token("nav-active-ink"),
+          border: token("nav-border"),
+          ink: token("nav-ink"),
+          "ink-2": token("nav-ink-2"),
+          "ink-muted": token("nav-ink-muted"),
+          brand: token("nav-brand"),
         },
         // Spec §1 — brand & status.
         brand: {
-          DEFAULT: "var(--brand)",
-          hover: "var(--brand-hover)",
-          soft: "var(--brand-soft)",
-          deep: "var(--brand-deep)",
+          DEFAULT: token("brand"),
+          hover: token("brand-hover"),
+          soft: token("brand-soft"),
+          deep: token("brand-deep"),
         },
-        good: { DEFAULT: "var(--good)", soft: "var(--good-soft)" },
-        bad: { DEFAULT: "var(--bad)", soft: "var(--bad-soft)" },
-        warn: "var(--warn)",
+        // The accent: a FILL under `volt-ink` text, never text on white.
+        volt: {
+          DEFAULT: token("volt"),
+          hover: token("volt-hover"),
+          soft: token("volt-soft"),
+          ink: token("volt-ink"),
+        },
+        // The dark feature surface (hero cards) and its own ink scale.
+        night: {
+          DEFAULT: token("night"),
+          2: token("night-2"),
+          border: token("night-border"),
+          ink: token("night-ink"),
+          "ink-muted": token("night-ink-muted"),
+        },
+        good: { DEFAULT: token("good"), soft: token("good-soft") },
+        bad: { DEFAULT: token("bad"), soft: token("bad-soft") },
+        warn: { DEFAULT: token("warn"), soft: token("warn-soft") },
+        info: { DEFAULT: token("info"), soft: token("info-soft") },
         // Spec §1 — categorical series, fixed slot order.
         series: {
-          1: "var(--series-1)",
-          2: "var(--series-2)",
-          3: "var(--series-3)",
-          4: "var(--series-4)",
-          5: "var(--series-5)",
+          1: token("series-1"),
+          2: token("series-2"),
+          3: token("series-3"),
+          4: token("series-4"),
+          5: token("series-5"),
         },
         // Legacy aliases onto the spec tokens (see doc comment above).
-        background: "var(--page)",
-        foreground: "var(--text-primary)",
-        primary: { DEFAULT: "var(--brand)", foreground: "var(--surface-1)" },
+        background: token("page"),
+        foreground: token("text-primary"),
+        primary: { DEFAULT: token("brand"), foreground: token("surface-1") },
         secondary: {
-          DEFAULT: "var(--surface-2)",
-          foreground: "var(--text-primary)",
+          DEFAULT: token("surface-2"),
+          foreground: token("text-primary"),
         },
-        muted: { DEFAULT: "var(--surface-2)", foreground: "var(--text-muted)" },
+        muted: { DEFAULT: token("surface-2"), foreground: token("text-muted") },
         accent: {
-          DEFAULT: "var(--surface-2)",
-          foreground: "var(--text-secondary)",
+          DEFAULT: token("surface-2"),
+          foreground: token("text-secondary"),
         },
         destructive: {
-          DEFAULT: "var(--bad)",
-          foreground: "var(--surface-1)",
+          DEFAULT: token("bad"),
+          foreground: token("surface-1"),
         },
-        success: { DEFAULT: "var(--good)", foreground: "var(--surface-1)" },
-        warning: { DEFAULT: "var(--warn)", foreground: "var(--surface-1)" },
-        card: { DEFAULT: "var(--surface-1)", foreground: "var(--text-primary)" },
+        success: { DEFAULT: token("good"), foreground: token("surface-1") },
+        warning: { DEFAULT: token("warn"), foreground: token("surface-1") },
+        card: { DEFAULT: token("surface-1"), foreground: token("text-primary") },
         popover: {
-          DEFAULT: "var(--surface-1)",
-          foreground: "var(--text-primary)",
+          DEFAULT: token("surface-1"),
+          foreground: token("text-primary"),
         },
-        input: "var(--border-strong)",
+        input: token("border-strong"),
         // Focus rings are `--border-strong` everywhere (spec §4 / hard rules),
         // including primitives from `@unsealed-crm/ui` that use `ring-ring`.
-        ring: "var(--border-strong)",
+        ring: token("border-strong"),
         sidebar: {
-          DEFAULT: "var(--surface-1)",
-          foreground: "var(--text-secondary)",
-          muted: "var(--text-muted)",
-          accent: "var(--brand-soft)",
-          "accent-foreground": "var(--brand)",
-          border: "var(--border)",
+          DEFAULT: token("surface-1"),
+          foreground: token("text-secondary"),
+          muted: token("text-muted"),
+          accent: token("brand-soft"),
+          "accent-foreground": token("brand"),
+          border: token("border"),
         },
       },
       borderRadius: {
@@ -118,6 +152,23 @@ const config: Config = {
         // Floating chrome (sidebar.tsx): the nav panel card + the active pill.
         float: "var(--shadow-nav-panel)",
         pill: "var(--shadow-nav-pill)",
+      },
+      keyframes: {
+        // Floating panels (menus, select lists): a short settle into place.
+        "pop-in": {
+          from: { opacity: "0", transform: "translateY(-4px) scale(0.98)" },
+          to: { opacity: "1", transform: "none" },
+        },
+        // Tooltips (packages/ui tooltip.tsx): slide in from the trigger side,
+        // which the bubble sets as `--tooltip-from`.
+        "tooltip-in": {
+          from: { opacity: "0", transform: "var(--tooltip-from)" },
+          to: { opacity: "1", transform: "none" },
+        },
+      },
+      animation: {
+        "pop-in": "pop-in 140ms cubic-bezier(0.2, 0.9, 0.3, 1)",
+        "tooltip-in": "tooltip-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1)",
       },
     },
   },

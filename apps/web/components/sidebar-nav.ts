@@ -1,3 +1,4 @@
+import { roleCan } from "../lib/workspace-access"
 import { ALL_ROUTES, type NavItem, type NavSection } from "./nav-sections"
 
 /**
@@ -55,4 +56,30 @@ export function navItemAriaLabel(item: NavItem, groupLabel?: string): string {
   const badge = formatNavCount(item.count)
   if (badge !== undefined) parts.push(badge)
   return parts.join(", ")
+}
+
+/** Can a caller with `role` use this entry? (see `NavItem.requires`) */
+export function navItemVisible(item: NavItem, role: string | null | undefined): boolean {
+  return item.requires === undefined || roleCan(role, item.requires)
+}
+
+/** The entries `role` can use, in order. */
+export function navItemsForRole<T extends NavItem>(
+  items: readonly T[],
+  role: string | null | undefined,
+): T[] {
+  return items.filter((item) => navItemVisible(item, role))
+}
+
+/**
+ * Sections trimmed to what `role` can use; a section left with no entries
+ * is dropped rather than shown as an empty heading.
+ */
+export function navForRole(
+  sections: readonly NavSection[],
+  role: string | null | undefined,
+): NavSection[] {
+  return sections
+    .map((section) => ({ ...section, items: navItemsForRole(section.items, role) }))
+    .filter((section) => section.items.length > 0)
 }

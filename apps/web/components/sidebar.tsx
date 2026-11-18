@@ -1,48 +1,52 @@
 "use client"
 
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { cn } from "@unsealed-crm/ui"
-import { NAV_SECTIONS, type NavItem } from "./nav-sections"
+import { Menu, MenuItem, Tooltip, cn } from "@unsealed-crm/ui"
+import { useRecents, type RecentKind } from "@/lib/recents"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { WAX } from "@/lib/wax"
+import { CORE_NAV, NAV_GROUPS, type NavItem, type NavSection } from "./nav-sections"
 import { NavIcon } from "./nav-icons"
-import { SidebarUser } from "./sidebar-user"
-import { formatNavCount, isActiveRoute, navItemAriaLabel } from "./sidebar-nav"
+import {
+  formatNavCount,
+  isActiveRoute,
+  navForRole,
+  navItemAriaLabel,
+  navItemsForRole,
+  sectionHasActive,
+} from "./sidebar-nav"
+import { useNavCounts, useTrackRecents, useWorkspaceProfile } from "./use-nav-data"
+import { WaxIcon } from "./wax-icon"
 
 /**
- * Primary navigation, built after the celoxis-style reference: a warm,
- * floating panel with a wordmark row, a large airy title, a search field,
- * and one monochrome list.
+ * Primary navigation — "Ink & Volt" (docs/design/DASHBOARD-REDESIGN.md §2).
  *
- * History, because it constrains the design: three light versions failed
- * because a grey list on a near-white surface can only differentiate the
- * active row by a few percent of lightness; the dark slab brute-forced that
- * at the cost of a permanent dark column; the all-pill panel fixed the
- * mechanism but read flat; and a tile tier fixed the flatness but made the
- * panel busier than the reference the product is measured against.
+ * An ink panel floating on the canvas, organised by how often you need
+ * each place rather than as one flat list:
  *
- * The celoxis panel earns its character from four quieter moves, and this
- * file copies each of them:
+ *   workspace switcher · search
+ *   CORE — seven always-visible destinations, with live badges
+ *   RECENT — the last records you opened
+ *   GROUPS — everything else, collapsible, remembered, auto-opened when
+ *            they hold the current page
+ *   the "Ask Wax" card
  *
- *   - The ground is WARM (`--nav-bg` is a warm grey, inks warm to match) —
- *     temperature, not structure, is most of the reference's softness.
- *   - A large light title sits between the wordmark row and the list, so
- *     the panel opens with typography instead of chrome.
- *   - The active row is a raised white pill — elevation, not tone — and it
- *     carries a small circular chevron chip on its right edge, which gives
- *     the selection an object to be, the way the reference's "×" chip does.
- *   - The list itself is monochrome: bare 1.8-stroke icons, muted ink, one
- *     accent nowhere except the brand chip and the upgrade card.
+ * Selection is quiet: a lighter row with the icon inside a volt disc. Volt
+ * as a large fill is reserved for the assistant card at the bottom.
  *
- * Collapsing narrows the same panel to an icon rail rather than removing
- * it, so navigation never costs you the whole sidebar. Group headings drop
- * on the rail — there is no room — and fold into each entry's aria-label
- * so the grouping survives for screen readers.
+ * Collapsing (the panel control before the topbar search) narrows the panel
+ * to an icon rail; a group icon on the rail re-expands the panel with that
+ * group open.
  */
 
-const PANEL_WIDTH = "w-64"
-const RAIL_WIDTH = "w-[68px]"
+const PANEL_WIDTH = "w-[256px]"
+const RAIL_WIDTH = "w-[72px]"
+const GROUPS_STORAGE_KEY = "unsealed-crm.nav.groups.v1"
+const RECENTS_SHOWN = 3
 
-function PanelIcon({ className }: { className?: string }) {
+function Svg({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -54,312 +58,625 @@ function PanelIcon({ className }: { className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <rect x="3" y="4" width="18" height="16" rx="2.5" />
-      <path d="M9.5 4v16" />
+      {children}
     </svg>
   )
 }
 
-function SparkIcon({ className }: { className?: string }) {
+export function PanelIcon({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M12 3l2.4 5.3 5.6.6-4.2 3.9 1.2 5.6L12 15.8 7 18.4l1.2-5.6L4 8.9l5.6-.6z" />
-    </svg>
+    <Svg className={className}>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9.5 4v16" />
+    </Svg>
   )
 }
 
 function SearchIcon({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
+    <Svg className={className}>
       <circle cx="11" cy="11" r="7" />
       <path d="M21 21l-4.3-4.3" />
-    </svg>
+    </Svg>
+  )
+}
+
+function ArrowIcon({ className }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </Svg>
   )
 }
 
 function ChevronIcon({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M9 6l6 6-6 6" />
+    <Svg className={className}>
+      <path d="m9 6 6 6-6 6" />
+    </Svg>
+  )
+}
+
+function UpDownIcon({ className }: { className?: string }) {
+  return (
+    <Svg className={className}>
+      <path d="m7 9 5-5 5 5M7 15l5 5 5-5" />
+    </Svg>
+  )
+}
+
+/**
+ * The Unsealed CRM mark: an opened seal — a ring broken at the top right with
+ * the volt dot breaking out of it. The ring follows `currentColor`, so it reads
+ * on the light canvas, the dark nav and the night hero alike. Keep in sync with
+ * public/icons/icon.svg and the fixed-colour files for use outside the app
+ * (emails, docs, marketing) in public/brand/: `*-on-light.svg` has the ink
+ * ring for light backgrounds, `*-on-dark.svg` the light ring for dark ones.
+ */
+export function BrandMark({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 100 100" className={cn("shrink-0", className)}>
+      <path
+        d="M80.83 46.76A31 31 0 1 1 53.24 19.17"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="15"
+        strokeLinecap="round"
+      />
+      <circle cx="76.16" cy="23.84" r="10" fill="var(--volt)" />
     </svg>
   )
 }
 
-function Row({
+const focusRing =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand focus-visible:ring-offset-2 focus-visible:ring-offset-nav"
+
+const GROUP_ICON: Record<string, string> = {
+  sales: "group:sales",
+  engage: "group:engage",
+  service: "group:service",
+  insights: "group:insights",
+  automate: "group:automate",
+  admin: "/app/settings",
+}
+
+const KIND_LABEL: Record<RecentKind, string> = {
+  person: "Person",
+  company: "Company",
+  deal: "Deal",
+  lead: "Lead",
+}
+
+/* ------------------------------------------------------------------------ */
+
+function WorkspaceSwitcher({ expanded }: { expanded: boolean }) {
+  const profile = useWorkspaceProfile()
+  // Settings and the setup checklist are owner/admin pages.
+  const canConfigure = useWorkspaceAccess().can("admin")
+  const name = profile.data?.name ?? "Unsealed CRM"
+
+  if (!expanded) {
+    return (
+      <Tooltip content={name} side="right">
+        <Link
+          href="/app/dashboard"
+          aria-label={`${name} home`}
+          className={cn("mx-auto rounded-full", focusRing)}
+        >
+          <BrandMark className="h-10 w-10 text-nav-ink" />
+        </Link>
+      </Tooltip>
+    )
+  }
+
+  return (
+    <Menu
+      label="Workspace"
+      tone="night"
+      matchWidth
+      trigger={(props, open) => (
+        <button
+          type="button"
+          {...props}
+          className={cn(
+            "flex w-full items-center gap-3 rounded-[18px] p-1.5 pr-2.5 text-left transition-colors hover:bg-nav-hover",
+            open && "bg-nav-hover",
+            focusRing,
+          )}
+        >
+          <BrandMark className="h-10 w-10 text-nav-ink" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14.5px] font-semibold leading-tight text-nav-ink">
+              {name}
+            </span>
+            <span className="block truncate text-[11.5px] leading-tight text-nav-ink-muted">
+              {profile.data?.slug ? `Unsealed CRM · ${profile.data.slug}` : "Workspace"}
+            </span>
+          </span>
+          <UpDownIcon className="h-4 w-4 shrink-0 text-nav-ink-muted" />
+        </button>
+      )}
+    >
+      <div className="mb-1.5 flex items-center gap-3 rounded-[16px] bg-white/[0.05] p-2.5">
+        <BrandMark className="h-9 w-9 text-nav-ink" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold text-nav-ink">{name}</span>
+          <span className="block truncate text-[11.5px] text-nav-ink-muted">Current workspace</span>
+        </span>
+        <span
+          aria-hidden="true"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-volt text-volt-ink"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3 w-3"
+          >
+            <path d="m5 12 5 5 9-10" />
+          </svg>
+        </span>
+      </div>
+      {canConfigure ? (
+        <MenuItem as={Link} href="/app/settings" icon={<NavIcon href="/app/settings" />}>
+          Workspace settings
+        </MenuItem>
+      ) : null}
+      {canConfigure ? (
+        <MenuItem
+          as={Link}
+          href="/app/settings/onboarding"
+          icon={<NavIcon href="/app/settings/onboarding" />}
+        >
+          Setup checklist
+        </MenuItem>
+      ) : null}
+      <MenuItem
+        as={Link}
+        href="/app/settings/notifications"
+        icon={<NavIcon href="/app/notifications" />}
+      >
+        Notifications
+      </MenuItem>
+    </Menu>
+  )
+}
+
+/* ------------------------------------------------------------------------ */
+
+function CoreRow({
   item,
   active,
   expanded,
-  groupLabel,
 }: {
   item: NavItem
   active: boolean
   expanded: boolean
-  groupLabel: string
 }) {
   const badge = formatNavCount(item.count)
   return (
-    <Link
-      href={item.href}
-      aria-current={active ? "page" : undefined}
-      aria-label={navItemAriaLabel(item, expanded ? undefined : groupLabel)}
-      title={expanded ? undefined : item.label}
-      className={cn(
-        "group relative flex h-10 items-center gap-3 rounded-pill text-sm transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand",
-        expanded ? "px-3.5" : "justify-center px-0",
-        active
-          ? "bg-nav-active font-medium text-nav-ink shadow-pill"
-          : "text-nav-ink-2 hover:bg-nav-hover hover:text-nav-ink",
-      )}
+    <Tooltip
+      content={badge === undefined ? item.label : `${item.label} · ${badge}`}
+      side="right"
+      disabled={expanded}
     >
-      <NavIcon
+      <Link
         href={item.href}
+        aria-current={active ? "page" : undefined}
+        aria-label={navItemAriaLabel(item)}
         className={cn(
-          "h-[18px] w-[18px] shrink-0 transition-colors",
-          active ? "text-nav-ink" : "text-nav-ink-muted group-hover:text-nav-ink-2",
+          "group relative flex h-[38px] items-center gap-2.5 rounded-pill text-[13.5px] transition-colors",
+          focusRing,
+          expanded ? "pl-[3px] pr-2.5" : "mx-auto w-10 justify-center",
+          active
+            ? "bg-nav-selected font-semibold text-nav-ink"
+            : "text-nav-ink-2 hover:bg-nav-hover hover:text-nav-ink",
         )}
-      />
-      {expanded ? (
-        <>
-          <span className="truncate">{item.label}</span>
-          {active ? (
-            // The selection chip: a small circle riding the pill's right
-            // edge, mirroring the reference's "×" chip. Grounded in the
-            // panel colour so it reads on the raised white pill in light
-            // theme and against the raised pill in dark.
-            <span
-              aria-hidden="true"
-              className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-nav ring-1 ring-nav-border"
-            >
-              <ChevronIcon className="h-3 w-3 text-nav-ink-muted" />
-            </span>
-          ) : badge === undefined ? null : (
-            <span
-              aria-hidden="true"
-              className="ml-auto shrink-0 rounded-pill bg-nav-hover px-2 py-0.5 text-[11px] font-medium tabular-nums text-nav-ink-2"
-            >
-              {badge}
-            </span>
-          )}
-        </>
-      ) : badge === undefined ? null : (
-        // No room for a number on the rail, so the badge degrades to a dot.
-        // The count still reaches a screen reader through aria-label.
+      >
         <span
-          aria-hidden="true"
           className={cn(
-            "absolute right-2 top-2 h-1.5 w-1.5 rounded-full",
-            active ? "bg-nav-brand" : "bg-nav-ink-muted",
+            "flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full transition-colors",
+            active
+              ? "bg-nav-active text-nav-active-ink"
+              : "text-nav-ink-muted group-hover:text-nav-ink",
           )}
-        />
-      )}
-    </Link>
+        >
+          <NavIcon href={item.href} className="h-[18px] w-[18px]" />
+        </span>
+        {expanded ? (
+          <>
+            <span className="truncate">{item.label}</span>
+            {badge !== undefined ? (
+              <span
+                aria-hidden="true"
+                className="ml-auto shrink-0 rounded-pill bg-nav-selected px-2 py-0.5 text-[11px] font-semibold tabular-nums text-nav-ink"
+              >
+                {badge}
+              </span>
+            ) : null}
+          </>
+        ) : badge !== undefined ? (
+          <span
+            aria-hidden="true"
+            className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-nav-brand ring-2 ring-nav"
+          />
+        ) : null}
+      </Link>
+    </Tooltip>
   )
 }
 
+function RecentList() {
+  const all = useRecents((s) => s.items)
+  const clear = useRecents((s) => s.clear)
+  const pathname = usePathname()
+  const items = all.slice(0, RECENTS_SHOWN)
+  if (items.length === 0) return null
+
+  return (
+    <div className="mt-4">
+      <div className="group/recent flex items-center justify-between px-2.5 pb-1">
+        <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-nav-ink-muted">
+          Recent
+        </p>
+        <button
+          type="button"
+          onClick={clear}
+          className={cn(
+            "rounded-pill px-1.5 text-[11px] text-nav-ink-muted opacity-0 transition-opacity hover:text-nav-ink focus-visible:opacity-100 group-hover/recent:opacity-100",
+            focusRing,
+          )}
+        >
+          Clear
+        </button>
+      </div>
+      <ul className="flex flex-col gap-0.5">
+        {items.map((r) => {
+          const active = pathname === r.href
+          return (
+            <li key={`${r.kind}:${r.id}`}>
+              <Link
+                href={r.href}
+                aria-current={active ? "page" : undefined}
+                aria-label={`${r.name}, ${KIND_LABEL[r.kind]}`}
+                className={cn(
+                  "group flex h-[38px] items-center gap-2.5 rounded-pill pl-[3px] pr-2.5 text-[13px] transition-colors",
+                  focusRing,
+                  active
+                    ? "bg-nav-selected text-nav-ink"
+                    : "text-nav-ink-2 hover:bg-nav-hover hover:text-nav-ink",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-nav-selected text-[11px] font-bold text-nav-ink"
+                >
+                  {r.name.charAt(0).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                <span aria-hidden="true" className="shrink-0 text-[11px] text-nav-ink-muted">
+                  {KIND_LABEL[r.kind]}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function Group({
+  section,
+  open,
+  onToggle,
+  pathname,
+}: {
+  section: NavSection
+  open: boolean
+  onToggle: () => void
+  pathname: string
+}) {
+  const holdsActive = sectionHasActive(pathname, section)
+  const listId = `nav-group-${section.id}`
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={onToggle}
+        className={cn(
+          "group flex h-[38px] w-full items-center gap-2.5 rounded-pill pl-[3px] pr-2.5 text-[13.5px] transition-colors hover:bg-nav-hover hover:text-nav-ink",
+          focusRing,
+          holdsActive && !open ? "text-nav-ink" : "text-nav-ink-2",
+        )}
+      >
+        <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center text-nav-ink-muted group-hover:text-nav-ink">
+          <NavIcon href={GROUP_ICON[section.id] ?? ""} className="h-[18px] w-[18px]" />
+        </span>
+        <span className="truncate">{section.label}</span>
+        {holdsActive && !open ? (
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-volt">
+            <span className="sr-only">(contains the current page)</span>
+          </span>
+        ) : null}
+        <ChevronIcon
+          className={cn(
+            "ml-auto h-3.5 w-3.5 shrink-0 text-nav-ink-muted transition-transform",
+            open && "rotate-90",
+          )}
+        />
+      </button>
+      {open ? (
+        <ul
+          id={listId}
+          className="relative mb-1 ml-[18px] mt-0.5 flex flex-col gap-0.5 border-l border-nav-border pl-2.5"
+        >
+          {section.items.map((item) => {
+            const active = isActiveRoute(pathname, item.href)
+            return (
+              <li key={item.href} className="relative">
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-[11.5px] top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full bg-volt"
+                  />
+                ) : null}
+                <Link
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-8 items-center rounded-pill px-3 text-[13px] transition-colors",
+                    focusRing,
+                    active
+                      ? "bg-nav-selected font-semibold text-nav-ink"
+                      : "text-nav-ink-2 hover:bg-nav-hover hover:text-nav-ink",
+                  )}
+                >
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+    </li>
+  )
+}
+
+/** Remembered open/closed state per group. A missing key = never touched. */
+function useGroupState() {
+  const [stored, setStored] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(GROUPS_STORAGE_KEY)
+      if (raw) setStored(JSON.parse(raw) as Record<string, boolean>)
+    } catch {
+      // Unavailable storage: every group starts closed.
+    }
+  }, [])
+
+  const set = useCallback((id: string, open: boolean) => {
+    setStored((prev) => {
+      const next = { ...prev, [id]: open }
+      try {
+        window.localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // Not persisted; still applies for this session.
+      }
+      return next
+    })
+  }, [])
+
+  return { stored, set }
+}
+
+/* ------------------------------------------------------------------------ */
+
 export function Sidebar({
   expanded,
-  onToggle,
+  onExpand,
   onSearch,
-  workspaceLabel,
 }: {
   expanded: boolean
-  onToggle: () => void
+  onExpand: () => void
   onSearch: () => void
-  workspaceLabel: string
 }) {
   const pathname = usePathname()
+  const counts = useNavCounts()
+  const groups = useGroupState()
+  // Configuration entries only for roles that can use them (NavItem.requires).
+  const { role } = useWorkspaceAccess()
+  const coreNav = navItemsForRole(CORE_NAV, role)
+  const navGroups = navForRole(NAV_GROUPS, role)
+  const navRef = useRef<HTMLElement | null>(null)
+  useTrackRecents(pathname)
+
+  // Keep the current page's row on screen when an open group pushes it
+  // below the fold.
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" })
+  }, [pathname, groups.stored, expanded])
+
+  // A group the user never touched opens itself when it holds the page.
+  const isOpen = (section: NavSection) =>
+    groups.stored[section.id] ?? sectionHasActive(pathname, section)
 
   return (
     <aside
       className={cn(
-        "nav-glow hidden shrink-0 flex-col overflow-hidden rounded-card border border-nav-border bg-nav shadow-float md:flex",
+        "hidden shrink-0 flex-col overflow-hidden rounded-card bg-nav shadow-float md:flex",
         expanded ? PANEL_WIDTH : RAIL_WIDTH,
       )}
     >
-      {/* Wordmark row: brand chip left, collapse control right — the
-          reference panel's top row before its title takes over. */}
-      <div
-        className={cn(
-          "flex h-14 shrink-0 items-center justify-between",
-          expanded ? "px-3.5" : "justify-center px-0",
-        )}
-      >
-        <Link
-          href="/app/dashboard"
-          aria-label={`${workspaceLabel} home`}
-          title={expanded ? undefined : workspaceLabel}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-deep text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand"
-        >
-          {workspaceLabel.charAt(0).toUpperCase()}
-        </Link>
-        {expanded ? (
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-nav-ink-muted transition-colors hover:bg-nav-hover hover:text-nav-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand"
-          >
-            <PanelIcon className="h-4 w-4" />
-          </button>
-        ) : null}
+      <div className={cn("shrink-0 pt-3", expanded ? "px-3" : "flex flex-col items-center")}>
+        <WorkspaceSwitcher expanded={expanded} />
       </div>
 
-      {/* The large airy title from the reference panel: the workspace opens
-          the column in display type, and the list starts under it. */}
-      {expanded ? (
-        <div className="shrink-0 px-4 pb-2">
-          <p className="line-clamp-2 text-[22px] font-light leading-tight tracking-tight text-nav-ink">
-            {workspaceLabel}
-          </p>
-        </div>
-      ) : null}
-
-      {/* Search hands off to the command palette, so the sidebar search and
-          ⌘K stay one feature instead of two. */}
-      {expanded ? (
-        <div className="shrink-0 px-2.5 pb-1">
+      {/* Search hands off to the command palette (⌘K), so there is one search. */}
+      <div className={cn("shrink-0 pb-1 pt-2.5", expanded ? "px-3" : "flex justify-center")}>
+        {expanded ? (
           <button
             type="button"
             onClick={onSearch}
             aria-label="Search (opens the command palette)"
-            className="flex h-9 w-full items-center gap-2.5 rounded-pill border border-nav-border bg-nav-active px-3.5 text-sm text-nav-ink-muted shadow-xs transition-shadow hover:shadow-pill focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand"
+            className={cn(
+              "flex h-10 w-full items-center gap-2.5 rounded-pill bg-nav-hover px-3.5 text-[13px] text-nav-ink-muted transition-colors hover:text-nav-ink-2",
+              focusRing,
+            )}
           >
             <SearchIcon className="h-4 w-4 shrink-0" />
             <span className="truncate">Search…</span>
-            <kbd className="ml-auto shrink-0 rounded border border-nav-border bg-nav px-1.5 py-0.5 font-sans text-[10px] font-medium">
+            <kbd className="ml-auto shrink-0 rounded-md border border-nav-border px-1.5 py-0.5 font-sans text-[10px] font-medium text-nav-ink-2">
               ⌘K
             </kbd>
           </button>
-        </div>
-      ) : (
-        <div className="flex shrink-0 flex-col items-center gap-1 pb-1 pt-1">
-          <button
-            type="button"
-            onClick={onSearch}
-            aria-label="Search (opens the command palette)"
-            title="Search"
-            className="flex h-9 w-9 items-center justify-center rounded-pill text-nav-ink-muted transition-colors hover:bg-nav-hover hover:text-nav-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand"
-          >
-            <SearchIcon className="h-[18px] w-[18px]" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-label="Expand sidebar"
-            title="Expand sidebar"
-            className="flex h-9 w-9 items-center justify-center rounded-pill text-nav-ink-muted transition-colors hover:bg-nav-hover hover:text-nav-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand"
-          >
-            <PanelIcon className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      <nav
-        aria-label="Primary"
-        className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2 pt-1 [scrollbar-color:var(--nav-border)_transparent] [scrollbar-width:thin]"
-      >
-        {NAV_SECTIONS.map((section) => (
-          <div
-            key={section.id}
-            className={cn(
-              expanded
-                ? "mb-1 last:mb-0"
-                : // The rail has no headings, so a hairline keeps the grouping
-                // visible instead of one undifferentiated run of icons.
-                "mb-2 border-b border-nav-border pb-2 last:mb-0 last:border-0 last:pb-0",
-            )}
-          >
-            {expanded ? (
-              // Sentence-case and quiet — the reference panel labels its
-              // groups barely at all, but a 26-item CRM still needs the
-              // scaffolding to be scannable.
-              <p className="px-3.5 pb-1 pt-3 text-[11px] font-medium text-nav-ink-muted">
-                {section.label}
-              </p>
-            ) : null}
-            <ul className="flex flex-col gap-0.5">
-              {section.items.map((item) => (
-                <li key={item.href}>
-                  <Row
-                    item={item}
-                    active={isActiveRoute(pathname, item.href)}
-                    expanded={expanded}
-                    groupLabel={section.label}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </nav>
-
-      <div className={cn("shrink-0", expanded ? "px-2.5 pb-2.5 pt-1" : "px-2.5 pb-2 pt-1")}>
-        {expanded ? (
-          <Link
-            href="/app/settings"
-            className="relative block overflow-hidden rounded-card bg-gradient-to-br from-brand to-brand-deep p-3.5 transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand"
-          >
-            {/* Decorative light blobs — inside the ONE gradient the spec
-                reserves for this card. */}
-            <span
-              aria-hidden="true"
-              className="absolute -right-5 -top-7 h-20 w-20 rounded-full bg-white/15"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute -bottom-8 -left-3 h-14 w-14 rounded-full bg-white/10"
-            />
-            <p className="relative flex items-center gap-2 text-sm font-semibold text-white">
-              <SparkIcon className="h-4 w-4 shrink-0" />
-              Upgrade to Premium
-            </p>
-            <p className="relative mt-0.5 text-[11px] leading-snug text-white/75">
-              Unlimited AI runs, custom objects and priority support.
-            </p>
-          </Link>
         ) : (
-          <Link
-            href="/app/settings"
-            aria-label="Upgrade to Premium"
-            title="Upgrade to Premium"
-            className="mx-1 flex h-10 items-center justify-center rounded-pill bg-gradient-to-br from-brand to-brand-deep text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand"
-          >
-            <SparkIcon className="h-[18px] w-[18px]" />
-          </Link>
+          <Tooltip content="Search" shortcut="⌘ K" side="right">
+            <button
+              type="button"
+              onClick={onSearch}
+              aria-label="Search (opens the command palette)"
+              className={cn(
+                "flex h-10 w-10 items-center justify-center rounded-full text-nav-ink-muted transition-colors hover:bg-nav-hover hover:text-nav-ink",
+                focusRing,
+              )}
+            >
+              <SearchIcon className="h-[18px] w-[18px]" />
+            </button>
+          </Tooltip>
         )}
       </div>
 
-      <div className="shrink-0 px-2.5 pb-2 pt-1">
-        <SidebarUser expanded={expanded} />
+      <nav
+        ref={navRef}
+        aria-label="Primary"
+        className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-2 [--scrollbar-thumb-hover:var(--nav-ink-muted)] [--scrollbar-thumb:var(--nav-border)]"
+      >
+        <ul className="flex flex-col gap-0.5">
+          {coreNav.map((item) => (
+            <li key={item.href}>
+              <CoreRow
+                item={{ ...item, count: counts[item.href] }}
+                active={isActiveRoute(pathname, item.href)}
+                expanded={expanded}
+              />
+            </li>
+          ))}
+        </ul>
+
+        {expanded ? <RecentList /> : null}
+
+        {expanded ? (
+          <ul className="mt-4 flex flex-col gap-0.5 border-t border-nav-border pt-3">
+            {navGroups.map((section) => (
+              <Group
+                key={section.id}
+                section={section}
+                open={isOpen(section)}
+                onToggle={() => groups.set(section.id, !isOpen(section))}
+                pathname={pathname}
+              />
+            ))}
+          </ul>
+        ) : (
+          <ul className="mt-2 flex flex-col items-center gap-0.5 border-t border-nav-border pt-2">
+            {navGroups.map((section) => {
+              const holdsActive = sectionHasActive(pathname, section)
+              return (
+                <li key={section.id}>
+                  <Tooltip
+                    heading={section.label}
+                    content={section.items.map((entry) => entry.label).join(" · ")}
+                    side="right"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        groups.set(section.id, true)
+                        onExpand()
+                      }}
+                      aria-label={`${section.label} (expands the sidebar)`}
+                      className={cn(
+                        "relative flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-nav-hover hover:text-nav-ink",
+                        holdsActive ? "bg-nav-selected text-nav-ink" : "text-nav-ink-muted",
+                        focusRing,
+                      )}
+                    >
+                      <NavIcon href={GROUP_ICON[section.id] ?? ""} className="h-[18px] w-[18px]" />
+                      {holdsActive ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-volt"
+                        />
+                      ) : null}
+                    </button>
+                  </Tooltip>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </nav>
+
+      {/* The assistant card — the one volt block on the panel. */}
+      <div className="shrink-0 p-3 pt-1">
+        {expanded ? (
+          <>
+            {/* Full card on tall screens… */}
+            <div className="relative overflow-hidden rounded-[20px] bg-volt p-3.5 text-volt-ink [@media(max-height:959px)]:hidden">
+              <span
+                aria-hidden="true"
+                className="absolute -right-7 -top-7 h-24 w-24 rounded-full border-[10px] border-volt-ink/10"
+              />
+              <div className="relative flex items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-volt-ink text-volt [--wax-light:var(--volt-ink)]">
+                  <WaxIcon className="h-4 w-4" />
+                </span>
+                <p className="text-[14.5px] font-semibold leading-tight">{WAX.ask}</p>
+              </div>
+              <p className="relative mt-2 pr-6 text-[12px] leading-snug text-volt-ink/70">
+                Your AI assistant: answers and next steps from your own data.
+              </p>
+              <Link
+                href="/app/ai"
+                className="relative mt-3 flex h-9 items-center justify-center gap-2 rounded-pill bg-volt-ink text-[13px] font-semibold text-volt transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt-ink focus-visible:ring-offset-2 focus-visible:ring-offset-volt"
+              >
+                Open Wax
+                <ArrowIcon className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            {/* …one row on short ones, so the list keeps its room. */}
+            <Link
+              href="/app/ai"
+              className="hidden h-12 items-center gap-2.5 rounded-pill bg-volt pl-2 pr-4 text-volt-ink transition-colors hover:bg-volt-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand focus-visible:ring-offset-2 focus-visible:ring-offset-nav [@media(max-height:959px)]:flex"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-volt-ink text-volt [--wax-light:var(--volt-ink)]">
+                <WaxIcon className="h-4 w-4" />
+              </span>
+              <span className="text-[14px] font-semibold">{WAX.ask}</span>
+              <ArrowIcon className="ml-auto h-4 w-4" />
+            </Link>
+          </>
+        ) : (
+          <Tooltip heading={WAX.ask} content="Your AI assistant" side="right">
+            <Link
+              href="/app/ai"
+              aria-label="Ask Wax — open the AI assistant"
+              className={cn(
+                "mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-volt text-volt-ink [--wax-light:#fff]",
+                focusRing,
+              )}
+            >
+              <WaxIcon className="h-[18px] w-[18px]" />
+            </Link>
+          </Tooltip>
+        )}
       </div>
     </aside>
   )

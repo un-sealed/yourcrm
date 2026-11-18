@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { Badge, Button, ConfirmDialog, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 type OnboardingStep = {
   key: string
@@ -38,6 +39,9 @@ export function OnboardingChecklist({ compact = false }: { compact?: boolean }) 
   const [error, setError] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  // Dismiss/reopen and sample data are owner/admin actions on the server;
+  // everyone else sees the progress read-only.
+  const canConfigure = useWorkspaceAccess().can("admin")
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -120,7 +124,7 @@ export function OnboardingChecklist({ compact = false }: { compact?: boolean }) 
             />
           </div>
         </div>
-        {progress.dismissed ? (
+        {!canConfigure ? null : progress.dismissed ? (
           <Button
             type="button"
             variant="outline"
@@ -182,7 +186,7 @@ export function OnboardingChecklist({ compact = false }: { compact?: boolean }) 
         ))}
       </ol>
 
-      {!compact ? (
+      {!compact && canConfigure ? (
         <div className="flex flex-wrap items-center gap-2 border-t pt-4">
           {progress.sampleDataSeeded ? (
             <>

@@ -2,10 +2,14 @@ import { describe, expect, test } from "bun:test"
 import {
   formatNavCount,
   isActiveRoute,
+  navForRole,
   navItemAriaLabel,
+  navItemsForRole,
   sectionHasActive,
 } from "./sidebar-nav"
-import { ALL_ROUTES, NAV_SECTIONS } from "./nav-sections"
+import { readdirSync, statSync } from "node:fs"
+import { join } from "node:path"
+import { ALL_ROUTES, CORE_NAV, NAV_GROUPS, NAV_SECTIONS } from "./nav-sections"
 
 describe("sidebar/isActiveRoute", () => {
   test("an exact match is current", () => {
@@ -36,13 +40,30 @@ describe("sidebar/isActiveRoute", () => {
 })
 
 describe("nav-sections", () => {
-  test("every section fits a panel without scrolling", () => {
-    // The whole point of the rail+panel split. If a section grows past this,
-    // it wants splitting rather than a scrollbar.
-    for (const section of NAV_SECTIONS) {
-      expect(section.items.length).toBeLessThanOrEqual(6)
-      expect(section.items.length).toBeGreaterThan(0)
+  test("the always-visible core stays short and groups stay scannable", () => {
+    // The sidebar fits a laptop screen only while these hold. A group that
+    // grows past seven wants splitting, not a scrollbar.
+    expect(CORE_NAV.length).toBeLessThanOrEqual(8)
+    for (const group of NAV_GROUPS) {
+      expect(group.items.length).toBeLessThanOrEqual(7)
+      expect(group.items.length).toBeGreaterThan(0)
     }
+  })
+
+  test("every concrete page under app/app is reachable from navigation or the palette", () => {
+    const root = join(import.meta.dir, "..", "app", "app")
+    const routes = new Set(ALL_ROUTES.map((r) => r.href))
+    // Top-level module folders with their own page.tsx (dynamic and private
+    // folders are not destinations).
+    const modules = readdirSync(root).filter(
+      (name) =>
+        !name.startsWith("[") &&
+        !name.startsWith("_") &&
+        statSync(join(root, name)).isDirectory() &&
+        readdirSync(join(root, name)).includes("page.tsx"),
+    )
+    const unreachable = modules.filter((name) => !routes.has(`/app/${name}`))
+    expect(unreachable).toEqual([])
   })
 
   test("section ids are unique and every route appears exactly once", () => {
@@ -51,16 +72,14 @@ describe("nav-sections", () => {
     const hrefs = ALL_ROUTES.map((route) => route.href)
     expect(new Set(hrefs).size).toBe(hrefs.length)
   })
-
 })
-
-
-
 
 describe("sidebar/sectionHasActive", () => {
   test("reports only the group holding the current route", () => {
-    const matches = NAV_SECTIONS.filter((section) => sectionHasActive("/app/deals", section))
-    expect(matches.map((section) => section.id)).toEqual(["sales"])
+    const inGroup = NAV_SECTIONS.filter((section) => sectionHasActive("/app/leads/abc", section))
+    expect(inGroup.map((section) => section.id)).toEqual(["sales"])
+    const inCore = NAV_SECTIONS.filter((section) => sectionHasActive("/app/deals", section))
+    expect(inCore.map((section) => section.id)).toEqual(["core"])
   })
 
   test("an unknown route lights no section", () => {
@@ -102,5 +121,50 @@ describe("sidebar/navItemAriaLabel", () => {
     expect(navItemAriaLabel({ href: "/app/inbox", label: "Inbox", count: 3 }, "Inbox")).toBe(
       "Inbox, Inbox, 3",
     )
+  })
+})
+
+describe("sidebar/navForRole", () => {
+  const hrefs = (role: string) =>
+    navForRole(NAV_SECTIONS, role).flatMap((section) => section.items.map((item) => item.href))
+
+  test("owners and admins see every entry, including workspace configuration", () => {
+    const all = ALL_ROUTES.filter((route) => NAV_SECTIONS.some((s) => s.items.includes(route)))
+    expect(hrefs("owner")).toEqual(all.map((route) => route.href))
+    expect(hrefs("admin")).toEqual(all.map((route) => route.href))
+  })
+
+  test("members and viewers do not see admin-only configuration pages", () => {
+    for (const role of ["member", "viewer"]) {
+      const visible = hrefs(role)
+      for (const adminOnly of [
+        "/app/settings",
+        "/app/integrations",
+        "/app/import-export",
+        "/app/api-webhooks",
+        "/app/marketplace",
+        "/app/settings/onboarding",
+      ]) {
+        expect(visible).not.toContain(adminOnly)
+      }
+      // Day-to-day work stays reachable.
+      expect(visible).toContain("/app/people")
+      expect(visible).toContain("/app/deals")
+      expect(visible).toContain("/app/custom-objects")
+    }
+  })
+
+  test("an unknown role is treated as a viewer, and empty sections are dropped", () => {
+    expect(hrefs("intruder")).toEqual(hrefs("viewer"))
+    const sections = navForRole(
+      [{ id: "x", label: "X", items: [{ href: "/a", label: "A", requires: "admin" }] }],
+      "member",
+    )
+    expect(sections).toEqual([])
+  })
+
+  test("palette-only routes are filtered the same way", () => {
+    expect(navItemsForRole(ALL_ROUTES, "member").length).toBeLessThan(ALL_ROUTES.length)
+    expect(navItemsForRole(ALL_ROUTES, "owner").length).toBe(ALL_ROUTES.length)
   })
 })
