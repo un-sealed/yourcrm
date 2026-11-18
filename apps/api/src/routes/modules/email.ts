@@ -24,7 +24,10 @@ import {
 } from "@unsealed-crm/database/src/repositories/email-repository"
 import { createIntegrationsRepository } from "@unsealed-crm/database/src/repositories/integrations-repository"
 import { getEventBus } from "@unsealed-crm/events"
-import { defineIntegrationProvider, getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
+import {
+  defineIntegrationProvider,
+  getIntegrationProviderRegistry,
+} from "@unsealed-crm/integrations"
 import type { IntegrationProvider } from "@unsealed-crm/integrations"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"

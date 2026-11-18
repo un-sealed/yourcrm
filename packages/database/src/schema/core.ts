@@ -33,6 +33,12 @@ export const users = pgTable("users", {
   name: varchar("name", { length: 255 }),
   avatarUrl: text("avatar_url"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /**
+   * Installation-wide role, independent of any workspace membership.
+   * `system_admin` runs the software itself (AI provider, …); null for
+   * everyone else. Granted with `bun run system-admin:grant <email>`.
+   */
+  systemRole: varchar("system_role", { length: 32 }),
 })
 
 export type User = typeof users.$inferSelect

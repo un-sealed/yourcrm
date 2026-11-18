@@ -194,7 +194,8 @@ export type AiMessageRecord = Record<string, unknown> & {
 export type AiRunRecord = Record<string, unknown> & {
   id: string
   conversationId: string
-  model: string
+  /** Null when withheld from a caller who is not a system admin. */
+  model: string | null
   outcome: string
 }
 
@@ -317,7 +318,10 @@ export type AiModelPrice = { inputMicrosPerMillion: number; outputMicrosPerMilli
 
 export type AiModelPricingTable = Record<string, AiModelPrice>
 
-export type AiAssistantServiceContext = ServiceContext
+export type AiAssistantServiceContext = ServiceContext & {
+  /** From the session. Only `system_admin` may see which model answers. */
+  systemRole?: string | null
+}
 
 export type AiAssistantServiceDeps = {
   store: AiAssistantStore
@@ -357,10 +361,13 @@ export type AiAskResult = {
   toolCalls: AiToolCallReport[]
 }
 
-/** Non-secret provider description handed to the UI for attribution. */
+/**
+ * Non-secret provider description handed to the UI. `providerId` and
+ * `model` are null for everyone but system admins: users only see Wax.
+ */
 export type AiProviderStatus = {
-  providerId: string
-  model: string
+  providerId: string | null
+  model: string | null
   tools: { name: string; description: string }[]
 }
 

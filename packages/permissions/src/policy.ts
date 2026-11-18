@@ -80,6 +80,27 @@ export class PermissionDeniedError extends Error {
   }
 }
 
+/** Caller of an installation-wide (system admin) operation. */
+export type SystemPermissionContext = {
+  actorId: string
+  /** From the session: `system_admin` or absent. Workspace roles never count. */
+  systemRole?: string | null
+}
+
+/**
+ * Gate for software-level settings (AI provider, …). Only the
+ * `system_admin` system role passes — a workspace owner/admin does not,
+ * because these settings affect every workspace on the installation.
+ */
+export function requireSystemAdmin(ctx: SystemPermissionContext): void {
+  if (ctx.systemRole !== "system_admin") {
+    throw new PermissionDeniedError(
+      { workspaceId: "", actorId: ctx.actorId, action: "admin", object: "system" },
+      "Only system admins can do this",
+    )
+  }
+}
+
 export function requirePermission(ctx: PermissionContext): void {
   const decision = checkPermission(ctx)
   if (!decision.allowed) throw new PermissionDeniedError(ctx, decision.reason)

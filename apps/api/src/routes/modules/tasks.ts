@@ -51,6 +51,7 @@ function defaultService(): TasksService {
         // `mine` is actor-scoped; the service already resolved it to an
         // assignee id before reaching this adapter.
         repository.search(db, {
+          visibleTo: query.visibleTo,
           workspaceId,
           limit: query.limit,
           cursor: query.cursor,
@@ -71,8 +72,8 @@ function defaultService(): TasksService {
       softDelete: async (workspaceId, id, actorId) => {
         await repository.softDelete(db, workspaceId, id, actorId)
       },
-      restore: async (workspaceId, id) => {
-        await repository.restore(db, workspaceId, id)
+      restore: async (workspaceId, id, visibleTo) => {
+        await repository.restore(db, workspaceId, id, visibleTo)
       },
     },
     audit: async (input) => {

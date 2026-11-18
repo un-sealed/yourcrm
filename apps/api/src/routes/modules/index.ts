@@ -198,6 +198,11 @@ import {
   openApiPaths as supportOpenApiPaths,
 } from "./support"
 import {
+  basePath as systemAiBasePath,
+  createRoutes as createSystemAiRoutes,
+  openApiPaths as systemAiOpenApiPaths,
+} from "./system-ai"
+import {
   basePath as systemBasePath,
   createRoutes as createSystemRoutes,
   openApiPaths as systemOpenApiPaths,
@@ -264,6 +269,7 @@ export const moduleRoutes: ModuleDefinition[] = [
   { path: sequencesBasePath, createRoutes: createSequencesRoutes, openApiPaths: sequencesOpenApiPaths },
   { path: settingsBasePath, createRoutes: createSettingsRoutes, openApiPaths: settingsOpenApiPaths },
   { path: supportBasePath, createRoutes: createSupportRoutes, openApiPaths: supportOpenApiPaths },
+  { path: systemAiBasePath, createRoutes: createSystemAiRoutes, openApiPaths: systemAiOpenApiPaths },
   { path: systemBasePath, createRoutes: createSystemRoutes, openApiPaths: systemOpenApiPaths },
   { path: tasksBasePath, createRoutes: createTasksRoutes, openApiPaths: tasksOpenApiPaths },
   { path: unifiedInboxBasePath, createRoutes: createUnifiedInboxRoutes, openApiPaths: unifiedInboxOpenApiPaths },

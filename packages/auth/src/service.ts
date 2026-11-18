@@ -51,13 +51,18 @@ function toSessionMemberships(rows: { workspaceId: string; role: string }[]) {
 }
 
 function buildSession(
-  user: { id: string; email: string; name: string | null },
+  user: { id: string; email: string; name: string | null; systemRole?: string | null },
   membershipRows: { workspaceId: string; role: string }[],
   workspaceId: string,
   expiresAt: Date,
 ): Session {
   return {
-    user: { id: user.id, email: user.email, ...(user.name ? { name: user.name } : {}) },
+    user: {
+      id: user.id,
+      email: user.email,
+      ...(user.name ? { name: user.name } : {}),
+      ...(user.systemRole === "system_admin" ? { systemRole: "system_admin" as const } : {}),
+    },
     memberships: toSessionMemberships(membershipRows),
     workspaceId,
     expiresAt: expiresAt.toISOString(),

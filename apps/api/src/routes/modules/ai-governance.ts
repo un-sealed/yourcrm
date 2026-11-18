@@ -331,6 +331,8 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    // Gates whether responses name the model; see `canSeeAiModel`.
+    systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,
     // A session is a person. An `agent` context can only ever come from
     // in-process AI code calling the service directly — never over HTTP,

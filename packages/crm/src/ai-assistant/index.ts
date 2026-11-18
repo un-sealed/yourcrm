@@ -1,9 +1,12 @@
 export {
   AiConversationNotFoundError,
+  AI_ASSISTANT_NAME,
   buildAiSystemPrompt,
+  canSeeAiModel,
   computeAiCostMicros,
   createAiAssistantService,
   deriveAiConversationTitle,
+  withoutModel,
 } from "./service"
 export type { AiAssistantService } from "./service"
 export {

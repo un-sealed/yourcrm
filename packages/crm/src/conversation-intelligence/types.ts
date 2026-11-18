@@ -311,7 +311,10 @@ export type ConversationIntelligenceAuditInput = {
   source?: "user" | "automation" | "ai" | "integration" | "mcp"
 }
 
-export type ConversationIntelligenceServiceContext = ServiceContext
+export type ConversationIntelligenceServiceContext = ServiceContext & {
+  /** From the session. Only `system_admin` may see or choose the model. */
+  systemRole?: string | null
+}
 
 export type ConversationIntelligenceServiceDeps = {
   store: ConversationIntelligenceStore

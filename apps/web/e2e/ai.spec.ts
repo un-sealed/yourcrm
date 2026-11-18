@@ -11,7 +11,7 @@ import { expect, test } from "@playwright/test"
 test("the assistant replaces the placeholder and offers a composer", async ({ page }) => {
   await page.goto("/app/ai")
   await expect(page.getByText("Coming soon")).toHaveCount(0)
-  await expect(page.getByRole("heading", { name: "AI Assistant" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Wax", exact: true })).toBeVisible()
   await expect(page.getByLabel("Your question")).toBeVisible()
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible()
 })
@@ -20,7 +20,7 @@ test("the empty state suggests a first question and the send button starts disab
   page,
 }) => {
   await page.goto("/app/ai")
-  await expect(page.getByText("Ask your first question")).toBeVisible()
+  await expect(page.getByText("Ask Wax your first question")).toBeVisible()
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled()
 })
 
@@ -37,7 +37,7 @@ test("asking a question shows a pending turn and then an attributed answer", asy
   // Honest pending state: no fake streaming, but never a frozen button.
   await expect(page.getByRole("status")).toBeVisible()
 
-  // The answer carries the model that produced it (spec 34 §14).
+  // The answer is attributed (spec 34 §14); the model itself is admin-only.
   const answer = page.locator("li p.text-xs").last()
   await expect(answer).toBeVisible({ timeout: 60_000 })
   await expect(answer).toContainText("tokens")
@@ -46,7 +46,7 @@ test("asking a question shows a pending turn and then an attributed answer", asy
 test("the assistant is usable on a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/app/ai")
-  await expect(page.getByRole("heading", { name: "AI Assistant" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Wax", exact: true })).toBeVisible()
   await expect(page.getByLabel("Your question")).toBeVisible()
   await expect(page.getByRole("button", { name: "History" })).toBeVisible()
 })

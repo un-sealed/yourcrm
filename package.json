@@ -1,8 +1,9 @@
 {
   "name": "unsealed-crm",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.1.0",
-  "description": "Unsealed CRM — AI-native, self-hostable open-source CRM (Bun + Turborepo monorepo)",
+  "description": "Unsealed CRM — AI-native, hosted CRM by Unsealed (Bun + Turborepo monorepo)",
   "packageManager": "bun@1.4.2",
   "workspaces": [
     "apps/*",
@@ -19,6 +20,9 @@
     "db:generate": "bunx drizzle-kit generate --config=packages/database/drizzle.config.ts",
     "db:migrate": "bun run ./packages/database/src/migrate.ts",
     "db:seed": "bun run ./packages/database/src/seed.ts",
+    "system-admin:grant": "bun run ./packages/database/src/system-admin.ts grant",
+    "system-admin:revoke": "bun run ./packages/database/src/system-admin.ts revoke",
+    "system-admin:list": "bun run ./packages/database/src/system-admin.ts list",
     "db:seed:demo": "bun run ./packages/database/src/seed-demo.ts",
     "clean": "turbo run clean"
   },

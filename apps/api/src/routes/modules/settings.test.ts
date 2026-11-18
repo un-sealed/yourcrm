@@ -64,6 +64,7 @@ function makeFixture(): Fixture {
     logoUrl: null,
     brandColor: null,
     supportEmail: null,
+    recordVisibility: "own",
     updatedAt: NOW.toISOString(),
   }
 
@@ -409,11 +410,17 @@ describe("api/settings/workspace", () => {
     expect(fixture.audits).toHaveLength(0)
   })
 
-  test("a member gets 403 on every settings mutation", async () => {
+  test("a member can read the workspace profile (name, timezone, currency)", async () => {
+    session.current = sessionFor("member", MEMBER_USER)
+    const api = createApiClient({ app: makeTestApp(session, fixture) })
+    const res = await api.get("/api/v1/settings/workspace")
+    expect(res.status).toBe(200)
+  })
+
+  test("a member gets 403 on every settings mutation and every admin read", async () => {
     session.current = sessionFor("member", MEMBER_USER)
     const api = createApiClient({ app: makeTestApp(session, fixture) })
     for (const res of [
-      await api.get("/api/v1/settings/workspace"),
       await api.patch("/api/v1/settings/workspace", { name: "x" }),
       await api.get("/api/v1/settings/members"),
       await api.get("/api/v1/settings/teams"),

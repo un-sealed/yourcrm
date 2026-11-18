@@ -244,6 +244,8 @@ export type AiGovernanceAuditInput = {
  * a person); an in-process AI agent sets `agent` when it proposes.
  */
 export type AiGovernanceServiceContext = ServiceContext & {
+  /** From the session. Only `system_admin` sees which model proposed a request. */
+  systemRole?: string | null
   actorType?: AiActorType
   /** Opaque id of the proposing agent, when `actorType` is `agent`. */
   agentId?: string | null

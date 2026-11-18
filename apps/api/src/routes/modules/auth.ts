@@ -65,11 +65,15 @@ function defaultStore(): AuthStore {
   return {
     findUserByEmail: async (email) => {
       const row = await findUserByEmail(db, email)
-      return row ? { id: row.id, email: row.email, name: row.name } : null
+      return row
+        ? { id: row.id, email: row.email, name: row.name, systemRole: row.systemRole }
+        : null
     },
     findUserById: async (id) => {
       const row = await findUserById(db, id)
-      return row ? { id: row.id, email: row.email, name: row.name } : null
+      return row
+        ? { id: row.id, email: row.email, name: row.name, systemRole: row.systemRole }
+        : null
     },
     listMembershipsForUser: async (userId) => {
       const rows = await listMembershipsForUser(db, userId)

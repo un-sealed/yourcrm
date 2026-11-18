@@ -10,10 +10,13 @@ import {
   ErrorState,
   Field,
   Select,
-  Skeleton,
   TextField,
+  cn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { Card, CardHeader, Icon, Monogram, PAGE_ICONS, PageHeader } from "@/components/page"
+import { AnalysisRowsSkeleton, DetailSkeleton } from "./_components/skeletons"
 import {
   actionItemsOf,
   analysisStatusTone,
@@ -77,6 +80,53 @@ const TYPE_FILTER_OPTIONS = [
   ...CONVERSATION_ANALYSIS_TYPES.map((value) => ({ value, label: analysisTypeLabel(value) })),
 ]
 
+const CHIP =
+  "inline-flex h-8 items-center gap-2 rounded-pill bg-surface-1 px-3 text-[12px] text-ink-secondary shadow-card"
+
+const OPTION_PILL =
+  "inline-flex h-10 cursor-pointer items-center gap-2 rounded-pill bg-surface-2 px-3.5 text-sm font-medium text-ink-primary transition-colors hover:bg-border"
+
+const PANEL = "rounded-[16px] bg-surface-2 p-4"
+const PANEL_TITLE = "mb-2 text-[12px] font-semibold uppercase tracking-wide text-ink-muted"
+
+/** One glyph per kind of analysis, so the list scans without reading. */
+const TYPE_ICONS: Record<string, React.ReactNode> = {
+  summary: <path d="M5 6h14M5 11h14M5 16h9" />,
+  sentiment: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" />
+    </>
+  ),
+  action_items: <path d="M4 7l2 2 3-3M4 15l2 2 3-3M12 8h8M12 16h8" />,
+  key_topics: <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />,
+}
+
+function TypeDisc({
+  type,
+  active,
+  size = "md",
+}: {
+  type: string
+  active: boolean
+  size?: "md" | "lg"
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full transition-colors",
+        size === "lg" ? "h-12 w-12" : "h-9 w-9",
+        active ? "bg-volt text-volt-ink" : "bg-surface-2 text-ink-primary group-hover:bg-surface-1",
+      )}
+    >
+      <Icon className={size === "lg" ? "h-5 w-5" : "h-4 w-4"}>
+        {TYPE_ICONS[type] ?? TYPE_ICONS.summary}
+      </Icon>
+    </span>
+  )
+}
+
 type RequestForm = {
   subjectType: string
   subjectId: string
@@ -92,6 +142,9 @@ const EMPTY_FORM: RequestForm = {
 }
 
 export default function ConversationIntelligencePage() {
+  // The model is installation configuration: system admins only (the API
+  // returns it as null for everyone else).
+  const isSystemAdmin = useWorkspaceAccess().isSystemAdmin
   const [rows, setRows] = useState<ConversationAnalysis[]>([])
   const [status, setStatus] = useState<ConversationIntelligenceStatus | null>(null)
   const [statusFilter, setStatusFilter] = useState("")
@@ -266,109 +319,146 @@ export default function ConversationIntelligencePage() {
   const selected = detail
 
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Conversation intelligence</h1>
-          <p className="text-sm text-muted-foreground">
-            Summaries, sentiment, action items and topics for conversations you can already read.
-            Nothing here changes a record on its own.
-          </p>
-        </div>
-        <Button onClick={() => setRequestOpen(true)}>Analyse a conversation</Button>
-      </header>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Automate & AI"
+        title="Conversation intelligence"
+        description="Summaries, sentiment, action items and topics for conversations you can already read. Nothing here changes a record on its own."
+        actions={
+          <Button size="lg" onClick={() => setRequestOpen(true)}>
+            <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+            Analyse a conversation
+          </Button>
+        }
+      />
 
       {status !== null ? (
-        <p className="text-xs text-muted-foreground">
-          {status.model} · up to {status.maxSourceChars.toLocaleString("en-GB")} characters per
-          analysis · {status.queued ? "background analysis available" : "on-demand only"}
-        </p>
+        <ul aria-label="Analysis limits" className="-mt-1 mb-4 flex flex-wrap gap-2">
+          {isSystemAdmin && status.model !== null && status.model !== "" ? (
+            <li className={CHIP}>
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brand" />
+              {status.model}
+            </li>
+          ) : null}
+          <li className={CHIP}>
+            up to{" "}
+            <span className="font-semibold tabular-nums text-ink-primary">
+              {status.maxSourceChars.toLocaleString("en-GB")}
+            </span>{" "}
+            characters per analysis
+          </li>
+          <li className={CHIP}>
+            {status.queued ? "background analysis available" : "on-demand only"}
+          </li>
+        </ul>
       ) : null}
 
       {notice !== null ? (
-        <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm text-foreground">
+        <p
+          role="status"
+          className="mb-4 flex items-start gap-2.5 rounded-[16px] bg-surface-1 px-4 py-3 text-sm text-ink-primary shadow-card"
+        >
+          <span
+            aria-hidden="true"
+            className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-volt text-[11px] font-bold text-volt-ink"
+          >
+            ✓
+          </span>
           {notice}
         </p>
       ) : null}
       {actionError !== null ? (
-        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p
+          role="alert"
+          className="mb-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+        >
           {actionError}
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-4 md:flex-row">
-        <aside className="flex w-full flex-col gap-2 md:w-80">
-          <div className="flex gap-2">
+      <div className="grid items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+        <Card as="aside" aria-labelledby="ci-list-title" className="p-4 md:p-4">
+          <CardHeader
+            id="ci-list-title"
+            title="Analyses"
+            className="mb-3 px-1"
+            subtitle={loading ? undefined : `${String(rows.length)} shown`}
+          />
+          <div className="mb-3 grid grid-cols-2 gap-2">
             <Select
               aria-label="Filter by status"
               value={statusFilter}
               options={STATUS_OPTIONS}
               onChange={(event) => setStatusFilter(event.target.value)}
+              className="rounded-pill border-transparent bg-surface-2"
             />
             <Select
               aria-label="Filter by kind of analysis"
               value={typeFilter}
               options={TYPE_FILTER_OPTIONS}
               onChange={(event) => setTypeFilter(event.target.value)}
+              className="rounded-pill border-transparent bg-surface-2"
             />
           </div>
 
           {loading ? (
             <div aria-busy="true" className="flex flex-col gap-2">
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-16 w-full" />
+              <AnalysisRowsSkeleton />
             </div>
           ) : error !== null ? (
             <ErrorState message={error} onRetry={() => void load()} />
           ) : rows.length === 0 ? (
             <EmptyState
+              className="px-2"
               title="No analyses yet"
               description="Pick a conversation you can read and ask for a summary, a sentiment read, its action items or its key topics."
               action={<Button onClick={() => setRequestOpen(true)}>Analyse a conversation</Button>}
             />
           ) : (
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col gap-1">
               {rows.map((row) => (
                 <li key={row.id}>
                   <button
                     type="button"
                     onClick={() => setSelectedId(row.id)}
                     aria-current={row.id === selectedId}
-                    className="flex w-full flex-col gap-1 rounded-md border border-border p-3 text-left hover:bg-muted aria-[current=true]:border-primary"
+                    className="group flex w-full items-start gap-3 rounded-[16px] p-3 text-left transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong aria-[current=true]:bg-surface-2 aria-[current=true]:ring-1 aria-[current=true]:ring-border-strong"
                   >
-                    <span className="flex items-center gap-2">
-                      <Badge tone={analysisStatusTone(row.status)}>{row.status}</Badge>
-                      <span className="text-sm font-medium">
-                        {analysisTypeLabel(row.analysisType)}
+                    <TypeDisc type={row.analysisType} active={row.id === selectedId} />
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-semibold text-ink-primary">
+                          {analysisTypeLabel(row.analysisType)}
+                        </span>
+                        <Badge tone={analysisStatusTone(row.status)}>{row.status}</Badge>
                       </span>
-                    </span>
-                    <span className="line-clamp-2 text-xs text-muted-foreground">
-                      {describeAnalysisRow(row)}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {subjectTypeLabel(row.subjectType)} ·{" "}
-                      {formatConversationTimestamp(row.createdAt)}
+                      <span className="line-clamp-2 text-[13px] text-ink-secondary">
+                        {describeAnalysisRow(row)}
+                      </span>
+                      <span className="text-[12px] text-ink-muted">
+                        {subjectTypeLabel(row.subjectType)} ·{" "}
+                        {formatConversationTimestamp(row.createdAt)}
+                      </span>
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
-        </aside>
+        </Card>
 
-        <section className="flex-1">
+        <div className="flex min-w-0 flex-col gap-4">
           {detailLoading ? (
-            <div aria-busy="true" className="flex flex-col gap-3">
-              <Skeleton className="h-8 w-2/3" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-40 w-full" />
+            <div aria-busy="true" className="flex flex-col gap-4">
+              <DetailSkeleton />
             </div>
           ) : selected === null ? (
-            <EmptyState
-              title="Nothing selected"
-              description="Choose an analysis to see what it found and the conversation it read."
-            />
+            <Card>
+              <EmptyState
+                title="Nothing selected"
+                description="Choose an analysis to see what it found and the conversation it read."
+              />
+            </Card>
           ) : (
             <AnalysisDetail
               detail={selected}
@@ -376,7 +466,7 @@ export default function ConversationIntelligencePage() {
               onPropose={(index) => void proposeItem(selected.analysis.id, index)}
             />
           )}
-        </section>
+        </div>
       </div>
 
       <Dialog
@@ -385,7 +475,7 @@ export default function ConversationIntelligencePage() {
         title="Analyse a conversation"
         description="You can only analyse a conversation you are allowed to read. The analysis inherits exactly that visibility."
       >
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           <Field label="Channel" htmlFor="ci-subject-type">
             <Select
               id="ci-subject-type"
@@ -406,19 +496,21 @@ export default function ConversationIntelligencePage() {
             />
           </Field>
           <fieldset className="flex flex-col gap-2">
-            <legend className="text-sm font-medium">What to produce</legend>
-            {CONVERSATION_ANALYSIS_TYPES.map((type) => (
-              <label key={type} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={form.types.includes(type)}
-                  onChange={() => toggleType(type)}
-                  aria-label={analysisTypeLabel(type)}
-                />
-                {analysisTypeLabel(type)}
-              </label>
-            ))}
+            <legend className="mb-2 text-sm font-semibold text-ink-primary">What to produce</legend>
+            <div className="flex flex-wrap gap-2">
+              {CONVERSATION_ANALYSIS_TYPES.map((type) => (
+                <label key={type} className={OPTION_PILL}>
+                  <Checkbox
+                    checked={form.types.includes(type)}
+                    onChange={() => toggleType(type)}
+                    aria-label={analysisTypeLabel(type)}
+                  />
+                  {analysisTypeLabel(type)}
+                </label>
+              ))}
+            </div>
           </fieldset>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-primary">
             <Checkbox
               checked={form.queued}
               onChange={() => setForm({ ...form, queued: !form.queued })}
@@ -426,7 +518,7 @@ export default function ConversationIntelligencePage() {
             />
             Run in the background instead of waiting
           </label>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" onClick={() => setRequestOpen(false)} disabled={working}>
               Cancel
             </Button>
@@ -449,6 +541,11 @@ function AnalysisDetail({
   working: boolean
   onPropose: (itemIndex: number) => void
 }) {
+  const access = useWorkspaceAccess()
+  const isSystemAdmin = access.isSystemAdmin
+  // Proposing goes through the AI approval queue as a `create` request,
+  // which needs run_ai and create.
+  const canPropose = access.can("run_ai") && access.can("create")
   const { analysis, subject } = detail
   const sentiment = sentimentOf(analysis.output)
   const items = actionItemsOf(analysis.output)
@@ -457,138 +554,193 @@ function AnalysisDetail({
   const summary = summaryTextOf(analysis.output)
 
   return (
-    <article className="flex flex-col gap-4">
-      <header className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-semibold">{analysisTypeLabel(analysis.analysisType)}</h2>
-          <Badge tone={analysisStatusTone(analysis.status)}>{analysis.status}</Badge>
-          <Badge tone="info">{subjectTypeLabel(analysis.subjectType)}</Badge>
-        </div>
-        <p className="text-xs text-muted-foreground">{describeAnalysisAttribution(analysis)}</p>
-        <p className="text-xs text-muted-foreground">{describeAnalysisBounds(analysis)}</p>
-      </header>
-
-      {analysis.status === "failed" ? (
-        <ErrorState
-          message={`This analysis failed (${analysis.errorCode ?? "unknown"}). Nothing was changed. You can ask for it again.`}
-        />
-      ) : null}
-
-      {summary !== "" ? (
-        <section className="flex flex-col gap-2">
-          <p className="text-sm text-foreground">{summary}</p>
-          {highlights.length > 0 ? (
-            <ul className="list-disc pl-5 text-sm text-muted-foreground">
-              {highlights.map((highlight) => (
-                <li key={highlight}>{highlight}</li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-      ) : null}
-
-      {sentiment !== null ? (
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <Badge tone={sentimentTone(sentiment.label)}>{sentiment.label}</Badge>
-            {sentiment.score !== null ? (
-              <span className="text-xs text-muted-foreground">score {sentiment.score}</span>
-            ) : null}
+    <>
+      <Card as="article" aria-labelledby="ci-detail-title">
+        <header className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start">
+          <TypeDisc type={analysis.analysisType} active size="lg" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="ci-detail-title"
+                className="text-[24px] font-light leading-tight tracking-[-0.03em] text-ink-primary"
+              >
+                {analysisTypeLabel(analysis.analysisType)}
+              </h2>
+              <Badge tone={analysisStatusTone(analysis.status)}>{analysis.status}</Badge>
+              <Badge tone="secondary">{subjectTypeLabel(analysis.subjectType)}</Badge>
+            </div>
+            <p className="mt-1.5 text-[13px] text-ink-secondary">
+              {describeAnalysisAttribution(analysis, isSystemAdmin)}
+            </p>
+            <p className="text-[13px] text-ink-muted">{describeAnalysisBounds(analysis)}</p>
           </div>
-          {sentiment.rationale !== "" ? (
-            <p className="text-sm text-foreground">{sentiment.rationale}</p>
-          ) : null}
-          {/* Always shown. The product promises a transparent caveat. */}
-          {sentiment.caveat !== "" ? (
-            <p className="text-xs text-muted-foreground">{sentiment.caveat}</p>
-          ) : null}
-        </section>
-      ) : null}
+        </header>
 
-      {analysis.analysisType === "action_items" ? (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">Action items</h3>
-          <p className="text-xs text-muted-foreground">
-            These are suggestions, not tasks. Proposing one sends it to the AI approval queue;
-            nothing is created until somebody approves it.
-          </p>
-          {items.length === 0 ? (
-            <EmptyState
-              title="No commitments found"
-              description="The model did not find anything somebody promised to do."
-            />
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {items.map((item, index) => (
-                <li
-                  key={`${item.title}-${String(index)}`}
-                  className="flex items-start justify-between gap-3 rounded-md border border-border p-3"
-                >
-                  <div className="flex flex-col">
-                    <span className="text-sm text-foreground">{item.title}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {item.owner ?? "No owner named"}
-                      {item.dueDate === null ? "" : ` · due ${item.dueDate}`}
+        <div className="flex flex-col gap-3">
+          {analysis.status === "failed" ? (
+            <div className="rounded-[16px] bg-surface-2">
+              <ErrorState
+                className="py-8"
+                message={`This analysis failed (${analysis.errorCode ?? "unknown"}). Nothing was changed. You can ask for it again.`}
+              />
+            </div>
+          ) : null}
+
+          {summary !== "" ? (
+            <section className={PANEL}>
+              <h3 className={PANEL_TITLE}>Summary</h3>
+              <p className="text-[15px] leading-relaxed text-ink-primary">{summary}</p>
+              {highlights.length > 0 ? (
+                <ul className="mt-3 flex flex-col gap-1.5 text-sm text-ink-secondary">
+                  {highlights.map((highlight) => (
+                    <li key={highlight} className="flex gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-ink-muted"
+                      />
+                      {highlight}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+
+          {sentiment !== null ? (
+            <section className={PANEL}>
+              <h3 className={PANEL_TITLE}>Sentiment</h3>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Badge tone={sentimentTone(sentiment.label)}>{sentiment.label}</Badge>
+                {sentiment.score !== null ? (
+                  <span className="text-[13px] text-ink-muted">
+                    score{" "}
+                    <span className="font-semibold tabular-nums text-ink-primary">
+                      {sentiment.score}
                     </span>
-                  </div>
-                  <Button
-                    variant="outline"
-                    disabled={working}
-                    onClick={() => onPropose(index)}
-                    aria-label={`Propose "${item.title}" as a task for approval`}
-                  >
-                    Propose as task
-                  </Button>
-                </li>
+                  </span>
+                ) : null}
+              </div>
+              {sentiment.rationale !== "" ? (
+                <p className="mt-2.5 text-sm leading-relaxed text-ink-primary">
+                  {sentiment.rationale}
+                </p>
+              ) : null}
+              {/* Always shown. The product promises a transparent caveat. */}
+              {sentiment.caveat !== "" ? (
+                <p className="mt-2.5 border-t border-border pt-2.5 text-[12px] text-ink-muted">
+                  {sentiment.caveat}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+
+          {analysis.analysisType === "action_items" ? (
+            <section className="flex flex-col gap-2">
+              <h3 className="text-[15px] font-semibold text-ink-primary">Action items</h3>
+              <p className="text-[13px] text-ink-muted">
+                These are suggestions, not tasks. Proposing one sends it to the AI approval queue;
+                nothing is created until somebody approves it.
+              </p>
+              {items.length === 0 ? (
+                <div className="rounded-[16px] bg-surface-2">
+                  <EmptyState
+                    className="py-8"
+                    title="No commitments found"
+                    description="The model did not find anything somebody promised to do."
+                  />
+                </div>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {items.map((item, index) => (
+                    <li
+                      key={`${item.title}-${String(index)}`}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface-2 p-3 pl-4"
+                    >
+                      <div className="flex min-w-0 flex-col">
+                        <span className="text-sm font-semibold text-ink-primary">{item.title}</span>
+                        <span className="text-[12px] text-ink-muted">
+                          {item.owner ?? "No owner named"}
+                          {item.dueDate === null ? "" : ` · due ${item.dueDate}`}
+                        </span>
+                      </div>
+                      {canPropose ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={working}
+                          onClick={() => onPropose(index)}
+                          aria-label={`Propose "${item.title}" as a task for approval`}
+                        >
+                          Propose as task
+                        </Button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
+
+          {topics.length > 0 ? (
+            <section className="flex flex-wrap gap-2">
+              {topics.map((topic) => (
+                <span
+                  key={topic.topic}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-pill bg-surface-2 px-3 text-[13px] font-medium text-ink-primary"
+                >
+                  {topic.topic}
+                  {topic.mentions === null ? null : (
+                    <span className="rounded-pill bg-surface-1 px-1.5 text-[11px] font-semibold tabular-nums text-ink-secondary">
+                      {topic.mentions}
+                    </span>
+                  )}
+                </span>
               ))}
-            </ul>
-          )}
-        </section>
-      ) : null}
+            </section>
+          ) : null}
+        </div>
+      </Card>
 
-      {topics.length > 0 ? (
-        <section className="flex flex-wrap gap-2">
-          {topics.map((topic) => (
-            <Badge key={topic.topic} tone="info">
-              {topic.topic}
-              {topic.mentions === null ? "" : ` (${String(topic.mentions)})`}
-            </Badge>
-          ))}
-        </section>
-      ) : null}
-
-      <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">The conversation this read</h3>
+      <Card aria-labelledby="ci-transcript-title">
+        <CardHeader
+          id="ci-transcript-title"
+          title="The conversation this read"
+          subtitle={
+            subject === null
+              ? undefined
+              : `${subject.title} · ${subject.participants.join(", ")} · ${formatConversationTimestamp(subject.occurredAt)}`
+          }
+        />
         {subject === null ? (
           <EmptyState
             title="Conversation unavailable"
             description="You can no longer read the conversation this analysis describes."
           />
         ) : (
-          <>
-            <p className="text-xs text-muted-foreground">
-              {subject.title} · {subject.participants.join(", ")} ·{" "}
-              {formatConversationTimestamp(subject.occurredAt)}
-            </p>
-            <ol className="flex flex-col gap-2">
-              {subject.turns.map((turn, index) => (
-                <li
-                  key={`${turn.speaker}-${String(index)}`}
-                  className="rounded-md border border-border p-3"
-                >
-                  <p className="text-xs font-medium text-muted-foreground">
+          <ol className="flex flex-col gap-3">
+            {subject.turns.map((turn, index) => (
+              <li key={`${turn.speaker}-${String(index)}`} className="flex items-start gap-3">
+                <Monogram name={turn.speaker} size="sm" />
+                <div className="min-w-0 flex-1 rounded-[16px] rounded-tl-[6px] bg-surface-2 px-4 py-3">
+                  <p className="text-[12px] font-semibold text-ink-secondary">
                     {turn.speaker}
-                    {turn.at === null
-                      ? ""
-                      : ` · ${formatConversationTimestamp(turn.at) || turn.at}`}
+                    {turn.at === null ? (
+                      ""
+                    ) : (
+                      <span className="font-normal text-ink-muted">
+                        {` · ${formatConversationTimestamp(turn.at) || turn.at}`}
+                      </span>
+                    )}
                   </p>
-                  <p className="whitespace-pre-wrap text-sm text-foreground">{turn.text}</p>
-                </li>
-              ))}
-            </ol>
-          </>
+                  <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-primary">
+                    {turn.text}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
         )}
-      </section>
-    </article>
+      </Card>
+    </>
   )
 }

@@ -714,4 +714,39 @@ describe("ai-governance/service", () => {
       expect(listed.pagination.limit).toBe(25)
     })
   })
+  /* ------------------------------------------------------------------ */
+  /* The model is installation configuration: system admins only         */
+  /* ------------------------------------------------------------------ */
+
+  describe("model visibility", () => {
+    test("a workspace owner gets requests with the model nulled; storage and audit keep it", async () => {
+      const h = makeHarness({ roles: { proposer: "member", boss: "owner" } })
+      const proposed = await propose(h, "proposer", "member")
+      expect(proposed.request.model).toBeNull()
+
+      const boss = ctxFor("boss", "owner")
+      const listed = await h.service.listRequests(boss, { status: "pending" })
+      expect(listed.data.map((request) => request.model)).toEqual([null])
+      const detail = await h.service.getRequest(boss, proposed.request.id)
+      expect(detail.request.model).toBeNull()
+      const decided = await h.service.approve(boss, proposed.request.id, {})
+      expect(decided.request.model).toBeNull()
+
+      expect(h.requests.get(proposed.request.id)?.model).toBe("claude-sonnet-4-6")
+      for (const row of h.audits) {
+        expect((row.after as Record<string, unknown>).model).toBe("claude-sonnet-4-6")
+      }
+    })
+
+    test("a system admin sees the model", async () => {
+      const h = makeHarness({ roles: { proposer: "member", boss: "owner" } })
+      const { request } = await propose(h, "proposer", "member")
+      const admin = ctxFor("boss", "owner", { systemRole: "system_admin" })
+      expect((await h.service.getRequest(admin, request.id)).request.model).toBe(
+        "claude-sonnet-4-6",
+      )
+      const listed = await h.service.listRequests(admin, {})
+      expect(listed.data[0]?.model).toBe("claude-sonnet-4-6")
+    })
+  })
 })

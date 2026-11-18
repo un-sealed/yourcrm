@@ -122,8 +122,8 @@ export const aiRunSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
   conversationId: z.string(),
-  providerId: z.string(),
-  model: z.string(),
+  providerId: z.string().nullable(),
+  model: z.string().nullable(),
   promptTokens: z.number(),
   completionTokens: z.number(),
   totalTokens: z.number(),
@@ -137,10 +137,10 @@ export const aiRunSchema = z.object({
 
 export type AiRunDto = z.infer<typeof aiRunSchema>
 
-/** Non-secret description of the configured provider, for UI attribution. */
+/** Non-secret description of the configured provider. Model is admin-only. */
 export const aiProviderStatusSchema = z.object({
-  providerId: z.string(),
-  model: z.string(),
+  providerId: z.string().nullable(),
+  model: z.string().nullable(),
   tools: z.array(z.object({ name: z.string(), description: z.string() })),
 })
 

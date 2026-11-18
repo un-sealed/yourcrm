@@ -239,7 +239,10 @@ export type AiAgentAuditInput = {
   source?: "user" | "automation" | "ai" | "integration" | "mcp"
 }
 
-export type AiAgentServiceContext = ServiceContext
+export type AiAgentServiceContext = ServiceContext & {
+  /** From the session. Only `system_admin` may see or choose an agent's model. */
+  systemRole?: string | null
+}
 
 export type AiAgentServiceDeps = {
   store: AiAgentStore

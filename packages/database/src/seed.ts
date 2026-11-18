@@ -49,6 +49,10 @@ async function main(): Promise<void> {
         (${DEMO_IDS.workspace}::uuid, ${DEMO_IDS.admin}::uuid, 'owner'),
         (${DEMO_IDS.workspace}::uuid, ${DEMO_IDS.sales}::uuid, 'member')
       ON CONFLICT (workspace_id, user_id) DO NOTHING`
+    // The demo admin runs the demo *workspace* only. System admin (AI
+    // provider, which model Wax uses) is granted explicitly with
+    // `bun run system-admin:grant <email>`; re-seeding revokes it here.
+    await sql`UPDATE users SET system_role = NULL WHERE id = ${DEMO_IDS.admin}::uuid`
 
     // Wave-1 auth: seed users must be able to log in. Credentials live in
     // the separate `credentials` table so re-seeding never wipes passwords
@@ -68,7 +72,7 @@ async function main(): Promise<void> {
 
     console.log("Seed complete: demo workspace + 2 users (marked demo data).")
     console.log("  workspace: Demo Workspace (demo)")
-    console.log("  admin:     admin@unsealed.local")
+    console.log("  admin:     admin@unsealed.local (workspace owner + system admin)")
     console.log("  sales:     sales@unsealed.local")
     console.log(`  password:  ${DEMO_PASSWORD} (dev only)`)
   } finally {

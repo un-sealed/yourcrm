@@ -53,6 +53,7 @@ function defaultService(): SearchService {
           cursor: query.cursor,
           actorId: query.actorId,
           includePrivate: query.includePrivate,
+          visibleTo: query.visibleTo,
         }),
       upsert: (workspaceId, input, actorId) =>
         repository.upsert(db, workspaceId, input as unknown as UpsertSearchDocumentInput, actorId),

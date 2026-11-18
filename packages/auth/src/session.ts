@@ -7,10 +7,19 @@
 
 export type WorkspaceRole = "owner" | "admin" | "member" | "viewer"
 
+/**
+ * Installation-wide role. A system admin runs the SOFTWARE (AI provider and
+ * other instance settings), which is a different job from a workspace
+ * owner/admin running their own team's CRM.
+ */
+export type SystemRole = "system_admin"
+
 export type SessionUser = {
   id: string
   email: string
   name?: string
+  /** Present only for system admins. */
+  systemRole?: SystemRole
 }
 
 export type SessionMembership = {
@@ -39,6 +48,11 @@ export function requireWorkspace(session: Session | null): string {
   if (!session) throw new UnauthorizedError()
   if (!session.workspaceId) throw new UnauthorizedError("No active workspace")
   return session.workspaceId
+}
+
+/** True when the caller is a system (software) admin. */
+export function isSystemAdmin(session: Session | null): boolean {
+  return session?.user.systemRole === "system_admin"
 }
 
 /** Resolve the caller's role in the active workspace (defaults to viewer). */

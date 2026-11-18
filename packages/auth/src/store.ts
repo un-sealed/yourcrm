@@ -12,6 +12,8 @@ export type AuthUserRecord = {
   id: string
   email: string
   name: string | null
+  /** Installation-wide role (`system_admin`), independent of workspaces. */
+  systemRole?: string | null
 }
 
 export type AuthMembershipRecord = {

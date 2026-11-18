@@ -11,7 +11,12 @@ import {
 import { getDb, writeAudit, type NotificationPreference } from "@unsealed-crm/database"
 import { createNotificationPreferencesRepository } from "@unsealed-crm/database/src/repositories/notification-preferences-repository"
 import { createNotificationsRepository } from "@unsealed-crm/database/src/repositories/notifications-repository"
-import { getEventBus, NotificationEvents, type DomainEvent, type EventBus } from "@unsealed-crm/events"
+import {
+  getEventBus,
+  NotificationEvents,
+  type DomainEvent,
+  type EventBus,
+} from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { upgradeWebSocket } from "hono/bun"

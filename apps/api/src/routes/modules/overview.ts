@@ -37,7 +37,8 @@ export type OverviewRouteDeps = {
 function defaultStore(db: Database): OverviewStore {
   const repository = createOverviewRepository()
   return {
-    getOverview: (workspaceId, now) => repository.getOverview(db, workspaceId, now),
+    getOverview: (workspaceId, now, visibleTo) =>
+      repository.getOverview(db, workspaceId, now, visibleTo),
   }
 }
 

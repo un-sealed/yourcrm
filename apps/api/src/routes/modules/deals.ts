@@ -53,6 +53,7 @@ function defaultService(): DealsService {
     store: {
       list: (workspaceId, query) =>
         repository.search(db, {
+          visibleTo: query.visibleTo,
           workspaceId,
           limit: query.limit,
           cursor: query.cursor,
@@ -89,8 +90,8 @@ function defaultService(): DealsService {
       softDelete: async (workspaceId, id, actorId) => {
         await repository.softDelete(db, workspaceId, id, actorId)
       },
-      restore: async (workspaceId, id) => {
-        await repository.restore(db, workspaceId, id)
+      restore: async (workspaceId, id, visibleTo) => {
+        await repository.restore(db, workspaceId, id, visibleTo)
       },
     },
     audit: async (input) => {
