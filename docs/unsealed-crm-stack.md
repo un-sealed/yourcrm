@@ -95,7 +95,7 @@ Do not introduce Temporal initially. Evaluate Temporal later if workflows requir
 | Layer | Technology | Purpose |
 |---|---|---|
 | Storage API | **S3-compatible API** | File storage abstraction |
-| Self-hosted storage | **MinIO** | Local/self-hosted deployment |
+| Local storage | **MinIO** | Local development and testing |
 | Cloud storage | **Amazon S3 / compatible providers** | Production deployments |
 
 Store attachments, documents, images, exported files, generated PDFs, email attachments, and AI-generated artifacts.
@@ -144,8 +144,8 @@ Do not introduce Elasticsearch/OpenSearch unless there is a demonstrated require
 | Providers | Anthropic | Cloud LLM |
 | Providers | Google Gemini | Cloud LLM |
 | Providers | OpenRouter | Multi-provider access |
-| Local models | Ollama | Local/self-hosted AI |
-| Local models | vLLM | Self-hosted inference |
+| Local models | Ollama | Local/private model runtime |
+| Local models | vLLM | Private inference on our infrastructure |
 | Embeddings | Provider/local models | Vector search |
 
 AI functionality should live under:
@@ -235,7 +235,7 @@ Every CRM module should have unit tests, service/application tests, API tests wh
 
 ## 13. Deployment
 
-### Development / Self-hosting
+### Development
 
 Use **Docker Compose**.
 
@@ -259,7 +259,8 @@ typesense
 
 ### Production
 
-Support Docker, Kubernetes, Helm, and Terraform.
+Unsealed CRM is offered as a paid, hosted service operated by Unsealed.
+Internally, deploy with Docker, Kubernetes, Helm, and Terraform.
 
 The application must remain fully usable without Kubernetes.
 
@@ -361,12 +362,11 @@ Do NOT start with microservices.
 The architecture should optimize for:
 
 1. Developer simplicity
-2. Open-source contribution
-3. Self-hosting
-4. Type safety
-5. Modularity
-6. AI extensibility
-7. MCP integration
-8. Long-term maintainability
+2. Reliable hosted operation
+3. Type safety
+4. Modularity
+5. AI extensibility
+6. MCP integration
+7. Long-term maintainability
 
 **Locked backend decision: `Bun + Hono`.**

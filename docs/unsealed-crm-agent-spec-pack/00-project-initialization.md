@@ -73,7 +73,7 @@ The shell must support routes that are implemented later without requiring navig
 - PostgreSQL + JSONB.
 - NestJS, Fastify or Hono for API.
 - Redis + BullMQ for jobs.
-- S3-compatible storage; MinIO for local/self-hosted.
+- S3-compatible storage; MinIO for local development.
 - Vitest for unit/integration tests.
 - Playwright for browser tests.
 - pnpm workspaces + Turborepo.

@@ -1,7 +1,9 @@
 # Unsealed CRM
 
-AI-native, self-hostable open-source CRM. Bun + Turborepo monorepo:
+AI-native CRM, offered as a paid hosted service by Unsealed. Bun + Turborepo monorepo:
 TypeScript end to end, Hono API, Next.js web, BullMQ workers, MCP server.
+
+Part of [Unsealed](https://unsealed.dev). Hosted at [crm.unsealed.dev](https://crm.unsealed.dev).
 
 > Phase 0 foundation. Individual CRM modules (People, Companies, Leads,
 > Deals, …) are implemented by later agents against the contracts below.
@@ -56,18 +58,18 @@ Verify: `curl localhost:4000/health` → `{"status":"ok",...}`; open
 
 ## Scripts (root, via Turborepo)
 
-| Command                                  | What it does                                         |
-| ---------------------------------------- | ---------------------------------------------------- |
-| `bun run dev`                            | `turbo run dev` — all apps in watch mode             |
-| `bun run build`                          | `turbo run build` — all apps + dependent packages    |
-| `bun run test`                           | `turbo run test` — `bun test` per workspace          |
+| Command                                       | What it does                                         |
+| --------------------------------------------- | ---------------------------------------------------- |
+| `bun run dev`                                 | `turbo run dev` — all apps in watch mode             |
+| `bun run build`                               | `turbo run build` — all apps + dependent packages    |
+| `bun run test`                                | `turbo run test` — `bun test` per workspace          |
 | `bun --filter @unsealed-crm/web run test:e2e` | Playwright smoke suite vs live web + API servers     |
-| `bun run lint`                           | `turbo run lint` — eslint per workspace              |
-| `bun run typecheck`                      | `turbo run typecheck` — `tsc --noEmit` per workspace |
-| `bun run format` / `format:check`        | prettier write / check                               |
-| `bun run db:migrate`                     | apply `packages/database/migrations/*.sql`           |
-| `bun run db:generate`                    | drizzle-kit generate from `src/schema`               |
-| `bun run db:seed`                        | deterministic demo data (`SEED_RESET=1` removes it)  |
+| `bun run lint`                                | `turbo run lint` — eslint per workspace              |
+| `bun run typecheck`                           | `turbo run typecheck` — `tsc --noEmit` per workspace |
+| `bun run format` / `format:check`             | prettier write / check                               |
+| `bun run db:migrate`                          | apply `packages/database/migrations/*.sql`           |
+| `bun run db:generate`                         | drizzle-kit generate from `src/schema`               |
+| `bun run db:seed`                             | deterministic demo data (`SEED_RESET=1` removes it)  |
 
 Per-workspace: `bun --filter <name> run <script>` (e.g.
 `bun --filter @unsealed-crm/api run dev`).

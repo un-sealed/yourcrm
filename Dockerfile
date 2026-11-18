@@ -8,7 +8,7 @@
 #   docker build --target worker -t unsealed-crm-worker:latest .
 #   docker build --target mcp    -t unsealed-crm-mcp:latest .
 #
-# Self-hosters normally don't run these by hand — see
+# Operators normally don't run these by hand — see
 # `docker-compose.prod.yml` (`docker compose -f docker-compose.prod.yml up`).
 #
 # Rules honored here: no secrets baked in (config comes from the runtime

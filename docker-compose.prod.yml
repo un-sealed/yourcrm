@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
-# Unsealed CRM — production / self-host compose file.
+# Unsealed CRM — production compose file (internal operations).
 #
-# One-command self-host path:
+# Used by the Unsealed team to run the hosted service:
 #
 #   cp .env.example .env   # then set real secrets (see infrastructure/README.md)
 #   docker compose -f docker-compose.prod.yml up -d --build
@@ -26,7 +26,11 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./infrastructure/docker/postgres/00-extensions.sql:/docker-entrypoint-initdb.d/00-extensions.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-unsealed_crm} -d ${POSTGRES_DB:-unsealed_crm}"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-unsealed_crm} -d ${POSTGRES_DB:-unsealed_crm}",
+        ]
       interval: 5s
       timeout: 5s
       retries: 10

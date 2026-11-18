@@ -19,7 +19,7 @@ Make the CRM usable from Claude, ChatGPT and other MCP-capable clients.
 - [ ] Audit logging.
 - [ ] Tool schemas with descriptions/examples.
 - [ ] Resource endpoints for knowledge/context where appropriate.
-- [ ] Self-hosted and cloud support.
+- [ ] Works against the hosted service (remote MCP endpoint).
 - [ ] Connection management and revoke.
 - [ ] Usage logs.
 

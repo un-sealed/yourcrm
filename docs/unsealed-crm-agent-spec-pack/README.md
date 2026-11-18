@@ -1,7 +1,7 @@
 # Unsealed CRM — Agent-Ready Product Specification
 
 Working name: `Unsealed CRM`  
-Source basis: `open-source-crm-feature-spec-2026.md` supplied by the product owner.  
+Source basis: the CRM feature specification (2026) supplied by the product owner.  
 Purpose: split the CRM into independently implementable page/module specifications so multiple coding agents can work in parallel.
 
 ## How to use this pack
@@ -25,7 +25,7 @@ Purpose: split the CRM into independently implementable page/module specificatio
 - Fast, keyboard-first interactions.
 - Simple by default, powerful when needed.
 - Humans remain in control of AI.
-- Self-hostable with a one-command Docker Compose path.
+- Delivered as a paid, hosted service operated by Unsealed; customers never manage infrastructure.
 - AI-native through MCP and bring-your-own-model support.
 - WhatsApp, calling, mobile, migration, SSO and regional workflows are first-class.
 - No homemade frameworks; prefer mainstream TypeScript/React/Postgres tooling.

@@ -1,7 +1,7 @@
 # Observability, Backups & System Health
 
 ## 1. Purpose
-Keep self-hosted and cloud deployments operable.
+Keep the hosted Unsealed CRM service operable.
 
 ## 2. Routes
 /app/settings/system, /app/settings/backups, /app/settings/health

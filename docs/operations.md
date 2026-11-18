@@ -1,6 +1,6 @@
 # Operations runbook
 
-Who this is for: whoever runs a Unsealed CRM deployment (self-hosted or cloud).
+Who this is for: the Unsealed team operating the hosted Unsealed CRM service.
 It covers health endpoints, logs, correlation IDs, backups/restores, and
 where to start when something is broken.
 

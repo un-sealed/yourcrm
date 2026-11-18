@@ -12,7 +12,9 @@ redis.once("ready", () => {
 })
 
 const worker = createWorker()
-console.log(JSON.stringify({ level: "info", msg: "worker_started", queues: ["unsealed-crm-default"] }))
+console.log(
+  JSON.stringify({ level: "info", msg: "worker_started", queues: ["unsealed-crm-default"] }),
+)
 
 async function shutdown(signal: string): Promise<void> {
   console.log(JSON.stringify({ level: "info", msg: "worker_shutdown", signal }))

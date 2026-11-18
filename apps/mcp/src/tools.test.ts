@@ -103,8 +103,9 @@ describe("mcp/permission-inheritance", () => {
    */
   test("a viewer sees through MCP exactly what a viewer sees in the API", async () => {
     const { toolset } = setup()
-    const asAdmin = (await toolset.call("unsealed_crm_list_deals", {}, callerFor("user_admin", "admin")))
-      .result as QueryResult
+    const asAdmin = (
+      await toolset.call("unsealed_crm_list_deals", {}, callerFor("user_admin", "admin"))
+    ).result as QueryResult
     const asViewer = (
       await toolset.call("unsealed_crm_list_deals", {}, callerFor("user_viewer", "viewer"))
     ).result as QueryResult
@@ -137,8 +138,9 @@ describe("mcp/permission-inheritance", () => {
   test("search hides a private record from the member who does not own it", async () => {
     const { toolset } = setup()
     const args = { query: "Harbour" }
-    const asAdmin = (await toolset.call("unsealed_crm_search", args, callerFor("user_admin", "admin")))
-      .result as SearchResult
+    const asAdmin = (
+      await toolset.call("unsealed_crm_search", args, callerFor("user_admin", "admin"))
+    ).result as SearchResult
     const asMember = (
       await toolset.call("unsealed_crm_search", args, callerFor("user_member", "member"))
     ).result as SearchResult
@@ -199,7 +201,10 @@ describe("mcp/unauthenticated", () => {
         // a record that exists
         ["unsealed_crm_propose_update_record", { objectType: "deal", recordId: "deal_1" }],
         // one that does not
-        ["unsealed_crm_propose_update_record", { objectType: "deal", recordId: "deal_does_not_exist" }],
+        [
+          "unsealed_crm_propose_update_record",
+          { objectType: "deal", recordId: "deal_does_not_exist" },
+        ],
         // a tool that does not exist either
         ["unsealed_crm_drop_everything", {}],
       ].map(async ([name, args]) =>
@@ -224,7 +229,9 @@ describe("mcp/unauthenticated", () => {
       correlationId: "c",
       clientId: "probe",
     }
-    await expect(toolset.call("unsealed_crm_ping", {}, caller)).rejects.toThrow(MCP_UNAUTHORIZED_MESSAGE)
+    await expect(toolset.call("unsealed_crm_ping", {}, caller)).rejects.toThrow(
+      MCP_UNAUTHORIZED_MESSAGE,
+    )
   })
 })
 
@@ -300,8 +307,8 @@ describe("mcp/tools", () => {
 
   test("an unknown tool is a NOT_FOUND for an authenticated caller", async () => {
     const { toolset } = setup()
-    await expect(toolset.call("unsealed_crm_nope", {}, callerFor("user_dev", "owner"))).rejects.toThrow(
-      "unknown tool",
-    )
+    await expect(
+      toolset.call("unsealed_crm_nope", {}, callerFor("user_dev", "owner")),
+    ).rejects.toThrow("unknown tool")
   })
 })

@@ -204,7 +204,11 @@ const LIST_TOOLS: { name: string; objectType: string; label: string }[] = [
   { name: "unsealed_crm_list_companies", objectType: "company", label: "companies (accounts)" },
   { name: "unsealed_crm_list_deals", objectType: "deal", label: "deals (opportunities)" },
   { name: "unsealed_crm_list_tasks", objectType: "task", label: "tasks" },
-  { name: "unsealed_crm_list_activities", objectType: "activity", label: "activities (timeline items)" },
+  {
+    name: "unsealed_crm_list_activities",
+    objectType: "activity",
+    label: "activities (timeline items)",
+  },
 ]
 
 const searchArgs = z

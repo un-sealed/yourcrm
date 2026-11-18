@@ -7,10 +7,12 @@
 | Root `Dockerfile`                   | Multi-stage build: one runnable image per app (`api`, `web`, `worker`, `mcp`) off a single shared Bun-install layer. Non-root runtime, `HEALTHCHECK` on `api` + `web`, no secrets baked in. |
 | Root `.dockerignore`                | Keeps `node_modules`, build output, local data and `.env` out of the build context.                                                                                                         |
 | Root `docker-compose.yml`           | **Development**: Postgres (host `5442` — deliberate, avoids clashing with other local projects), Redis, MinIO. See `docs/getting-started.md`.                                               |
-| Root `docker-compose.prod.yml`      | **Self-host / production**: the four apps plus Postgres, Redis, MinIO, wired by service name, config from the environment, named volumes (`pgdata`, `minimodata`), restart policies.        |
+| Root `docker-compose.prod.yml`      | **Production (hosted service)**: the four apps plus Postgres, Redis, MinIO, wired by service name, config from the environment, named volumes (`pgdata`, `minimodata`), restart policies.  |
 | `docker/postgres/00-extensions.sql` | Enables `vector` + `pg_trgm` on first volume creation (mounted into `/docker-entrypoint-initdb.d`). Tables remain owned by Drizzle migrations.                                              |
 
-## Self-host quickstart
+## Production quickstart (internal)
+
+How the Unsealed team brings up the hosted service on a production host.
 
 ```bash
 cp .env.example .env

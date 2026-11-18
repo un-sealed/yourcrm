@@ -16,13 +16,13 @@ openssl rand -hex 32   # -> ENCRYPTION_KEY
 
 Key variables (full list in `.env.example`):
 
-| Var                                  | Default                                                 | Purpose                   |
-| ------------------------------------ | ------------------------------------------------------- | ------------------------- |
+| Var                                  | Default                                                                | Purpose                   |
+| ------------------------------------ | ---------------------------------------------------------------------- | ------------------------- |
 | `DATABASE_URL`                       | `postgres://unsealed_crm:unsealed_crm_dev@localhost:5442/unsealed_crm` | Drizzle + migrate + seed  |
-| `REDIS_URL`                          | `redis://localhost:6379`                                | BullMQ + API health check |
-| `STORAGE_*`                          | MinIO on `:9000`, bucket `unsealed-crm`                      | object storage            |
-| `APP_URL` / `API_URL`                | `:3000` / `:4000`                                       | web ↔ api wiring         |
-| `WEB_PORT` / `API_PORT` / `MCP_PORT` | 3000 / 4000 / 4100                                      | listeners                 |
+| `REDIS_URL`                          | `redis://localhost:6379`                                               | BullMQ + API health check |
+| `STORAGE_*`                          | MinIO on `:9000`, bucket `unsealed-crm`                                | object storage            |
+| `APP_URL` / `API_URL`                | `:3000` / `:4000`                                                      | web ↔ api wiring         |
+| `WEB_PORT` / `API_PORT` / `MCP_PORT` | 3000 / 4000 / 4100                                                     | listeners                 |
 
 ## 3. Start infrastructure
 

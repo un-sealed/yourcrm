@@ -4,7 +4,7 @@ Branch: `agent/observability`
 
 Spec: `docs/unsealed-crm-agent-spec-pack/50-observability-backups.md`
 
-Self-hosters need to know the system is healthy and to get their data back
+The Unsealed operations team needs to know the hosted service is healthy and to get their data back
 when it is not. Today there is a single `/health` endpoint and no backup path
 at all.
 

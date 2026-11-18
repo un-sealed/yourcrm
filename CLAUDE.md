@@ -1,6 +1,6 @@
 # Unsealed CRM Coding Context
 
-Unsealed CRM is an AI-native, self-hostable open-source CRM. The repository is
+Unsealed CRM is an AI-native, hosted (SaaS) CRM by Unsealed. The repository is
 intentionally modular so multiple coding agents can work in parallel.
 
 Read:

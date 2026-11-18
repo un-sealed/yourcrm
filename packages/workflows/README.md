@@ -4,11 +4,11 @@ Transport boundary for the workflow automation engine (spec 25, P0).
 
 ## What lives where
 
-| Concern                                                                                                             | Home                                                  |
-| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Concern                                                                                                             | Home                                                       |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Engine decisions — trigger matching, FilterTree conditions, permission inheritance, run/step records, cascade depth | `@unsealed-crm/crm/src/automation`                         |
-| Queue seam — job name, validated payload, deterministic job id, depth guard, ports                                  | **here** (`src/queue.ts`)                             |
-| BullMQ handler                                                                                                      | `apps/worker/src/jobs/automation.ts`                  |
+| Queue seam — job name, validated payload, deterministic job id, depth guard, ports                                  | **here** (`src/queue.ts`)                                  |
+| BullMQ handler                                                                                                      | `apps/worker/src/jobs/automation.ts`                       |
 | `workflows` / `workflow_runs` / `workflow_run_steps`                                                                | `@unsealed-crm/database` (migration `0190_automation.sql`) |
 
 The split is disjoint: no logic is duplicated across it, and this package

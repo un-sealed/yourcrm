@@ -1,7 +1,7 @@
 # 04 — Authentication
 
 ## Goal
-Provide secure authentication that supports free SSO and self-hosting.
+Provide secure authentication with SSO included for every customer workspace.
 
 ## Routes
 - `/login`
