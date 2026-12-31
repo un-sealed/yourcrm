@@ -225,7 +225,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
   // The endpoint is chosen by system admins (else the AI_* env), so the
   // service is resolved per request and rebuilt only when it changes.
   const resolve = createAiServiceResolver(defaultService, () => new AiNotConfiguredError())
-  const service = (c: Context<AppEnv>): Promise<AiAssistantService> =>
+  const service = (_c: Context<AppEnv>): Promise<AiAssistantService> =>
     deps.service ? Promise.resolve(deps.service) : resolve()
 
   // Registered before `/conversations/:id` cannot clash (different prefix),

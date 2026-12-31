@@ -318,7 +318,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
   // without a live Postgres or an API key.
   // The endpoint is chosen by system admins (else the AI_* env), so the
   // service is resolved per request and rebuilt only when it changes.
-  const service = (c: Context<AppEnv>): Promise<AiAgentService> =>
+  const service = (_c: Context<AppEnv>): Promise<AiAgentService> =>
     deps.service ? Promise.resolve(deps.service) : resolveAgentService()
 
   /** The server's own vocabulary, so the UI never hard-codes it. */

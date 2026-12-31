@@ -549,7 +549,7 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     defaultService,
     () => new ConversationIntelligenceNotConfiguredError(),
   )
-  const service = (c: Context<AppEnv>): Promise<ConversationIntelligenceService> =>
+  const service = (_c: Context<AppEnv>): Promise<ConversationIntelligenceService> =>
     deps.service ? Promise.resolve(deps.service) : resolve()
 
   app.get("/status", requireSession(), async (c) => {
