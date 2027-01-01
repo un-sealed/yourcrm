@@ -184,14 +184,14 @@ Two things to be aware of:
   their worktree unreviewed. That is the point of a hands-off run, but it is
   why each agent is isolated in its own worktree and branch.
 
-### Status signals are unreliable in *both* directions
+### Status signals are unreliable in _both_ directions
 
 Observed across the Wave-1 run:
 
 - opencode reported `outcome: succeeded` for a session whose provider stream
   died (`The provider response ended unexpectedly`).
 - The transcript's `Error:` line appeared for two agents whose work was
-  actually complete — the stream died *after* the work, while emitting the
+  actually complete — the stream died _after_ the work, while emitting the
   final report. `ui-kit` was marked FAILED yet produced 48 files that
   typecheck clean and pass 79 tests.
 

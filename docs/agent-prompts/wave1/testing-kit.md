@@ -45,7 +45,7 @@ at `./src/index.ts`, no build step.
    await expectAllowed(() => service.list(ctx))
    ```
    `expectDenied` must assert a `PermissionDeniedError` from
-   `@unsealed-crm/permissions` specifically — not merely that *something* threw.
+   `@unsealed-crm/permissions` specifically — not merely that _something_ threw.
    A test that passes on a typo is worse than no test.
 4. **Record factories** — a generic `makeBaseRecord()` covering the
    `BaseRecord` contract (id, workspaceId, timestamps, actors, deletedAt) so

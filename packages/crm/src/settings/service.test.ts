@@ -227,9 +227,7 @@ describe("settings/workspace-profile", () => {
       const ctx = ctxFor(role, MEMBER_USER)
       await expectDenied(() => service.listMembers(ctx, {}))
       await expectDenied(() => service.listInvites(ctx, {}))
-      await expectDenied(() =>
-        service.changeMemberRole(ctx, "mem-member", { role: "admin" }),
-      )
+      await expectDenied(() => service.changeMemberRole(ctx, "mem-member", { role: "admin" }))
     }
     expect(fake.audits).toHaveLength(0)
   })

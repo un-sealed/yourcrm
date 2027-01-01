@@ -60,8 +60,19 @@ Nothing else. Not `apps/web`, not `packages/crm`, not the database.
 Downstream agents will write, verbatim:
 
 ```tsx
-import { DataTable, FilterBuilder, BulkBar, EmptyState, Skeleton, ErrorState,
-         RecordHeader, Timeline, Field, TextField, ConfirmDialog } from "@unsealed-crm/ui"
+import {
+  DataTable,
+  FilterBuilder,
+  BulkBar,
+  EmptyState,
+  Skeleton,
+  ErrorState,
+  RecordHeader,
+  Timeline,
+  Field,
+  TextField,
+  ConfirmDialog,
+} from "@unsealed-crm/ui"
 ```
 
 Every one of those must exist and be usable without a wrapper. End your report

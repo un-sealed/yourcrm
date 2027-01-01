@@ -56,7 +56,11 @@ const AUTHOR = "user-author"
 
 type Harness = ReturnType<typeof makeHarness>
 
-function toolCallStep(name: string, args: Record<string, unknown>, id = "call-1"): StubAiScriptStep {
+function toolCallStep(
+  name: string,
+  args: Record<string, unknown>,
+  id = "call-1",
+): StubAiScriptStep {
   return { toolCalls: [{ id, name, arguments: args }] }
 }
 
@@ -672,9 +676,11 @@ describe("ai-agents/permission inheritance", () => {
     await expectDenied(() =>
       harness.service.create(viewer, { name: "x", instructions: "y", tools: [] }),
     )
-    await expectDenied(() => harness.service.setStatus(viewer, harness.agent.id, {
-      status: "enabled",
-    }))
+    await expectDenied(() =>
+      harness.service.setStatus(viewer, harness.agent.id, {
+        status: "enabled",
+      }),
+    )
     await expectDenied(() => harness.service.runNow(viewer, harness.agent.id, {}))
   })
 

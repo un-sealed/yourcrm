@@ -100,6 +100,7 @@ NULL`, so a scope has one live rule and can be re-created after
   actor types, decisions and modes validated against the schema
   allowlists before they reach SQL.
 - `migrations/0350_ai_governance.sql` — the DDL mirror of the schema file.
+
 ## Settings, teams & compliance tables (spec 40 + 41)
 
 - `src/schema/settings.ts` — `workspaceTeams` (`teams`),

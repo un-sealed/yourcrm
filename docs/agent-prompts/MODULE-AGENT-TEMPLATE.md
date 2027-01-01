@@ -149,14 +149,14 @@ report it** (see §9). Do not work around it by duplicating the file.
 
 Do not use any identifier reserved for another agent.
 
-| Thing | Your value |
-| --- | --- |
-| Migration slot | `{{MIGRATION_SLOT}}` — file `{{MIGRATION_SLOT}}_{{MODULE_SLUG}}.sql` |
-| API route prefix | `{{ROUTE_PREFIX}}` |
-| Web route | `{{NAV_HREF}}` (already in `nav-sections.ts`) |
-| Permission object | `{{PERMISSION_OBJECT}}` |
-| DB tables | {{TABLES}} |
-| Domain events | {{EVENT_NAMES}} |
+| Thing             | Your value                                                           |
+| ----------------- | -------------------------------------------------------------------- |
+| Migration slot    | `{{MIGRATION_SLOT}}` — file `{{MIGRATION_SLOT}}_{{MODULE_SLUG}}.sql` |
+| API route prefix  | `{{ROUTE_PREFIX}}`                                                   |
+| Web route         | `{{NAV_HREF}}` (already in `nav-sections.ts`)                        |
+| Permission object | `{{PERMISSION_OBJECT}}`                                              |
+| DB tables         | {{TABLES}}                                                           |
+| Domain events     | {{EVENT_NAMES}}                                                      |
 
 Your routes are mounted by the registry at `apps/api/src/routes/modules/`.
 Export a default `{{MODULE_SLUG}}Routes()` factory exactly as
@@ -250,40 +250,51 @@ End your run with exactly these sections, in this order:
 
 ```markdown
 ## Module
+
 {{MODULE_TITLE}} — branch {{BRANCH}}
 
 ## Status
+
 COMPLETE | BLOCKED | PARTIAL
 
 ## Files created
+
 <one path per line>
 
 ## Files modified
+
 <one path per line — should normally be empty>
 
 ## Tables and migration
+
 <table names, migration filename>
 
 ## Events emitted
+
 <event name -> where it is emitted>
 
 ## Permission checks
+
 <service method -> action checked>
 
 ## Quality gates
+
 typecheck: PASS/FAIL
-lint:      PASS/FAIL
-test:      PASS/FAIL  (N passed)
-build:     PASS/FAIL
-migrate:   PASS/FAIL
+lint: PASS/FAIL
+test: PASS/FAIL (N passed)
+build: PASS/FAIL
+migrate: PASS/FAIL
 
 ## Deviations from the People reference
+
 <what differs and why, or "none">
 
 ## Blockers
+
 <what stopped you, or "none">
 
 ## Not implemented (deferred by scope)
+
 <list>
 ```
 

@@ -16,11 +16,7 @@ import {
   type ImportExportService,
   type ImportJobRecord,
 } from "./index"
-import type {
-  ExportJobListQuery,
-  ImportExportAuditInput,
-  ImportJobListQuery,
-} from "./types"
+import type { ExportJobListQuery, ImportExportAuditInput, ImportJobListQuery } from "./types"
 
 type StoredImport = BaseRecord & {
   objectType: string
@@ -170,11 +166,19 @@ function setup(
   return { ctx, service, audits, session, backing }
 }
 
-async function seedImport(service: ImportExportService, ctx: ServiceContext, objectType = "person") {
+async function seedImport(
+  service: ImportExportService,
+  ctx: ServiceContext,
+  objectType = "person",
+) {
   return service.createImport(ctx, { objectType })
 }
 
-async function seedExport(service: ImportExportService, ctx: ServiceContext, objectType = "person") {
+async function seedExport(
+  service: ImportExportService,
+  ctx: ServiceContext,
+  objectType = "person",
+) {
   return service.createExport(ctx, { objectType })
 }
 

@@ -50,7 +50,10 @@ function makeFakeService() {
       const lineItems = items
         .list(workspaceId)
         .filter((i) => i.invoiceId === id)
-        .map((i) => ({ ...i, quantity: 1, unitAmountCents: 5000 }) as unknown as Record<string, unknown>)
+        .map(
+          (i) =>
+            ({ ...i, quantity: 1, unitAmountCents: 5000 }) as unknown as Record<string, unknown>,
+        )
       const paymentRows = payments
         .list(workspaceId)
         .filter((p) => p.invoiceId === id)

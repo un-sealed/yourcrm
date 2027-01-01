@@ -1,0 +1,17 @@
+# Build output and generated artifacts
+node_modules
+.next
+dist
+coverage
+.turbo
+bun.lock
+next-env.d.ts
+
+# Test artifacts
+test-results
+playwright-report
+apps/web/e2e/.auth
+
+# Historic spec pack and audit logs are kept verbatim
+docs/unsealed-crm-agent-spec-pack
+docs/audit-logs

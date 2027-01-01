@@ -252,7 +252,7 @@ export function previewDryRun(csvText: string, mapping?: Record<string, string>)
     for (const [source, target] of Object.entries(active)) {
       const idx = indexOf.get(source)
       if (idx === undefined) continue
-      if (((cells[idx] ?? "").trim()) === "") {
+      if ((cells[idx] ?? "").trim() === "") {
         rowErrors.push({ row: rowNumber, column: target, message: "empty value" })
       }
     }

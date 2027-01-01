@@ -46,7 +46,9 @@ async function sh(cmd: string[]): Promise<string> {
 }
 
 async function connect() {
-  const url = (await sh(["opencode", "service", "status"])).split(/\s+/).find((s) => s.startsWith("http"))
+  const url = (await sh(["opencode", "service", "status"]))
+    .split(/\s+/)
+    .find((s) => s.startsWith("http"))
   if (!url) throw new Error("opencode server not running — `opencode service start`")
   const pair = await sh(["opencode", "pair"])
   const user = pair.match(/Username\s+(\S+)/)?.[1]
@@ -90,7 +92,10 @@ const C = {
  * opencode marks a session idle when the turn ends. Running = no idle stamp
  * yet. `outcome` is only trustworthy once idle is set.
  */
-function classify(s: Session, logErr: string | null): { label: string; running: boolean; note: string } {
+function classify(
+  s: Session,
+  logErr: string | null,
+): { label: string; running: boolean; note: string } {
   const idle = s.time?.idle
   if (!idle) return { label: C.cyan("RUNNING"), running: true, note: "" }
   // Transcript beats the API's own verdict — see transcriptError().
@@ -106,7 +111,8 @@ const fmtAge = (ms: number) => {
   if (s < 3600) return `${Math.floor(s / 60)}m${s % 60}s`
   return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`
 }
-const fmtTok = (n?: number) => (!n ? "0" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`)
+const fmtTok = (n?: number) =>
+  !n ? "0" : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`
 
 async function snapshot(api: Awaited<ReturnType<typeof connect>>, json: boolean) {
   const sessions = await api.get<Session[]>("/api/session")
@@ -116,7 +122,19 @@ async function snapshot(api: Awaited<ReturnType<typeof connect>>, json: boolean)
   for (const [slug] of rows) errs.set(slug, await transcriptError(slug))
 
   if (json) {
-    console.log(JSON.stringify(rows.map(([slug, s]) => ({ slug, ...classify(s, errs.get(slug) ?? null), id: s.id, cost: s.cost, tokens: s.tokens })), null, 2))
+    console.log(
+      JSON.stringify(
+        rows.map(([slug, s]) => ({
+          slug,
+          ...classify(s, errs.get(slug) ?? null),
+          id: s.id,
+          cost: s.cost,
+          tokens: s.tokens,
+        })),
+        null,
+        2,
+      ),
+    )
     return
   }
 
@@ -140,14 +158,15 @@ async function snapshot(api: Awaited<ReturnType<typeof connect>>, json: boolean)
         `$${(s.cost ?? 0).toFixed(3).padEnd(7)} ${c.note ? C.red(c.note) : C.dim(s.model?.id ?? "?")}`,
     )
   }
-  console.log(
-    C.dim(`\n  ${rows.length} agents · ${running} running · $${cost.toFixed(3)} total\n`),
-  )
+  console.log(C.dim(`\n  ${rows.length} agents · ${running} running · $${cost.toFixed(3)} total\n`))
 
   // A pending permission request means an agent is silently stuck waiting.
   try {
     const perms = await api.get<unknown[]>("/api/permission/request")
-    if (perms?.length) console.log(C.yellow(`  ⚠ ${perms.length} pending permission request(s) — agents are blocked\n`))
+    if (perms?.length)
+      console.log(
+        C.yellow(`  ⚠ ${perms.length} pending permission request(s) — agents are blocked\n`),
+      )
   } catch {}
 }
 

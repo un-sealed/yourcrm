@@ -112,7 +112,10 @@ export function createInvoicesService(deps: InvoicesServiceDeps) {
     lineItems: InvoiceLineItemRecord[]
     payments: PaymentRecord[]
   }): InvoiceWithDetails {
-    return { ...detail, totals: computeInvoiceTotals(detail.lineItems, detail.payments, detail.invoice) }
+    return {
+      ...detail,
+      totals: computeInvoiceTotals(detail.lineItems, detail.payments, detail.invoice),
+    }
   }
 
   async function list(ctx: InvoicesServiceContext, rawQuery: unknown): Promise<InvoiceListResult> {

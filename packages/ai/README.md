@@ -35,7 +35,7 @@ Rules baked into the shape:
 - **Attribution travels with the answer.** `model` and `providerId` come
   back on the completion, not just from config.
 - **Tools are described, never executed, here.** `completeWithTools`
-  returns the calls the model *wants*; running them under the caller's
+  returns the calls the model _wants_; running them under the caller's
   permissions is the assistant service's job. A provider never touches CRM
   data.
 - **No secret reaches an error.** Implementations redact before throwing.

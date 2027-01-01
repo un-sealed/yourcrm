@@ -2700,19 +2700,58 @@ async function seedActivities(sql: Db, clock: Clock): Promise<void> {
 async function seedFillerPeople(sql: Db, clock: Clock): Promise<void> {
   const rand = mulberry32(FILLER_SEED)
   const firstNames: readonly string[] = [
-    "Alex", "Jordan", "Taylor", "Casey", "Riley", "Morgan", "Quinn", "Avery",
-    "Parker", "Hayden", "Emerson", "Finley", "Rowan", "Sawyer", "Elliot", "Devon",
-    "Kerry", "Robin", "Jaime", "Lin",
+    "Alex",
+    "Jordan",
+    "Taylor",
+    "Casey",
+    "Riley",
+    "Morgan",
+    "Quinn",
+    "Avery",
+    "Parker",
+    "Hayden",
+    "Emerson",
+    "Finley",
+    "Rowan",
+    "Sawyer",
+    "Elliot",
+    "Devon",
+    "Kerry",
+    "Robin",
+    "Jaime",
+    "Lin",
   ]
   const lastNames: readonly string[] = [
-    "Carter", "Nguyen", "Patel", "Garcia", "Kim", "Novak", "Silva", "Meyer",
-    "Khan", "Osei", "Larsen", "Moreau", "Costa", "Weber", "Fontaine", "Iversen",
-    "Petrov", "Sato", "Muller", "Rossi",
+    "Carter",
+    "Nguyen",
+    "Patel",
+    "Garcia",
+    "Kim",
+    "Novak",
+    "Silva",
+    "Meyer",
+    "Khan",
+    "Osei",
+    "Larsen",
+    "Moreau",
+    "Costa",
+    "Weber",
+    "Fontaine",
+    "Iversen",
+    "Petrov",
+    "Sato",
+    "Muller",
+    "Rossi",
   ]
   const titles: readonly string[] = [
-    "Operations Manager", "Procurement Specialist", "IT Administrator",
-    "Customer Success Manager", "Sales Representative", "Finance Analyst",
-    "Logistics Coordinator", "Support Engineer",
+    "Operations Manager",
+    "Procurement Specialist",
+    "IT Administrator",
+    "Customer Success Manager",
+    "Sales Representative",
+    "Finance Analyst",
+    "Logistics Coordinator",
+    "Support Engineer",
   ]
   const channels: readonly PersonSeed["channel"][] = ["email", "phone", "sms", "whatsapp"]
   for (let n = 0; n < FILLER_PEOPLE_COUNT; n += 1) {
@@ -2770,7 +2809,14 @@ async function seedFillerDeals(sql: Db, clock: Clock): Promise<void> {
         stage = "lost"
       } else {
         stageIndex = p1Open[Math.floor(rand() * p1Open.length)] ?? 1
-        stage = stageIndex === 1 ? "qualification" : stageIndex === 2 ? "discovery" : stageIndex === 3 ? "proposal" : "negotiation"
+        stage =
+          stageIndex === 1
+            ? "qualification"
+            : stageIndex === 2
+              ? "discovery"
+              : stageIndex === 3
+                ? "proposal"
+                : "negotiation"
       }
     } else {
       pipeline = 2
@@ -2806,9 +2852,7 @@ async function seedFillerDeals(sql: Db, clock: Clock): Promise<void> {
     // every won filler deal onto today and flattens the trend. A closed deal
     // was last touched when it closed; an open one somewhere since creation.
     const touchedDaysAgo =
-      stage === "won" || stage === "lost"
-        ? -closeOffset
-        : Math.floor(rand() * (createdDaysAgo + 1))
+      stage === "won" || stage === "lost" ? -closeOffset : Math.floor(rand() * (createdDaysAgo + 1))
     const touchedAt = clock.at(-touchedDaysAgo, 8 + Math.floor(rand() * 11))
     const updatedAt = touchedAt < createdAt ? createdAt : touchedAt
     const name = `${companyRow.name} — Follow-on ${n + 1} (Sample)`
@@ -2853,7 +2897,8 @@ async function seedFillerActivities(sql: Db, clock: Clock): Promise<void> {
       const owner: Owner = rand() < 0.5 ? "admin" : "sales"
       const when = clock.at(dayOffset, 8 + Math.floor(rand() * 11))
       const rStatus = rand()
-      const status: ActivitySeed["status"] = rStatus < 0.8 ? "completed" : rStatus < 0.95 ? "open" : "cancelled"
+      const status: ActivitySeed["status"] =
+        rStatus < 0.8 ? "completed" : rStatus < 0.95 ? "open" : "cancelled"
       const completedAt = status === "completed" ? when : null
       const title = `${type.charAt(0).toUpperCase() + type.slice(1)} touchpoint ${ordinal} (Sample)`
       const body = `Filler coverage activity ${ordinal} for dashboard trend (Sample).`

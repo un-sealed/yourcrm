@@ -325,10 +325,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
     return names
   }
 
-  async function list(
-    ctx: AiAgentServiceContext,
-    rawQuery: unknown,
-  ): Promise<AiAgentListResult> {
+  async function list(ctx: AiAgentServiceContext, rawQuery: unknown): Promise<AiAgentListResult> {
     requirePermission(aiAgentPermission(ctx, "read"))
     const query = aiAgentQuerySchema.parse(rawQuery ?? {})
     const result = await deps.store.list(ctx.workspaceId, query)

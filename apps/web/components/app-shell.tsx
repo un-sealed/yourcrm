@@ -192,9 +192,9 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const router = useRouter()
   const [query, setQuery] = useState("")
   const { role } = useWorkspaceAccess()
-  const matches = navItemsForRole(ALL_ROUTES, role).filter((r) =>
-    r.label.toLowerCase().includes(query.toLowerCase()),
-  ).slice(0, 12)
+  const matches = navItemsForRole(ALL_ROUTES, role)
+    .filter((r) => r.label.toLowerCase().includes(query.toLowerCase()))
+    .slice(0, 12)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

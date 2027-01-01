@@ -76,8 +76,7 @@ function makeStore() {
         if (query.query) {
           const q = query.query.toLowerCase()
           rows = rows.filter(
-            (r) =>
-              r.number.toLowerCase().includes(q) || (r.notes ?? "").toLowerCase().includes(q),
+            (r) => r.number.toLowerCase().includes(q) || (r.notes ?? "").toLowerCase().includes(q),
           )
         }
         const limit = Math.min(Math.max(query.limit ?? 25, 1), 200)
@@ -99,8 +98,14 @@ function makeStore() {
         if (!row) return null
         return {
           invoice: asInvoice(row),
-          lineItems: items.list(workspaceId).filter((i) => i.invoiceId === id).map(asItem),
-          payments: payments.list(workspaceId).filter((p) => p.invoiceId === id).map(asPayment),
+          lineItems: items
+            .list(workspaceId)
+            .filter((i) => i.invoiceId === id)
+            .map(asItem),
+          payments: payments
+            .list(workspaceId)
+            .filter((p) => p.invoiceId === id)
+            .map(asPayment),
         }
       },
       create: async (workspaceId: string, input: Record<string, unknown>, actorId?: string) => {
@@ -271,7 +276,9 @@ describe("invoices/service", () => {
     try {
       await expectAllowed(() => service.softDelete(ctx, created.invoice.id))
       events.expectEmitted("invoice.updated", { entityId: created.invoice.id })
-      await expect(service.get(ctx, created.invoice.id)).rejects.toMatchObject({ code: "NOT_FOUND" })
+      await expect(service.get(ctx, created.invoice.id)).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      })
       const restored = await expectAllowed(() => service.restore(ctx, created.invoice.id))
       expect(restored.id).toBe(created.invoice.id)
       await expectAllowed(() => service.get(ctx, created.invoice.id))

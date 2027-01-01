@@ -313,7 +313,10 @@ export const openApiPaths = {
     },
   },
   "/api/v1/invoices/{id}": {
-    get: { summary: "Get an invoice with line items, payments and totals", operationId: "getInvoice" },
+    get: {
+      summary: "Get an invoice with line items, payments and totals",
+      operationId: "getInvoice",
+    },
     patch: {
       summary: "Update an invoice",
       operationId: "updateInvoice",

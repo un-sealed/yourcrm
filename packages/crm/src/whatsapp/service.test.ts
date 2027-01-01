@@ -122,20 +122,31 @@ function makeHarness(opts: { sendShouldFail?: boolean } = {}) {
         if (query.status) rows = rows.filter((r) => r.status === query.status)
         if (query.connectionId) rows = rows.filter((r) => r.connectionId === query.connectionId)
         const limit = query.limit ?? 25
-        return { data: rows.slice(0, limit).map(asConversation), pagination: { nextCursor: null, limit } }
+        return {
+          data: rows.slice(0, limit).map(asConversation),
+          pagination: { nextCursor: null, limit },
+        }
       },
       findById: async (workspaceId, id) => {
         const row = conversations.get(id, workspaceId)
         return row ? asConversation(row) : null
       },
       findOrCreate: async (workspaceId, input, actorId) => {
-        const rec = input as { connectionId: string; contactPhone: string; personId?: string | null; companyId?: string | null }
+        const rec = input as {
+          connectionId: string
+          contactPhone: string
+          personId?: string | null
+          companyId?: string | null
+        }
         const existing = conversations
           .list(workspaceId)
           .find((r) => r.connectionId === rec.connectionId && r.contactPhone === rec.contactPhone)
         if (existing) return { record: asConversation(existing), created: false }
         const row = conversations.insert({
-          ...makeBaseRecord({ workspaceId, ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}) }),
+          ...makeBaseRecord({
+            workspaceId,
+            ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}),
+          }),
           connectionId: rec.connectionId,
           contactPhone: rec.contactPhone,
           personId: rec.personId ?? null,
@@ -180,20 +191,28 @@ function makeHarness(opts: { sendShouldFail?: boolean } = {}) {
       list: async (workspaceId, conversationId, opts2) => {
         const rows = messages.list(workspaceId).filter((m) => m.conversationId === conversationId)
         const limit = opts2.limit ?? 50
-        return { data: rows.slice(0, limit).map(asMessage), pagination: { nextCursor: null, limit } }
+        return {
+          data: rows.slice(0, limit).map(asMessage),
+          pagination: { nextCursor: null, limit },
+        }
       },
       findById: async (workspaceId, id) => {
         const row = messages.get(id, workspaceId)
         return row ? asMessage(row) : null
       },
       findByProviderMessageId: async (workspaceId, providerMessageId) => {
-        const row = messages.list(workspaceId).find((m) => m.providerMessageId === providerMessageId)
+        const row = messages
+          .list(workspaceId)
+          .find((m) => m.providerMessageId === providerMessageId)
         return row ? asMessage(row) : null
       },
       create: async (workspaceId, input, actorId) => {
         const rec = input as Record<string, unknown>
         const row = messages.insert({
-          ...makeBaseRecord({ workspaceId, ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}) }),
+          ...makeBaseRecord({
+            workspaceId,
+            ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}),
+          }),
           conversationId: rec.conversationId as string,
           direction: rec.direction as string,
           kind: (rec.kind as string) ?? "text",
@@ -212,7 +231,8 @@ function makeHarness(opts: { sendShouldFail?: boolean } = {}) {
       },
       update: async (workspaceId, id, patch) => {
         const next: Partial<StoredMessage> = {}
-        if ("providerMessageId" in patch) next.providerMessageId = patch.providerMessageId as string | null
+        if ("providerMessageId" in patch)
+          next.providerMessageId = patch.providerMessageId as string | null
         if ("status" in patch) {
           const occurredAt = (patch.occurredAt as Date | undefined) ?? new Date()
           next.status = patch.status as string
@@ -229,11 +249,16 @@ function makeHarness(opts: { sendShouldFail?: boolean } = {}) {
         const rec = input as Record<string, unknown>
         const providerMessageId = rec.providerMessageId as string | undefined
         if (providerMessageId) {
-          const existing = messages.list(workspaceId).find((m) => m.providerMessageId === providerMessageId)
+          const existing = messages
+            .list(workspaceId)
+            .find((m) => m.providerMessageId === providerMessageId)
           if (existing) return { record: asMessage(existing), created: false }
         }
         const row = messages.insert({
-          ...makeBaseRecord({ workspaceId, ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}) }),
+          ...makeBaseRecord({
+            workspaceId,
+            ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}),
+          }),
           conversationId: rec.conversationId as string,
           direction: "inbound",
           kind: (rec.kind as string) ?? "text",
@@ -251,7 +276,9 @@ function makeHarness(opts: { sendShouldFail?: boolean } = {}) {
         return { record: asMessage(row), created: true }
       },
       applyStatus: async (workspaceId, providerMessageId, status, patch = {}) => {
-        const current = messages.list(workspaceId).find((m) => m.providerMessageId === providerMessageId)
+        const current = messages
+          .list(workspaceId)
+          .find((m) => m.providerMessageId === providerMessageId)
         if (!current) return null
         if (STATUS_RANK[status]! <= STATUS_RANK[current.status]!) {
           return { record: asMessage(current), applied: false }
@@ -270,7 +297,10 @@ function makeHarness(opts: { sendShouldFail?: boolean } = {}) {
       list: async (workspaceId, opts2) => {
         let rows = templates.list(workspaceId)
         if (opts2.connectionId) rows = rows.filter((t) => t.connectionId === opts2.connectionId)
-        return { data: rows.map(asTemplate), pagination: { nextCursor: null, limit: opts2.limit ?? 25 } }
+        return {
+          data: rows.map(asTemplate),
+          pagination: { nextCursor: null, limit: opts2.limit ?? 25 },
+        }
       },
       findById: async (workspaceId, id) => {
         const row = templates.get(id, workspaceId)
@@ -279,7 +309,10 @@ function makeHarness(opts: { sendShouldFail?: boolean } = {}) {
       create: async (workspaceId, input, actorId) => {
         const rec = input as Record<string, unknown>
         const row = templates.insert({
-          ...makeBaseRecord({ workspaceId, ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}) }),
+          ...makeBaseRecord({
+            workspaceId,
+            ...(actorId ? { createdBy: actorId, updatedBy: actorId } : {}),
+          }),
           connectionId: rec.connectionId as string,
           name: rec.name as string,
           language: (rec.language as string) ?? "en_US",
@@ -323,7 +356,10 @@ function connectConnection(h: ReturnType<typeof makeHarness>, workspaceId: strin
   h.secrets.set(CONNECTION_ID, API_KEY)
 }
 
-function ctxOf(role: "owner" | "admin" | "member" | "viewer" = "owner", workspaceId?: string): WhatsAppServiceContext {
+function ctxOf(
+  role: "owner" | "admin" | "member" | "viewer" = "owner",
+  workspaceId?: string,
+): WhatsAppServiceContext {
   const session = makeSession({ role, ...(workspaceId ? { workspaceId } : {}) })
   return makeServiceContext({ session })
 }
@@ -335,7 +371,10 @@ describe("whatsapp/service", () => {
       const ctx = ctxOf("owner")
       connectConnection(h, ctx.workspaceId)
       const conversation = await expectAllowed(() =>
-        h.service.createConversation(ctx, { connectionId: CONNECTION_ID, contactPhone: "+14155552671" }),
+        h.service.createConversation(ctx, {
+          connectionId: CONNECTION_ID,
+          contactPhone: "+14155552671",
+        }),
       )
       expect(conversation.contactPhone).toBe("+14155552671")
       expect(h.audits.at(-1)).toMatchObject({ action: "create", object: "whatsapp_conversation" })
@@ -529,7 +568,9 @@ describe("whatsapp/service", () => {
         occurredAt: h.clock.current,
       })
       const viewer = ctxOf("viewer", owner.workspaceId)
-      await expectDenied(() => h.service.sendMessage(viewer, conversation.id, { kind: "text", body: "Hey" }))
+      await expectDenied(() =>
+        h.service.sendMessage(viewer, conversation.id, { kind: "text", body: "Hey" }),
+      )
     })
 
     test("a member (not just admin/owner) can send — rank 40 is enough", async () => {
@@ -545,7 +586,9 @@ describe("whatsapp/service", () => {
         occurredAt: h.clock.current,
       })
       const member = ctxOf("member", owner.workspaceId)
-      await expectAllowed(() => h.service.sendMessage(member, conversation.id, { kind: "text", body: "Hey" }))
+      await expectAllowed(() =>
+        h.service.sendMessage(member, conversation.id, { kind: "text", body: "Hey" }),
+      )
     })
 
     test("emits message.sent and writes a success audit row", async () => {
@@ -562,7 +605,10 @@ describe("whatsapp/service", () => {
       })
       const events = captureEvents()
       try {
-        const sent = await h.service.sendMessage(ctx, conversation.id, { kind: "text", body: "Hey" })
+        const sent = await h.service.sendMessage(ctx, conversation.id, {
+          kind: "text",
+          body: "Hey",
+        })
         events.expectEmitted("message.sent", { entityId: sent.id, workspaceId: ctx.workspaceId })
         expect(h.audits.at(-1)).toMatchObject({ action: "send", recordId: sent.id })
       } finally {
@@ -603,7 +649,9 @@ describe("whatsapp/service", () => {
         h.service.sendMessage(ctx, conversation.id, { kind: "text", body: "Hey" }),
       ).rejects.toBeInstanceOf(WhatsAppSendFailedError)
 
-      const stored = h.messages.list(ctx.workspaceId).find((m) => m.conversationId === conversation.id && m.direction === "outbound")
+      const stored = h.messages
+        .list(ctx.workspaceId)
+        .find((m) => m.conversationId === conversation.id && m.direction === "outbound")
       expect(stored?.status).toBe("failed")
       expect(stored?.error).not.toContain(API_KEY)
       expect(h.audits.at(-1)).toMatchObject({ action: "send_failed" })

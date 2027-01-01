@@ -12,8 +12,8 @@ UI in `apps/web/app/app/marketplace/`.
 
 This file lives in `@unsealed-crm/integrations` (not `@unsealed-crm/crm`) because it is
 the same kind of document as that package's own `README.md` — a guide for
-someone building an *extension*, not for someone building *core CRM
-features*. It is documentation, not a published package: there is no
+someone building an _extension_, not for someone building _core CRM
+features_. It is documentation, not a published package: there is no
 `@unsealed-crm/marketplace-sdk` npm module in P0.
 
 ## Relationship to `@unsealed-crm/integrations`
@@ -26,14 +26,14 @@ share the same shape: a typed, self-describing unit, registered into a
 catalogue, installed per workspace, uninstalled cleanly. Where they differ is
 exactly where the underlying problem differs:
 
-| | `IntegrationProvider` | `MarketplaceApp` |
-| --- | --- | --- |
-| What it is | Code, shipped with this deployment | Data — a submitted JSON manifest |
-| Registered | In-process registry, at import time | Persisted row (`marketplace_apps`), via `registerApp()` |
-| What it declares | `capabilities: IntegrationCapability[]` — a fixed vendor-adapter vocabulary (`email.send`, `calling.place`, …) | `scopes: "<object>:<action>"[]` — slices of the *existing* CRM permission model (`person:read`, `deal:update`, …) |
-| Runs code | Yes — `connect()`/`disconnect()`/`healthCheck()` hooks execute in the API process | **No.** P0 has no plugin runtime. See "Not built in P0" below |
-| Auth | A workspace-supplied secret (API key) | None yet — a scoped app token is a P1 extension point (see below) |
-| Lifecycle | `integration_connections` install/uninstall per workspace | `app_installations` install/uninstall per workspace |
+|                  | `IntegrationProvider`                                                                                          | `MarketplaceApp`                                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| What it is       | Code, shipped with this deployment                                                                             | Data — a submitted JSON manifest                                                                                  |
+| Registered       | In-process registry, at import time                                                                            | Persisted row (`marketplace_apps`), via `registerApp()`                                                           |
+| What it declares | `capabilities: IntegrationCapability[]` — a fixed vendor-adapter vocabulary (`email.send`, `calling.place`, …) | `scopes: "<object>:<action>"[]` — slices of the _existing_ CRM permission model (`person:read`, `deal:update`, …) |
+| Runs code        | Yes — `connect()`/`disconnect()`/`healthCheck()` hooks execute in the API process                              | **No.** P0 has no plugin runtime. See "Not built in P0" below                                                     |
+| Auth             | A workspace-supplied secret (API key)                                                                          | None yet — a scoped app token is a P1 extension point (see below)                                                 |
+| Lifecycle        | `integration_connections` install/uninstall per workspace                                                      | `app_installations` install/uninstall per workspace                                                               |
 
 Both funnel every mutation through the same foundation pieces: `@unsealed-crm/permissions`'
 `requirePermission()`, `@unsealed-crm/events`' envelope, and `AuditWriter` from
@@ -116,7 +116,7 @@ part of the consent screen. Wiring actual delivery is a P1 extension point:
 a BullMQ job (`apps/worker`) that fans out `EventBus` events to installations
 whose manifest declared that event, POSTing an HMAC-signed payload the same
 way `packages/integrations/src/provider.ts`'s `IntegrationWebhookSpec`
-already signs *inbound* provider webhooks — just in the outbound direction.
+already signs _inbound_ provider webhooks — just in the outbound direction.
 
 ### `uiExtensionPoints`: declared, not mounted (yet)
 

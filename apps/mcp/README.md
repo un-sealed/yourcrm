@@ -19,25 +19,25 @@ them. Transport is **stdio only** in P0.
 - `src/tools.ts` — `McpToolDefinition` + `createMcpToolset(runtime)`. The
   catalogue and the one entrypoint that authenticates, authorizes, runs
   and audits every call.
-- `src/dev-runtime.ts` — fixture CRM behind the *real* domain services,
+- `src/dev-runtime.ts` — fixture CRM behind the _real_ domain services,
   for development and hermetic tests.
 
 ## Tool catalogue
 
-| Tool | Access | Goes to |
-| --- | --- | --- |
-| `unsealed_crm_ping` | read | — (reports the caller's workspace and role) |
-| `unsealed_crm_describe_objects` | read | assistant tool `crm_describe_objects` |
-| `unsealed_crm_query_records` | read | assistant tool `crm_query` |
-| `unsealed_crm_list_people` | read | `crm_query` with `objectType: person` |
-| `unsealed_crm_list_companies` | read | `crm_query` with `objectType: company` |
-| `unsealed_crm_list_deals` | read | `crm_query` with `objectType: deal` |
-| `unsealed_crm_list_tasks` | read | `crm_query` with `objectType: task` |
-| `unsealed_crm_list_activities` | read | `crm_query` with `objectType: activity` |
-| `unsealed_crm_search` | read | `createSearchService(...).search` |
-| `unsealed_crm_propose_create_record` | propose | `requestAction` (create) |
-| `unsealed_crm_propose_update_record` | propose | `requestAction` (update) |
-| `unsealed_crm_propose_create_task` | propose | `requestAction` (create task) |
+| Tool                                 | Access  | Goes to                                     |
+| ------------------------------------ | ------- | ------------------------------------------- |
+| `unsealed_crm_ping`                  | read    | — (reports the caller's workspace and role) |
+| `unsealed_crm_describe_objects`      | read    | assistant tool `crm_describe_objects`       |
+| `unsealed_crm_query_records`         | read    | assistant tool `crm_query`                  |
+| `unsealed_crm_list_people`           | read    | `crm_query` with `objectType: person`       |
+| `unsealed_crm_list_companies`        | read    | `crm_query` with `objectType: company`      |
+| `unsealed_crm_list_deals`            | read    | `crm_query` with `objectType: deal`         |
+| `unsealed_crm_list_tasks`            | read    | `crm_query` with `objectType: task`         |
+| `unsealed_crm_list_activities`       | read    | `crm_query` with `objectType: activity`     |
+| `unsealed_crm_search`                | read    | `createSearchService(...).search`           |
+| `unsealed_crm_propose_create_record` | propose | `requestAction` (create)                    |
+| `unsealed_crm_propose_update_record` | propose | `requestAction` (update)                    |
+| `unsealed_crm_propose_create_task`   | propose | `requestAction` (create task)               |
 
 ## Rules this app keeps
 
@@ -52,7 +52,7 @@ them. Transport is **stdio only** in P0.
   influence workspace, actor or role.
 - **Writes propose.** Every `propose_*` tool calls
   `AiActionProposalPort.requestAction` — a pending `ai_action_request`
-  that a *different* human must approve in the app. The apply path is not
+  that a _different_ human must approve in the app. The apply path is not
   reachable from this process.
 - **Every call is audited** (`object: mcp_tool`, `source: "mcp"`) with the
   caller, tool name, arguments and outcome — denials included.
@@ -80,7 +80,7 @@ over stdin/stdout.
 
 1. **No production runtime.** Building the real ports needs the database
    package, which this app must not depend on. `createMcpServer({ runtime,
-   resolveCaller })` takes both as arguments; until a host wires them,
+resolveCaller })` takes both as arguments; until a host wires them,
    production uses `createUnconfiguredMcpRuntime()` — lists the catalogue,
    refuses every call. Development uses the fixture runtime.
 2. **No token/OAuth session resolution.** `MCP_API_TOKEN` exists in the

@@ -124,10 +124,7 @@ export const WAVE_2: ModuleSpec[] = [
     permissionObject: "product",
     tables: ["products", "product_prices"],
     events: ["product.created", "product.updated", "product.archived"],
-    p0Extra: [
-      "- SKU, name, description, active flag",
-      "- Multi-currency price list rows",
-    ],
+    p0Extra: ["- SKU, name, description, active flag", "- Multi-currency price list rows"],
     softRefs: [],
   },
   {
@@ -220,7 +217,13 @@ export const WAVE_2: ModuleSpec[] = [
     migrationSlot: "0140",
     permissionObject: "invoice",
     tables: ["invoices", "invoice_line_items", "payments"],
-    events: ["invoice.created", "invoice.updated", "invoice.sent", "invoice.paid", "payment.recorded"],
+    events: [
+      "invoice.created",
+      "invoice.updated",
+      "invoice.sent",
+      "invoice.paid",
+      "payment.recorded",
+    ],
     p0Extra: [
       "- Line items + manually recorded payments; no payment-gateway integration in P0",
       "- Balance due derived from payments, never stored as a mutable field",

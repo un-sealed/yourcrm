@@ -116,6 +116,7 @@ Auto-apply is opt-in per scope, by an admin.
 **Attribution**: request, approval, rejection, apply and revert each write
 an audit row with `source: "ai"` carrying model, run id, actor and
 correlation id (`airq:<requestId>` when the proposer supplied none).
+
 ## Settings, security & compliance (`src/settings`, specs 40 + 41)
 
 ```ts
