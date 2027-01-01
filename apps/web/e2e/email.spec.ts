@@ -22,8 +22,8 @@ test("the composer validates recipients before sending", async ({ page }) => {
   await page.goto("/app/email/new")
   await expect(page.getByRole("heading", { name: "New email" })).toBeVisible()
 
-  await page.getByLabel("To", { exact: false }).fill("not-an-address")
-  await page.getByLabel("Message", { exact: false }).fill("Hello there")
+  await page.getByRole("textbox", { name: /^To/ }).fill("not-an-address")
+  await page.getByRole("textbox", { name: /^Message/ }).fill("Hello there")
   await page.getByRole("button", { name: "Send" }).click()
 
   // Client-side guard: the bad address is named, nothing is sent.
@@ -32,9 +32,9 @@ test("the composer validates recipients before sending", async ({ page }) => {
 
 test("cc, bcc and record links are collapsed until asked for", async ({ page }) => {
   await page.goto("/app/email/new")
-  await expect(page.getByLabel("Cc")).toBeHidden()
+  await expect(page.getByLabel("Cc", { exact: true })).toBeHidden()
   await page.getByText("Cc, Bcc and record links").click()
-  await expect(page.getByLabel("Cc")).toBeVisible()
+  await expect(page.getByLabel("Cc", { exact: true })).toBeVisible()
   await expect(page.getByLabel("Link to person")).toBeVisible()
 })
 

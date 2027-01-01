@@ -15,6 +15,7 @@ coverage/
 apps/mobile/.expo/
 playwright-report/
 test-results/
+apps/web/e2e/.auth/
 .drizzle/
 pgdata/
 minio-data/

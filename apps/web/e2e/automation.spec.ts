@@ -15,14 +15,14 @@ test("automation replaces the placeholder and offers the create path", async ({ 
 test("the builder walks trigger -> conditions -> actions", async ({ page }) => {
   await page.goto("/app/automation/new")
   await expect(page.getByRole("heading", { name: "New automation" })).toBeVisible()
-  await expect(page.getByLabel("Name")).toBeVisible()
+  await expect(page.getByRole("textbox", { name: /^Name/ })).toBeVisible()
   await expect(page.getByLabel("Trigger")).toBeVisible()
   await expect(page.getByRole("button", { name: "Add conditions" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Add action" })).toBeVisible()
 
   // Saving is refused until the draft would pass server validation.
   await expect(page.getByRole("button", { name: "Save automation" })).toBeDisabled()
-  await page.getByLabel("Name").fill("Welcome new people")
+  await page.getByRole("textbox", { name: /^Name/ }).fill("Welcome new people")
   await expect(page.getByRole("button", { name: "Save automation" })).toBeDisabled()
 })
 

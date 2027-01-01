@@ -30,6 +30,11 @@ test("the page states that the assistant is read-only", async ({ page }) => {
 })
 
 test("asking a question shows a pending turn and then an attributed answer", async ({ page }) => {
+  // This one waits on a real provider round-trip, so it needs more than the
+  // 30s default: the inner 60s wait below was unreachable without this and
+  // the test always died at the suite timeout instead.
+  test.setTimeout(90_000)
+
   await page.goto("/app/ai")
   await page.getByLabel("Your question").fill("How many deals are in each stage?")
   await page.getByRole("button", { name: "Send" }).click()
