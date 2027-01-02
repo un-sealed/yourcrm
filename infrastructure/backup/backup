@@ -306,7 +306,7 @@ command_restore() {
   [ "$users" = 0 ] || fail "the product is still using the database. First: compose.sh stop api worker"
   need_space
   say "restoring $name next to the database in use"
-  trap 'code=$?; [ $code = 0 ] || echo "backup: nothing was changed" >&2' EXIT
+  trap 'if [ $? != 0 ]; then echo "backup: nothing was changed" >&2; fi' EXIT
   load "$name" "${database}_restoring"
   # The old one stays, under another name: whoever picked the wrong backup can still go back.
   old=${database}_before_$(date -u +%Y%m%d_%H%M%S)

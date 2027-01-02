@@ -1,54 +1,128 @@
+# Formatting, types, lint, build, and every test that needs no browser.
 name: CI
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
-# One branch = one run; a new push cancels the superseded run so a dozen
-# agents pushing at once don't queue up stale checks.
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it. On main every commit gets its own.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+# Written out because it switches on `pipefail`, which the default does not.
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  pipeline:
-    name: Format / typecheck / lint / test / build
-    runs-on: ubuntu-latest
+  checks:
+    name: Format, types, lint, build
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Must match the `packageManager` pin in package.json.
-          bun-version: "1.4.2"
+          persist-credentials: false
 
-      - name: Restore Bun + Turborepo caches
-        uses: actions/cache@v4
+      - uses: ./.github/actions/setup
+
+      # Packages that did not change take their result from an earlier run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.bun/install/cache
-            .turbo
-          key: ${{ runner.os }}-bun-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-turbo-
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Format check
+      - name: Formatting
         run: bun run format:check
 
-      - name: Typecheck
+      - name: Generated files are up to date
+        run: |
+          bun run scripts/gen-barrels.ts --check
+          bun run scripts/gen-routes.ts --check
+
+      - name: Types
         run: bun run typecheck
 
       - name: Lint
         run: bun run lint
 
-      - name: Test
-        run: bun run test
-
       - name: Build
         run: bun run build
+
+      - name: Workflows
+        run: docker run --rm --volume "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT" -color
+
+      - name: Shell scripts
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --entrypoint shellcheck "$ACTIONLINT" \
+            infrastructure/backup/backup infrastructure/observability/alertmanager.sh infrastructure/deploy/*.sh
+
+  tests:
+    name: Migrations and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Not the usual ports. A test that reaches for a live service without being told to then fails
+      # here, like it would for somebody who has none running.
+      POSTGRES_PORT: "15442"
+      REDIS_PORT: "16379"
+      MAIL_SMTP_PORT: "11025"
+      MAIL_WEB_PORT: "18025"
+      DATABASE_URL: postgres://unsealed_crm:unsealed_crm_dev@127.0.0.1:15442/unsealed_crm
+      # These switch on the tests against real services, see packages/testing/README.md.
+      TEST_DATABASE_URL: postgres://unsealed_crm:unsealed_crm_dev@127.0.0.1:15442/unsealed_crm
+      TEST_REDIS_URL: redis://127.0.0.1:16379/15
+      TEST_SMTP_PORT: "11025"
+      TEST_MAIL_CATCHER_URL: http://127.0.0.1:18025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Start Postgres, Redis and a mail catcher
+        run: docker compose up --detach --wait --quiet-pull postgres redis mail
+
+      - name: Every migration has its own number
+        run: |
+          twice=$(basename --multiple packages/database/migrations/*.sql | grep -oE '^[0-9]+' | sort | uniq --repeated)
+          if [ -n "$twice" ]; then
+            echo "::error::More than one migration has the number" $twice". Give the newer one the next free number."
+            exit 1
+          fi
+
+      - name: Migrate, and migrate again
+        run: |
+          bun run db:migrate
+          bun run db:migrate | tee "$RUNNER_TEMP/again.txt"
+          grep --quiet 'up to date' "$RUNNER_TEMP/again.txt"
+
+      - name: Fill in example data, twice
+        run: |
+          for _ in 1 2; do
+            bun run db:seed
+            bun run db:seed:demo
+          done
+
+      - name: Tests
+        run: |
+          bun run test 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+          # Everything they need is running, so a skipped test is one that nobody notices.
+          if grep --extended-regexp '(^|[[:space:]])[1-9][0-9]* (skip|todo)$' "$RUNNER_TEMP/tests.txt"; then
+            echo "::error::Some tests were skipped. Give this job what they need, or repair them."
+            exit 1
+          fi
+
+      - name: What the services said
+        if: failure()
+        run: docker compose logs --tail 100
