@@ -130,6 +130,7 @@ function makeFixture(): Fixture {
   const settings = createWorkspaceSettingsService({
     now: () => NOW,
     audit,
+    inviteMail: { delivers: false, send: async () => undefined },
     tokens: {
       generate: () => {
         tokenSeq += 1
@@ -157,10 +158,21 @@ function makeFixture(): Fixture {
         members.set(membershipId, next)
         return next
       },
-      setMemberActive: async (_workspaceId, membershipId, active) => {
+      findActiveMemberByUser: async (_workspaceId, userId) =>
+        [...members.values()].find((m) => m.userId === userId && m.active) ?? null,
+      isActiveMemberEmail: async (_workspaceId, email) =>
+        [...members.values()].some((m) => m.email === email && m.active),
+      deactivateMember: async (_workspaceId, membershipId) => {
         const current = members.get(membershipId)
         if (!current) return null
-        const next = { ...current, active }
+        const member = { ...current, active: false }
+        members.set(membershipId, member)
+        return { member, revokedApiKeys: 0, revokedInvites: 0 }
+      },
+      reactivateMember: async (_workspaceId, membershipId) => {
+        const current = members.get(membershipId)
+        if (!current) return null
+        const next = { ...current, active: true }
         members.set(membershipId, next)
         return next
       },
@@ -189,12 +201,14 @@ function makeFixture(): Fixture {
           acceptedAt: null,
           revokedAt: null,
           invitedBy: input.invitedBy ?? null,
+          emailedAt: input.emailedAt?.toISOString() ?? null,
           createdAt: NOW.toISOString(),
         }
         invites.set(record.id, record)
         tokenHashes.set(record.id, input.tokenHash)
         return record
       },
+      markInviteNotEmailed: async () => undefined,
       rotateInviteToken: async (_workspaceId, id, tokenHash, expiresAt) => {
         const current = invites.get(id)
         if (!current) return null
