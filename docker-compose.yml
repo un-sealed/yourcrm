@@ -1,75 +1,102 @@
+# What the apps need while developing, and in CI: Postgres, Redis, file storage and, when asked
+# for, a mailbox that catches every email. The apps themselves run with `bun run dev`.
+#
+#   docker compose up -d --wait                  Postgres, Redis and storage
+#   docker compose --profile mail up -d --wait   the same and the mailbox
+#
+# The images are the ones of docker-compose.prod.yml. The passwords are in the repository, so the
+# ports are open to this computer only: Docker goes around most firewalls, and a Redis without a
+# password on a public address is taken over within hours.
+#
+# Ports and passwords can be changed in `.env` or the environment, for instance to run a second
+# copy: `POSTGRES_PORT=5542 REDIS_PORT=6479 STORAGE_PORT=9100 docker compose -p second up -d`.
 name: unsealed-crm-local
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16
-    container_name: unsealed-crm-postgres
+    image: pgvector/pgvector:1.0.0-pg16-trixie@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     restart: unless-stopped
     environment:
       POSTGRES_USER: unsealed_crm
-      POSTGRES_PASSWORD: unsealed_crm_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-unsealed_crm_dev}
       POSTGRES_DB: unsealed_crm
     ports:
-      # Host 5442 avoids clashing with other local Postgres instances.
-      - "5442:5432"
+      # 5442 leaves 5432 to a Postgres that is installed already.
+      - "127.0.0.1:${POSTGRES_PORT:-5442}:5432"
+    # A volume from before January 2027 was made on an older system, which sorts text a little
+    # differently. If Postgres warns about a "collation version mismatch", run this once in it:
+    # REINDEX DATABASE unsealed_crm; ALTER DATABASE unsealed_crm REFRESH COLLATION VERSION;
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U unsealed_crm -d unsealed_crm"]
+      # Over TCP: during the first start a temporary server answers on the socket only.
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, unsealed_crm, -d, unsealed_crm]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
+      start_interval: 1s
 
   redis:
-    image: redis:7-alpine
-    container_name: unsealed-crm-redis
+    image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [CMD-SHELL, "redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
+      start_interval: 1s
 
-  minio:
-    image: quay.io/minio/minio:latest
-    container_name: unsealed-crm-minio
+  # Speaks S3 and keeps the uploads as plain files. MinIO was here before; its community edition
+  # is archived and its images can no longer be downloaded. Files from a `miniodata` volume cannot
+  # be read by this server: the volume stays where it is, and uploads start empty.
+  storage:
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     restart: unless-stopped
-    command: server /data --console-address ":9001"
+    entrypoint: [sh, -c]
+    command:
+      - |
+        mkdir -p "/data/$$BUCKET" && exec versitygw --port :9000 --admin-port 127.0.0.1:7070 \
+          --health /health --quiet posix /data
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
+      ROOT_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-minioadmin}
+      ROOT_SECRET_KEY: ${STORAGE_SECRET_KEY:-minioadmin}
+      VGW_REGION: ${STORAGE_REGION:-us-east-1}
+      # Browsers upload straight to the storage, which only this address may do.
+      VGW_CORS_ALLOW_ORIGIN: ${APP_URL:-http://localhost:3000}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:${STORAGE_PORT:-9000}:9000"
     volumes:
-      - miniodata:/data
+      - storagedata:/data
     healthcheck:
-      test: ["CMD", "mc", "--version"]
-      interval: 30s
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9000/health"]
+      interval: 5s
       timeout: 5s
-      retries: 3
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
 
-  # Creates the `unsealed-crm` bucket on first start. Runs once per `up`.
-  minio-init:
-    image: quay.io/minio/mc:latest
-    container_name: unsealed-crm-minio-init
-    depends_on:
-      minio:
-        condition: service_started
-    entrypoint: >
-      /bin/sh -c "
-      sleep 3;
-      mc alias set local http://minio:9000 minioadmin minioadmin;
-      mc mb --ignore-existing local/unsealed-crm;
-      mc anonymous set download local/unsealed-crm || true;
-      echo 'MinIO bucket ready';
-      "
+  # Nothing leaves this computer. Set SMTP_HOST=127.0.0.1 and SMTP_PORT=1025, and read the emails
+  # at http://localhost:8025.
+  mail:
+    profiles: [mail]
+    image: axllent/mailpit:v1.31.3@sha256:ed9b00c609e77e99c79b93f1178255ebc271868920f2c69a8d166bd5634ed10d
+    restart: unless-stopped
+    environment:
+      # Without this it looks up every caller's name first. With no name server in reach that
+      # takes ten seconds, longer than the app waits.
+      MP_SMTP_DISABLE_RDNS: "1"
+    ports:
+      - "127.0.0.1:${MAIL_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAIL_WEB_PORT:-8025}:8025"
 
 volumes:
   pgdata:
   redisdata:
-  miniodata:
+  storagedata:
