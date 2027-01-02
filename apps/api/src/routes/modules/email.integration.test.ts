@@ -15,6 +15,7 @@ import { createApiClient, makeSession, type ApiResponse } from "@unsealed-crm/te
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { __resetEnvCache } from "@unsealed-crm/config"
+import { getFilesService, getStorage } from "@unsealed-crm/runtime"
 import { createDefaultEmailService } from "@unsealed-crm/runtime/src/services/email"
 import { createRoutes as createEmailRoutes } from "./email"
 import { createRoutes as createFileRoutes } from "./files"
@@ -78,6 +79,13 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
       messages: { message: Message; attachments: Attachment[] }[]
     }
 
+  // Built once per process, and another test file may have built them on a database that is
+  // closed by now.
+  const forgetFiles = () => {
+    getFilesService.replace(null)
+    getStorage.replace(null)
+  }
+
   // These tests write, so they never fall back to whatever database is the default.
   beforeAll(async () => {
     if (storageUrl) {
@@ -92,8 +100,12 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
     }
     await closeDb()
     getDb(databaseUrl)
+    forgetFiles()
   })
-  afterAll(closeDb)
+  afterAll(async () => {
+    forgetFiles()
+    await closeDb()
+  })
 
   describe("smtp", () => {
     const owner = newOwner()
