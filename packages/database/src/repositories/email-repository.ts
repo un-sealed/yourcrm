@@ -49,7 +49,8 @@ import { assertReference, assertSameWorkspace, createBaseRepository } from "./ba
  */
 
 /** Without `storage_key`, which is not used any more and was written by clients. */
-const { storageKey: _unused, ...attachmentColumns } = getTableColumns(emailAttachments)
+const { storageKey, ...attachmentColumns } = getTableColumns(emailAttachments)
+void storageKey
 
 export type StoredEmailAttachment = Omit<EmailAttachment, "storageKey">
 
