@@ -77,3 +77,44 @@ export function fileKind(mimeType: string | null, fileName: string): FileKind {
   }
   return "other"
 }
+
+/** Names people know. Where several share one, the extension is not worth telling apart. */
+const TYPE_NAMES: Readonly<Record<string, string>> = {
+  pdf: "PDF document",
+  png: "PNG image",
+  jpg: "JPEG image",
+  jpeg: "JPEG image",
+  gif: "GIF image",
+  webp: "WebP image",
+  svg: "SVG image",
+  csv: "CSV table",
+  xls: "Excel sheet",
+  xlsx: "Excel sheet",
+  doc: "Word document",
+  docx: "Word document",
+  ppt: "PowerPoint slides",
+  pptx: "PowerPoint slides",
+  txt: "Text file",
+  md: "Text file",
+  zip: "ZIP archive",
+}
+
+const KIND_NAMES: Record<Exclude<FileKind, "other">, string> = {
+  pdf: "PDF document",
+  image: "Image",
+  sheet: "Spreadsheet",
+  doc: "Document",
+  media: "Audio or video",
+  archive: "Archive",
+}
+
+/** `application/vnd.openxmlformats-…` as people would say it. */
+export function fileTypeName(mimeType: string | null, fileName: string): string {
+  const kind = fileKind(mimeType, fileName)
+  const dot = fileName.lastIndexOf(".")
+  const extension = dot > 0 ? fileName.slice(dot + 1).toLowerCase() : ""
+  // Only when both agree: a picture called `notes.txt` is still a picture.
+  if (EXTENSIONS[extension] === kind && TYPE_NAMES[extension]) return TYPE_NAMES[extension]
+  if (kind !== "other") return KIND_NAMES[kind]
+  return /^[a-z0-9]{1,8}$/.test(extension) ? `${extension.toUpperCase()} file` : "File"
+}

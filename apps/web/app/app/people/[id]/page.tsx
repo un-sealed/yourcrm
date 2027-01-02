@@ -30,6 +30,7 @@ import {
   QuickAction,
   RecordHero,
 } from "@/components/page"
+import { RecordFiles } from "@/components/files/record-files"
 import { displayName, type PersonDetail } from "../types"
 import { toWhatsAppLink } from "../whatsapp-link"
 
@@ -337,6 +338,7 @@ export default function PersonDetailPage() {
                 </ul>
               )}
             </Card>
+            <RecordFiles subjectType="person" subjectId={id} />
             <Card aria-labelledby="about-title">
               <CardHeader id="about-title" title="About" />
               <PropertyList

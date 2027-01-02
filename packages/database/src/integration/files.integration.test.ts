@@ -227,4 +227,19 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     expect(await find("100%")).toEqual(["100%.txt"])
     expect(await find("a_b")).toEqual(["a_b.txt"])
   })
+
+  test("the type filter takes one type, or all of a kind", async () => {
+    const workspaceId = randomUUID()
+    const types = { "a.png": "image/png", "b.jpg": "image/jpeg", "c.pdf": "application/pdf" }
+    for (const [name, mimeType] of Object.entries(types)) {
+      await upload(name, { mimeType }, ANNA, workspaceId)
+    }
+    const find = async (mimeType: string) =>
+      (await repository.search(db, { workspaceId, mimeType })).data
+        .map((file) => file.fileName)
+        .sort()
+    expect(await find("image/png")).toEqual(["a.png"])
+    expect(await find("image/*")).toEqual(["a.png", "b.jpg"])
+    expect(await find("%/*")).toEqual([])
+  })
 })

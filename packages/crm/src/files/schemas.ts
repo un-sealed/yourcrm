@@ -59,6 +59,7 @@ export type UpdateFileInput = z.infer<typeof updateFileSchema>
 
 export const fileQuerySchema = paginationQuerySchema.extend({
   query: z.string().trim().max(255).optional(),
+  /** One type, or all of one kind: `image/*`. */
   mimeType: z.string().trim().max(128).optional(),
   subjectType: z.enum(FILE_SUBJECT_TYPES).optional(),
   subjectId: recordId.optional(),

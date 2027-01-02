@@ -50,6 +50,8 @@ export function contentSecurityPolicy(page: PageRequest): string {
       storage,
       ...api.flatMap((origin) => [origin, websocketOrigin(origin)]),
     ],
+    // PDFs are shown where they are stored, in the browser's own viewer.
+    ["frame-src", "'self'", storage],
     ["object-src", "'none'"],
     ["base-uri", "'self'"],
     ["form-action", "'self'"],

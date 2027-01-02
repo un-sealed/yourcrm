@@ -6,6 +6,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  like,
   lt,
   ne,
   or,
@@ -60,6 +61,7 @@ export type SearchFilesOptions = Viewer & {
   cursor?: string
   order?: "asc" | "desc"
   query?: string
+  /** One type, or all of one kind: `image/*`. */
   mimeType?: string
   subjectType?: string
   subjectId?: string
@@ -270,7 +272,7 @@ export function createFilesRepository() {
         cursor: opts.cursor,
         within: inWorkspace,
       })
-      const name = opts.query?.trim().replace(/[\\%_]/g, (char) => `\\${char}`)
+      const name = opts.query ? literal(opts.query.trim()) : undefined
       const rows = await db
         .select()
         .from(files)
@@ -280,7 +282,7 @@ export function createFilesRepository() {
             opts.deleted ? isNotNull(files.deletedAt) : isNull(files.deletedAt),
             eq(files.status, "ready"),
             name ? ilike(files.fileName, `%${name}%`) : undefined,
-            opts.mimeType ? eq(files.mimeType, opts.mimeType) : undefined,
+            opts.mimeType ? ofType(opts.mimeType) : undefined,
             opts.subjectType ? eq(files.subjectType, opts.subjectType) : undefined,
             opts.subjectId ? eq(files.subjectId, opts.subjectId) : undefined,
             accessible(db, opts),
@@ -559,6 +561,17 @@ export function createFilesRepository() {
         .limit(limit)
     },
   }
+}
+
+/** Typed by people: a `%` is a percent sign, not "anything". */
+function literal(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`)
+}
+
+function ofType(mimeType: string): SQL | undefined {
+  return mimeType.endsWith("/*")
+    ? like(files.mimeType, `${literal(mimeType.slice(0, -1))}%`)
+    : eq(files.mimeType, mimeType)
 }
 
 function newFile(workspaceId: string, input: CreateFileInput, actorId?: string) {
