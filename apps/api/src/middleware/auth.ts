@@ -12,27 +12,12 @@ import {
 } from "@unsealed-crm/auth"
 import { looksLikePublicApiKey } from "@unsealed-crm/crm/src/api-webhooks"
 import { getDb } from "@unsealed-crm/database"
-// NOTE (wave-1 integration): `schema/auth.ts` is not yet re-exported from
-// `@unsealed-crm/database`'s barrel (owned by the shared-tables agent this wave),
-// so the store adapter imports it via subpath. The integrator replaces this
-// with a barrel import; the function names are the contract.
-import {
-  findSessionByTokenHash,
-  findUserByEmail,
-  findUserById,
-  findWorkspaceBySlug,
-  findWorkspaceRecordVisibility,
-  getCredential,
-  insertSession,
-  listMembershipsForUser,
-  revokeSessionByTokenHash,
-  touchLastLogin,
-  touchSession,
-  type AuthDb,
-} from "@unsealed-crm/database/src/schema/auth"
+import { findWorkspaceRecordVisibility } from "@unsealed-crm/database/src/schema/auth"
+import { getMailer } from "@unsealed-crm/mailer"
 import { captureException } from "@unsealed-crm/observability"
 import { errorEnvelope } from "@unsealed-crm/validation"
 import { getEnv } from "../env"
+import { createAuthStore } from "../lib/auth-store"
 import { bearerTokenFrom } from "../lib/bearer"
 import { serviceUnavailable } from "./errors"
 
@@ -50,79 +35,6 @@ import { serviceUnavailable } from "./errors"
  * Workspace API keys look different from session tokens and are left to
  * `publicApiKeyAuth()`, which runs next.
  */
-
-function toAuthStore(db: AuthDb): AuthStore {
-  return {
-    findUserByEmail: async (email) => {
-      const row = await findUserByEmail(db, email)
-      return row
-        ? { id: row.id, email: row.email, name: row.name, systemRole: row.systemRole }
-        : null
-    },
-    findUserById: async (id) => {
-      const row = await findUserById(db, id)
-      return row
-        ? { id: row.id, email: row.email, name: row.name, systemRole: row.systemRole }
-        : null
-    },
-    listMembershipsForUser: async (userId) => {
-      const rows = await listMembershipsForUser(db, userId)
-      return rows.map((r) => ({
-        workspaceId: r.workspaceId,
-        userId: r.userId,
-        role: r.role ?? "viewer",
-      }))
-    },
-    findWorkspaceBySlug: async (slug) => {
-      const row = await findWorkspaceBySlug(db, slug)
-      return row ? { id: row.id } : null
-    },
-    getPasswordHash: async (userId) => {
-      const row = await getCredential(db, userId)
-      return row ? row.passwordHash : null
-    },
-    createUserWithWorkspace: () => {
-      throw new Error("auth middleware store is read/resolve-only")
-    },
-    createSession: async (input) => {
-      const row = await insertSession(db, input)
-      return {
-        id: row.id,
-        userId: row.userId,
-        workspaceId: row.workspaceId,
-        tokenHash: row.tokenHash,
-        expiresAt: row.expiresAt,
-        lastUsedAt: row.lastUsedAt,
-        userAgent: row.userAgent,
-        revokedAt: row.revokedAt,
-      }
-    },
-    findSessionByTokenHash: async (tokenHash) => {
-      const row = await findSessionByTokenHash(db, tokenHash)
-      return row
-        ? {
-            id: row.id,
-            userId: row.userId,
-            workspaceId: row.workspaceId,
-            tokenHash: row.tokenHash,
-            expiresAt: row.expiresAt,
-            lastUsedAt: row.lastUsedAt,
-            userAgent: row.userAgent,
-            revokedAt: row.revokedAt,
-          }
-        : null
-    },
-    touchSession: async (id) => {
-      await touchSession(db, id)
-    },
-    touchLastLogin: async (userId) => {
-      await touchLastLogin(db, userId)
-    },
-    revokeSessionByTokenHash: async (tokenHash) => {
-      await revokeSessionByTokenHash(db, tokenHash)
-    },
-  }
-}
 
 type Credential = { token: string; via: SessionOrigin }
 
@@ -151,7 +63,7 @@ export function auth(store?: AuthStore, allowDevSession = isDevSessionAllowed())
     const credential = credentialOf(c)
     if (credential) {
       try {
-        session = await resolveSession(store ?? toAuthStore(getDb()), credential.token)
+        session = await resolveSession(store ?? createAuthStore(getDb()), credential.token)
         if (session) session = { ...session, via: credential.via }
         // The workspace's record-visibility rule rides on the session so
         // every service context gets it from the server, never the client.
@@ -177,20 +89,78 @@ export function auth(store?: AuthStore, allowDevSession = isDevSessionAllowed())
   })
 }
 
-/** Guard for protected routes: 401 when no session is present. */
+function signInFirst(c: Context<AppEnv>) {
+  return c.json(errorEnvelope("UNAUTHORIZED", "Authentication required", c.get("requestId")), 401)
+}
+
+/** The workspace the page in the browser was loaded for. Optional. */
+export const WORKSPACE_HEADER = "x-workspace-id"
+
+/**
+ * Guard for everything inside a workspace.
+ *
+ *  - 401 without a session.
+ *  - 403 NO_WORKSPACE for somebody who is signed in but in no workspace (any
+ *    more). Not a 401: signing in again would not help them.
+ *  - 409 WORKSPACE_CHANGED when the page was loaded for another workspace. All
+ *    tabs share one session, so after switching in one tab, a form still open
+ *    in another would otherwise be saved into the wrong workspace.
+ */
 export function requireSession() {
   return createMiddleware<AppEnv>(async (c, next) => {
-    const session = c.get("session") as Session | null
-    if (!session) {
+    const session = c.get("session")
+    if (!session) return signInFirst(c)
+    if (!session.workspaceId) {
       return c.json(
-        {
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Authentication required",
-            requestId: c.get("requestId"),
-          },
-        },
-        401,
+        errorEnvelope("NO_WORKSPACE", "You are not in a workspace.", c.get("requestId")),
+        403,
+      )
+    }
+    const expected = c.req.header(WORKSPACE_HEADER)
+    if (expected && session.via !== "api_key" && expected !== session.workspaceId) {
+      return c.json(
+        errorEnvelope(
+          "WORKSPACE_CHANGED",
+          "You switched to another workspace. Reload this page to continue.",
+          c.get("requestId"),
+        ),
+        409,
+      )
+    }
+    await next()
+  })
+}
+
+/**
+ * Guard for somebody's own account: signed in, in a workspace or not, and
+ * never with an API key.
+ */
+export function requireAccount() {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (!c.get("session")) return signInFirst(c)
+    return denyApiKeys()(c, next)
+  })
+}
+
+/**
+ * Guard for what reaches people outside the workspace: 403 until the caller
+ * has confirmed their own address. Otherwise anybody could sign up with a made
+ * up one and write to strangers from our servers.
+ *
+ * Nobody is asked to confirm when mail is not set up: the link could not be
+ * sent. Reading stays open.
+ */
+export function requireConfirmedEmail(mailDelivers = () => getMailer().delivers) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const unconfirmed = c.get("session")?.user.emailVerified === false
+    if (unconfirmed && c.req.method !== "GET" && mailDelivers()) {
+      return c.json(
+        errorEnvelope(
+          "EMAIL_NOT_VERIFIED",
+          "Confirm your email address first. Open the link we sent you, or ask for a new one on your account page.",
+          c.get("requestId"),
+        ),
+        403,
       )
     }
     await next()

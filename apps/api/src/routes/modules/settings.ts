@@ -28,6 +28,7 @@ import {
   workspaceTeamQuerySchema,
   workspaceTeamSchema,
   type ComplianceService,
+  type WorkspaceInviteIssued,
   type WorkspaceSettingsService,
   type WorkspaceTeamService,
 } from "@unsealed-crm/crm/src/settings"
@@ -46,7 +47,10 @@ import type { Context } from "hono"
 import { z } from "zod"
 import { ZodError } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { denyApiKeys, requireSession } from "../../middleware/auth"
+import { createInviteMail } from "../../lib/account-mail"
+import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
+import { denyApiKeys, requireConfirmedEmail, requireSession } from "../../middleware/auth"
+import { disconnectUser } from "../../realtime/hub"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
@@ -66,9 +70,10 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *     `0320_settings.sql` rejects UPDATE/DELETE/TRUNCATE on `audit_events`
  *     in Postgres. `settings.test.ts` asserts the routing half.
  *  2. **Invite tokens are generated here and hashed before storage.** The
- *     raw token is returned in the creation/resend response exactly once
- *     (so the caller can deliver the link) and is never persisted or logged;
- *     `hashSessionToken` is the same SHA-256 the session store uses.
+ *     link goes out by email. Only when it cannot be mailed is the raw token
+ *     in the creation/resend response, exactly once, for the admin to pass
+ *     on. It is never persisted or logged; `hashSessionToken` is the same
+ *     SHA-256 the session store uses. Accepting is in `./auth.ts`.
  */
 
 export const basePath = "/settings"
@@ -84,6 +89,8 @@ export type SettingsRouteDeps = {
   settings?: WorkspaceSettingsService
   teams?: WorkspaceTeamService
   compliance?: ComplianceService
+  /** Does this installation send email? Decides whether an address must be confirmed. */
+  mailDelivers?: () => boolean
 }
 
 function defaultSettingsService(): WorkspaceSettingsService {
@@ -100,21 +107,31 @@ function defaultSettingsService(): WorkspaceSettingsService {
       countActiveOwners: (workspaceId) => repository.countActiveOwners(db, workspaceId),
       updateMemberRole: (workspaceId, membershipId, role, actorId) =>
         repository.updateMemberRole(db, workspaceId, membershipId, role, actorId),
-      setMemberActive: (workspaceId, membershipId, active, actorId) =>
-        repository.setMemberActive(db, workspaceId, membershipId, active, actorId),
+      findActiveMemberByUser: (workspaceId, userId) =>
+        repository.findActiveMemberByUser(db, workspaceId, userId),
+      isActiveMemberEmail: (workspaceId, email) =>
+        repository.isActiveMemberEmail(db, workspaceId, email),
+      deactivateMember: (workspaceId, membershipId, actorId) =>
+        repository.deactivateMember(db, workspaceId, membershipId, actorId),
+      reactivateMember: (workspaceId, membershipId, actorId) =>
+        repository.reactivateMember(db, workspaceId, membershipId, actorId),
       listInvites: (workspaceId, query) => repository.listInvites(db, workspaceId, query),
       findInvite: (workspaceId, id) => repository.findInvite(db, workspaceId, id),
       findPendingInviteByEmail: (workspaceId, email) =>
         repository.findPendingInviteByEmail(db, workspaceId, email),
       createInvite: (workspaceId, input, actorId) =>
         repository.createInvite(db, workspaceId, input, actorId),
-      rotateInviteToken: (workspaceId, id, tokenHash, expiresAt, actorId) =>
-        repository.rotateInviteToken(db, workspaceId, id, tokenHash, expiresAt, actorId),
+      rotateInviteToken: (workspaceId, id, tokenHash, expiresAt, actorId, emailedAt) =>
+        repository.rotateInviteToken(db, workspaceId, id, tokenHash, expiresAt, actorId, emailedAt),
+      markInviteNotEmailed: (workspaceId, id, tokenHash) =>
+        repository.markInviteNotEmailed(db, workspaceId, id, tokenHash),
       revokeInvite: (workspaceId, id, actorId) =>
         repository.revokeInvite(db, workspaceId, id, actorId),
     },
     // The session primitives: 32 CSPRNG bytes, stored only as SHA-256 hex.
     tokens: { generate: generateSessionToken, hash: hashSessionToken },
+    inviteMail: createInviteMail(),
+    onAccessEnded: async (workspaceId, userId) => disconnectUser(workspaceId, userId),
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
@@ -247,6 +264,12 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   const settings = () => (settingsCache ??= defaultSettingsService())
   const teams = () => (teamCache ??= defaultTeamService())
   const compliance = () => (complianceCache ??= defaultComplianceService())
+  const inviteLimiter = createRateLimiter("invite")
+
+  /** `token` only exists when the link could not be mailed, and only in this answer. */
+  function issuedInvite({ invite, token, delivery, emailFailed }: WorkspaceInviteIssued) {
+    return { ...invite, delivery, emailFailed, ...(token === null ? {} : { token }) }
+  }
 
   // --- workspace profile ---------------------------------------------------
 
@@ -308,6 +331,16 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     },
   )
 
+  /** Everybody may leave, whatever their role; the last owner is refused. */
+  app.post("/members/leave", requireSession(), denyApiKeys(), async (c) => {
+    try {
+      await settings().leave(serviceContextOf(c))
+      return c.json({ data: { left: true } })
+    } catch (err) {
+      return mapError(c, err)
+    }
+  })
+
   app.post("/members/:membershipId/deactivate", requireSession(), denyApiKeys(), async (c) => {
     try {
       const member = await settings().setMemberActive(
@@ -354,26 +387,36 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     "/invites",
     requireSession(),
     denyApiKeys(),
+    requireConfirmedEmail(deps.mailDelivers),
     zValidator("json", workspaceInviteCreateSchema, onInvalid("request body")),
     async (c) => {
+      const budget = await inviteLimiter.consume(serviceContextOf(c).workspaceId)
+      if (!budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
       try {
-        const created = await settings().invite(serviceContextOf(c), c.req.valid("json"))
-        // `token` appears here and nowhere else, ever.
-        return c.json({ data: { ...created.invite, token: created.token } }, 201)
+        const issued = await settings().invite(serviceContextOf(c), c.req.valid("json"))
+        return c.json({ data: issuedInvite(issued) }, 201)
       } catch (err) {
         return mapError(c, err)
       }
     },
   )
 
-  app.post("/invites/:id/resend", requireSession(), denyApiKeys(), async (c) => {
-    try {
-      const resent = await settings().resendInvite(serviceContextOf(c), c.req.param("id"))
-      return c.json({ data: { ...resent.invite, token: resent.token } })
-    } catch (err) {
-      return mapError(c, err)
-    }
-  })
+  app.post(
+    "/invites/:id/resend",
+    requireSession(),
+    denyApiKeys(),
+    requireConfirmedEmail(deps.mailDelivers),
+    async (c) => {
+      const budget = await inviteLimiter.consume(serviceContextOf(c).workspaceId)
+      if (!budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
+      try {
+        const issued = await settings().resendInvite(serviceContextOf(c), c.req.param("id"))
+        return c.json({ data: issuedInvite(issued) })
+      } catch (err) {
+        return mapError(c, err)
+      }
+    },
+  )
 
   app.delete("/invites/:id", requireSession(), denyApiKeys(), async (c) => {
     try {

@@ -1,9 +1,11 @@
 import { websocket } from "hono/bun"
 import { isLoopbackUrl, type Env } from "@unsealed-crm/config"
 import { closeDb } from "@unsealed-crm/database"
+import { closeMailer } from "@unsealed-crm/mailer"
 import { captureException, initObservability, logger } from "@unsealed-crm/observability"
 import { createApp } from "./app"
 import { getEnv } from "./env"
+import { finishBackgroundWork } from "./lib/background"
 import { closeRedis, connectRedis } from "./lib/redis"
 import { createShutdown } from "./lib/shutdown"
 import { subscribeAutomationDispatcher } from "./routes/modules/automation"
@@ -47,7 +49,13 @@ const server = Bun.serve({
 
 const shutdown = createShutdown({
   server,
-  close: { redis: closeRedis, database: closeDb },
+  // Mail first: what is still being sent needs the database.
+  close: {
+    background: finishBackgroundWork,
+    mail: async () => closeMailer(),
+    redis: closeRedis,
+    database: closeDb,
+  },
 })
 process.on("SIGTERM", () => void shutdown("SIGTERM"))
 process.on("SIGINT", () => void shutdown("SIGINT"))

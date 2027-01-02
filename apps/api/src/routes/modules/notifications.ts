@@ -257,7 +257,11 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
       let leave: (() => void) | null = null
       return {
         onOpen(_event, ws) {
-          leave = joinChannel(channel, ws)
+          leave = joinChannel(channel, {
+            userId: session?.user.id,
+            send: (data) => ws.send(data),
+            close: () => ws.close(1008, "access ended"),
+          })
         },
         onClose() {
           leave?.()
