@@ -43,7 +43,7 @@ x-server: &server
   image: ${IMAGE_PREFIX:-unsealed-crm}-server:${RELEASE_VERSION:-local}
   tmpfs: [/tmp]
 
-x-database-url: &database-url postgres://unsealed_crm:${POSTGRES_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}@postgres:5432/unsealed_crm
+x-database-url: &database-url postgres://unsealed_crm:${POSTGRES_PASSWORD:?Create the settings with infrastructure/deploy/create-env.sh}@postgres:5432/unsealed_crm
 
 # The API and the worker run the same code and need the same settings.
 x-app: &app
@@ -53,16 +53,16 @@ x-app: &app
     - path: ${ENV_FILE:-infrastructure/env.production}
   environment: &app-environment
     NODE_ENV: production
-    APP_URL: ${APP_URL:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    APP_URL: ${APP_URL:?Create the settings with infrastructure/deploy/create-env.sh}
     API_URL: http://api:4000
     API_PORT: "4000"
     DATABASE_URL: *database-url
-    REDIS_URL: redis://:${REDIS_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}@redis:6379
-    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    REDIS_URL: redis://:${REDIS_PASSWORD:?Create the settings with infrastructure/deploy/create-env.sh}@redis:6379
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Create the settings with infrastructure/deploy/create-env.sh}
     STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-http://storage:9000}
     STORAGE_PUBLIC_ENDPOINT: ${FILES_URL:-${STORAGE_PUBLIC_ENDPOINT:-}}
-    STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
-    STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?Create the settings with infrastructure/deploy/create-env.sh}
+    STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?Create the settings with infrastructure/deploy/create-env.sh}
     # Caddy is the one server in front of the API that reports the visitor's address.
     TRUSTED_PROXY_HOPS: "1"
     METRICS_ENABLED: "1"
@@ -97,7 +97,7 @@ services:
     environment:
       HTTP_PORT: ${HTTP_PORT:-80}
       HTTPS_PORT: ${HTTPS_PORT:-443}
-      APP_URL: ${APP_URL:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      APP_URL: ${APP_URL:?Create the settings with infrastructure/deploy/create-env.sh}
       # Without files on this server the address is one nobody can call, so no certificate is asked for.
       FILES_SITE: ${FILES_URL:-http://files.invalid}
       STORAGE_BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
@@ -121,7 +121,7 @@ services:
     <<: *service
     image: ${IMAGE_PREFIX:-unsealed-crm}-web:${RELEASE_VERSION:-local}
     environment:
-      APP_URL: ${APP_URL:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      APP_URL: ${APP_URL:?Create the settings with infrastructure/deploy/create-env.sh}
       API_URL: http://api:4000
       TRUSTED_PROXY_HOPS: "1"
       # Browsers upload straight to the storage, so the pages have to allow its address.
@@ -212,8 +212,8 @@ services:
     environment:
       # The superuser, for backups and repairs. The app signs in as `unsealed_crm`, which
       # infrastructure/postgres creates: it owns its database and can do nothing outside it.
-      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
-      APP_PASSWORD: ${POSTGRES_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Create the settings with infrastructure/deploy/create-env.sh}
+      APP_PASSWORD: ${POSTGRES_PASSWORD:?Create the settings with infrastructure/deploy/create-env.sh}
       POSTGRES_INITDB_ARGS: --data-checksums
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -254,7 +254,7 @@ services:
         maxmemory-policy noeviction
         SETTINGS
     environment:
-      REDISCLI_AUTH: ${REDIS_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Create the settings with infrastructure/deploy/create-env.sh}
     volumes:
       - redisdata:/data
     tmpfs: [/tmp]
@@ -302,6 +302,44 @@ services:
       start_period: 30s
       start_interval: 1s
 
+  # ---- Safety --------------------------------------------------------------
+
+  # Nightly copies of the database and the uploaded files, and a weekly proof that they can be
+  # restored. Unhealthy means: look at `compose.sh exec backup /opt/backup/backup status`.
+  backup:
+    <<: *service
+    image: ${IMAGE_PREFIX:-unsealed-crm}-backup:${RELEASE_VERSION:-local}
+    environment:
+      # The superuser, because restoring creates databases.
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Create the settings with infrastructure/deploy/create-env.sh}
+      PGDATABASE: unsealed_crm
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-http://storage:9000}
+      STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-}
+      STORAGE_FORCE_PATH_STYLE: ${STORAGE_FORCE_PATH_STYLE:-true}
+      BACKUP_TIME: ${BACKUP_TIME:-02:30}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_FILES: ${BACKUP_FILES:-true}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      BACKUP_OFFSITE_ENDPOINT: ${BACKUP_OFFSITE_ENDPOINT:-}
+      BACKUP_OFFSITE_REGION: ${BACKUP_OFFSITE_REGION:-us-east-1}
+      BACKUP_OFFSITE_BUCKET: ${BACKUP_OFFSITE_BUCKET:-}
+      BACKUP_OFFSITE_ACCESS_KEY: ${BACKUP_OFFSITE_ACCESS_KEY:-}
+      BACKUP_OFFSITE_SECRET_KEY: ${BACKUP_OFFSITE_SECRET_KEY:-}
+    volumes:
+      - backups:/backups
+      - metrics:/metrics
+    tmpfs: [/tmp]
+    networks: [public, backend]
+    mem_limit: 512m
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
 networks:
   # The only way out to the internet.
   public:
@@ -320,3 +358,6 @@ volumes:
   pgdata:
   redisdata:
   storagedata:
+  backups:
+  # Numbers the backup job leaves for the monitoring profile.
+  metrics:
