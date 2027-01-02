@@ -1,4 +1,5 @@
 import type { ServiceContext } from "../index"
+import type { AiFailureLog } from "../ai-assistant/failures"
 import type { AuditWriter, EventEmitter } from "../ports"
 import type { AiActionType, AiActorType, AiPolicyMode } from "./schemas"
 
@@ -258,6 +259,8 @@ export type AiGovernanceServiceDeps = {
   applier: AiActionApplierPort
   /** Live role lookup for the requester AND the approver. */
   resolveActorRole: AiActorRoleResolver
+  /** Where the real reason goes when a change could not be made. */
+  logFailure: AiFailureLog
   /** Injectable clock so expiry and claim timing are deterministic. */
   now?: () => Date
 }

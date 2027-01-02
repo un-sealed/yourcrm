@@ -1,5 +1,6 @@
 import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { describeAiToolFailure } from "../ai-assistant/failures"
 import { canSeeAiModel, withoutModel } from "../ai-assistant/service"
 import {
   assertAiActionAllowed,
@@ -68,8 +69,9 @@ import type {
  *    touching the applier. Revert claims the same way.
  *
  * 4. EVERYTHING IS ATTRIBUTABLE. Request, approval, rejection, apply and
- *    revert each write an audit row with `source: "ai"` carrying the
- *    model, the run id, the actor and the correlation id. Applying also
+ *    revert each write an audit row with `source: "ai"` carrying the run
+ *    id, the actor and the correlation id. The request names the model, for
+ *    system admins; the audit row does not, because workspace admins read it. Applying also
  *    produces the owning module's own audit row, because it goes through
  *    that module's service.
  *
@@ -150,10 +152,6 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 function toDate(value: unknown): Date | null {
   if (value instanceof Date) return value
   if (typeof value === "string" || typeof value === "number") {
@@ -208,7 +206,6 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       actorType: request.actorType ?? "agent",
       actorId: request.actorId,
       agentId: stringOrNull(request.agentId),
-      model: stringOrNull(request.model),
       runId: stringOrNull(request.runId),
       objectType: request.objectType,
       recordId: stringOrNull(request.recordId),
@@ -216,6 +213,33 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       status: request.status,
       ...extra,
     }
+  }
+
+  /**
+   * What the request and the audit trail say about a failed change. Our own
+   * services explain themselves; anything else goes to the log.
+   */
+  function explainFailure(
+    ctx: AiGovernanceServiceContext,
+    request: AiActionRequestRecord,
+    err: unknown,
+    fallback: string,
+  ): string {
+    const failure = describeAiToolFailure(err, fallback)
+    if (failure.detail !== null) {
+      deps.logFailure({
+        work: "change",
+        code: failure.code,
+        message: failure.message,
+        detail: failure.detail,
+        status: null,
+        workspaceId: request.workspaceId,
+        actorId: ctx.actorId,
+        requestId: ctx.correlationId ?? null,
+        runId: request.id,
+      })
+    }
+    return failure.message
   }
 
   async function writeAiAudit(
@@ -698,7 +722,12 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       )
       return { request: applied, applied: true }
     } catch (err) {
-      const message = errorMessage(err)
+      const message = explainFailure(
+        ctx,
+        claimed,
+        err,
+        "Something went wrong, so this change was not made.",
+      )
       const failed =
         (await deps.store.updateRequest(ctx.workspaceId, claimed.id, {
           applyError: message,
@@ -778,7 +807,12 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       })
       return { request: reverted, reverted: true }
     } catch (err) {
-      const message = errorMessage(err)
+      const message = explainFailure(
+        ctx,
+        claimed,
+        err,
+        "Something went wrong, so this change was not undone.",
+      )
       const failed =
         (await deps.store.updateRequest(ctx.workspaceId, claimed.id, {
           revertError: message,
@@ -793,8 +827,8 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
   /*
    * A request records which model proposed it. Which model powers the AI is
    * installation configuration, so only a system admin sees it
-   * (`canSeeAiModel`). Redaction happens HERE, at the public boundary only:
-   * the stored row, the audit trail and the events keep the real model.
+   * (`canSeeAiModel`). Redaction happens HERE, at the public boundary; the
+   * stored row keeps the model, and audit rows and events never carry it.
    */
   function visible<T extends { request: AiActionRequestRecord }>(
     ctx: AiGovernanceServiceContext,

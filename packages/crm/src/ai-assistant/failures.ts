@@ -29,12 +29,12 @@ export type AiFailure = {
 
 export type AiFailureLogEntry = AiFailure & {
   /** What was being done. */
-  work: "answer" | "agent_run" | "analysis" | "tool"
+  work: "answer" | "agent_run" | "analysis" | "tool" | "change"
   workspaceId: string
   actorId: string | null
   /** The request or run correlation id, to find the line again. */
   requestId: string | null
-  /** Row of `ai_runs`, `ai_agent_runs` or `conversation_analyses`. */
+  /** Row of `ai_runs`, `ai_agent_runs`, `conversation_analyses` or `ai_action_requests`. */
   runId: string | null
   /** Set when `work` is `tool`. */
   tool?: string
@@ -97,20 +97,27 @@ export type AiToolFailure = {
 }
 
 /**
- * Errors tools raise on purpose, in words written for whoever asked: the
- * model corrects its next call with them. Anything else is a fault of ours.
+ * Errors our services raise on purpose, in words written for whoever asked:
+ * the model corrects its next call with them. Anything else is a fault of
+ * ours, a database error quoting its statement for one.
  */
-const EXPLAINED_TOOL_ERRORS: ReadonlySet<string> = new Set([
+const EXPLAINED_ERRORS: ReadonlySet<string> = new Set([
   "AI_ACTION_FORBIDDEN",
   "AI_ACTION_NOT_APPLICABLE",
   "CONFLICT",
-  "INVALID_AI_ACTION",
-  "INVALID_REPORT",
   "NOT_FOUND",
   "VALIDATION_ERROR",
 ])
 
-export function describeAiToolFailure(err: unknown): AiToolFailure {
+function isExplained(code: string): boolean {
+  return EXPLAINED_ERRORS.has(code) || code.startsWith("INVALID_")
+}
+
+/** `fallback` is what to say about a fault of ours. */
+export function describeAiToolFailure(
+  err: unknown,
+  fallback = "This lookup did not work. Say so instead of guessing the result.",
+): AiToolFailure {
   if (err instanceof PermissionDeniedError) {
     return {
       outcome: "denied",
@@ -127,13 +134,13 @@ export function describeAiToolFailure(err: unknown): AiToolFailure {
     return { outcome: "failed", code: "invalid_arguments", message, detail: null }
   }
   const code = err instanceof Error ? (err as Error & { code?: unknown }).code : undefined
-  if (err instanceof Error && typeof code === "string" && EXPLAINED_TOOL_ERRORS.has(code)) {
+  if (err instanceof Error && typeof code === "string" && isExplained(code)) {
     return { outcome: "failed", code, message: err.message.slice(0, 500), detail: null }
   }
   return {
     outcome: "failed",
     code: "tool_failed",
-    message: "This lookup did not work. Say so instead of guessing the result.",
+    message: fallback,
     detail: reasonOf(err),
   }
 }

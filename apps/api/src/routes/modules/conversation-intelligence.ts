@@ -54,7 +54,7 @@ import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
 import { aiErrorResponse } from "../../lib/ai-errors"
-import { createAiServiceResolver, type AiRuntime } from "../../lib/ai-runtime"
+import { createAiServiceResolver, logAiFailure, type AiRuntime } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -297,6 +297,7 @@ function defaultGovernance(): AiActionProposalPort {
   const db = getDb()
   const repository = createAiGovernanceRepository()
   const service = createAiGovernanceService({
+    logFailure: logAiFailure,
     store: {
       listPolicies: (workspaceId, query) =>
         repository.searchPolicies(db, {
@@ -467,6 +468,13 @@ function defaultService(runtime: AiRuntime): ConversationIntelligenceService {
   })
 }
 
+/**
+ * The wired service, for code outside a request: the worker calls
+ * `runQueuedConversationAnalysis` on it. Await it per use, so that a switched
+ * connection applies to the next analysis.
+ */
+export const resolveConversationIntelligenceService = createAiServiceResolver(defaultService)
+
 function serviceContextOf(
   c: Context<AppEnv>,
 ): ServiceContext & { systemRole: string | null; signal: AbortSignal } {
@@ -533,9 +541,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
   // or read credentials — registry and full-app tests mount every module.
   // The endpoint is chosen by system admins (else the AI_* env), so the
   // service is resolved per request and rebuilt only when it changes.
-  const resolve = createAiServiceResolver(defaultService)
   const service = (_c: Context<AppEnv>): Promise<ConversationIntelligenceService> =>
-    deps.service ? Promise.resolve(deps.service) : resolve()
+    deps.service ? Promise.resolve(deps.service) : resolveConversationIntelligenceService()
 
   app.get("/status", requireSession(), async (c) => {
     try {

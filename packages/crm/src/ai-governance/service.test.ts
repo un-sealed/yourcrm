@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test"
 import { AiEvents } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { nextId, resetIdCounter } from "@unsealed-crm/testing"
+import type { AiFailureLogEntry } from "../ai-assistant/failures"
 import { AiSelfApprovalError } from "./access"
 import {
   createAiGovernanceService,
@@ -180,7 +181,11 @@ function makeHarness(options: {
     },
   }
 
+  const failures: AiFailureLogEntry[] = []
   const service = createAiGovernanceService({
+    logFailure: (entry) => {
+      failures.push(entry)
+    },
     store,
     applier,
     audit: async (input) => {
@@ -204,6 +209,7 @@ function makeHarness(options: {
     store,
     applier,
     audits,
+    failures,
     emitted,
     applies,
     reverts,
@@ -469,7 +475,12 @@ describe("ai-governance/service", () => {
         "the people service said no",
       )
       const stored = h.requests.get(request.id)
-      expect(stored?.applyError).toBe("the people service said no")
+      // The reason is for the log: an applier's error can quote SQL.
+      expect(stored?.applyError).toBe("Something went wrong, so this change was not made.")
+      expect(JSON.stringify(h.audits)).not.toContain("the people service said no")
+      expect(h.failures).toEqual([
+        expect.objectContaining({ work: "change", detail: "the people service said no" }),
+      ])
       expect(stored?.applyClaimedAt).toBeDefined()
       // Retrying is refused rather than silently re-running the mutation.
       const retry = await h.store.claimRequestApply(WS, request.id, {
@@ -498,7 +509,7 @@ describe("ai-governance/service", () => {
         expect(row.object).toBe("ai_action_request")
         expect(row.recordId).toBe(request.id)
         expect(row.correlationId).toBe("req-corr-1")
-        expect(after.model).toBe("claude-sonnet-4-6")
+        expect(after).not.toHaveProperty("model")
         expect(after.runId).toBe("run-42")
         expect(after.agentId).toBe("agent-hygiene")
         expect(after.actorId).toBe("proposer")
@@ -719,7 +730,7 @@ describe("ai-governance/service", () => {
   /* ------------------------------------------------------------------ */
 
   describe("model visibility", () => {
-    test("a workspace owner gets requests with the model nulled; storage and audit keep it", async () => {
+    test("a workspace owner gets requests with the model nulled; only storage keeps it", async () => {
       const h = makeHarness({ roles: { proposer: "member", boss: "owner" } })
       const proposed = await propose(h, "proposer", "member")
       expect(proposed.request.model).toBeNull()
@@ -734,7 +745,7 @@ describe("ai-governance/service", () => {
 
       expect(h.requests.get(proposed.request.id)?.model).toBe("claude-sonnet-4-6")
       for (const row of h.audits) {
-        expect((row.after as Record<string, unknown>).model).toBe("claude-sonnet-4-6")
+        expect(row.after).not.toHaveProperty("model")
       }
     })
 

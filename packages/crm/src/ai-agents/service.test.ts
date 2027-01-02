@@ -363,6 +363,7 @@ function makeHarness(options: {
 
   const governanceAudits: { action: string; object: string }[] = []
   const governance = createAiGovernanceService({
+    logFailure: () => undefined,
     store: governanceStore,
     audit: async (input) => {
       governanceAudits.push({ action: input.action, object: input.object })

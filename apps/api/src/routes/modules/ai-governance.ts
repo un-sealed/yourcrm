@@ -44,6 +44,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { logAiFailure } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -245,6 +246,7 @@ function defaultService(): AiGovernanceService {
   const db = getDb()
   const repository = createAiGovernanceRepository()
   return createAiGovernanceService({
+    logFailure: logAiFailure,
     store: {
       listPolicies: (workspaceId, query) =>
         repository.searchPolicies(db, {

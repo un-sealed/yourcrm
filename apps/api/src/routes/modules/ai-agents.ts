@@ -138,7 +138,12 @@ function defaultQueue() {
   }
 }
 
-const resolveAgentService = createAiServiceResolver(defaultService)
+/**
+ * The wired service, for code outside a request: the event dispatcher here,
+ * and the worker, which calls `executeRun` on it. Await it per use, so that a
+ * switched connection applies to the next run.
+ */
+export const resolveAiAgentService = createAiServiceResolver(defaultService)
 
 function defaultService(runtime: AiRuntime): AiAgentService {
   const db = getDb()
@@ -305,7 +310,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
   // The endpoint is chosen by system admins (else the AI_* env), so the
   // service is resolved per request and rebuilt only when it changes.
   const service = (_c: Context<AppEnv>): Promise<AiAgentService> =>
-    deps.service ? Promise.resolve(deps.service) : resolveAgentService()
+    deps.service ? Promise.resolve(deps.service) : resolveAiAgentService()
 
   /** The server's own vocabulary, so the UI never hard-codes it. */
   app.get("/catalogue", requireSession(), (c) =>
@@ -497,7 +502,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
 export function subscribeAiAgentRuns(service?: AiAgentService): () => void {
   // Resolved per event, so a provider switch applies to the next run.
   const bound: Pick<AiAgentService, "dispatch"> = service ?? {
-    dispatch: async (event) => (await resolveAgentService()).dispatch(event),
+    dispatch: async (event) => (await resolveAiAgentService()).dispatch(event),
   }
   return subscribeAiAgentDispatcher(getEventBus(), bound, (err, event) => {
     console.error(
