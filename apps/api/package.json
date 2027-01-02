@@ -27,6 +27,7 @@
     "@unsealed-crm/notifications": "workspace:*",
     "@unsealed-crm/observability": "workspace:*",
     "@unsealed-crm/permissions": "workspace:*",
+    "@unsealed-crm/runtime": "workspace:*",
     "@unsealed-crm/search": "workspace:*",
     "@unsealed-crm/storage": "workspace:*",
     "@unsealed-crm/validation": "workspace:*",

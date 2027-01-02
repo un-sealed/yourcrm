@@ -237,11 +237,8 @@ export type SalesSequenceStepJobRequest = {
  * The queue seam.
  *
  * Domain code must never import BullMQ — or the transport package — so the
- * service depends on this shape and the API layer binds the real adapter.
- * `apps/worker/src/jobs/sequences.ts` is the worker half; it restates the
- * payload as a zod schema because a job must be a pure function of its own
- * validated input (spec 01). Same division of labour
- * `@unsealed-crm/workflows`' `WorkflowRunQueuePort` documents for automation.
+ * service depends on this shape and whoever composes it binds the real
+ * adapter: `enqueueJob(sequenceStepJob, request)` of `@unsealed-crm/runtime`.
  */
 export type SalesSequenceStepQueuePort = {
   enqueueSequenceStep(request: SalesSequenceStepJobRequest): Promise<void>

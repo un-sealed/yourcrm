@@ -10,7 +10,7 @@ export type MarketingSendBatchResult = {
 
 /**
  * Batch-sending orchestration (spec 24-marketing, P0) — the code the worker
- * job (`apps/worker/src/jobs/campaigns.ts`) calls per BullMQ batch. Never
+ * job (`campaign.send_batch`) calls per BullMQ batch. Never
  * called inline from an HTTP request (`campaigns-service.ts`'s `send()`
  * only enqueues); never imports BullMQ (that seam is entirely the worker
  * job's job).

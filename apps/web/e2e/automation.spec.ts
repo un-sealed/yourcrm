@@ -180,6 +180,49 @@ test("run history renders its own page with an explanation", async ({ page }) =>
   await expect(page.getByLabel("Filter by run status")).toBeVisible()
 })
 
+test("why a run failed can be read, also on a phone", async ({ page, baseURL }) => {
+  const reason =
+    "Step 1 was interrupted. It may or may not have taken effect, so it was not repeated, and no later step ran."
+  const api = apiOf(page.request, baseURL)
+  const automation = await api.create<{ id: string }>("/automation", {
+    name: "Call new people",
+    triggerEvent: "person.created",
+    actions: [{ type: "create_task", title: "Call" }],
+  })
+  const runs = Array.from({ length: 20 }, (_, index) => ({
+    id: `00000000-0000-4000-8000-0000000000${index + 10}`,
+    workflowId: automation.id,
+    triggerEvent: "person.created",
+    entityType: "person",
+    entityId: automation.id,
+    status: "failed",
+    depth: 0,
+    error: reason,
+    startedAt: "2026-01-02T10:00:00.000Z",
+    finishedAt: "2026-01-02T10:00:01.000Z",
+  }))
+  const step = { id: "step", stepIndex: 0, actionType: "create_task", status: "interrupted" }
+  await page.route(/\/api\/v1\/automation\/([0-9a-f-]{36}\/)?runs/, (route) => {
+    const run = runs.find(({ id }) => route.request().url().includes(id))
+    return route.fulfill({
+      json: run
+        ? { data: { ...run, steps: [{ ...step, error: reason, result: null }] } }
+        : { data: runs, pagination: { nextCursor: null, limit: 50 } },
+    })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  await page.goto("/app/automation/runs")
+  await page.getByRole("button", { name: "Steps" }).first().click()
+  await expect(page.getByText(reason).first()).toBeInViewport({ ratio: 1 })
+
+  await page.goto(`/app/automation/${automation.id}`)
+  const sentence = page.getByRole("cell", { name: reason }).first()
+  await expect(sentence).toBeVisible()
+  expect((await sentence.boundingBox())?.width).toBeLessThan(390)
+  await api.remove(`/automation/${automation.id}`)
+})
+
 test('on a phone a text box next to "Insert a value" keeps its height', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/app/automation/new")

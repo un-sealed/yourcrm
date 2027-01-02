@@ -34,5 +34,6 @@ export {
   UnavailableEvents,
 } from "./envelope"
 export type { DomainEvent } from "./envelope"
+export { cutText, MAX_EVENT_BYTES, trimEvent } from "./trim"
 export { EventBus, getEventBus } from "./bus"
 export type { EventHandler } from "./bus"

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { DrizzleQueryError } from "drizzle-orm"
-import { databaseErrorCode, isDatabaseUnavailable, isUniqueViolation } from "./postgres-errors"
+import {
+  databaseErrorCode,
+  isDatabaseUnavailable,
+  isQueryError,
+  isUniqueViolation,
+} from "./postgres-errors"
 
 const withCode = (code: string) => Object.assign(new Error("boom"), { code })
 
@@ -10,6 +15,11 @@ describe("database/postgres-errors", () => {
     expect(databaseErrorCode(wrapped)).toBe("23505")
     expect(isUniqueViolation(wrapped)).toBe(true)
     expect(isUniqueViolation(withCode("23503"))).toBe(false)
+  })
+
+  test("knows a failed query, whose message is SQL, from a reason in words", () => {
+    expect(isQueryError(new DrizzleQueryError("insert ...", [], withCode("23505")))).toBe(true)
+    expect(isQueryError(new Error("name must be at most 255 characters"))).toBe(false)
   })
 
   test("returns null for anything that is not a database error", () => {

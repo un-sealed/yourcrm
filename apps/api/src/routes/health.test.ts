@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createApp } from "../app"
-import { __resetShutdown, createShutdown } from "../lib/shutdown"
+import { __resetShutdown, createShutdown } from "@unsealed-crm/runtime/src/shutdown"
 import {
   assertFreshHeartbeat,
   createStorageProbe,

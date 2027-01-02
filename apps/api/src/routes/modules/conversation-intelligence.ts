@@ -19,7 +19,6 @@ import {
   ingestCallTranscriptSchema,
   proposeConversationActionItemSchema,
   requestConversationAnalysisSchema,
-  type ConversationAnalysisJob,
   type ConversationIntelligenceService,
   type ConversationSubjectReading,
   type ConversationTurn,
@@ -49,12 +48,18 @@ import {
   type ServiceContext,
   validationDetails,
 } from "@unsealed-crm/validation"
+import { conversationAnalysisJob } from "@unsealed-crm/workflows"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { enqueueJob } from "@unsealed-crm/runtime/src/queues"
+import {
+  createAiServiceResolver,
+  logAiFailure,
+  type AiRuntime,
+} from "@unsealed-crm/runtime/src/services/ai-runtime"
 import { aiErrorResponse } from "../../lib/ai-errors"
-import { createAiServiceResolver, logAiFailure, type AiRuntime } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -75,7 +80,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * sources    -> per-channel adapters over the owning modules (below)
  * governance -> spec 38's approval queue: the ONLY route from an action
  *               item to a task, and it only ever proposes
- * queue      -> the BullMQ seam (see the blocker note under defaultQueue)
+ * queue      -> the `conversation_intelligence.analyze` job
  * ```
  *
  * ## The source adapters
@@ -127,45 +132,6 @@ const statusEnvelope = z.object({ data: conversationIntelligenceStatusSchema })
 
 export type ConversationIntelligenceRouteDeps = {
   service?: ConversationIntelligenceService
-}
-
-/**
- * Queue binding.
- *
- * BLOCKER (a dependency change an agent may not make): `@unsealed-crm/api`
- * does not declare `bullmq`, so this cannot push to
- * `getQueue(QueueNames.Ai)` yet. Exactly the same gap
- * `routes/modules/automation.ts` documents for workflow runs. Until the
- * dependency is declared the enqueue is a structured log line and the row
- * stays `queued`; swapping in the real adapter is a two-line change here:
- *
- * ```ts
- * await getQueue(QueueNames.Ai).add(CONVERSATION_ANALYSIS_JOB_NAME, job, {
- *   jobId: `conversation_intelligence.analyze:${job.analysisId}`,
- * })
- * ```
- *
- * The log line carries ids only — no subject title, no conversation text.
- */
-function defaultQueue() {
-  return {
-    enqueueConversationAnalysis: async (job: ConversationAnalysisJob): Promise<void> => {
-      console.log(
-        JSON.stringify({
-          level: "info",
-          msg: "conversation_analysis_enqueued",
-          job: "conversation_intelligence.analyze",
-          jobId: `conversation_intelligence.analyze:${job.analysisId}`,
-          workspaceId: job.workspaceId,
-          subjectType: job.subjectType,
-          analysisType: job.analysisType,
-          ...(job.correlationId === undefined || job.correlationId === null
-            ? {}
-            : { correlationId: job.correlationId }),
-        }),
-      )
-    },
-  }
 }
 
 /**
@@ -466,7 +432,12 @@ function defaultService(runtime: AiRuntime): ConversationIntelligenceService {
     },
     events: getEventBus(),
     governance: defaultGovernance(),
-    queue: defaultQueue(),
+    queue: {
+      // Nothing carries these out yet: see packages/runtime/src/jobs/index.ts.
+      enqueueConversationAnalysis: async (job) => {
+        await enqueueJob(conversationAnalysisJob, job)
+      },
+    },
   })
 }
 

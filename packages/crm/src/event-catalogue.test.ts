@@ -706,6 +706,7 @@ describe("event catalogue", () => {
         ...common,
         queue: { enqueueWorkflowRun: async () => undefined },
         resolveActorRole: async () => "owner",
+        resolveRecordVisibility: async () => "workspace",
         executor: port({
           notify: async () => ({ notificationId: "notification_1" }),
           createTask: async () => {
@@ -718,6 +719,8 @@ describe("event catalogue", () => {
             run: put(workspaceId, input),
             created: true,
           }),
+          claimRun: async (_w: string, id: string, at: Date) =>
+            change(rows.get(id) ?? null, { status: "running", attempts: 1, startedAt: at }),
           claimRunStep: async (workspaceId: string, input: Record<string, unknown>) => ({
             step: put(workspaceId, input),
             claimed: true,

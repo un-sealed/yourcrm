@@ -1,3 +1,5 @@
+import { DrizzleQueryError } from "drizzle-orm"
+
 /**
  * Error code of a database failure, or null.
  *
@@ -28,6 +30,14 @@ export const PG_ERROR = {
   cannotConnectNow: "57P03",
   tooManyConnections: "53300",
 } as const
+
+/**
+ * True for what a failed query is rejected with. Its message is the whole SQL
+ * statement with its values, so it is for the log and never for a person.
+ */
+export function isQueryError(err: unknown): boolean {
+  return err instanceof DrizzleQueryError
+}
 
 export function isUniqueViolation(err: unknown): boolean {
   return databaseErrorCode(err) === PG_ERROR.uniqueViolation

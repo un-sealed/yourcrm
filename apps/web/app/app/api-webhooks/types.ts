@@ -40,7 +40,8 @@ export type WebhookSubscriptionCreated = {
 export type WebhookDeliveryAttempt = {
   attempt: number
   at: string
-  outcome: "succeeded" | "transient" | "permanent"
+  /** `interrupted`: our server stopped half way. It is sent again. */
+  outcome: "succeeded" | "transient" | "permanent" | "interrupted"
   statusCode: number | null
   durationMs: number
   responseSnippet: string | null
@@ -158,6 +159,8 @@ export function toggleEventName(selected: readonly string[], name: string): stri
 
 /** Short, human summary of an attempt row for the delivery log. */
 export function describeAttempt(attempt: WebhookDeliveryAttempt): string {
+  // It was us who stopped. Whether and how fast their server answered is not known.
+  if (attempt.outcome === "interrupted") return `Attempt ${attempt.attempt} · interrupted`
   const code = attempt.statusCode === null ? "no response" : `HTTP ${attempt.statusCode}`
   return `Attempt ${attempt.attempt} · ${code} · ${attempt.durationMs}ms`
 }

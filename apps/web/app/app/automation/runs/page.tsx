@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import {
   Badge,
@@ -73,6 +73,12 @@ export default function AutomationRunsPage() {
       setSelected(null)
     }
   }, [])
+
+  // On a phone the steps open below the whole list, where nobody would see them.
+  const stepsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (selected !== null) stepsRef.current?.scrollIntoView({ block: "nearest" })
+  }, [selected])
 
   const columns = useMemo<DataTableColumn<WorkflowRun>[]>(
     () => [
@@ -207,52 +213,55 @@ export default function AutomationRunsPage() {
         </div>
 
         {selected !== null ? (
-          <Card aria-labelledby="run-steps-title" className="min-w-0">
-            <CardHeader
-              id="run-steps-title"
-              title={`Steps for run ${selected.id}`}
-              className="[&_h2]:break-all"
-              action={
-                <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
-                  Close
-                </Button>
-              }
-            />
-            {selected.error !== null ? (
-              <p className="mb-3 rounded-[16px] bg-bad-soft px-4 py-3 text-sm text-bad">
-                {selected.error}
-              </p>
-            ) : null}
-            <ol className="flex flex-col gap-2">
-              {selected.steps.length === 0 ? (
-                <li className="rounded-[16px] bg-surface-2 p-4 text-sm text-ink-muted">
-                  No steps ran.
-                </li>
-              ) : (
-                selected.steps.map((step) => (
-                  <li
-                    key={step.id}
-                    className="flex flex-col gap-2 rounded-[16px] bg-surface-2 p-3.5 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-1 text-[12px] font-semibold tabular-nums text-ink-primary">
-                        {step.stepIndex + 1}
-                      </span>
-                      <span className="min-w-0 flex-1 font-semibold text-ink-primary">
-                        {describeActionType(step.actionType)}
-                      </span>
-                      <Badge tone={RUN_STATUS_TONES[step.status] ?? "secondary"}>
-                        {step.status}
-                      </Badge>
-                    </div>
-                    {step.error !== null ? (
-                      <p className="text-[13px] text-bad">{step.error}</p>
-                    ) : null}
+          // The margins keep it clear of the top bar and the menu at the bottom.
+          <div ref={stepsRef} className="min-w-0 scroll-mb-28 scroll-mt-24">
+            <Card aria-labelledby="run-steps-title">
+              <CardHeader
+                id="run-steps-title"
+                title={`Steps for run ${selected.id}`}
+                className="[&_h2]:break-all"
+                action={
+                  <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
+                    Close
+                  </Button>
+                }
+              />
+              {selected.error !== null ? (
+                <p className="mb-3 rounded-[16px] bg-bad-soft px-4 py-3 text-sm text-bad">
+                  {selected.error}
+                </p>
+              ) : null}
+              <ol className="flex flex-col gap-2">
+                {selected.steps.length === 0 ? (
+                  <li className="rounded-[16px] bg-surface-2 p-4 text-sm text-ink-muted">
+                    No steps ran.
                   </li>
-                ))
-              )}
-            </ol>
-          </Card>
+                ) : (
+                  selected.steps.map((step) => (
+                    <li
+                      key={step.id}
+                      className="flex flex-col gap-2 rounded-[16px] bg-surface-2 p-3.5 text-sm"
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-1 text-[12px] font-semibold tabular-nums text-ink-primary">
+                          {step.stepIndex + 1}
+                        </span>
+                        <span className="min-w-0 flex-1 font-semibold text-ink-primary">
+                          {describeActionType(step.actionType)}
+                        </span>
+                        <Badge tone={RUN_STATUS_TONES[step.status] ?? "secondary"}>
+                          {step.status}
+                        </Badge>
+                      </div>
+                      {step.error !== null ? (
+                        <p className="text-[13px] text-bad">{step.error}</p>
+                      ) : null}
+                    </li>
+                  ))
+                )}
+              </ol>
+            </Card>
+          </div>
         ) : null}
       </div>
     </div>

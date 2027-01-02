@@ -83,6 +83,8 @@ export const envSchema = z.object({
   API_URL: z.string().url().default("http://localhost:4000"),
   WEB_PORT: z.coerce.number().int().positive().default(3000),
   API_PORT: z.coerce.number().int().positive().default(4000),
+  /** Where the background worker answers `GET /health`. */
+  WORKER_HEALTH_PORT: z.coerce.number().int().positive().default(4200),
 
   DATABASE_URL: z
     .string()
