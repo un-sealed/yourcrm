@@ -140,8 +140,9 @@ compose config --quiet
 step="downloading the images"
 say "$step"
 echo "$version $prefix" >> "$deploy/seen"
-# A version never changes, so what is here already is right.
-compose --profile tools pull --policy missing --quiet
+# A version never changes, so what is here already is right. Not with --profile, which would leave out
+# the storage and the monitoring: their download could then fail after the restart.
+COMPOSE_PROFILES=tools,$(value COMPOSE_PROFILES "$ENV_FILE") compose pull --policy missing --quiet
 
 if [ -n "$backup" ] && [ -n "$old_version" ]; then
   step="making a backup"

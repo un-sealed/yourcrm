@@ -45,6 +45,8 @@ chmod 600 "$home/.ssh/authorized_keys"
 install -d -m 0750 -o deploy -g deploy /opt/unsealed-crm
 
 ufw allow OpenSSH > /dev/null
+# The port of this very connection, for servers that moved SSH. Closing it would lock everybody out.
+if [ -n "${SSH_CONNECTION:-}" ]; then ufw allow "${SSH_CONNECTION##* }/tcp" > /dev/null; fi
 ufw allow 80/tcp > /dev/null
 ufw allow 443 > /dev/null # TCP, and UDP for HTTP/3
 ufw --force enable > /dev/null

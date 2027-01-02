@@ -13,7 +13,9 @@ try {
   if (!answer.ok) console.error(`${url} answered ${answer.status}`)
   process.exit(answer.ok ? 0 : 1)
 } catch (error) {
-  if (flag === "--or-running" && isRunning(text)) process.exit(0)
+  // Only for a closed port. One that is open and does not answer belongs to a program that hangs.
+  const closed = ["ConnectionRefused", "ECONNREFUSED"].includes(error?.code ?? error?.cause?.code)
+  if (closed && flag === "--or-running" && isRunning(text)) process.exit(0)
   console.error(`${url} did not answer: ${error instanceof Error ? error.message : error}`)
   process.exit(1)
 }

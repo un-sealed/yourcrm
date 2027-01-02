@@ -20,15 +20,16 @@ if ! docker compose version > /dev/null 2>&1; then
 fi
 
 # One word away from losing the database, the uploaded files and the backups on this server.
-if [ "${1:-}" = down ] && [ "${DELETE_ALL_DATA:-}" != yes ]; then
-  for argument; do
-    case $argument in
-      -v | --volumes)
-        echo "'$argument' deletes the database, the uploaded files and the backups. If you want that: DELETE_ALL_DATA=yes $0 $*" >&2
-        exit 1
-        ;;
-    esac
-  done
+down='' volumes=''
+for argument; do
+  case $argument in
+    down) down=1 ;;
+    --volumes* | -v* | -[!-]*v*) volumes=$argument ;;
+  esac
+done
+if [ -n "$down" ] && [ -n "$volumes" ] && [ "${DELETE_ALL_DATA:-}" != yes ]; then
+  echo "'$volumes' deletes the database, the uploaded files and the backups. If you want that: DELETE_ALL_DATA=yes $0 $*" >&2
+  exit 1
 fi
 
 # Written by deploy.sh: RELEASE_VERSION and IMAGE_PREFIX.
