@@ -155,6 +155,7 @@ function makeFake(options: { roles: Record<string, string>; policies?: AiPolicyR
   }
 
   const service = createAiGovernanceService({
+    logFailure: () => undefined,
     store,
     applier,
     audit: async (input) => {
@@ -347,7 +348,8 @@ describe("api/ai-governance", () => {
     expect(res.status).toBe(201)
     expect(fake.audits[0]?.correlationId).toBe("corr-abc")
     const after = fake.audits[0]?.after as Record<string, unknown>
-    expect(after.model).toBe("claude-sonnet-4-6")
+    // Workspace admins read the audit log; the request keeps the model.
+    expect(after).not.toHaveProperty("model")
     expect(after.runId).toBe("run-7")
   })
 

@@ -1,4 +1,7 @@
+import { AiProviderError, type AiProviderErrorOptions } from "@unsealed-crm/ai"
 import { redactIntegrationSecrets } from "../../integrations/service"
+import { withoutQuotes } from "../quotes"
+import { wellFormed } from "../text"
 import type {
   AiCompleteOptions,
   AiCompletionResult,
@@ -26,61 +29,66 @@ import type {
  * **required** config field and is sent on every request. Do not "clean it
  * up" into an optional.
  *
- * ## Secrets
+ * ## Errors: a plain message, a private detail
+ *
+ * Every failure is an `AiProviderError`. Its `message` is picked from the
+ * error code and is safe for anybody; what the endpoint really said goes
+ * into `detail`, which only system admins and the server log may see.
  *
  * The key exists in exactly two places: the `authorization` header, and the
- * redaction list. Every error this file raises — including the body of a
- * provider error response, which gateways sometimes echo credentials into
- * — goes through `redactIntegrationSecrets` before it becomes a message.
- * Nothing here logs, and no caller ever receives the key back.
+ * redaction list. Everything that becomes a `detail` — including the body of
+ * an error response, which gateways sometimes echo credentials into — passes
+ * `redact` first. Nothing here logs, and no caller ever receives the key back.
+ *
+ * Endpoints also quote the request they refuse. That is somebody's private
+ * chat or the model's reasoning, so quotations are cut from everything the
+ * endpoint says (see `quotes.ts`).
  *
  * ## Failure handling
  *
- * One bounded retry, only for failures a retry could fix (network drop,
- * timeout, 408, 429, 5xx). Authorisation and validation failures fail fast.
- * The per-attempt deadline is `timeoutMs`; a caller `AbortSignal` cancels
- * the whole call including the pending retry.
+ * Failures that cost nothing and may pass (network drop, 408, 429, 5xx) are
+ * retried a bounded number of times, waiting as long as `Retry-After` asks
+ * when that is short. A timeout is NOT retried: the endpoint was probably
+ * still working on the answer, so asking again pays twice and doubles the
+ * wait. The per-attempt deadline is `timeoutMs`; a caller `AbortSignal`
+ * cancels the whole call including a pending retry.
+ *
+ * ## Dialects
+ *
+ * "OpenAI-compatible" endpoints disagree about two fields, and answer 400
+ * when they get it wrong:
+ *
+ *  - `reasoning_content`: reasoning models return it with a tool call and
+ *    most of them refuse the next step unless it comes back; a few refuse it
+ *    when it does. It is sent back exactly when the model sent it, so a
+ *    normal model never sees the field.
+ *  - `max_tokens`: newer OpenAI models accept only `max_completion_tokens`.
+ *
+ * On such a 400 the call is repeated once the other way, and what worked is
+ * remembered per model.
  */
 
 export const OPENAI_COMPATIBLE_AI_PROVIDER_ID = "openai-compatible"
 
 const DEFAULT_TIMEOUT_MS = 60_000
-const DEFAULT_MAX_RETRIES = 1
-const DEFAULT_RETRY_DELAY_MS = 400
+const DEFAULT_MAX_RETRIES = 2
+const DEFAULT_RETRY_DELAY_MS = 500
+/** A longer `Retry-After` than this is not worth keeping a person waiting. */
+const MAX_RETRY_DELAY_MS = 10_000
+const DETAIL_MAX_CHARS = 500
+/** How much of an error body is read: quotations are cut before it is shortened. */
+const SAID_MAX_CHARS = 2_000
+/** An audit row has 64 characters for its action, `tool.<name>`. Our own names are far shorter. */
+const TOOL_NAME_MAX_CHARS = 59
+/** Rule of thumb for English text and JSON, used only when usage is missing. */
+const CHARS_PER_TOKEN = 4
 
-/**
- * Mirror of `AiProviderErrorCode` in `packages/ai/src/provider.ts`, for the
- * same reason `AiProviderPort` is mirrored — see `../types.ts`.
- */
-export const AI_PROVIDER_ERROR_CODE_VALUES = [
-  "AI_PROVIDER_UNAVAILABLE",
-  "AI_PROVIDER_TIMEOUT",
-  "AI_PROVIDER_UNAUTHORIZED",
-  "AI_PROVIDER_RATE_LIMITED",
-  "AI_PROVIDER_INVALID_RESPONSE",
-  "AI_PROVIDER_NOT_CONFIGURED",
-] as const
-
-export type AiProviderErrorCodeValue = (typeof AI_PROVIDER_ERROR_CODE_VALUES)[number]
-
-/** Provider failure. The message is redacted before it gets here. */
-export class AiProviderRequestError extends Error {
-  readonly code: AiProviderErrorCodeValue
-  readonly status: number | null
-  readonly retryable: boolean
-
-  constructor(
-    code: AiProviderErrorCodeValue,
-    message: string,
-    options: { status?: number | null; retryable?: boolean } = {},
-  ) {
-    super(message)
-    this.name = "AiProviderRequestError"
-    this.code = code
-    this.status = options.status ?? null
-    this.retryable = options.retryable ?? false
-  }
+type Dialect = {
+  sendsReasoning: boolean
+  outputLimitField: "max_tokens" | "max_completion_tokens"
 }
+
+const DEFAULT_DIALECT: Dialect = { sendsReasoning: true, outputLimitField: "max_tokens" }
 
 export type OpenAiCompatibleAiProviderConfig = {
   /** Root of the OpenAI-compatible API, e.g. `https://api.openai.com/v1`. */
@@ -92,8 +100,9 @@ export type OpenAiCompatibleAiProviderConfig = {
   /** Sent on every request — see the header. Required on purpose. */
   userAgent: string
   timeoutMs?: number
-  /** Retries *after* the first attempt. Default 1, i.e. two attempts. */
+  /** Retries *after* the first attempt. Default 2, i.e. three attempts. */
   maxRetries?: number
+  /** First wait between attempts; it grows fourfold per retry. */
   retryDelayMs?: number
   temperature?: number
   maxOutputTokens?: number
@@ -111,13 +120,21 @@ type WireToolCall = {
   function?: { name?: unknown; arguments?: unknown }
 }
 
-function toWireMessage(message: AiProviderMessage): Record<string, unknown> {
+function toWireMessage(message: AiProviderMessage, dialect: Dialect): Record<string, unknown> {
+  const content = wellFormed(message.content)
   if (message.role === "assistant") {
     const toolCalls = message.toolCalls ?? []
-    if (toolCalls.length === 0) return { role: "assistant", content: message.content }
+    const reasoning =
+      dialect.sendsReasoning && message.reasoningContent !== undefined
+        ? { reasoning_content: message.reasoningContent }
+        : {}
+    if (toolCalls.length === 0) {
+      return { role: "assistant", content, ...reasoning }
+    }
     return {
       role: "assistant",
-      content: message.content === "" ? null : message.content,
+      content: content === "" ? null : content,
+      ...reasoning,
       tool_calls: toolCalls.map((call) => ({
         id: call.id,
         type: "function",
@@ -126,9 +143,22 @@ function toWireMessage(message: AiProviderMessage): Record<string, unknown> {
     }
   }
   if (message.role === "tool") {
-    return { role: "tool", tool_call_id: message.toolCallId, content: message.content }
+    return { role: "tool", tool_call_id: message.toolCallId, content }
   }
-  return { role: message.role, content: message.content }
+  return { role: message.role, content }
+}
+
+/** Everything in a request that somebody wrote, looked up or thought. */
+function textsOf(messages: readonly AiProviderMessage[]): string[] {
+  return messages.flatMap((message) =>
+    message.role === "assistant"
+      ? [
+          message.content,
+          message.reasoningContent ?? "",
+          ...(message.toolCalls ?? []).map((call) => JSON.stringify(call.arguments)),
+        ]
+      : [message.content],
+  )
 }
 
 function toWireTool(tool: AiProviderToolDefinition): Record<string, unknown> {
@@ -145,7 +175,9 @@ function toWireTool(tool: AiProviderToolDefinition): Record<string, unknown> {
 function parseToolArguments(raw: unknown): Record<string, unknown> {
   if (typeof raw !== "string" || raw.trim() === "") return {}
   try {
-    const parsed: unknown = JSON.parse(raw)
+    const parsed: unknown = JSON.parse(raw, (_key, value: unknown) =>
+      typeof value === "string" ? wellFormed(value) : value,
+    )
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : {}
@@ -165,19 +197,35 @@ function readToolCalls(value: unknown): AiProviderToolCall[] {
     if (typeof name !== "string" || name === "") return
     calls.push({
       id: typeof call.id === "string" && call.id !== "" ? call.id : `call_${String(index)}`,
-      name,
+      // Longer than any real tool, so it was invented and will be refused.
+      name: wellFormed(name.slice(0, TOOL_NAME_MAX_CHARS)),
       arguments: parseToolArguments(call.function?.arguments),
     })
   })
   return calls
 }
 
-function readUsage(value: unknown): AiTokenUsage {
+/**
+ * For calls whose usage nobody reported. Without it they would be free as far
+ * as the workspace's monthly allowance is concerned.
+ */
+function estimateUsage(sentChars: number, receivedChars: number): AiTokenUsage {
+  const promptTokens = Math.ceil(sentChars / CHARS_PER_TOKEN)
+  const completionTokens = Math.ceil(receivedChars / CHARS_PER_TOKEN)
+  return { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens }
+}
+
+function readUsage(value: unknown, sentChars: number, receivedChars: number): AiTokenUsage {
   const usage = (value ?? {}) as Record<string, unknown>
-  const prompt = typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : 0
-  const completion = typeof usage.completion_tokens === "number" ? usage.completion_tokens : 0
-  const total = typeof usage.total_tokens === "number" ? usage.total_tokens : prompt + completion
-  return { promptTokens: prompt, completionTokens: completion, totalTokens: total }
+  const count = (key: string) => {
+    const raw = usage[key]
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0
+  }
+  const prompt = count("prompt_tokens")
+  const completion = count("completion_tokens")
+  const total = Math.max(count("total_tokens"), prompt + completion)
+  if (total > 0) return { promptTokens: prompt, completionTokens: completion, totalTokens: total }
+  return estimateUsage(sentChars, receivedChars)
 }
 
 const FINISH_REASONS: Record<string, AiFinishReasonValue> = {
@@ -192,7 +240,33 @@ function readFinishReason(value: unknown): AiFinishReasonValue {
   return typeof value === "string" ? (FINISH_REASONS[value] ?? "unknown") : "unknown"
 }
 
+/** `Retry-After` in milliseconds: seconds or an HTTP date. Null when absent. */
+function readRetryAfterMs(response: Response): number | null {
+  const raw = response.headers.get("retry-after")
+  if (raw === null || raw.trim() === "") return null
+  const seconds = Number(raw)
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - Date.now()
+  return Number.isFinite(ms) ? Math.max(0, ms) : null
+}
+
+/** Wait, but give up at once when the caller goes away. */
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    if (signal?.aborted) done()
+    else signal?.addEventListener("abort", done, { once: true })
+  })
+}
+
 /* ------------------------------ provider ------------------------------ */
+
+/** An `AiProviderError` plus the wait the endpoint asked for. */
+type AttemptFailure = { error: AiProviderError; retryAfterMs: number | null }
 
 export function createOpenAiCompatibleAiProvider(
   config: OpenAiCompatibleAiProviderConfig,
@@ -203,58 +277,95 @@ export function createOpenAiCompatibleAiProvider(
   const maxRetries = Math.max(0, config.maxRetries ?? DEFAULT_MAX_RETRIES)
   const retryDelayMs = config.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS
   const doFetch = config.fetch ?? globalThis.fetch
+  const dialects = new Map<string, Dialect>()
 
   if (config.apiKey.trim() === "") {
-    throw new AiProviderRequestError(
-      "AI_PROVIDER_NOT_CONFIGURED",
-      "ai provider: apiKey is required (set AI_API_KEY)",
-    )
+    throw new AiProviderError("AI_PROVIDER_NOT_CONFIGURED", {
+      detail: "ai provider: apiKey is required (set AI_API_KEY)",
+    })
   }
   if (config.userAgent.trim() === "") {
-    throw new AiProviderRequestError(
-      "AI_PROVIDER_NOT_CONFIGURED",
-      "ai provider: userAgent is required (set AI_USER_AGENT) — gateways reject unknown clients",
-    )
+    throw new AiProviderError("AI_PROVIDER_NOT_CONFIGURED", {
+      detail:
+        "ai provider: userAgent is required (set AI_USER_AGENT) — gateways reject unknown clients",
+    })
   }
 
-  /** Redact the key out of anything on its way to a message. */
-  function safe(text: string): string {
-    return redactIntegrationSecrets(text, config.apiKey).slice(0, 500)
+  /**
+   * Make upstream text safe for a `detail`: our key, and anything else that
+   * looks like a credential (a gateway may quote the key of ITS upstream).
+   */
+  function redact(text: string): string {
+    return redactIntegrationSecrets(text, config.apiKey, config.apiKey.trim())
+      .replace(/\bBearer\s+[^\s"',]+/gi, "Bearer [redacted]")
+      .replace(/\b(?:sk|pk|key)-[A-Za-z0-9_-]{12,}/g, "[redacted]")
+      .slice(0, DETAIL_MAX_CHARS)
   }
 
-  function errorFor(status: number, body: string): AiProviderRequestError {
-    const detail = safe(body.trim() === "" ? "(empty body)" : body)
+  function failure(
+    code: AiProviderError["code"],
+    detail: string,
+    options: Omit<AiProviderErrorOptions, "detail"> & { retryAfterMs?: number | null } = {},
+  ): AttemptFailure {
+    const { retryAfterMs, ...rest } = options
+    return {
+      error: new AiProviderError(code, { ...rest, detail: redact(detail) }),
+      retryAfterMs: retryAfterMs ?? null,
+    }
+  }
+
+  function refused(response: Response, body: string): AttemptFailure {
+    const { status } = response
+    const said = body.trim() === "" ? "(empty body)" : body
     if (status === 401 || status === 403) {
-      return new AiProviderRequestError(
-        "AI_PROVIDER_UNAUTHORIZED",
-        `ai provider rejected the credentials (${String(status)}): ${detail}`,
-        { status },
-      )
+      return failure("AI_PROVIDER_UNAUTHORIZED", `rejected the key (${String(status)}): ${said}`, {
+        status,
+      })
     }
     if (status === 429) {
-      return new AiProviderRequestError(
-        "AI_PROVIDER_RATE_LIMITED",
-        `ai provider rate limited (429): ${detail}`,
-        { status, retryable: true },
-      )
+      return failure("AI_PROVIDER_RATE_LIMITED", `rate limited (429): ${said}`, {
+        status,
+        retryable: true,
+        retryAfterMs: readRetryAfterMs(response),
+      })
     }
-    return new AiProviderRequestError(
-      "AI_PROVIDER_UNAVAILABLE",
-      `ai provider request failed (${String(status)}): ${detail}`,
-      { status, retryable: status === 408 || status >= 500 },
-    )
+    return failure("AI_PROVIDER_UNAVAILABLE", `request failed (${String(status)}): ${said}`, {
+      status,
+      retryable: status === 408 || status >= 500,
+      retryAfterMs: readRetryAfterMs(response),
+    })
   }
 
+  /**
+   * Did the caller stop the call, and why? Null while nobody did. `usage` is
+   * what the call cost anyway: nothing unless it was already sent.
+   */
+  function stopped(signal: AbortSignal | undefined, usage?: AiTokenUsage): AttemptFailure | null {
+    if (!signal?.aborted) return null
+    // A caller's own deadline (`AbortSignal.timeout`) is a timeout to people.
+    const reason = signal.reason as { name?: unknown } | undefined
+    return reason?.name === "TimeoutError"
+      ? failure("AI_PROVIDER_TIMEOUT", "the caller's deadline passed", { usage })
+      : failure("AI_PROVIDER_CANCELLED", "the caller went away", { usage })
+  }
+
+  /** One HTTP round-trip: the parsed body, or why there is none. */
   async function attempt(
-    body: Record<string, unknown>,
+    body: string,
+    clean: (said: string) => string,
     signal: AbortSignal | undefined,
-  ): Promise<unknown> {
+  ): Promise<{ payload: unknown } | AttemptFailure> {
+    const before = stopped(signal)
+    if (before) return before
+
     const controller = new AbortController()
+    let timedOut = false
     const timer = setTimeout(() => {
-      controller.abort(new Error("timeout"))
+      timedOut = true
+      controller.abort()
     }, timeoutMs)
     const onAbort = () => {
-      controller.abort(signal?.reason)
+      controller.abort()
     }
     signal?.addEventListener("abort", onAbort, { once: true })
 
@@ -268,36 +379,32 @@ export function createOpenAiCompatibleAiProvider(
           // Required: some gateways authorise on the client identity too.
           "user-agent": config.userAgent,
         },
-        body: JSON.stringify(body),
+        body,
         signal: controller.signal,
       })
-      if (!response.ok) {
-        throw errorFor(response.status, await response.text().catch(() => ""))
-      }
+      const text = await response.text()
+      if (!response.ok) return refused(response, clean(text))
       try {
-        return (await response.json()) as unknown
-      } catch (err) {
-        throw new AiProviderRequestError(
-          "AI_PROVIDER_INVALID_RESPONSE",
-          `ai provider returned a non-JSON body: ${safe(err instanceof Error ? err.message : String(err))}`,
-        )
+        return { payload: JSON.parse(text) as unknown }
+      } catch {
+        // A web page says what is wrong. Anything else may be the answer
+        // itself, sent as a stream for example, and that is private.
+        const type = response.headers.get("content-type") ?? "no content type"
+        const said = text.trimStart().startsWith("<")
+          ? clean(text)
+          : `${type}, ${String(text.length)} characters`
+        return failure("AI_PROVIDER_INVALID_RESPONSE", `answered without JSON: ${said}`)
       }
     } catch (err) {
-      if (err instanceof AiProviderRequestError) throw err
-      if (signal?.aborted) {
-        throw new AiProviderRequestError("AI_PROVIDER_TIMEOUT", "ai provider call was cancelled")
+      const usage = estimateUsage(body.length, 0)
+      const stop = stopped(signal, usage)
+      if (stop) return stop
+      if (timedOut) {
+        return failure("AI_PROVIDER_TIMEOUT", `no answer within ${String(timeoutMs)}ms`, { usage })
       }
-      const aborted = err instanceof Error && err.name === "AbortError"
-      if (aborted) {
-        throw new AiProviderRequestError(
-          "AI_PROVIDER_TIMEOUT",
-          `ai provider did not answer within ${String(timeoutMs)}ms`,
-          { retryable: true },
-        )
-      }
-      throw new AiProviderRequestError(
+      return failure(
         "AI_PROVIDER_UNAVAILABLE",
-        `ai provider is unreachable: ${safe(err instanceof Error ? err.message : String(err))}`,
+        `unreachable: ${err instanceof Error ? err.message : String(err)}`,
         { retryable: true },
       )
     } finally {
@@ -306,80 +413,124 @@ export function createOpenAiCompatibleAiProvider(
     }
   }
 
+  async function attemptWithRetries(
+    body: string,
+    clean: (said: string) => string,
+    signal: AbortSignal | undefined,
+  ): Promise<{ payload: unknown } | AttemptFailure> {
+    for (let retry = 0; ; retry += 1) {
+      const result = await attempt(body, clean, signal)
+      if ("payload" in result) return result
+      const { error, retryAfterMs } = result
+      const waitMs = retryAfterMs ?? retryDelayMs * 4 ** retry
+      if (!error.retryable || retry >= maxRetries || waitMs > MAX_RETRY_DELAY_MS) return result
+      await pause(waitMs, signal)
+    }
+  }
+
+  /**
+   * The other way to phrase a request this endpoint answered 400 to, or null
+   * when there is none left. `original` is how the call was phrased first:
+   * each field changes once per call, whichever way it was remembered.
+   */
+  function otherDialect(
+    error: AiProviderError,
+    dialect: Dialect,
+    original: Dialect,
+    sent: { reasoning: boolean; outputLimit: boolean },
+  ): Dialect | null {
+    if (error.status !== 400 && error.status !== 422) return null
+    const wantsOtherLimit = error.detail?.includes("max_completion_tokens") ?? false
+    if (sent.outputLimit && dialect.outputLimitField === "max_tokens" && wantsOtherLimit) {
+      return { ...dialect, outputLimitField: "max_completion_tokens" }
+    }
+    if (sent.reasoning && dialect.sendsReasoning === original.sendsReasoning) {
+      return { ...dialect, sendsReasoning: !dialect.sendsReasoning }
+    }
+    return null
+  }
+
   async function request(
-    body: Record<string, unknown>,
+    messages: readonly AiProviderMessage[],
+    tools: readonly AiProviderToolDefinition[],
     opts: AiCompleteOptions | undefined,
   ): Promise<AiCompletionResult> {
     const startedAt = Date.now()
-    let lastError: AiProviderRequestError | null = null
-
-    for (let attemptNo = 0; attemptNo <= maxRetries; attemptNo += 1) {
-      try {
-        const payload = await attempt(body, opts?.signal)
-        return toCompletion(payload, body, Date.now() - startedAt)
-      } catch (err) {
-        lastError = err instanceof AiProviderRequestError ? err : null
-        if (!lastError?.retryable || attemptNo === maxRetries) throw err
-        if (retryDelayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
-        }
-      }
+    const model = opts?.model ?? config.model
+    const temperature = opts?.temperature ?? config.temperature
+    const maxOutputTokens = opts?.maxOutputTokens ?? config.maxOutputTokens
+    const sent = {
+      reasoning: messages.some((m) => m.role === "assistant" && m.reasoningContent !== undefined),
+      outputLimit: maxOutputTokens !== undefined,
     }
-    throw lastError ?? new AiProviderRequestError("AI_PROVIDER_UNAVAILABLE", "ai provider failed")
+
+    /** The endpoint's own words, without what it quotes of this request. */
+    const clean = (said: string) => withoutQuotes(said.slice(0, SAID_MAX_CHARS), textsOf(messages))
+
+    const original = dialects.get(model) ?? DEFAULT_DIALECT
+    let dialect = original
+    let firstRefusal: AiProviderError | null = null
+    for (;;) {
+      const current = dialect
+      const body = JSON.stringify({
+        model,
+        messages: messages.map((message) => toWireMessage(message, current)),
+        stream: false,
+        ...(temperature === undefined ? {} : { temperature }),
+        ...(maxOutputTokens === undefined ? {} : { [current.outputLimitField]: maxOutputTokens }),
+        ...(tools.length === 0 ? {} : { tools: tools.map(toWireTool), tool_choice: "auto" }),
+      })
+      const result = await attemptWithRetries(body, clean, opts?.signal)
+      if ("payload" in result) {
+        if (firstRefusal !== null) dialects.set(model, dialect)
+        return toCompletion(result.payload, model, body.length, Date.now() - startedAt, clean)
+      }
+      const next = otherDialect(result.error, dialect, original, sent)
+      // When rephrasing did not help, the first refusal is the real reason.
+      if (next === null) {
+        const sameKind = result.error.code === firstRefusal?.code
+        throw firstRefusal !== null && sameKind ? firstRefusal : result.error
+      }
+      firstRefusal ??= result.error
+      dialect = next
+    }
   }
 
   function toCompletion(
     payload: unknown,
-    body: Record<string, unknown>,
+    requestedModel: string,
+    sentChars: number,
     latencyMs: number,
+    clean: (said: string) => string,
   ): AiCompletionResult {
     const root = (payload ?? {}) as Record<string, unknown>
     const choices = Array.isArray(root.choices) ? root.choices : []
+    if (choices.length === 0) {
+      // Some gateways answer 200 with an `error` object instead of choices.
+      const said = root.error === undefined ? "no choices" : clean(JSON.stringify(root.error))
+      throw failure("AI_PROVIDER_INVALID_RESPONSE", `answered without a choice: ${said}`).error
+    }
     const first = (choices[0] ?? {}) as Record<string, unknown>
     const message = (first.message ?? {}) as Record<string, unknown>
-    if (choices.length === 0) {
-      throw new AiProviderRequestError(
-        "AI_PROVIDER_INVALID_RESPONSE",
-        "ai provider returned no choices",
-      )
-    }
-    const content = message.content
+    const text = typeof message.content === "string" ? wellFormed(message.content) : ""
+    const reasoning = message.reasoning_content
+    const answerChars = JSON.stringify(message).length
     return {
-      text: typeof content === "string" ? content : "",
+      text,
       toolCalls: readToolCalls(message.tool_calls),
       finishReason: readFinishReason(first.finish_reason),
-      model: typeof root.model === "string" ? root.model : String(body.model ?? config.model),
+      ...(typeof reasoning === "string" ? { reasoningContent: reasoning } : {}),
+      model: typeof root.model === "string" ? root.model : requestedModel,
       providerId: id,
-      usage: readUsage(root.usage),
+      usage: readUsage(root.usage, sentChars, answerChars),
       latencyMs,
-    }
-  }
-
-  function baseBody(
-    messages: readonly AiProviderMessage[],
-    opts: AiCompleteOptions | undefined,
-  ): Record<string, unknown> {
-    const temperature = opts?.temperature ?? config.temperature
-    const maxOutputTokens = opts?.maxOutputTokens ?? config.maxOutputTokens
-    return {
-      model: opts?.model ?? config.model,
-      messages: messages.map(toWireMessage),
-      stream: false,
-      ...(temperature === undefined ? {} : { temperature }),
-      ...(maxOutputTokens === undefined ? {} : { max_tokens: maxOutputTokens }),
     }
   }
 
   return {
     id,
     defaultModel: config.model,
-    complete: (messages, opts) => request(baseBody(messages, opts), opts),
-    completeWithTools: (messages, tools, opts) =>
-      request(
-        tools.length === 0
-          ? baseBody(messages, opts)
-          : { ...baseBody(messages, opts), tools: tools.map(toWireTool), tool_choice: "auto" },
-        opts,
-      ),
+    complete: (messages, opts) => request(messages, [], opts),
+    completeWithTools: (messages, tools, opts) => request(messages, tools, opts),
   }
 }

@@ -1,5 +1,9 @@
 import type { AiProvider, AiToolDefinition } from "@unsealed-crm/ai"
+import type { RecordVisibility } from "@unsealed-crm/permissions"
+import type { AiFailureLog } from "../ai-assistant/failures"
+import type { AiWorkGuard } from "../ai-assistant/lease"
 import type { AiModelPricingTable, AiToolExecution } from "../ai-assistant/types"
+import type { AiSpendGuard } from "../ai-usage/types"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 
@@ -195,11 +199,22 @@ export type AiAgentStore = {
   ): Promise<{ run: AiAgentRun; created: boolean }>
   findRunById(workspaceId: string, id: string): Promise<AiAgentRun | null>
   listRuns(workspaceId: string, query: AiAgentRunListQuery): Promise<AiAgentRunListResult>
+  /**
+   * Change a run, but only while it is in the state the caller believes it is
+   * in: one conditional UPDATE. Null means it is not (any more), so somebody
+   * else got there first and the caller must leave the run alone.
+   */
   updateRun(
     workspaceId: string,
     id: string,
-    patch: Record<string, unknown>,
+    when: AiWorkGuard,
+    patch: AiAgentRunPatch,
   ): Promise<AiAgentRun | null>
+}
+
+export type AiAgentRunPatch = Record<string, unknown> & {
+  /** Hold the run for this long from now, by the database clock. */
+  leaseSeconds?: number
 }
 
 /** One enqueue request. Carries no actor: the run names the owner. */
@@ -226,6 +241,12 @@ export type AiAgentActorRoleResolver = (
   actorId: string,
 ) => Promise<string | null>
 
+/**
+ * The workspace's record visibility, read at execution time like the role.
+ * Without it an agent would fall back to its owner's own records.
+ */
+export type AiAgentRecordVisibilityResolver = (workspaceId: string) => Promise<RecordVisibility>
+
 /** Structural mirror of `WriteAuditInput` (no database import here). */
 export type AiAgentAuditInput = {
   workspaceId: string
@@ -246,8 +267,15 @@ export type AiAgentServiceContext = ServiceContext & {
 
 export type AiAgentServiceDeps = {
   store: AiAgentStore
-  /** The LLM port itself — `@unsealed-crm/ai`, injected, never constructed. */
-  provider: AiProvider
+  /**
+   * The LLM port itself — `@unsealed-crm/ai`, injected, never constructed. Null
+   * while the installation has no AI endpoint: only running needs one.
+   */
+  provider: AiProvider | null
+  /** Counts and limits every provider call. */
+  spend: AiSpendGuard
+  /** Where the real reason of a failure goes; runs store a plain sentence. */
+  logFailure: AiFailureLog
   /**
    * The agent's tool set: the assistant's read tools, reused verbatim,
    * plus at most the `propose` tool built over `AiActionProposalPort`
@@ -261,6 +289,7 @@ export type AiAgentServiceDeps = {
   queue: AiAgentRunQueuePort
   /** Live role lookup for the agent's OWNER, at execution time. */
   resolveActorRole: AiAgentActorRoleResolver
+  resolveRecordVisibility: AiAgentRecordVisibilityResolver
   pricing?: AiModelPricingTable
   /** Injectable clock — hermetic tests assert exact timestamps. */
   now?: () => Date
@@ -286,7 +315,10 @@ export type AiAgentDispatchResult = {
   decisions: AiAgentDispatchDecision[]
 }
 
-/** What one execution produced. `status` is the terminal run status. */
+/**
+ * What one execution produced. `status` is the terminal run status, or
+ * `running` when another process holds the run and this call did nothing.
+ */
 export type AiAgentRunOutcome = {
   runId: string
   status: string

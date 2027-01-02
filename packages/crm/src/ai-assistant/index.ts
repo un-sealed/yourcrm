@@ -9,6 +9,11 @@ export {
   withoutModel,
 } from "./service"
 export type { AiAssistantService } from "./service"
+export { describeAiFailure, describeAiToolFailure, requireAiProvider } from "./failures"
+export type { AiFailure, AiFailureLog, AiFailureLogEntry, AiToolFailure } from "./failures"
+export { AI_LEASE_SECONDS, AI_QUEUE_MAX_AGE_MS, isStaleAiWork, withAiLease } from "./lease"
+export type { AiWorkGuard } from "./lease"
+export { AI_UNTRUSTED_DATA_RULE } from "./untrusted"
 export {
   AI_CONVERSATION_OBJECT,
   AI_RUN_OBJECT,
@@ -52,15 +57,10 @@ export type {
   UpdateAiConversationInput,
 } from "./schemas"
 export {
-  AI_PROVIDER_ERROR_CODE_VALUES,
-  AiProviderRequestError,
   OPENAI_COMPATIBLE_AI_PROVIDER_ID,
   createOpenAiCompatibleAiProvider,
 } from "./providers/openai-compatible-ai-provider"
-export type {
-  AiProviderErrorCodeValue,
-  OpenAiCompatibleAiProviderConfig,
-} from "./providers/openai-compatible-ai-provider"
+export type { OpenAiCompatibleAiProviderConfig } from "./providers/openai-compatible-ai-provider"
 export {
   STUB_AI_MODEL,
   STUB_AI_PROVIDER_ID,

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { AiProviderError } from "@unsealed-crm/ai"
 import type { Session } from "@unsealed-crm/auth"
 import {
   createAiAssistantService,
@@ -13,13 +14,20 @@ import {
   type AiRunRecord,
   type StubAiScriptStep,
 } from "@unsealed-crm/crm/src/ai-assistant"
+import { createAiSpendGuard } from "@unsealed-crm/crm/src/ai-usage"
 import {
   describeReportObjects,
   planReportExecution,
   type ReportExecutionRequest,
   type ReportRowScope,
 } from "@unsealed-crm/database/src/repositories/reports-repository"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import {
+  createFakeAiUsageStore,
+  createApiClient,
+  createStore,
+  makeBaseRecord,
+  makeSession,
+} from "@unsealed-crm/testing"
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
@@ -100,6 +108,8 @@ function makeFakeService(deals: DealRow[], script: StubAiScriptStep[]): AiAssist
   return createAiAssistantService({
     store,
     provider: createStubAiProvider({ script }),
+    spend: createAiSpendGuard({ store: createFakeAiUsageStore(), defaultMonthlyTokenLimit: 0 }),
+    logFailure: () => undefined,
     tools: createAiCrmTools({
       reports: {
         describeObjects: () => describeReportObjects(),
@@ -362,7 +372,7 @@ describe("api/ai", () => {
   test("a provider outage maps to 502 with the typed code", async () => {
     const failing = makeFakeService(
       [],
-      [{ error: Object.assign(new Error("gateway down"), { code: "AI_PROVIDER_UNAVAILABLE" }) }],
+      [{ error: new AiProviderError("AI_PROVIDER_UNAVAILABLE", { detail: "gateway down" }) }],
     )
     const api = createApiClient({ app: makeTestApp(session, failing) })
     const res = await api.post("/api/v1/ai/chat", { message: "hi" })
@@ -371,10 +381,7 @@ describe("api/ai", () => {
   })
 
   test("a provider timeout maps to 504", async () => {
-    const failing = makeFakeService(
-      [],
-      [{ error: Object.assign(new Error("too slow"), { code: "AI_PROVIDER_TIMEOUT" }) }],
-    )
+    const failing = makeFakeService([], [{ error: new AiProviderError("AI_PROVIDER_TIMEOUT") }])
     const api = createApiClient({ app: makeTestApp(session, failing) })
     const res = await api.post("/api/v1/ai/chat", { message: "hi" })
     expect(res.status).toBe(504)
