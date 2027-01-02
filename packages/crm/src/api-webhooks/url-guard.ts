@@ -68,7 +68,7 @@ export class WebhookUrlNotAllowedError extends Error {
     readonly reason: string,
     readonly target: string,
   ) {
-    super(`webhook target is not allowed: ${reason}`)
+    super(reason)
     this.name = "WebhookUrlNotAllowedError"
   }
 }
@@ -172,7 +172,7 @@ const BLOCKED_IPV4: { cidr: string; prefix: number[]; bits: number }[] = [
 
 function blockedIpv4Reason(octets: number[]): string | null {
   const hit = BLOCKED_IPV4.find((range) => inCidr4(octets, range.prefix, range.bits))
-  return hit ? `address ${octets.join(".")} is in the blocked range ${hit.cidr}` : null
+  return hit ? `${octets.join(".")} is not a public address (reserved: ${hit.cidr}).` : null
 }
 
 function inCidr6(words: number[], prefix: number[], bits: number): boolean {
@@ -209,13 +209,13 @@ function blockedIpv6Reason(words: number[], original: string): string | null {
     return blockedIpv4Reason(octets) ?? null
   }
 
-  if (words.every((word) => word === 0)) return `address ${original} is the unspecified address ::`
+  if (words.every((word) => word === 0)) return `${original} is not a public address.`
   if (isZeroPrefix && w5 === 0 && w6 === 0 && w7 === 1) {
-    return `address ${original} is the IPv6 loopback ::1`
+    return `${original} only works on the server itself.`
   }
   const hit = BLOCKED_IPV6.find((range) => inCidr6(words, range.prefix, range.bits))
-  if (hit) return `address ${original} is in the blocked range ${hit.cidr}`
-  return inCidr6(words, [0x2000], 3) ? null : `address ${original} is not a public address`
+  if (hit) return `${original} is not a public address (reserved: ${hit.cidr}).`
+  return inCidr6(words, [0x2000], 3) ? null : `${original} is not a public address.`
 }
 
 /**
@@ -231,12 +231,12 @@ export function isBlockedIpAddress(address: string): boolean {
 /** The reason an address is blocked, or `null` when it is allowed. */
 export function blockedAddressReason(address: string): string | null {
   const value = address.trim().replace(/^\[|\]$/g, "")
-  if (value === "") return "empty address"
+  if (value === "") return "The address is empty."
   const v4 = parseIpv4(value)
   if (v4) return blockedIpv4Reason(v4)
   const v6 = parseIpv6(value)
   if (v6) return blockedIpv6Reason(v6, value)
-  return `"${address}" is not a parseable IP address`
+  return `"${address}" is not an IP address.`
 }
 
 /* ------------------------------ URL policy ----------------------------- */
@@ -252,40 +252,43 @@ function looksNumeric(host: string): boolean {
  */
 export function checkWebhookUrl(raw: string): WebhookUrlCheck {
   const text = raw.trim()
-  if (text.length === 0) return { allowed: false, reason: "URL is empty" }
+  if (text.length === 0) return { allowed: false, reason: "Enter an address." }
   if (text.length > MAX_URL_LENGTH) {
-    return { allowed: false, reason: `URL is longer than ${MAX_URL_LENGTH} characters` }
+    return { allowed: false, reason: `The address is longer than ${MAX_URL_LENGTH} characters.` }
   }
 
   let url: URL
   try {
     url = new URL(text)
   } catch {
-    return { allowed: false, reason: "URL is not parseable" }
+    return { allowed: false, reason: "This is not a complete web address." }
   }
 
   if (url.protocol !== "https:") {
-    return {
-      allowed: false,
-      reason: `scheme "${url.protocol.replace(":", "")}" is not allowed — webhook targets must be https`,
-    }
+    return { allowed: false, reason: "The address has to start with https://." }
   }
   if (url.username !== "" || url.password !== "") {
-    return { allowed: false, reason: "URL must not embed credentials" }
+    return { allowed: false, reason: "The address must not contain a user name or password." }
   }
 
   const host = url.hostname
     .replace(/^\[|\]$/g, "")
     .replace(/\.$/, "")
     .toLowerCase()
-  if (host === "") return { allowed: false, reason: "URL has no host" }
+  if (host === "") return { allowed: false, reason: "This is not a complete web address." }
 
   if ((BLOCKED_HOSTS as readonly string[]).includes(host)) {
-    return { allowed: false, reason: `host "${host}" is a loopback name` }
+    return {
+      allowed: false,
+      reason: `"${host}" only works on the server itself. Use an address on the internet.`,
+    }
   }
   const suffix = BLOCKED_HOST_SUFFIXES.find((s) => host.endsWith(s))
   if (suffix) {
-    return { allowed: false, reason: `host "${host}" uses the internal suffix "${suffix}"` }
+    return {
+      allowed: false,
+      reason: `"${host}" belongs to a private network (${suffix}). Use an address on the internet.`,
+    }
   }
 
   // IPv6 literals always arrive bracketed, so a bracketed host is an IP.
@@ -304,7 +307,7 @@ export function checkWebhookUrl(raw: string): WebhookUrlCheck {
     // 127.0.0.1; a dotted-quad parser reads them as a hostname. Refuse.
     return {
       allowed: false,
-      reason: `host "${host}" looks like a numeric address but is not a plain dotted-quad IPv4`,
+      reason: `"${host}" is not a normal IP address. Write it as four numbers, like 203.0.113.7.`,
     }
   }
 
@@ -368,7 +371,7 @@ export async function assertDeliverableWebhookUrl(
 
   if (!resolve) {
     throw new WebhookUrlNotAllowedError(
-      `host "${host}" needs DNS re-validation but no resolver was provided`,
+      `"${host}" cannot be checked, because no DNS resolver was provided.`,
       raw,
     )
   }
@@ -378,20 +381,17 @@ export async function assertDeliverableWebhookUrl(
     addresses = await resolve(host)
   } catch (err) {
     throw new WebhookUrlNotAllowedError(
-      `host "${host}" could not be resolved (${err instanceof Error ? err.message : String(err)})`,
+      `"${host}" could not be found (${err instanceof Error ? err.message : String(err)}).`,
       raw,
     )
   }
   if (addresses.length === 0) {
-    throw new WebhookUrlNotAllowedError(`host "${host}" resolved to no addresses`, raw)
+    throw new WebhookUrlNotAllowedError(`"${host}" has no address.`, raw)
   }
   for (const address of addresses) {
     const reason = blockedAddressReason(address)
     if (reason) {
-      throw new WebhookUrlNotAllowedError(
-        `host "${host}" resolves to a blocked address: ${reason}`,
-        raw,
-      )
+      throw new WebhookUrlNotAllowedError(`"${host}" does not lead to the internet: ${reason}`, raw)
     }
   }
   return { url, resolvedAddresses: [...addresses] }

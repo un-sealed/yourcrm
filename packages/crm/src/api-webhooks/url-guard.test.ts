@@ -31,7 +31,7 @@ describe("api-webhooks/url-guard/ssrf", () => {
 
     // …and for the right reason, not just because they are plain HTTP.
     // Switching the scheme must not make any of them acceptable.
-    expect(rejected("https://localhost")).toContain("loopback")
+    expect(rejected("https://localhost")).toContain("server itself")
     expect(rejected("https://169.254.169.254/")).toContain("169.254.0.0/16")
     expect(rejected("https://10.0.0.1")).toContain("10.0.0.0/8")
   })
@@ -50,7 +50,7 @@ describe("api-webhooks/url-guard/ssrf", () => {
   })
 
   test("loopback and internal hostnames are rejected", () => {
-    expect(rejected("https://localhost:8443/hook")).toContain("loopback")
+    expect(rejected("https://localhost:8443/hook")).toContain("server itself")
     expect(rejected("https://api.localhost/hook")).toContain(".localhost")
     expect(rejected("https://db.internal/hook")).toContain(".internal")
     expect(rejected("https://metadata.google.internal/computeMetadata/v1/")).toContain(".internal")
@@ -58,7 +58,7 @@ describe("api-webhooks/url-guard/ssrf", () => {
     expect(rejected("https://box.localdomain/hook")).toContain(".localdomain")
     expect(rejected("https://thing.home.arpa/hook")).toContain(".home.arpa")
     // A trailing dot is the same name to a resolver, so it is to the guard.
-    expect(rejected("https://localhost./hook")).toContain("loopback")
+    expect(rejected("https://localhost./hook")).toContain("server itself")
   })
 
   test("every private and special IPv4 range is rejected", () => {
@@ -88,8 +88,8 @@ describe("api-webhooks/url-guard/ssrf", () => {
   })
 
   test("IPv6 loopback, link-local, ULA and IPv4-mapped forms are rejected", () => {
-    expect(rejected("https://[::1]/hook")).toContain("loopback")
-    expect(rejected("https://[::]/hook")).toContain("unspecified")
+    expect(rejected("https://[::1]/hook")).toContain("server itself")
+    expect(rejected("https://[::]/hook")).toContain("not a public address")
     expect(rejected("https://[fe80::1]/hook")).toContain("fe80::/10")
     expect(rejected("https://[fd00::1]/hook")).toContain("fc00::/7")
     expect(rejected("https://[ff02::1]/hook")).toContain("ff00::/8")
@@ -122,20 +122,22 @@ describe("api-webhooks/url-guard/ssrf", () => {
     // ordinary hostnames and waves them through.
     for (const host of ["0177.0.0.1", "2130706433", "0x7f000001", "127.1"]) {
       const reason = rejected(`https://${host}/hook`)
-      expect(reason).toMatch(/numeric|blocked range/)
+      expect(reason).toMatch(/not a normal IP address|not a public address/)
     }
   })
 
   test("embedded credentials and malformed URLs are rejected", () => {
-    expect(rejected("https://real.example.com@evil.example.com/hook")).toContain("credentials")
-    expect(rejected("https://user:pass@hooks.example.com/hook")).toContain("credentials")
-    expect(rejected("not a url")).toContain("parseable")
-    expect(rejected("")).toContain("empty")
+    expect(rejected("https://real.example.com@evil.example.com/hook")).toContain(
+      "user name or password",
+    )
+    expect(rejected("https://user:pass@hooks.example.com/hook")).toContain("user name or password")
+    expect(rejected("not a url")).toContain("not a complete web address")
+    expect(rejected("")).toBe("Enter an address.")
     expect(rejected(`https://hooks.example.com/${"x".repeat(2100)}`)).toContain("longer than")
   })
 
   test("blockedAddressReason fails closed on anything it cannot parse", () => {
-    expect(blockedAddressReason("not-an-ip")).toContain("not a parseable IP")
+    expect(blockedAddressReason("not-an-ip")).toContain("not an IP address")
     expect(blockedAddressReason("")).toContain("empty")
     expect(isBlockedIpAddress("999.1.1.1")).toBe(true)
   })
@@ -198,7 +200,7 @@ describe("api-webhooks/url-guard/delivery-time-recheck", () => {
     const literal = await assertDeliverableWebhookUrl("https://93.184.216.34/x")
     expect(literal.resolvedAddresses).toEqual(["93.184.216.34"])
     await expect(assertDeliverableWebhookUrl("https://hooks.example.com/x")).rejects.toThrow(
-      /no resolver/,
+      /no DNS resolver/,
     )
   })
 
@@ -207,9 +209,9 @@ describe("api-webhooks/url-guard/delivery-time-recheck", () => {
       assertDeliverableWebhookUrl("https://hooks.example.com/x", async () => {
         throw new Error("ENOTFOUND")
       }),
-    ).rejects.toThrow(/could not be resolved/)
+    ).rejects.toThrow(/could not be found/)
     await expect(
       assertDeliverableWebhookUrl("https://hooks.example.com/x", resolver([])),
-    ).rejects.toThrow(/no addresses/)
+    ).rejects.toThrow(/has no address/)
   })
 })

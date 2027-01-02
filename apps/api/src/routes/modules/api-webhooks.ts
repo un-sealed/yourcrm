@@ -192,8 +192,8 @@ function mapError(c: Context<AppEnv>, err: unknown) {
     return c.json(errorEnvelope("FORBIDDEN", err.message, requestId), 403)
   }
   if (err instanceof WebhookUrlNotAllowedError) {
-    // The reason names the rule that fired ("in the blocked range 10/8"),
-    // which is what an admin needs, and reveals nothing about the network.
+    // The reason names the rule that fired ("reserved: 10.0.0.0/8"), which is
+    // what an admin needs, and reveals nothing about the network.
     return c.json(errorEnvelope(err.code, err.message, requestId), 400)
   }
   if (err instanceof z.ZodError) {

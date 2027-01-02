@@ -106,7 +106,7 @@ function ApiWebhooksContent() {
 
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
-  const [hookNameError, setHookNameError] = useState<string | undefined>()
+  const [hookErrors, setHookErrors] = useState<{ name?: string; targetUrl?: string }>({})
   const [submitting, setSubmitting] = useState(false)
 
   const [subscriptionDraft, setSubscriptionDraft] = useState<{
@@ -159,7 +159,7 @@ function ApiWebhooksContent() {
     if (!subscriptionDraft) return
     setSubmitting(true)
     setFormError(null)
-    setHookNameError(undefined)
+    setHookErrors({})
     try {
       if (subscriptionDraft.eventNames.length === 0) {
         throw new Error("Choose at least one event to send.")
@@ -184,9 +184,11 @@ function ApiWebhooksContent() {
       })
       await load()
     } catch (err) {
-      const taken = fieldErrorOf(err, "name")
-      setHookNameError(taken)
-      if (taken === undefined) setFormError(messageOf(err, "Could not create this subscription."))
+      const name = fieldErrorOf(err, "name")
+      const targetUrl = fieldErrorOf(err, "targetUrl")
+      setHookErrors({ name, targetUrl })
+      if (name === undefined && targetUrl === undefined)
+        setFormError(messageOf(err, "Could not create this subscription."))
     } finally {
       setSubmitting(false)
     }
@@ -304,7 +306,7 @@ function ApiWebhooksContent() {
   }
   const openNewSubscription = () => {
     setFormError(null)
-    setHookNameError(undefined)
+    setHookErrors({})
     setSubscriptionDraft({ name: "", targetUrl: "", description: "", eventNames: [] })
   }
 
@@ -677,7 +679,7 @@ function ApiWebhooksContent() {
               void submitSubscription()
             }}
           >
-            <Field label="Name" htmlFor="hook-name" error={hookNameError} required>
+            <Field label="Name" htmlFor="hook-name" error={hookErrors.name} required>
               <TextField
                 id="hook-name"
                 value={subscriptionDraft.name}
@@ -692,6 +694,7 @@ function ApiWebhooksContent() {
               label="Target URL"
               htmlFor="hook-url"
               hint="HTTPS only. We POST a JSON event envelope signed with HMAC-SHA256."
+              error={hookErrors.targetUrl}
               required
             >
               <TextField
