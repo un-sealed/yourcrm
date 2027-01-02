@@ -16,7 +16,7 @@ import {
   normalizeInviteEmail,
   paginateSettingsRows,
 } from "./settings-repository"
-import { createWorkspaceTeamRepository, normalizeTeamSlug } from "./teams-repository"
+import { normalizeTeamSlug } from "./teams-repository"
 
 const WS = "11111111-1111-4111-8111-111111111111"
 const MIGRATION = new URL("../../migrations/0320_settings.sql", import.meta.url)

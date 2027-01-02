@@ -16,6 +16,7 @@ import {
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   Card,
@@ -124,6 +125,7 @@ export default function CustomObjectsPage() {
     limit: 25,
   })
   const [cursor, setCursor] = useState<string | null>(null)
+  const [slugError, setSlugError] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -180,6 +182,7 @@ export default function CustomObjectsPage() {
       return
     }
     setFormError(null)
+    setSlugError(null)
     setSaving(true)
     try {
       await apiFetch<CustomObjectSummary>("/api/v1/custom-objects", {
@@ -199,6 +202,9 @@ export default function CustomObjectsPage() {
       setDescription("")
       await load()
     } catch (err) {
+      const taken = fieldErrorOf(err, "slug") ?? null
+      setSlugError(taken)
+      if (taken !== null) return
       setFormError(err instanceof ApiError ? err.message : "Could not create the object.")
     } finally {
       setSaving(false)
@@ -306,6 +312,7 @@ export default function CustomObjectsPage() {
           <Field
             label="API slug"
             htmlFor="object-slug"
+            error={slugError}
             hint="Lowercase letters, digits and single - or _ separators. Cannot be changed later."
           >
             <TextField

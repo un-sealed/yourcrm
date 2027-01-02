@@ -6,6 +6,7 @@ import { Button, Checkbox, Field, TextArea, TextField, toast } from "@unsealed-c
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import { WEEKDAY_LABELS, labelToMinutes, type BookingLink } from "../_components/model"
 import { RequireWorkspaceAccess } from "@/components/access-gate"
 
@@ -43,6 +44,7 @@ function NewBookingLinkForm() {
   const [ownerId, setOwnerId] = useState("")
   const [rules, setRules] = useState<RuleRow[]>(DEFAULT_RULES)
   const [fieldError, setFieldError] = useState<string | null>(null)
+  const [slugError, setSlugError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -94,6 +96,7 @@ function NewBookingLinkForm() {
       parsedRules.push({ dayOfWeek: day, startMinute: start, endMinute: end })
     }
     setFieldError(null)
+    setSlugError(null)
     setSaving(true)
     try {
       const link = await apiFetch<BookingLink>("/api/v1/booking-links", {
@@ -115,6 +118,9 @@ function NewBookingLinkForm() {
       toast({ title: "Booking link created", description: `/book/${link.slug} is ready to share.` })
       router.push(`/app/booking-links/${link.id}`)
     } catch (err) {
+      const taken = fieldErrorOf(err, "slug") ?? null
+      setSlugError(taken)
+      if (taken !== null) return
       setFieldError(err instanceof ApiError ? err.message : "Could not create the booking link.")
       setSaving(false)
     }
@@ -144,6 +150,7 @@ function NewBookingLinkForm() {
               label="Booking page URL"
               htmlFor="bl-slug"
               required
+              error={slugError}
               hint={`crm.unsealed.dev/book/${effectiveSlug || "your-slug"}`}
             >
               <TextField
