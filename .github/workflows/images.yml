@@ -1,0 +1,156 @@
+# The production images, and the whole stack started from them the way a server does it.
+name: Images
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  stack:
+    name: Build and run the production stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE_PREFIX: unsealed-crm
+      RELEASE_VERSION: ci
+      HTTP_PORT: "8080"
+      HTTPS_PORT: "8443"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the images
+        run: docker buildx bake --file infrastructure/docker/bake.hcl --load
+
+      - name: Without settings nothing starts
+        run: |
+          if docker run --rm "$IMAGE_PREFIX-server:$RELEASE_VERSION" > "$RUNNER_TEMP/api.txt" 2>&1; then
+            echo "::error::The API started without any settings."
+            exit 1
+          fi
+          grep ENCRYPTION_KEY "$RUNNER_TEMP/api.txt"
+          touch "$RUNNER_TEMP/empty.env"
+          if ENV_FILE="$RUNNER_TEMP/empty.env" infrastructure/deploy/compose.sh config --quiet 2> "$RUNNER_TEMP/compose.txt"; then
+            echo "::error::docker-compose.prod.yml accepts missing secrets."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/compose.txt"
+
+      - name: Create the settings
+        run: infrastructure/deploy/create-env.sh localhost --storage --http-port "$HTTP_PORT" --https-port "$HTTPS_PORT"
+
+      - name: Start everything
+        run: infrastructure/deploy/compose.sh up --detach --wait --wait-timeout 180 --quiet-pull
+
+      - name: Use it the way a browser does
+        run: |
+          # Caddy signs the certificate for localhost itself.
+          infrastructure/deploy/compose.sh cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/ca.crt"
+          infrastructure/deploy/smoke.sh "https://localhost:$HTTPS_PORT" --here --cacert "$RUNNER_TEMP/ca.crt"
+
+      - name: Sign-in links stay out of Caddy's log
+        run: |
+          # A browser names the page it is on, token included, with every file it loads.
+          curl --silent --output /dev/null --cacert "$RUNNER_TEMP/ca.crt" \
+            --header "Referer: https://localhost:$HTTPS_PORT/portal/verify?token=secret-token" \
+            "https://localhost:$HTTPS_PORT/login?token=secret-token"
+          infrastructure/deploy/compose.sh logs caddy > "$RUNNER_TEMP/caddy.txt"
+          grep --quiet /portal/verify "$RUNNER_TEMP/caddy.txt"
+          if grep secret-token "$RUNNER_TEMP/caddy.txt"; then
+            echo "::error::Caddy writes the tokens of sign-in links into its log."
+            exit 1
+          fi
+
+      - name: Only Caddy can be reached from outside
+        run: |
+          open=$(infrastructure/deploy/compose.sh config --format json | jq --raw-output '.services | to_entries[] | select(.value.ports) | .key')
+          echo "$open"
+          [ "$open" = caddy ]
+
+      - name: Back up, and restore the backup
+        run: |
+          infrastructure/deploy/compose.sh run --rm backup now
+          infrastructure/deploy/compose.sh run --rm backup test
+
+      # The commands of "A new server from the backups" in docs/deployment.md. What stands in for the
+      # second place is another bucket of the same storage.
+      - name: A new server gets everything back from the second place
+        run: |
+          compose() { infrastructure/deploy/compose.sh "$@"; }
+          people() { compose exec -T postgres psql --username postgres --dbname unsealed_crm --tuples-only --no-align --command 'select count(*) from people'; }
+          settings=infrastructure/env.production
+          value() { sed --quiet "s/^$1=//p" "$settings"; }
+          sed --in-place \
+            -e "s|^BACKUP_OFFSITE_ENDPOINT=.*|BACKUP_OFFSITE_ENDPOINT=http://storage:9000|" \
+            -e "s|^BACKUP_OFFSITE_REGION=.*|BACKUP_OFFSITE_REGION=us-east-1|" \
+            -e "s|^BACKUP_OFFSITE_BUCKET=.*|BACKUP_OFFSITE_BUCKET=copies|" \
+            -e "s|^BACKUP_OFFSITE_ACCESS_KEY=.*|BACKUP_OFFSITE_ACCESS_KEY=$(value STORAGE_ACCESS_KEY)|" \
+            -e "s|^BACKUP_OFFSITE_SECRET_KEY=.*|BACKUP_OFFSITE_SECRET_KEY=$(value STORAGE_SECRET_KEY)|" "$settings"
+          compose exec -T storage sh -c 'mkdir /data/copies && echo "an uploaded file" > /data/unsealed-crm/upload.txt'
+          compose run --rm backup now
+          before=$(people)
+
+          # The server is lost: its database, its files and its backups.
+          compose rm --stop --force api worker backup migrate postgres
+          compose config --format json | jq --raw-output '.volumes.pgdata.name, .volumes.backups.name' | xargs docker volume rm
+          compose exec -T storage sh -c 'rm -r /data/unsealed-crm/*'
+
+          # Its successor must not take the empty database for the newest backup.
+          compose up --detach
+          for _ in $(seq 60); do
+            compose exec -T backup /opt/backup/backup status > "$RUNNER_TEMP/status.txt" || true
+            if grep 'PROBLEM: the backup at' "$RUNNER_TEMP/status.txt"; then break; fi
+            sleep 1
+          done
+          grep --quiet 'was refused' "$RUNNER_TEMP/status.txt"
+
+          compose stop api worker backup
+          compose run --rm backup fetch
+          compose run --rm backup restore database latest
+          compose run --rm backup restore files latest
+          compose up --detach --wait --wait-timeout 180
+          echo "People before: $before, now: $(people)"
+          [ "$before" -gt 0 ] && [ "$(people)" = "$before" ]
+          compose exec -T storage cat /data/unsealed-crm/upload.txt
+
+      - name: Deleting all data needs a yes
+        run: |
+          if infrastructure/deploy/compose.sh --profile storage down --volumes --dry-run; then
+            echo "::error::compose.sh deletes the database without asking."
+            exit 1
+          fi
+
+      - name: Monitoring has valid rules
+        run: |
+          prometheus() { infrastructure/deploy/compose.sh --profile monitoring run --rm --no-deps --entrypoint promtool prometheus "$@"; }
+          prometheus check rules /etc/prometheus/rules.yml
+
+      - name: Everything stops when told to
+        run: |
+          infrastructure/deploy/compose.sh stop
+          # 137 is a container that did not stop in time and was killed.
+          killed=$(infrastructure/deploy/compose.sh ps --all --format json | jq --raw-output 'select(.ExitCode == 137) | .Service')
+          if [ -n "$killed" ]; then
+            echo "::error::Had to be killed: ${killed//$'\n'/, }"
+            exit 1
+          fi
+
+      - name: What the containers said
+        if: failure()
+        run: |
+          infrastructure/deploy/compose.sh ps --all
+          infrastructure/deploy/compose.sh logs --tail 100

@@ -6,6 +6,7 @@ import {
   type ResolvedPublicApiKey,
 } from "@unsealed-crm/crm/src/api-webhooks"
 import { captureException } from "@unsealed-crm/observability"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import type { AppEnv } from "../hono-env"
 import { serviceUnavailable } from "../middleware/errors"
 import { bearerTokenFrom } from "./bearer"
@@ -106,32 +107,70 @@ export type PublicApiKeyAuthDeps = {
   loadRecordVisibility?: (workspaceId: string) => Promise<Session["recordVisibility"]>
 }
 
+export type ApiKeyCheck =
+  | { outcome: "accepted"; key: ResolvedPublicApiKey; session: Session }
+  /** Unknown, revoked and expired alike, so a caller learns nothing from the difference. */
+  | { outcome: "refused" }
+  | { outcome: "limited"; retryAfterMs: number }
+  /**
+   * The database does not answer. An integration should try again, not
+   * conclude that its key was revoked.
+   */
+  | { outcome: "unavailable" }
+
+/** The one place a presented key becomes a session, for `/api` and for `/mcp`. */
+export async function checkApiKey(
+  token: string,
+  { resolve, limiter, loadRecordVisibility }: PublicApiKeyAuthDeps,
+  requestId: string,
+): Promise<ApiKeyCheck> {
+  const budget = await limiter?.consume(token)
+  if (budget && !budget.allowed) return { outcome: "limited", retryAfterMs: budget.retryAfterMs }
+  try {
+    const key = await resolve(token)
+    if (!key) return { outcome: "refused" }
+    const recordVisibility = await loadRecordVisibility?.(key.workspaceId)
+    return {
+      outcome: "accepted",
+      key,
+      session: { ...sessionFromPublicApiKey(key), recordVisibility },
+    }
+  } catch (err) {
+    captureException(err, { msg: "api_key_lookup_failed", requestId })
+    return { outcome: "unavailable" }
+  }
+}
+
 /**
  * Middleware: authenticate `Authorization: Bearer <api key>` when no
- * session is present yet.
+ * session is present yet. A refused key leaves the request without a
+ * session, and protected routes answer 401.
  *
- * Unknown, revoked and expired keys all end in the same 401, so a caller
- * learns nothing from the difference. A key that cannot be checked because
- * the database does not answer is a 503: an integration should try again,
- * not conclude that its key was revoked.
+ * A key made for an AI assistant stops here with a 403. Behind `/mcp` a
+ * person approves every change; one direct write with the same key would make
+ * that promise worthless. Only `api` passes, so a kind of key added later
+ * stays out until somebody decides otherwise.
  */
-export function publicApiKeyAuth({ resolve, limiter, loadRecordVisibility }: PublicApiKeyAuthDeps) {
+export function publicApiKeyAuth(deps: PublicApiKeyAuthDeps) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const token = c.get("session") ? null : bearerTokenFrom(c.req.header("authorization"))
     if (!token || !looksLikePublicApiKey(token)) return next()
 
-    const budget = await limiter?.consume(token)
-    if (budget && !budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
-
-    try {
-      const key = await resolve(token)
-      if (key) {
-        const recordVisibility = await loadRecordVisibility?.(key.workspaceId)
-        c.set("session", { ...sessionFromPublicApiKey(key), recordVisibility })
+    const check = await checkApiKey(token, deps, c.get("requestId"))
+    if (check.outcome === "limited") return tooManyRequests(c, check.retryAfterMs)
+    if (check.outcome === "unavailable") return serviceUnavailable(c)
+    if (check.outcome === "accepted") {
+      if (check.key.scope !== "api") {
+        return c.json(
+          errorEnvelope(
+            "API_KEY_NOT_ALLOWED",
+            "This key only works for AI assistants. Create a key for the API instead.",
+            c.get("requestId"),
+          ),
+          403,
+        )
       }
-    } catch (err) {
-      captureException(err, { msg: "api_key_lookup_failed", requestId: c.get("requestId") })
-      return serviceUnavailable(c)
+      c.set("session", check.session)
     }
     await next()
   })

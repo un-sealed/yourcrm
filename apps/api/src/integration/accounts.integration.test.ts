@@ -285,7 +285,7 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
     await keys.createApiKey(
       db,
       workspaceId,
-      { name: "CI", role: "admin", rawKey, keyPrefix: "ucrm_sk", lastFour: rawKey.slice(-4) },
+      { name: "CI", role: "admin", scope: "api", rawKey, keyPrefix: "ucrm_sk", lastFour: rawKey.slice(-4) },
       admin.session.user.id,
     )
     const own = await inviteTo({ ...admin.session, workspaceId }, "accomplice@example.com", "admin")

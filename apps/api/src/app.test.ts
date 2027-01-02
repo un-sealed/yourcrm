@@ -28,7 +28,7 @@ async function signedIn(role = "owner") {
   return { store, token, cookie: `unsealed_crm_session=${token}` }
 }
 
-const keyFor = (role: string): AppDeps["resolveApiKey"] => {
+const keyFor = (role: string, scope = "api"): AppDeps["resolveApiKey"] => {
   return async (raw) =>
     raw === KEY
       ? {
@@ -36,6 +36,7 @@ const keyFor = (role: string): AppDeps["resolveApiKey"] => {
           workspaceId: "ws_1",
           name: "CI",
           role,
+          scope,
           createdBy: "user_1",
           expiresAt: null,
         }
@@ -437,6 +438,23 @@ describe("api: API keys", () => {
     })
     expect(res.status).toBe(403)
     expect((await errorOf(res)).code).toBe("API_KEY_NOT_ALLOWED")
+  })
+
+  test.each([
+    ["GET", "/api/v1/people"],
+    ["POST", "/api/v1/people"],
+    ["DELETE", "/api/v1/people/1"],
+    ["POST", "/api/v1/echo"],
+  ])("a key made for an AI assistant cannot %s %s, whatever its role", async (method, path) => {
+    const res = await createApp({ resolveApiKey: keyFor("owner", "mcp") }).request(path, {
+      method,
+      headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" },
+      ...(method === "GET" ? {} : { body: "{}" }),
+    })
+    expect(res.status).toBe(403)
+    const error = await errorOf(res)
+    expect(error.code).toBe("API_KEY_NOT_ALLOWED")
+    expect(error.message).toContain("only works for AI assistants")
   })
 
   test("a key is never a system admin, whoever made it", async () => {

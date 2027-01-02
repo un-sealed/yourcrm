@@ -1,50 +1,118 @@
-# Alert-rule examples for Unsealed CRM. Tune thresholds to your traffic.
+# Each alert says what people notice and where to look first. docs/deployment.md has the commands.
 groups:
-  - name: unsealed-crm-api
-    interval: 30s
+  - name: product
     rules:
-      - alert: UnsealedCrmApiDown
+      - alert: SiteDown
+        expr: probe_success{job="site"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: Unsealed CRM does not open
+          description: The page /health failed for 3 minutes. Look at compose.sh ps, then at compose.sh logs caddy web api.
+
+      - alert: CertificateExpires
+        expr: probe_ssl_earliest_cert_expiry{job="site"} - time() < 7 * 86400
+        for: 1h
+        labels: { severity: critical }
+        annotations:
+          summary: The HTTPS certificate is about to expire
+          description: Caddy renews it weeks before. Look at compose.sh logs caddy for the reason it cannot.
+
+      - alert: ApiDown
         expr: up{job="unsealed-crm-api"} == 0
         for: 2m
-        labels:
-          severity: critical
+        labels: { severity: critical }
         annotations:
-          summary: "Unsealed CRM API is not scrapeable (process down or /metrics disabled?)"
+          summary: The API does not answer
+          description: Look at compose.sh ps and compose.sh logs api.
 
-      - alert: UnsealedCrmDependencyDown
-        expr: unsealed_crm_dependency_up == 0
+      # The same checks as /ready on the API, which answers 503 for the database and Redis.
+      - alert: DependencyDown
+        expr: unsealed_crm_dependency_up{name!="worker"} == 0
         for: 2m
-        labels:
-          severity: critical
+        labels: { severity: critical }
         annotations:
-          summary: "Dependency {{ $labels.name }} failing readiness checks"
+          summary: "The API cannot reach {{ $labels.name }}"
+          description: Look at compose.sh ps for the service that is not healthy, and at the free disk space.
 
-      - alert: UnsealedCrmHighErrorRate
+      - alert: WorkerDown
+        expr: unsealed_crm_dependency_up{name="worker"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Nothing is done in the background
+          description: The worker has not reported for 5 minutes, so mails, imports and automations wait. Look at compose.sh logs worker.
+
+      - alert: ManyErrors
+        # Below one request in 10 seconds a single error would already be a high share.
         expr: |
           sum by (route) (rate(unsealed_crm_http_requests_total{status=~"5.."}[5m]))
-          /
-          sum by (route) (rate(unsealed_crm_http_requests_total[5m])) > 0.05
+            / sum by (route) (rate(unsealed_crm_http_requests_total[5m])) > 0.05
+          and sum by (route) (rate(unsealed_crm_http_requests_total[5m])) > 0.1
         for: 5m
-        labels:
-          severity: warning
+        labels: { severity: warning }
         annotations:
-          summary: "5xx rate above 5% on {{ $labels.route }}"
+          summary: "More than 5% of the requests to {{ $labels.route }} fail"
+          description: Look at compose.sh logs api for lines with the level error.
 
-      - alert: UnsealedCrmHighLatency
+      - alert: SlowAnswers
         expr: |
-          histogram_quantile(0.95,
-            sum by (route, le) (rate(unsealed_crm_http_request_duration_ms_bucket[5m]))
-          ) > 1000
-        for: 5m
-        labels:
-          severity: warning
+          histogram_quantile(0.95, sum by (le) (rate(unsealed_crm_http_request_duration_ms_bucket[10m]))) > 2000
+          and sum(rate(unsealed_crm_http_requests_total[10m])) > 0.1
+        for: 15m
+        labels: { severity: warning }
         annotations:
-          summary: "p95 latency above 1s on {{ $labels.route }}"
+          summary: The API is slow
+          description: One request in 20 takes longer than 2 seconds. compose.sh logs postgres lists slow queries.
 
-      - alert: UnsealedCrmQueueBacklog
+      - alert: QueueBacklog
         expr: unsealed_crm_queue_depth > 1000
         for: 10m
-        labels:
-          severity: warning
+        labels: { severity: warning }
         annotations:
-          summary: "Queue {{ $labels.queue }} backlog above 1000 jobs"
+          summary: "More than 1000 jobs are waiting in {{ $labels.queue }}"
+          description: The worker does not keep up. Look at compose.sh logs worker.
+
+  - name: server
+    rules:
+      # The disk that holds the database, the files and the backups.
+      - alert: DiskAlmostFull
+        expr: node_filesystem_avail_bytes{mountpoint="/metrics"} / node_filesystem_size_bytes{mountpoint="/metrics"} < 0.15
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Only {{ $value | humanizePercentage }} of the disk is free"
+          description: The database stops when the disk is full. docker system df shows what takes the space.
+
+      - alert: DiskFull
+        expr: node_filesystem_avail_bytes{mountpoint="/metrics"} / node_filesystem_size_bytes{mountpoint="/metrics"} < 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Only {{ $value | humanizePercentage }} of the disk is free"
+          description: The database is about to stop. Make room now.
+
+      - alert: BackupFailed
+        # One repeat is allowed. After the second failure somebody should know.
+        expr: unsealed_crm_backup_ok == 0 or time() - unsealed_crm_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 45m
+        labels: { severity: critical }
+        annotations:
+          summary: There is no fresh backup
+          description: compose.sh exec backup /opt/backup/backup status says which step failed.
+
+      - alert: RestoreTestFailed
+        expr: unsealed_crm_restore_test_ok == 0 or time() - unsealed_crm_restore_test_last_success_timestamp_seconds > 9 * 86400
+        for: 45m
+        labels: { severity: critical }
+        annotations:
+          summary: The newest backup could not be restored
+          description: compose.sh exec backup /opt/backup/backup status says what was wrong.
+
+      - alert: BackupSilent
+        expr: absent(unsealed_crm_backup_ok)
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: The backup service does not report
+          description: Look at compose.sh ps backup.

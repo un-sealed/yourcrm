@@ -1,52 +1,56 @@
 # infrastructure
 
-## Docker (this is the whole story for Phase 0)
+Everything that runs the product on a server. How to set one up, step by step:
+[docs/deployment.md](../docs/deployment.md).
 
-| File                                | Purpose                                                                                                                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Root `Dockerfile`                   | Multi-stage build: one runnable image per app (`api`, `web`, `worker`, `mcp`) off a single shared Bun-install layer. Non-root runtime, `HEALTHCHECK` on `api` + `web`, no secrets baked in. |
-| Root `.dockerignore`                | Keeps `node_modules`, build output, local data and `.env` out of the build context.                                                                                                         |
-| Root `docker-compose.yml`           | **Development**: Postgres (host `5442` — deliberate, avoids clashing with other local projects), Redis, MinIO. See `docs/getting-started.md`.                                               |
-| Root `docker-compose.prod.yml`      | **Production (hosted service)**: the four apps plus Postgres, Redis, MinIO, wired by service name, config from the environment, named volumes (`pgdata`, `minimodata`), restart policies.   |
-| `docker/postgres/00-extensions.sql` | Enables `vector` + `pg_trgm` on first volume creation (mounted into `/docker-entrypoint-initdb.d`). Tables remain owned by Drizzle migrations.                                              |
+| Path                                        | What it is                                                                             |
+| ------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `../Dockerfile`                             | The images `server` (API, worker, migrations, admin commands), `web` and `backup`      |
+| `../docker-compose.prod.yml`                | The whole stack on one server                                                          |
+| `../docker-compose.yml`                     | For development and CI: Postgres, Redis, storage and a mail catcher, without the apps  |
+| `env.production.example`                    | Every setting of a server, explained                                                   |
+| `docker/`                                   | How the images are built and checked (`bake.hcl`, health check)                        |
+| `caddy/`                                    | The entrance: HTTPS, which address goes where, what stays private                      |
+| `postgres/`                                 | Runs once when the database is created: the app's own account and the vector extension |
+| `deploy/`                                   | The scripts below                                                                      |
+| [`backup/`](backup/README.md)               | Nightly backups, the weekly restore test, restoring                                    |
+| [`observability/`](observability/README.md) | Alerts and numbers                                                                     |
 
-## Production quickstart (internal)
+| Script                 | For                                                                               |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| `deploy/bootstrap.sh`  | Prepares an empty Ubuntu server                                                   |
+| `deploy/create-env.sh` | Writes the settings file with new secrets                                         |
+| `deploy/compose.sh`    | `docker compose` with the right files and the version in use. Always use this one |
+| `deploy/deploy.sh`     | Puts a version into service, and takes it back when it does not work              |
+| `deploy/smoke.sh`      | Checks a running site from outside                                                |
 
-How the Unsealed team brings up the hosted service on a production host.
+## Try it on your own computer
 
-```bash
-cp .env.example .env
-# Generate real secrets — never ship the placeholder values:
-openssl rand -hex 32   # -> SESSION_SECRET
-openssl rand -hex 32   # -> ENCRYPTION_KEY
-# Optional: change POSTGRES_PASSWORD / MINIO_ROOT_USER / MINIO_ROOT_PASSWORD
-# (compose defaults apply when unset; DATABASE_URL/REDIS_URL/STORAGE_* are
-# derived from these automatically).
-
-docker compose -f docker-compose.prod.yml up -d --build
-
-# Run migrations + optional demo seed against the prod database:
-docker compose -f docker-compose.prod.yml run --rm api \
-  bun run /app/packages/database/src/migrate.ts
-docker compose -f docker-compose.prod.yml run --rm api \
-  bun run /app/packages/database/src/seed.ts   # optional
-```
-
-- Web: `http://localhost:3000` (or your `APP_URL`)
-- API health: `http://localhost:4000/health` (or your `API_URL/health`)
-- MinIO and Postgres/Redis ports are internal-only in prod; reach them via
-  `docker compose -f docker-compose.prod.yml exec` when needed.
-
-Rebuild a single app image without touching the rest:
+Nothing here touches the usual ports 80 and 443, or the services for development:
 
 ```bash
-docker build --target api -t unsealed-crm-api:latest .
-docker compose -f docker-compose.prod.yml up -d api
+docker buildx bake -f infrastructure/docker/bake.hcl --load
+./infrastructure/deploy/create-env.sh localhost --storage --http-port 8080 --https-port 8443
+./infrastructure/deploy/compose.sh up -d --wait
+./infrastructure/deploy/compose.sh cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/ca.crt
+./infrastructure/deploy/smoke.sh https://localhost:8443 --here --cacert /tmp/ca.crt
 ```
 
-## Explicitly out of scope
+The browser warns about the certificate, because Caddy signs the one for `localhost` itself. To remove
+everything again, including the data:
 
-Kubernetes (`k8s/`) and Terraform (`terraform/`) are **not** provided — the
-stack spec keeps the app fully usable without Kubernetes, and production
-orchestration targets land with the CI/CD track in Phase 0b / Phase 1. Do
-not add them here.
+```bash
+DELETE_ALL_DATA=yes ./infrastructure/deploy/compose.sh down -v && rm infrastructure/env.production
+```
+
+## Choices
+
+- **One server, no Kubernetes.** Compose, Caddy and a deploy script keep visitors from noticing an update,
+  which is what a cluster would be for at this size. Nothing ties the images to it.
+- **No container for the MCP server.** It talks over standard input and output, so nobody could reach it as
+  a service. Caddy already sends `/mcp` to the API for the day it is served over HTTP.
+- **Versity S3 Gateway for files**, because MinIO's community edition is archived and its images were
+  withdrawn. It keeps uploads as plain files. Any other S3 service works by changing settings.
+- **The app's database account owns its database and nothing else.** A migration that needs more, such as
+  a new extension, fails here although it works on a development machine. CI runs the migrations with
+  this account as well, in the job that starts the production stack.
