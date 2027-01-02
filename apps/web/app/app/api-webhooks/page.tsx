@@ -581,7 +581,10 @@ function ApiWebhooksContent() {
           <tbody>
             {keys.map((key) => (
               <Tr key={key.id}>
-                <Td className="font-semibold text-ink-primary">{key.name}</Td>
+                <Td className="font-semibold text-ink-primary">
+                  {/* A long name wraps, or it pushes "Revoke" out of view. */}
+                  <div className="max-w-[24ch] break-words">{key.name}</div>
+                </Td>
                 <Td>
                   <code className="rounded-ctl bg-surface-2 px-2 py-1 font-mono text-xs text-ink-secondary">
                     {key.keyPrefix}_…{key.lastFour}

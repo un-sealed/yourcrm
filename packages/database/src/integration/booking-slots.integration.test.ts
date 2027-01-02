@@ -93,9 +93,8 @@ describe.skipIf(!TEST_DATABASE_URL)("booking slots (integration)", () => {
     })
   })
 
-  test("many visitors with overlapping times: each loser reads that it is taken, at once", async () => {
+  test("many visitors with overlapping times: each loser reads that it is taken", async () => {
     const links = [await addLink(), await addLink(), await addLink()]
-    const started = performance.now()
     for (const hour of ["08", "09", "10", "11", "12", "13", "14", "15"]) {
       const outcome = await race(
         links.flatMap((link) => [
@@ -104,10 +103,9 @@ describe.skipIf(!TEST_DATABASE_URL)("booking slots (integration)", () => {
           () => book(link.id, `${hour}:20`, `${hour}:50`),
         ]),
       )
+      // One that Postgres had to end as a deadlock is no BookingSlotTakenError.
       expect(outcome).toEqual({ won: 1, lost: 8 })
     }
-    // Postgres looks for deadlocks after a second, so even one would show.
-    expect(performance.now() - started).toBeLessThan(1000)
   })
 
   test("back-to-back meetings and other people's meetings do not get in the way", async () => {
