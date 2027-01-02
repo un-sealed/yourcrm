@@ -1,0 +1,45 @@
+# Known security problems in the npm packages we use. Every week, because most of them are found
+# long after a package was added, and when packages change. Not on every pull request: a new report
+# about an old package should not stop work that has nothing to do with it.
+name: Security advisories
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths: [bun.lock, "**/package.json", .github/workflows/audit.yml]
+  push:
+    branches: [main]
+    paths: [bun.lock, "**/package.json", .github/workflows/audit.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  audit:
+    name: No high or critical advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - name: Everything that is known
+        run: bun audit || true
+
+      - name: High and critical
+        run: bun audit --audit-level=high
