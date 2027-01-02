@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { booleanFlag, mailEnvProblems, unsetWhenBlank } from "./mail-env"
 
 /**
  * Central environment schema. Every app validates at startup via
@@ -46,12 +47,26 @@ export const envSchema = z.object({
   MICROSOFT_CLIENT_ID: z.string().optional(),
   MICROSOFT_CLIENT_SECRET: z.string().optional(),
 
-  RESEND_API_KEY: z.string().optional(),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().optional(),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASS: z.string().optional(),
-  EMAIL_FROM: z.string().optional(),
+  /**
+   * System email: password resets, invites, portal sign-in links and
+   * notifications, sent by `@unsealed-crm/mailer` from the product's own
+   * address. Mail people write to their contacts goes through the provider
+   * their workspace connected and never uses these.
+   *
+   * Nothing set: development prints mail to the log, production turns mail
+   * off and callers get `MAIL_NOT_CONFIGURED`. With a real transport,
+   * `loadEnv()` also refuses a missing or malformed EMAIL_FROM.
+   */
+  EMAIL_FROM: z.preprocess(unsetWhenBlank, z.string().optional()),
+  RESEND_API_KEY: z.preprocess(unsetWhenBlank, z.string().optional()),
+  SMTP_HOST: z.preprocess(unsetWhenBlank, z.string().trim().optional()),
+  SMTP_PORT: z.preprocess(unsetWhenBlank, z.coerce.number().int().min(1).max(65_535).optional()),
+  SMTP_USER: z.preprocess(unsetWhenBlank, z.string().optional()),
+  SMTP_PASS: z.preprocess(unsetWhenBlank, z.string().optional()),
+  /** true = TLS from the first byte. Unset = that on port 465, STARTTLS on any other port. */
+  SMTP_SECURE: z.preprocess(booleanFlag, z.boolean().optional()),
+  /** Overrides the choice made from the credentials above. */
+  MAIL_TRANSPORT: z.preprocess(unsetWhenBlank, z.enum(["resend", "smtp", "console"]).optional()),
 
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -92,6 +107,10 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (!parsed.success) {
     const details = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("\n")
     throw new Error(`Invalid environment configuration:\n${details}`)
+  }
+  const mailProblems = mailEnvProblems(parsed.data)
+  if (mailProblems.length > 0) {
+    throw new Error(`Invalid environment configuration:\n${mailProblems.join("\n")}`)
   }
   cached = parsed.data
   return cached
