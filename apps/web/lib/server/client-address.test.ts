@@ -25,6 +25,13 @@ describe("web/client address", () => {
     expect(address(2, "6.6.6.6, 203.0.113.7, 10.0.0.9", "10.0.0.2")).toBe("203.0.113.7")
   })
 
+  test("a caller that hung up before it could be noted is unknown, not who it claims to be", () => {
+    for (const peer of [null, ""]) {
+      expect(address(0, "6.6.6.6", peer)).toBeUndefined()
+      expect(address(1, "6.6.6.6, 203.0.113.7", peer)).toBe("203.0.113.7")
+    }
+  })
+
   test("falls back to the nearest known address when the chain is shorter than expected", () => {
     expect(address(2, null, "10.0.0.2")).toBe("10.0.0.2")
     expect(address(0, null, null)).toBeUndefined()

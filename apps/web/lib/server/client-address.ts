@@ -36,9 +36,11 @@ export function clientAddress(
   headers: Pick<Headers, "get">,
   trustedProxyHops: number,
 ): string | undefined {
-  const chain = (headers.get("x-forwarded-for") ?? "").split(",")
-  chain.push(headers.get(PEER_ADDRESS_HEADER) ?? "")
+  const reported = (headers.get("x-forwarded-for") ?? "").split(",").filter((entry) => entry.trim())
+  // Empty for a caller that hung up at once. It still has to take its place: without it the count
+  // would be off by one and land on an address the caller made up, to use up somebody else's limit.
+  const chain = [...reported, headers.get(PEER_ADDRESS_HEADER) ?? ""]
+  const address = chain[Math.max(0, chain.length - 1 - trustedProxyHops)] ?? ""
   // `::ffff:10.0.0.1` is the same machine as `10.0.0.1`; keep one spelling per visitor.
-  const known = chain.map((entry) => entry.trim().replace(/^::ffff:/i, "")).filter(Boolean)
-  return known[Math.max(0, known.length - 1 - trustedProxyHops)]
+  return address.trim().replace(/^::ffff:/i, "") || undefined
 }
