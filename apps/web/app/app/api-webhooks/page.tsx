@@ -76,7 +76,7 @@ function formatWhen(value: string | null | undefined): string {
 function ApiKeyState({ apiKey }: { apiKey: PublicApiKey }) {
   const { label, tone, reason } = describeApiKey(apiKey)
   return (
-    <div className="flex max-w-[36ch] flex-col items-start gap-1">
+    <div className="flex max-w-[28ch] flex-col items-start gap-1">
       <Badge tone={tone}>{label}</Badge>
       {reason === null ? null : <span className="text-xs text-ink-secondary">{reason}</span>}
     </div>
