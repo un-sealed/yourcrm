@@ -14,6 +14,7 @@ import {
 import type { Database } from "../client"
 import { memberships, users, workspaces } from "../schema/core"
 import { workspaceInvites } from "../schema/settings"
+import { keyset } from "./keyset"
 
 /**
  * Workspace profile, member and invitation persistence (specs 40 + 41, P0).
@@ -54,10 +55,9 @@ export function clampSettingsLimit(limit?: number): number {
 
 /**
  * Keyset cursor over `(created_at DESC, id DESC)` — the pair every list in
- * this module orders by. Encoded as `<iso>|<uuid>`: a page boundary that
- * cannot drop or repeat a row when two rows share a timestamp, which the
- * foundation's offset-free `base.list` cursor (an id with no WHERE clause)
- * does not give us.
+ * this module orders by. Encoded as `<iso>|<uuid>`. Only the id decides where
+ * the next page starts (see `keyset.ts`): the time is cut to milliseconds and
+ * would skip rows written in the same transaction.
  */
 export function encodeSettingsCursor(createdAt: Date, id: string): string {
   return `${createdAt.toISOString()}|${id}`
@@ -77,13 +77,20 @@ export function decodeSettingsCursor(cursor?: string | null): SettingsCursor | n
   return { createdAt, id }
 }
 
-/** `(created_at, id) < (cursor.created_at, cursor.id)` for DESC paging. */
+/** Rows after the cursor in `created_at DESC, id DESC`. */
 export function settingsKeysetCondition(
   createdAtColumn: AnyColumn,
   idColumn: AnyColumn,
   cursor: SettingsCursor,
-): SQL {
-  return sql`(${createdAtColumn}, ${idColumn}) < (${cursor.createdAt.toISOString()}::timestamptz, ${cursor.id}::uuid)`
+  within: SQL,
+): SQL | undefined {
+  return keyset({
+    by: [createdAtColumn],
+    id: idColumn,
+    order: "desc",
+    cursor: cursor.id,
+    within,
+  }).after
 }
 
 export function paginateSettingsRows<T extends { createdAt: string; id: string }>(
@@ -241,7 +248,8 @@ export function createWorkspaceSettingsRepository() {
       opts: WorkspaceMemberFilter = {},
     ): Promise<SettingsPage<WorkspaceMemberRow>> {
       const limit = clampSettingsLimit(opts.limit)
-      const conditions: SQL[] = [eq(memberships.workspaceId, workspaceId)]
+      const inWorkspace = eq(memberships.workspaceId, workspaceId)
+      const conditions: (SQL | undefined)[] = [inWorkspace]
       if (opts.status === "active") conditions.push(isNull(memberships.deletedAt))
       if (opts.status === "inactive") conditions.push(isNotNull(memberships.deletedAt))
       if (opts.role) conditions.push(eq(memberships.role, opts.role))
@@ -252,7 +260,9 @@ export function createWorkspaceSettingsRepository() {
       }
       const cursor = decodeSettingsCursor(opts.cursor)
       if (cursor) {
-        conditions.push(settingsKeysetCondition(memberships.createdAt, memberships.id, cursor))
+        conditions.push(
+          settingsKeysetCondition(memberships.createdAt, memberships.id, cursor, inWorkspace),
+        )
       }
       const rows = await db
         .select({
@@ -363,17 +373,20 @@ export function createWorkspaceSettingsRepository() {
       opts: SettingsListOptions & { state?: "pending" | "all" } = {},
     ): Promise<SettingsPage<WorkspaceInviteRow>> {
       const limit = clampSettingsLimit(opts.limit)
-      const conditions: SQL[] = [
-        eq(workspaceInvites.workspaceId, workspaceId),
-        isNull(workspaceInvites.deletedAt),
-      ]
+      const inWorkspace = eq(workspaceInvites.workspaceId, workspaceId)
+      const conditions: (SQL | undefined)[] = [inWorkspace, isNull(workspaceInvites.deletedAt)]
       if (opts.state !== "all") {
         conditions.push(isNull(workspaceInvites.acceptedAt), isNull(workspaceInvites.revokedAt))
       }
       const cursor = decodeSettingsCursor(opts.cursor)
       if (cursor) {
         conditions.push(
-          settingsKeysetCondition(workspaceInvites.createdAt, workspaceInvites.id, cursor),
+          settingsKeysetCondition(
+            workspaceInvites.createdAt,
+            workspaceInvites.id,
+            cursor,
+            inWorkspace,
+          ),
         )
       }
       const rows = await db

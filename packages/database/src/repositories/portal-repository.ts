@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, sum, type SQL } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNull, or, sql, sum, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
 import { invoiceLineItems, invoices, payments } from "../schema/invoices"
@@ -10,6 +10,8 @@ import {
   type PortalSessionRow,
 } from "../schema/portal"
 import { quoteLineItems, quotes } from "../schema/quotes"
+import { keyset } from "./keyset"
+import { assertSameWorkspace } from "./base-repository"
 
 /**
  * Customer portal repository (spec 45-customer-portal, P0).
@@ -73,7 +75,10 @@ export class InvalidPortalCursorError extends Error {
   }
 }
 
-/** Keyset cursor over `(created_at, id)` — stable under concurrent inserts. */
+/**
+ * Keyset cursor over `(created_at, id)` — stable under concurrent inserts.
+ * Only the id decides where the next page starts, see `keyset.ts`.
+ */
 export function encodePortalCursor(createdAt: Date, id: string): string {
   const raw = `${createdAt.toISOString()}|${id}`
   return btoa(raw).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
@@ -210,9 +215,8 @@ const portalQuoteLineItemColumns = {
  * and that outer row has already passed {@link portalScopeCondition} — a
  * subquery cannot reach a record the outer query was not allowed to return.
  *
- * `::bigint` rather than `::int`: individual amounts fit in int4, a SUM of
- * them need not. postgres.js hands bigints back as strings, so every value
- * goes through {@link toCents}.
+ * The SUM of bigints is a NUMERIC, hence `::bigint`. postgres.js hands
+ * bigints back as strings, so every value goes through {@link toCents}.
  *
  * THE CORRELATION IS WRITTEN OUT AS `"invoices"."id"`, NOT INTERPOLATED.
  * Drizzle renders a column placed in a SELECT list unqualified (`"id"`), and
@@ -224,19 +228,22 @@ const portalQuoteLineItemColumns = {
 const invoiceTotalCentsSql = sql<string>`COALESCE((
   SELECT SUM(li.quantity * li.unit_amount_cents)
   FROM invoice_line_items li
-  WHERE li.invoice_id = "invoices"."id" AND li.deleted_at IS NULL
+  WHERE li.invoice_id = "invoices"."id" AND li.workspace_id = "invoices"."workspace_id"
+    AND li.deleted_at IS NULL
 ), 0)::bigint`
 
 const invoicePaidCentsSql = sql<string>`COALESCE((
   SELECT SUM(p.amount_cents)
   FROM payments p
-  WHERE p.invoice_id = "invoices"."id" AND p.deleted_at IS NULL
+  WHERE p.invoice_id = "invoices"."id" AND p.workspace_id = "invoices"."workspace_id"
+    AND p.deleted_at IS NULL
 ), 0)::bigint`
 
 const quoteSubtotalCentsSql = sql<string>`COALESCE((
   SELECT SUM(qli.quantity * qli.unit_amount_cents)
   FROM quote_line_items qli
-  WHERE qli.quote_id = "quotes"."id" AND qli.deleted_at IS NULL
+  WHERE qli.quote_id = "quotes"."id" AND qli.workspace_id = "quotes"."workspace_id"
+    AND qli.deleted_at IS NULL
 ), 0)::bigint`
 
 /** Coerce a bigint-as-string (or number, or null) to an integer cent count. */
@@ -297,22 +304,6 @@ export type PortalPage<T> = {
 
 function pageLimit(limit?: number): number {
   return Math.min(Math.max(limit ?? 25, 1), PORTAL_LIST_MAX_LIMIT)
-}
-
-/** Keyset predicate for `(created_at, id)` in the requested direction. */
-function cursorCondition(
-  createdAtColumn: PgColumn,
-  idColumn: PgColumn,
-  cursor: { createdAt: Date; id: string } | null,
-  order: "asc" | "desc",
-): SQL | null {
-  if (!cursor) return null
-  const compare = order === "asc" ? gt : lt
-  const after = or(
-    compare(createdAtColumn, cursor.createdAt),
-    and(eq(createdAtColumn, cursor.createdAt), compare(idColumn, cursor.id)),
-  )
-  return after ?? null
 }
 
 function nextCursorOf<T extends { id: string; createdAt: Date }>(
@@ -490,6 +481,13 @@ export function createPortalRepository() {
       input: CreatePortalGrantInput,
       actorId?: string,
     ) {
+      await assertSameWorkspace(
+        db,
+        portalIdentities,
+        workspaceId,
+        input.portalIdentityId,
+        "portal identity",
+      )
       const rows = await db
         .insert(portalAccessGrants)
         .values({
@@ -539,6 +537,13 @@ export function createPortalRepository() {
       db: Database,
       input: CreatePortalSessionInput,
     ): Promise<PortalSessionRow> {
+      await assertSameWorkspace(
+        db,
+        portalIdentities,
+        input.workspaceId,
+        input.portalIdentityId,
+        "portal identity",
+      )
       const rows = await db
         .insert(portalSessions)
         .values({
@@ -586,6 +591,13 @@ export function createPortalRepository() {
     },
 
     async createSession(db: Database, input: CreatePortalSessionInput): Promise<PortalSessionRow> {
+      await assertSameWorkspace(
+        db,
+        portalIdentities,
+        input.workspaceId,
+        input.portalIdentityId,
+        "portal identity",
+      )
       const rows = await db
         .insert(portalSessions)
         .values({
@@ -627,11 +639,16 @@ export function createPortalRepository() {
       return rows[0] ?? null
     },
 
-    async touchSession(db: Database, id: string, now = new Date()): Promise<void> {
+    async touchSession(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      now = new Date(),
+    ): Promise<void> {
       await db
         .update(portalSessions)
         .set({ lastUsedAt: now, updatedAt: now })
-        .where(eq(portalSessions.id, id))
+        .where(and(eq(portalSessions.id, id), eq(portalSessions.workspaceId, workspaceId)))
     },
 
     async revokeSession(db: Database, workspaceId: string, id: string, now = new Date()) {
@@ -655,13 +672,13 @@ export function createPortalRepository() {
         inArray(invoices.status, [...PORTAL_VISIBLE_INVOICE_STATUSES]),
       ]
       if (opts.status) conditions.push(eq(invoices.status, opts.status))
-      const keyset = cursorCondition(
-        invoices.createdAt,
-        invoices.id,
-        decodePortalCursor(opts.cursor),
+      const page = keyset({
+        by: [invoices.createdAt],
+        id: invoices.id,
         order,
-      )
-      if (keyset) conditions.push(keyset)
+        cursor: decodePortalCursor(opts.cursor)?.id,
+        within: invoiceScope(scope),
+      })
 
       const rows = await db
         .select({
@@ -670,11 +687,8 @@ export function createPortalRepository() {
           paidCents: invoicePaidCentsSql,
         })
         .from(invoices)
-        .where(and(...conditions))
-        .orderBy(
-          order === "asc" ? asc(invoices.createdAt) : desc(invoices.createdAt),
-          order === "asc" ? asc(invoices.id) : desc(invoices.id),
-        )
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
 
       const hasMore = rows.length > limit
@@ -727,6 +741,7 @@ export function createPortalRepository() {
         .where(
           and(
             eq(invoiceLineItems.invoiceId, invoiceId),
+            eq(invoiceLineItems.workspaceId, scope.workspaceId),
             isNull(invoiceLineItems.deletedAt),
             invoiceScope(scope),
             inArray(invoices.status, [...PORTAL_VISIBLE_INVOICE_STATUSES]),
@@ -752,6 +767,7 @@ export function createPortalRepository() {
         .where(
           and(
             eq(payments.invoiceId, invoiceId),
+            eq(payments.workspaceId, scope.workspaceId),
             isNull(payments.deletedAt),
             invoiceScope(scope),
             inArray(invoices.status, [...PORTAL_VISIBLE_INVOICE_STATUSES]),
@@ -775,22 +791,19 @@ export function createPortalRepository() {
         inArray(quotes.status, [...PORTAL_VISIBLE_QUOTE_STATUSES]),
       ]
       if (opts.status) conditions.push(eq(quotes.status, opts.status))
-      const keyset = cursorCondition(
-        quotes.createdAt,
-        quotes.id,
-        decodePortalCursor(opts.cursor),
+      const page = keyset({
+        by: [quotes.createdAt],
+        id: quotes.id,
         order,
-      )
-      if (keyset) conditions.push(keyset)
+        cursor: decodePortalCursor(opts.cursor)?.id,
+        within: quoteScope(scope),
+      })
 
       const rows = await db
         .select({ ...portalQuoteColumns, subtotalCents: quoteSubtotalCentsSql })
         .from(quotes)
-        .where(and(...conditions))
-        .orderBy(
-          order === "asc" ? asc(quotes.createdAt) : desc(quotes.createdAt),
-          order === "asc" ? asc(quotes.id) : desc(quotes.id),
-        )
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
 
       const hasMore = rows.length > limit
@@ -834,6 +847,7 @@ export function createPortalRepository() {
         .where(
           and(
             eq(quoteLineItems.quoteId, quoteId),
+            eq(quoteLineItems.workspaceId, scope.workspaceId),
             isNull(quoteLineItems.deletedAt),
             quoteScope(scope),
             inArray(quotes.status, [...PORTAL_VISIBLE_QUOTE_STATUSES]),

@@ -120,7 +120,7 @@ export type PortalSessionStore = {
   consumeMagicLink(tokenHash: string): Promise<PortalSessionRecord | null>
   createSession(input: CreatePortalSessionRowInput): Promise<PortalSessionRecord>
   findActiveSession(tokenHash: string): Promise<PortalSessionRecord | null>
-  touchSession(sessionId: string): Promise<void>
+  touchSession(workspaceId: string, sessionId: string): Promise<void>
   revokeSession(workspaceId: string, sessionId: string): Promise<void>
 }
 

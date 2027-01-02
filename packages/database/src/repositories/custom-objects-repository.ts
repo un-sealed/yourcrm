@@ -7,7 +7,7 @@ import {
   type CustomObjectFieldValues,
   type CustomObjectRecord,
 } from "../schema/custom-objects"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Custom objects persistence (spec 33, P0).
@@ -289,17 +289,16 @@ export function createCustomObjectsRepository() {
       input: CreateCustomObjectRecordInput,
       actorId?: string,
     ): Promise<CustomObjectRecord> {
-      const rows = await db
-        .insert(customObjectRecords)
-        .values({
-          workspaceId,
-          objectId: input.objectId,
-          ownerId: input.ownerId ?? actorId ?? null,
-          displayName: normalizeCustomObjectRecordDisplayName(input.displayName),
-          fieldValues: assertSafeCustomObjectFieldValues(input.fieldValues),
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        objectId: input.objectId,
+        ownerId: input.ownerId ?? actorId ?? null,
+        displayName: normalizeCustomObjectRecordDisplayName(input.displayName),
+        fieldValues: assertSafeCustomObjectFieldValues(input.fieldValues),
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      }
+      await assertSameWorkspace(db, customObjectDefinitions, workspaceId, input.objectId, "object")
+      const rows = await db.insert(customObjectRecords).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("custom_object_records.create: insert returned no rows")
       return row

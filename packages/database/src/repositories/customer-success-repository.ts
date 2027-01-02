@@ -16,7 +16,7 @@ import {
   type NewCsRenewal,
 } from "../schema/customer-success"
 import { deals, OPEN_DEAL_STAGES } from "../schema/deals"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Customer Success repository (spec 46-customer-success, P0).
@@ -551,6 +551,7 @@ export function createCustomerSuccessRepository() {
       computation: CsHealthComputation,
       actorId?: string,
     ): Promise<CsHealthScore> {
+      await assertSameWorkspace(db, csAccounts, workspaceId, accountId, "account")
       const rows = await db
         .insert(csHealthScores)
         .values({
@@ -608,20 +609,19 @@ export function createCustomerSuccessRepository() {
       }
       const renewalDate = normalizeCsDate(input.renewalDate, "renewalDate")
       if (renewalDate === null) throw new Error("customer-success: renewalDate is required")
-      const rows = await db
-        .insert(csRenewals)
-        .values({
-          workspaceId,
-          accountId: input.accountId,
-          renewalDate,
-          arr: normalizeCsAmount(input.arr, "arr"),
-          ownerId: input.ownerId ?? null,
-          status: normalizeCsRenewalStatus(input.status),
-          riskFlag: input.riskFlag ?? false,
-          notes: input.notes ?? null,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        accountId: input.accountId,
+        renewalDate,
+        arr: normalizeCsAmount(input.arr, "arr"),
+        ownerId: input.ownerId ?? null,
+        status: normalizeCsRenewalStatus(input.status),
+        riskFlag: input.riskFlag ?? false,
+        notes: input.notes ?? null,
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      }
+      await assertSameWorkspace(db, csAccounts, workspaceId, input.accountId, "account")
+      const rows = await db.insert(csRenewals).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("cs_renewals.create: insert returned no rows")
       return row
@@ -719,6 +719,7 @@ export function createCustomerSuccessRepository() {
       // link row can never be written for a key the registry doesn't know,
       // even if a future caller skips the service-layer lookup.
       const playbook = resolveCsPlaybook(playbookKey)
+      await assertSameWorkspace(db, csAccounts, workspaceId, accountId, "account")
       const rows = await db
         .insert(csPlaybookTasks)
         .values({

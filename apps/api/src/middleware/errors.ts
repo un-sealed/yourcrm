@@ -1,6 +1,7 @@
 import type { Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
+import { ReferenceNotFoundError } from "@unsealed-crm/database"
 import { captureException, logger, scrubText } from "@unsealed-crm/observability"
 import { errorEnvelope } from "@unsealed-crm/validation"
 import type { AppEnv } from "../hono-env"
@@ -23,6 +24,12 @@ export function internalError(c: Context, err: unknown) {
       errorEnvelope(code, err.message || "Bad request", requestIdOf(c)),
       err.status as ContentfulStatusCode,
     )
+  }
+
+  // The body names a record that is not in the caller's workspace. Repositories
+  // check that before they store the reference; most routes check it earlier.
+  if (err instanceof ReferenceNotFoundError) {
+    return c.json(errorEnvelope("NOT_FOUND", err.message, requestIdOf(c)), 404)
   }
 
   const context = {

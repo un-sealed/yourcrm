@@ -305,28 +305,16 @@ function makeWorld() {
       }
       return claimed.map(asRecipient)
     },
-    markSent: async (id, emailMessageId) => {
-      for (const workspaceId of knownWorkspaceIds) {
-        const row = recipients.get(id, workspaceId)
-        if (row) {
-          const updated = recipients.update(id, workspaceId, { status: "sent", emailMessageId })
-          return updated ? asRecipient(updated) : null
-        }
-      }
-      return null
+    markSent: async (workspaceId, id, emailMessageId) => {
+      const updated = recipients.update(id, workspaceId, { status: "sent", emailMessageId })
+      return updated ? asRecipient(updated) : null
     },
-    markFailed: async (id, reason) => {
-      for (const workspaceId of knownWorkspaceIds) {
-        const row = recipients.get(id, workspaceId)
-        if (row) {
-          const updated = recipients.update(id, workspaceId, {
-            status: "failed",
-            failedReason: reason,
-          })
-          return updated ? asRecipient(updated) : null
-        }
-      }
-      return null
+    markFailed: async (workspaceId, id, reason) => {
+      const updated = recipients.update(id, workspaceId, {
+        status: "failed",
+        failedReason: reason,
+      })
+      return updated ? asRecipient(updated) : null
     },
     countsByStatus: async (workspaceId, campaignId) => {
       const rows = recipients.list(workspaceId).filter((r) => r.campaignId === campaignId)

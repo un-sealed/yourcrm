@@ -217,7 +217,7 @@ describe("custom-fields/values-repository", () => {
     const repo = createCustomFieldValuesRepository()
     const row = makeValue()
     const result = await repo.setValue(
-      mockDb([[], [row]]),
+      mockDb([[], [makeDefinition()], [row]]),
       WS,
       row.definitionId,
       row.recordId,
@@ -226,9 +226,26 @@ describe("custom-fields/values-repository", () => {
     expect(result).toBe(row)
   })
 
+  test("setValue refuses a field the workspace does not have", async () => {
+    const repo = createCustomFieldValuesRepository()
+    const row = makeValue()
+    await expect(
+      repo.setValue(mockDb([[], []]), WS, row.definitionId, row.recordId, "gold"),
+    ).rejects.toThrow("custom field not found")
+  })
+
   test("setValue surfaces races as errors", async () => {
     const repo = createCustomFieldValuesRepository()
-    await expect(repo.setValue(mockDb([[], []]), WS, "def-1", "rec-1", "gold")).rejects.toThrow()
+    const row = makeValue()
+    await expect(
+      repo.setValue(
+        mockDb([[], [makeDefinition()], []]),
+        WS,
+        row.definitionId,
+        row.recordId,
+        "gold",
+      ),
+    ).rejects.toThrow("insert returned no rows")
   })
 
   test("getValue returns the row or null", async () => {

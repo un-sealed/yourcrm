@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, test } from "bun:test"
+import { DrizzleQueryError } from "drizzle-orm"
 import postgres from "postgres"
 import type { Database } from "../client"
 import type { Booking, BookingLink } from "../schema/booking-links"
@@ -16,6 +17,9 @@ const OWNER = "22222222-2222-4222-8222-222222222222"
 const LINK_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const MIGRATION = new URL("../../migrations/0280_booking_links.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /**
  * Thenable chain stub: every query builder call returns the proxy; each
  * await pops one queued result. Same hermetic pattern as
@@ -29,14 +33,16 @@ const MIGRATION = new URL("../../migrations/0280_booking_links.sql", import.meta
  * typed `BookingSlotTakenError` instead of the naive check-then-insert being
  * the only protection against a lost race.
  */
-function mockDb(queued: unknown[][] = []): Database {
+function mockDb(queued: (unknown[] | Error)[] = []): Database {
   let step = 0
   const proxy = new Proxy(function () {}, {
     get(_target, prop: string | symbol) {
       if (prop === "then") {
-        return (resolve: (value: unknown) => void) => {
-          resolve(queued[step] ?? [])
+        return (resolve: (value: unknown) => void, reject: (err: unknown) => void) => {
+          const result = queued[step] ?? []
           step += 1
+          if (result instanceof Error) reject(result)
+          else resolve(result)
         }
       }
       return (..._args: unknown[]) => proxy
@@ -60,7 +66,8 @@ function mockDbRejecting(err: unknown): Database {
   return proxy as unknown as Database
 }
 
-function makePostgresUniqueViolation(): postgres.PostgresError {
+/** What a query really rejects with: drizzle's wrapper around the driver's error. */
+function makePostgresUniqueViolation(): DrizzleQueryError {
   const err = Object.create(postgres.PostgresError.prototype) as postgres.PostgresError
   Object.assign(err, {
     name: "PostgresError",
@@ -68,7 +75,7 @@ function makePostgresUniqueViolation(): postgres.PostgresError {
     code: "23505",
     constraint_name: "bookings_link_start_uidx",
   })
-  return err
+  return new DrizzleQueryError("insert into bookings ...", [], err)
 }
 
 function makeLink(overrides: Partial<BookingLink> = {}): BookingLink {
@@ -235,7 +242,7 @@ describe("booking-links/repository", () => {
   test("createBooking returns the inserted row on success", async () => {
     const repo = createBookingLinksRepository()
     const booking = makeBooking()
-    const row = await repo.createBooking(mockDb([[booking]]), WS, LINK_ID, {
+    const row = await repo.createBooking(mockDb([PARENT, [booking]]), WS, LINK_ID, {
       startsAt: booking.startsAt,
       endsAt: booking.endsAt,
       inviteeName: booking.inviteeName,
@@ -256,7 +263,7 @@ describe("booking-links/repository", () => {
     const repo = createBookingLinksRepository()
     const startsAt = new Date("2026-06-15T14:00:00.000Z")
     const endsAt = new Date("2026-06-15T14:30:00.000Z")
-    const db = mockDbRejecting(makePostgresUniqueViolation())
+    const db = mockDb([PARENT, makePostgresUniqueViolation()])
     const err = await repo
       .createBooking(db, WS, LINK_ID, {
         startsAt,
@@ -306,6 +313,7 @@ describe("booking-links/repository", () => {
       mockDb([
         [{ startsAt: new Date("2026-06-15T14:00:00Z"), endsAt: new Date("2026-06-15T14:30:00Z") }],
       ]),
+      WS,
       LINK_ID,
       new Date("2026-06-15T00:00:00Z"),
       new Date("2026-06-16T00:00:00Z"),

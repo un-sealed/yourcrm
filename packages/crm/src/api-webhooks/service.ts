@@ -474,7 +474,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       maxAttempts: delivery.maxAttempts,
       detail,
     })
-    await deps.deliveries.recordAttempt(delivery.id, {
+    await deps.deliveries.recordAttempt(delivery.workspaceId, delivery.id, {
       attempt,
       status: decision.status,
       nextAttemptAt:
@@ -505,7 +505,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
     }
 
     // Terminal: update subscription health, emit, and audit dead letters.
-    const health = await deps.store.recordOutcome(delivery.subscriptionId, {
+    const health = await deps.store.recordOutcome(delivery.workspaceId, delivery.subscriptionId, {
       at,
       status: decision.status,
       failed: decision.status === "dead_lettered",
@@ -601,7 +601,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
   async function executeDelivery(
     request: WebhookDeliveryJobRequest,
   ): Promise<WebhookDeliveryExecution> {
-    const claimed = await deps.deliveries.claim(request.deliveryId, now())
+    const claimed = await deps.deliveries.claim(request.workspaceId, request.deliveryId, now())
     if (!claimed) {
       return {
         deliveryId: request.deliveryId,
@@ -657,7 +657,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       return fail("permanent", reason, subscription)
     }
 
-    const secret = await deps.store.readSecret(subscription.id)
+    const secret = await deps.store.readSecret(claimed.workspaceId, subscription.id)
     if (secret === null || secret === "") {
       return fail("permanent", "subscription has no signing secret", subscription)
     }
@@ -809,7 +809,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
     const at = now()
     const resolved = await deps.apiKeys.findByRawKey(presented, at)
     if (!resolved) return null
-    await deps.apiKeys.touchLastUsed(resolved.id, at)
+    await deps.apiKeys.touchLastUsed(resolved.workspaceId, resolved.id, at)
     return resolved
   }
 

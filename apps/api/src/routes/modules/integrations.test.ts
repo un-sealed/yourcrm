@@ -93,7 +93,7 @@ function makeFakeService(): IntegrationsService {
       },
     },
     webhooks: {
-      find: async (connectionId, providerEventId) =>
+      find: async (_workspaceId, connectionId, providerEventId) =>
         webhookRows.find(
           (row) => row.connectionId === connectionId && row.providerEventId === providerEventId,
         ) ?? null,

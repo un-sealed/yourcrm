@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm"
+import { isNotNull, isNull } from "drizzle-orm"
 import {
   boolean,
   index,
@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
   varchar,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core"
 import { baseColumns, workspaceColumn } from "./base"
 
@@ -135,10 +136,16 @@ export const webhookDeliveries = pgTable(
     succeededAt: timestamp("succeeded_at", { withTimezone: true }),
     deadLetteredAt: timestamp("dead_lettered_at", { withTimezone: true }),
     deadLetterReason: text("dead_letter_reason"),
-    replayOfId: uuid("replay_of_id"),
+    replayOfId: uuid("replay_of_id").references((): AnyPgColumn => webhookDeliveries.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [
     index("webhook_deliveries_workspace_idx").on(t.workspaceId),
+    index("webhook_deliveries_created_idx")
+      .on(t.workspaceId, t.createdAt, t.id)
+      .where(isNull(t.deletedAt)),
+    index("webhook_deliveries_replay_of_idx").on(t.replayOfId).where(isNotNull(t.replayOfId)),
     index("webhook_deliveries_subscription_idx").on(t.subscriptionId, t.createdAt),
     index("webhook_deliveries_status_idx").on(t.workspaceId, t.status),
     // NOT filtered on deleted_at: a retried job must never double-deliver,

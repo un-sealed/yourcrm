@@ -10,7 +10,7 @@ import {
   type CustomFieldType,
   type CustomFieldValue,
 } from "../schema/custom-fields"
-import { createBaseRepository } from "./base-repository"
+import { assertReference, createBaseRepository } from "./base-repository"
 
 export type CreateCustomFieldDefinitionInput = {
   objectType: string
@@ -253,6 +253,9 @@ export function createCustomFieldValuesRepository() {
         .returning()
       const existing = touched[0]
       if (existing) return existing
+      // The foreign key accepts a field of any workspace, and the unique index
+      // would answer differently when that workspace already has a value.
+      await assertReference(db, customFieldDefinitions, workspaceId, definitionId, "custom field")
       const rows = await db
         .insert(customFieldValues)
         .values({

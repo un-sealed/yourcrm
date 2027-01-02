@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm"
+import { isNull, sql } from "drizzle-orm"
 import {
   boolean,
   index,
@@ -62,8 +62,11 @@ export const notifications = pgTable(
       t.workspaceId,
       t.userId,
       t.readAt,
-      t.createdAt,
+      t.createdAt.desc().nullsFirst(),
     ),
+    index("notifications_list_idx")
+      .on(t.workspaceId, t.userId, sql`(${t.readAt} IS NULL)`, t.createdAt, t.id)
+      .where(isNull(t.deletedAt)),
   ],
 )
 

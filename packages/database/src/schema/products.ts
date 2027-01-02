@@ -52,7 +52,7 @@ export const productPrices = pgTable(
     productId: uuid("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
-    currency: varchar("currency", { length: 3 }).notNull(),
+    currency: varchar("currency", { length: 8 }).notNull(),
     unitAmount: numeric("unit_amount", { precision: 14, scale: 2 }).notNull(),
   },
   (t) => [

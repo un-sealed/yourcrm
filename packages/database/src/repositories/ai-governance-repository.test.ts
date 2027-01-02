@@ -16,6 +16,9 @@ const REQUEST_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const APPROVAL_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 const MIGRATION = new URL("../../migrations/0350_ai_governance.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -135,7 +138,7 @@ describe("database/ai-governance-repository", () => {
 
   describe("one decision per request", () => {
     test("an insert that wins reports created: true", async () => {
-      const db = mockDb([[makeApproval()]])
+      const db = mockDb([PARENT, [makeApproval()]])
       const result = await repository.recordDecision(db, WS, {
         requestId: REQUEST_ID,
         decision: "approved",
@@ -147,7 +150,7 @@ describe("database/ai-governance-repository", () => {
     test("a conflict returns the existing decision with created: false", async () => {
       // First await: the ON CONFLICT DO NOTHING insert returns nothing.
       // Second await: the select finds the decision already recorded.
-      const db = mockDb([[], [makeApproval({ decision: "rejected" })]])
+      const db = mockDb([PARENT, [], [makeApproval({ decision: "rejected" })]])
       const result = await repository.recordDecision(db, WS, {
         requestId: REQUEST_ID,
         decision: "approved",

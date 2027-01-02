@@ -10,6 +10,9 @@ import {
 const WS = "11111111-1111-4111-8111-111111111111"
 const CALL_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every query builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -202,7 +205,7 @@ describe("calling/repository", () => {
       updatedBy: null,
       deletedAt: null,
     }
-    const result = await repo.createRecording(mockDb([[recordingRow]]), WS, {
+    const result = await repo.createRecording(mockDb([PARENT, [recordingRow]]), WS, {
       callId: CALL_ID,
       url: "s3://recordings/call-1.mp3",
       durationSeconds: 42,

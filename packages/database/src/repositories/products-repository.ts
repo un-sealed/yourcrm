@@ -7,7 +7,7 @@ import {
   type Product,
   type ProductPrice,
 } from "../schema/products"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 export type ProductPriceInput = {
   currency: string
@@ -216,6 +216,7 @@ export function createProductsRepository() {
       prices: ProductPriceInput[],
       actorId?: string,
     ): Promise<ProductPrice[]> {
+      await assertSameWorkspace(db, products, workspaceId, productId, "product")
       await db
         .update(productPrices)
         .set({ deletedAt: new Date(), ...(actorId === undefined ? {} : { updatedBy: actorId }) })
