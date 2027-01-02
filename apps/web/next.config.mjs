@@ -1,3 +1,5 @@
+import { join } from "node:path"
+
 const publicApiUrl = process.env.NEXT_PUBLIC_API_URL
 if (publicApiUrl && !/^https?:\/\//.test(publicApiUrl)) {
   throw new Error("NEXT_PUBLIC_API_URL must be a full http(s) address, or left unset.")
@@ -7,6 +9,11 @@ if (publicApiUrl && !/^https?:\/\//.test(publicApiUrl)) {
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // The container image needs the self-contained server this writes to `.next/standalone` (see the
+  // root Dockerfile). Everywhere else `next start` runs the build, and it warns about that output.
+  output: process.env.NEXT_STANDALONE === "1" ? "standalone" : undefined,
+  // The repository root, because the workspace packages and their dependencies live outside apps/web.
+  outputFileTracingRoot: join(import.meta.dirname, "../.."),
   // `next dev` would otherwise write its own instructions into the repository's AGENTS.md.
   agentRules: false,
   experimental: { agentUpgrade: false },

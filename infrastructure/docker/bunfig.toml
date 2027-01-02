@@ -1,0 +1,5 @@
+# For Bun in the server image. Where Bun finds no node_modules folder it downloads whatever package
+# a program asks for. Ours have everything inside, except optional ones they can do without, and a
+# production server must not run code it fetched a moment ago.
+[install]
+auto = "disable"
