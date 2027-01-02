@@ -143,9 +143,10 @@ export function requireAccount() {
 }
 
 /**
- * Guard for what reaches people outside the workspace: 403 until the caller
- * has confirmed their own address. Otherwise anybody could sign up with a made
- * up one and write to strangers from our servers.
+ * Guard for what reaches people outside the workspace, and for what would
+ * outlast the account's password: 403 until the caller has confirmed their own
+ * address. Otherwise anybody could sign up with a made up one and write to
+ * strangers from our servers, or with somebody else's and leave a way in.
  *
  * Nobody is asked to confirm when mail is not set up: the link could not be
  * sent. Reading stays open.

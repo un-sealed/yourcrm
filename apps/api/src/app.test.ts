@@ -3,7 +3,7 @@ import { createMemoryAuthStore, hashPassword, loginUser, type AuthStore } from "
 import { ReferenceNotFoundError } from "@unsealed-crm/database"
 import { initObservability } from "@unsealed-crm/observability"
 import { websocket, upgradeWebSocket } from "hono/bun"
-import { createApp, EXTERNAL_MAIL_PATHS, type AppDeps } from "./app"
+import { createApp, EXTERNAL_MAIL_PATHS, LASTING_ACCESS_PATHS, type AppDeps } from "./app"
 import { createOriginCheck } from "./lib/origins"
 import { bodyLimitFor } from "./middleware/body-limit"
 
@@ -475,13 +475,32 @@ describe("api: API keys", () => {
   })
 })
 
-describe("api/app what reaches people outside the workspace", () => {
+describe("api/app what has to wait until an address is confirmed", () => {
+  const guarded = [...EXTERNAL_MAIL_PATHS, ...LASTING_ACCESS_PATHS]
+
   test("every guarded address is a real route", () => {
     const routes = new Set(createApp().routes.map((route) => `${route.method} ${route.path}`))
-    for (const path of EXTERNAL_MAIL_PATHS) {
+    for (const path of guarded) {
       const writes = ["POST", "PATCH", "PUT"].filter((method) => routes.has(`${method} ${path}`))
       expect({ path, writes: writes.length > 0 }).toEqual({ path, writes: true })
     }
+  })
+
+  test.each(guarded)("%s is refused, but only while mail could be sent", async (path) => {
+    const { store, cookie } = await signedIn()
+    for (const user of store.data.users.values()) user.emailVerifiedAt = null
+    const send = async (mailDelivers: boolean) => {
+      const app = createApp({ authStore: store, mailDelivers: () => mailDelivers })
+      const res = await app.request(path.replace(/:\w+/g, "not-an-id"), {
+        method: "POST",
+        headers: { cookie, origin: WEB, "content-type": "application/json" },
+        body: "not json",
+      })
+      return `${res.status} ${(await errorOf(res)).code}`
+    }
+    expect(await send(true)).toBe("403 EMAIL_NOT_VERIFIED")
+    // Past the guard it is refused for what it says, before anything needs a database.
+    expect(await send(false)).not.toContain("EMAIL_NOT_VERIFIED")
   })
 })
 
