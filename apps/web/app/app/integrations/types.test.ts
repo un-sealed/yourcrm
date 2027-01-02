@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   capabilityLabel,
   connectionsForProvider,
+  connectionSummary,
   groupProvidersByCategory,
   statusLabel,
   statusTone,
@@ -17,6 +18,7 @@ function provider(id: string, category: string, displayName = id): IntegrationPr
     capabilities: ["email.send"],
     authKind: "api_key",
     supportsWebhooks: false,
+    configFields: [],
     connectionCount: 0,
   }
 }
@@ -43,8 +45,22 @@ describe("integrations/view helpers", () => {
   })
 
   test("capability labels are readable", () => {
-    expect(capabilityLabel("email.send")).toBe("email · send")
+    expect(capabilityLabel("email.send")).toBe("Send email")
+    expect(capabilityLabel("video.record")).toBe("video record")
     expect(capabilityLabel("payments")).toBe("payments")
+  })
+
+  test("only working connections count as connected", () => {
+    const ok = connection("a", "mailer", "2026-01-01")
+    const broken = { ...ok, id: "b", status: "error" }
+    const gone = { ...ok, id: "c", status: "disconnected" }
+    expect(connectionSummary([ok, broken, gone]).label).toBe("1 connected")
+    expect(connectionSummary([broken, gone])).toEqual({
+      label: "Needs attention",
+      tone: "destructive",
+    })
+    expect(connectionSummary([gone]).label).toBe("Not connected")
+    expect(connectionSummary([]).label).toBe("Not connected")
   })
 
   test("connections are filtered per provider, newest first", () => {
