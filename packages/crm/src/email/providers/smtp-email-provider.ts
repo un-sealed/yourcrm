@@ -217,7 +217,7 @@ export function createSmtpEmailProvider(options: SmtpEmailProviderOptions = {}):
 
   return defineIntegrationProvider<EmailProvider>({
     id: SMTP_EMAIL_PROVIDER_ID,
-    displayName: "Your own mail server",
+    displayName: "Mail server (SMTP)",
     description:
       "Send through any mail server with SMTP, such as the one of your company or your email provider. Replies arrive in the mailbox you send from, not here.",
     category: "email",

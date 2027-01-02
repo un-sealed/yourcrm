@@ -310,6 +310,33 @@ describe("integrations/service", () => {
     failing.events.release()
   })
 
+  test("a new attempt replaces the failed ones, and never one that worked before", async () => {
+    let refuse = true
+    const provider: IntegrationProviderPort = {
+      ...failingProvider(),
+      connect: async () => {
+        if (refuse) throw new Error("wrong key")
+        return {}
+      },
+    }
+    const picky = makeHarness({ providers: [provider] })
+    const connect = () => picky.service.connect(ctx, connectInput({ providerId: provider.id }))
+    const statuses = () => picky.connections.list(ctx.workspaceId).map((row) => row.status)
+
+    await expect(connect()).rejects.toThrow("wrong key")
+    await expect(connect()).rejects.toThrow("wrong key")
+    expect(statuses()).toEqual(["error"])
+
+    refuse = false
+    const first = await connect()
+    expect(statuses()).toEqual(["connected"])
+
+    picky.connections.update(first.connection.id, ctx.workspaceId, { status: "error" })
+    await connect()
+    expect(statuses().sort()).toEqual(["connected", "error"])
+    picky.events.release()
+  })
+
   test("unknown providers and OAuth providers are refused", async () => {
     await expect(
       harness.service.connect(ctx, connectInput({ providerId: "nope" })),
@@ -376,12 +403,14 @@ describe("integrations/service", () => {
     expect(JSON.stringify(rotateAudit)).not.toContain("sk-live-rotated")
   })
 
-  test("listProviders returns the registered catalogue with install counts", async () => {
+  test("listProviders returns the registered catalogue and how many connections work", async () => {
     const before = await harness.service.listProviders(ctx)
     expect(before.map((p) => p.id)).toEqual(["generic-webhook"])
     expect(before[0]?.connectionCount).toBe(0)
     expect(before[0]?.supportsWebhooks).toBe(true)
     await harness.service.connect(ctx, connectInput())
+    const broken = await harness.service.connect(ctx, connectInput())
+    harness.connections.update(broken.connection.id, ctx.workspaceId, { status: "error" })
     const after = await harness.service.listProviders(ctx)
     expect(after[0]?.connectionCount).toBe(1)
   })

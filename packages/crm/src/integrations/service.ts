@@ -334,6 +334,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     const installed = await deps.store.list(ctx.workspaceId, { limit: 200 })
     const counts = new Map<string, number>()
     for (const connection of installed.data) {
+      if (connection.status !== "connected") continue
       counts.set(connection.providerId, (counts.get(connection.providerId) ?? 0) + 1)
     }
     return deps.providers.list().map((provider) => ({
@@ -385,12 +386,33 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
   }
 
   /**
+   * Remove earlier attempts to connect this provider that never worked. Every
+   * typing error would otherwise leave one more broken connection in the list.
+   * A new attempt has a row of its own, so that a secret can never end up with
+   * the settings of somebody else's attempt.
+   */
+  async function dropFailedAttempts(
+    ctx: IntegrationsServiceContext,
+    providerId: string,
+  ): Promise<void> {
+    const failed = await deps.store.list(ctx.workspaceId, {
+      providerId,
+      status: "error",
+      limit: 200,
+    })
+    for (const row of failed.data) {
+      // One that worked before has a history, and it may work again.
+      if (!row.connectedAt) await deps.store.softDelete(ctx.workspaceId, row.id, ctx.actorId)
+    }
+  }
+
+  /**
    * Install a provider for this workspace.
    *
    * The connection row is created first (status `disconnected`) so the
    * provider handshake has an id to bind credentials to; a rejected handshake
    * leaves a visible `error` connection the admin can rotate keys on, rather
-   * than a silent failure.
+   * than a silent failure. The next attempt replaces it.
    */
   async function connect(
     ctx: IntegrationsServiceContext,
@@ -413,6 +435,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       },
       ctx.actorId,
     )
+    await dropFailedAttempts(ctx, provider.id)
 
     let result: IntegrationConnectHookResult
     try {
