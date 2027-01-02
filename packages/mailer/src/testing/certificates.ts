@@ -80,12 +80,13 @@ function buildCertificate(input: {
   return ["-----BEGIN CERTIFICATE-----", ...lines, "-----END CERTIFICATE-----", ""].join("\n")
 }
 
-/** One DER value: tag, length, content. */
+/** One DER value: tag, length, content. DER allows only the shortest form of a length. */
 function der(tag: number, ...parts: Buffer[]): Buffer {
   const content = Buffer.concat(parts)
-  if (content.length < 0x80) return Buffer.concat([Buffer.from([tag, content.length]), content])
-  const length = Buffer.from(content.length.toString(16).padStart(4, "0"), "hex")
-  return Buffer.concat([Buffer.from([tag, 0x82]), length, content])
+  const size = content.length
+  const length =
+    size < 0x80 ? [size] : size < 0x100 ? [0x81, size] : [0x82, size >> 8, size & 0xff]
+  return Buffer.concat([Buffer.from([tag, ...length]), content])
 }
 
 function commonName(name: string): Buffer {

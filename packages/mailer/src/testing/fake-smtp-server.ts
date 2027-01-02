@@ -57,7 +57,6 @@ export async function startFakeSmtpServer(options: FakeSmtpOptions = {}): Promis
   const server: Server = options.implicitTls
     ? createTlsServer({ ...secureContext }, onConnection)
     : createServer(onConnection)
-  server.on("error", () => undefined)
 
   function serve(socket: Socket, encrypted: boolean, greet: boolean) {
     let buffer = ""
