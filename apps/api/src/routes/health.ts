@@ -38,7 +38,7 @@ type CheckName = keyof ReadinessProbes
 /** Without these no request can be answered. The rest only degrades. */
 const CRITICAL: ReadonlySet<CheckName> = new Set(["database", "redis"])
 
-/** Written by the worker every few seconds (see docs/operations.md). */
+/** The worker writes `{ "at": <time> }` here every few seconds. */
 const WORKER_HEARTBEAT_KEY = "unsealed-crm:worker:heartbeat"
 const WORKER_STALE_MS = 60_000
 
