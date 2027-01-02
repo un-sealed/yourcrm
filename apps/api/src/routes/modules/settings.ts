@@ -32,6 +32,7 @@ import {
   type WorkspaceTeamService,
 } from "@unsealed-crm/crm/src/settings"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { getEventBus } from "@unsealed-crm/events"
 import {
   createAuditLogReader,
   createDataRequestRepository,
@@ -118,6 +119,7 @@ function defaultSettingsService(): WorkspaceSettingsService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
+    events: getEventBus(),
   })
 }
 
@@ -143,6 +145,7 @@ function defaultTeamService(): WorkspaceTeamService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
+    events: getEventBus(),
   })
 }
 
@@ -181,6 +184,7 @@ function defaultComplianceService(): ComplianceService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
+    events: getEventBus(),
   })
 }
 

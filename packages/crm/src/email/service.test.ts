@@ -1121,6 +1121,35 @@ describe("email/service/threads", () => {
     expect(audits.some((a) => a.object === "email_thread" && a.action === "update")).toBe(true)
   })
 
+  test("only a link the thread did not have before is announced", async () => {
+    const events = captureEvents()
+    try {
+      const { ctx, service } = setup()
+      const sent = await service.sendMessage(ctx, sendInput())
+      const threadId = String(sent.message.threadId)
+      events.clear()
+      await service.updateThread(ctx, threadId, { personId: "person_1" })
+      await service.updateThread(ctx, threadId, { personId: "person_1" })
+      await service.updateThread(ctx, threadId, { status: "archived" })
+      await service.updateThread(ctx, threadId, { dealId: "deal_1" })
+      await service.updateThread(ctx, threadId, { personId: null })
+      expect(events.events.map((e) => e.event)).toEqual([
+        "email.thread_linked",
+        "email.thread_linked",
+      ])
+      expect(events.events[0]).toMatchObject({
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        entityType: "email_thread",
+        entityId: threadId,
+        after: { personId: "person_1" },
+      })
+      expect(events.events[1]).toMatchObject({ after: { personId: "person_1", dealId: "deal_1" } })
+    } finally {
+      events.release()
+    }
+  })
+
   test("getThread returns the thread with its messages; unknown id is NOT_FOUND", async () => {
     const { ctx, service } = setup()
     const sent = await service.sendMessage(ctx, sendInput())

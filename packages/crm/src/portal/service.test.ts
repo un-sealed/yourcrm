@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { captureEvents, type CapturedEvents } from "@unsealed-crm/testing"
 import {
   createPortalService,
   portalScopeFor,
@@ -730,5 +731,66 @@ describe("crm/portal: the ticket port is optional and fails closed", () => {
     const ctxA = contextFor(IDENTITY_A, h.grants[IDENTITY_A] ?? [])
     expect((await h.service.listTickets(ctxA, {})).data).toEqual([])
     await expect(h.service.getTicket(ctxA, "ticket-a")).rejects.toBeInstanceOf(PortalNotFoundError)
+  })
+})
+
+describe("crm/portal: events", () => {
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  test("a sign-in is announced as the customer's, without the link, its token or the session", async () => {
+    const h = makeHarness()
+    await h.service.requestMagicLink({ email: "a@example.com" }, { correlationId: "req_1" })
+    const link = h.delivered[0]
+    const session = await h.service.exchangeMagicLink({ token: link?.token ?? "" })
+
+    expect(events.events.map((e) => e.event)).toEqual([
+      "portal.magic_link_requested",
+      "portal.login",
+    ])
+    for (const event of events.events) {
+      expect(event).toMatchObject({
+        workspaceId: WS,
+        actorId: IDENTITY_A,
+        actorType: "integration",
+        entityType: "portal_identity",
+        entityId: IDENTITY_A,
+        after: { id: IDENTITY_A, personId: PERSON_A, email: "a@example.com", displayName: "A" },
+      })
+    }
+    expect(events.events[0]?.correlationId).toBe("req_1")
+    expect(events.events[0]?.after).toHaveProperty("expiresAt")
+
+    const sent = JSON.stringify(events.events)
+    expect(h.tokens.length).toBeGreaterThanOrEqual(2)
+    for (const token of h.tokens) {
+      expect(sent).not.toContain(token)
+      expect(sent).not.toContain(`sha256(${token})`)
+    }
+    expect(Object.values(session).filter((value) => typeof value === "string")).not.toHaveLength(0)
+    for (const value of Object.values(session)) {
+      if (typeof value === "string" && value.length > 20) expect(sent).not.toContain(value)
+    }
+  })
+
+  test("an unknown address and a used link say nothing", async () => {
+    const h = makeHarness()
+    await h.service.requestMagicLink({ email: "nobody@example.com" })
+    expect(events.events).toHaveLength(0)
+    await h.service.requestMagicLink({ email: "a@example.com" })
+    const token = h.delivered[0]?.token ?? ""
+    await h.service.exchangeMagicLink({ token })
+    events.clear()
+    await expect(h.service.exchangeMagicLink({ token })).rejects.toBeInstanceOf(
+      PortalUnauthorizedError,
+    )
+    expect(events.events).toHaveLength(0)
   })
 })

@@ -1,3 +1,5 @@
+import { PortalEvents } from "@unsealed-crm/events"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   portalInvoiceQuerySchema,
   portalMagicLinkRequestSchema,
@@ -70,15 +72,12 @@ import type {
  * `source: "integration"` with `actorId = portal_identities.id`, so nothing
  * downstream can mistake a customer for a member.
  *
- * EVENTS — BLOCKER, DELIBERATELY UNWIRED
- * --------------------------------------
- * Spec 45 §9 asks for `portal.login`, `portal.quote_accepted` and
- * `portal.ticket_created`. `@unsealed-crm/events` has no portal event group, and
- * emitting a string literal would defeat the constant registry that keeps
- * event names reviewable. So this module emits NO domain events and has no
- * event port. Adding `PortalEvents` to `packages/events/src/envelope.ts` is
- * the integrator's call; the audit trail above covers the P0 requirement in
- * the meantime.
+ * EVENTS
+ * ------
+ * `portal.magic_link_requested` and `portal.login`. Like the audit rows they
+ * name the portal identity as the actor and say that it is not a member. They
+ * never carry the link, its token or a session. `portal.ticket_created` and
+ * `portal.quote_accepted` belong here too, once a customer can do either.
  */
 
 /** Magic links are short-lived by design: minutes, not hours. */
@@ -176,6 +175,36 @@ export function createPortalService(deps: PortalServiceDeps) {
   const sessionTtlMs = deps.sessionTtlMs ?? PORTAL_SESSION_TTL_MS
   const maxIdentities = deps.maxIdentitiesPerEmail ?? PORTAL_MAX_IDENTITIES_PER_EMAIL
 
+  const emit = createDomainEventEmitter(deps.events)
+
+  /** Announce what a customer did. The identity is the actor, and not a member. */
+  function emitPortal(
+    identity: PortalIdentityRecord,
+    event: string,
+    after: Record<string, unknown>,
+    correlationId?: string | null,
+  ): Promise<void> {
+    return emit(
+      {
+        workspaceId: identity.workspaceId,
+        externalActorId: identity.id,
+        correlationId: correlationId ?? undefined,
+      },
+      {
+        event,
+        entityType: "portal_identity",
+        entityId: identity.id,
+        after: {
+          id: identity.id,
+          personId: identity.personId,
+          email: identity.email,
+          displayName: identity.displayName ?? null,
+          ...after,
+        },
+      },
+    )
+  }
+
   async function audit(input: Omit<PortalAuditInput, "source">): Promise<void> {
     await deps.audit({ ...input, source: "integration" })
   }
@@ -227,6 +256,12 @@ export function createPortalService(deps: PortalServiceDeps) {
         identityId: identity.id,
         displayName: identity.displayName ?? null,
       })
+      await emitPortal(
+        identity,
+        PortalEvents.MagicLinkRequested,
+        { expiresAt: expiresAt.toISOString() },
+        meta.correlationId,
+      )
       await audit({
         workspaceId: identity.workspaceId,
         actorId: identity.id,
@@ -275,6 +310,7 @@ export function createPortalService(deps: PortalServiceDeps) {
     })
     await deps.identities.markLogin(identity.workspaceId, identity.id)
     const grants = await deps.identities.listActiveGrants(identity.workspaceId, identity.id)
+    await emitPortal(identity, PortalEvents.Login, {}, meta.correlationId)
     await audit({
       workspaceId: identity.workspaceId,
       actorId: identity.id,

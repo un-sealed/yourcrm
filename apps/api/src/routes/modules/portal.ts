@@ -16,6 +16,7 @@ import {
   type PortalService,
 } from "@unsealed-crm/crm/src/portal"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { getEventBus } from "@unsealed-crm/events"
 import { createPortalRepository } from "@unsealed-crm/database/src/repositories/portal-repository"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
@@ -168,6 +169,7 @@ function defaultService(portalBaseUrl: string): PortalService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "integration" })
     },
+    events: getEventBus(),
   })
 }
 

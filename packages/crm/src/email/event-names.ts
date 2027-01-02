@@ -1,10 +1,8 @@
-/**
- * Email event names that `CommunicationEvents` in `@unsealed-crm/events` does
- * not have yet, declared here once like `integrations/event-names.ts`.
- */
+import { CommunicationEvents } from "@unsealed-crm/events"
+
+/** The email events that are not about a message being sent or received. */
 export const EmailEvents = {
-  /** The recipient marked an email as spam. Nobody should write to them again. */
-  Complained: "email.complained",
+  Complained: CommunicationEvents.EmailComplained,
 } as const
 
 export type EmailEventName = (typeof EmailEvents)[keyof typeof EmailEvents]

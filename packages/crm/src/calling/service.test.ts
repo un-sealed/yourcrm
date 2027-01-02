@@ -564,6 +564,31 @@ describe("calling/service", () => {
       expect(detail.recordings).toHaveLength(1)
       expect(detail.recordings[0]?.url).toBe("s3://recordings/x.mp3")
     })
+
+    test("a new recording is announced without the address to listen to it", async () => {
+      const { ctx, service, backing } = setup()
+      const call = await service.logCall(ctx, {
+        direction: "outbound",
+        fromNumber: "+14155550100",
+        toNumber: "+14155550199",
+        recordingConsent: true,
+      })
+      backing.events.clear()
+      const recording = await service.addRecording(ctx, call.id, {
+        url: "s3://recordings/x.mp3",
+        durationSeconds: 12,
+      })
+      expect(backing.events.events).toHaveLength(1)
+      expect(backing.events.events[0]).toMatchObject({
+        event: "call.recording_ready",
+        workspaceId: DEFAULT_WS,
+        actorId: ctx.actorId,
+        entityType: "call",
+        entityId: call.id,
+        after: { id: call.id, recording: { id: recording.id, durationSeconds: 12 } },
+      })
+      expect(JSON.stringify(backing.events.events)).not.toContain("s3://")
+    })
   })
 
   describe("general read/update/delete", () => {

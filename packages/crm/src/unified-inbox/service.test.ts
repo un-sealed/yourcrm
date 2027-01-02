@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext, makeSession } from "@unsealed-crm/testing"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import {
+  captureEvents,
+  expectDenied,
+  makeServiceContext,
+  makeSession,
+  type CapturedEvents,
+} from "@unsealed-crm/testing"
 import { createUnifiedInboxService, InboxItemNotFoundError, readWatermark } from "./service"
 import type {
   InboxAuditInput,
@@ -566,5 +572,93 @@ describe("unified-inbox/audit", () => {
       ),
     )
     expect(audits).toHaveLength(0)
+  })
+})
+
+describe("unified-inbox/events", () => {
+  const ref = { channel: "whatsapp", sourceId: WHATSAPP_ID }
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  const names = () => events.events.map((e) => e.event)
+
+  test("an assignment says who has the conversation now, and who had it", async () => {
+    const { service } = makeService()
+    const ctx = adminCtx()
+    const item = await service.assign(ctx, ref, { assigneeId: MEMBER })
+    await service.assign(ctx, ref, { assigneeId: OTHER })
+    await service.unassign(ctx, ref)
+    expect(names()).toEqual([
+      "conversation.assigned",
+      "conversation.assigned",
+      "conversation.unassigned",
+    ])
+    expect(events.events[0]).toMatchObject({
+      workspaceId: WS,
+      actorId: ADMIN,
+      entityType: "inbox_conversation",
+      entityId: item.id,
+      correlationId: ctx.correlationId,
+      before: { assigneeId: null },
+      after: { channel: "whatsapp", sourceId: WHATSAPP_ID, assigneeId: MEMBER },
+    })
+    expect(events.events[1]).toMatchObject({
+      before: { assigneeId: MEMBER },
+      after: { assigneeId: OTHER },
+    })
+    expect(events.events[2]).toMatchObject({
+      before: { assigneeId: OTHER },
+      after: { assigneeId: null },
+    })
+  })
+
+  test("doing the same thing twice is announced once", async () => {
+    const { service } = makeService()
+    const ctx = adminCtx()
+    await service.claim(ctx, ref)
+    await service.claim(ctx, ref)
+    await service.unassign(ctx, ref)
+    await service.unassign(ctx, ref)
+    await service.markRead(ctx, ref)
+    await service.markRead(ctx, ref)
+    await service.archive(ctx, ref)
+    await service.archive(ctx, ref)
+    expect(names()).toEqual([
+      "conversation.assigned",
+      "conversation.unassigned",
+      "conversation.read",
+      "conversation.archived",
+    ])
+  })
+
+  test("marking unread and bringing back from the archive are not announced", async () => {
+    const { service } = makeService()
+    const ctx = adminCtx()
+    await service.markRead(ctx, ref)
+    await service.archive(ctx, ref)
+    events.clear()
+    await service.markUnread(ctx, ref)
+    await service.unarchive(ctx, ref)
+    expect(names()).toEqual([])
+  })
+
+  test("the text of the last message stays out of every event", async () => {
+    const { service, store } = makeService()
+    const findItem = store.findItem
+    store.findItem = async (...args) => {
+      const item = await findItem(...args)
+      return item === null ? null : { ...item, preview: "my salary is 5000" }
+    }
+    const item = await service.assign(adminCtx(), ref, { assigneeId: MEMBER })
+    expect(item.preview).toContain("salary")
+    expect(names()).toEqual(["conversation.assigned"])
+    expect(JSON.stringify(events.events)).not.toContain("salary")
   })
 })
