@@ -19,7 +19,7 @@ const COMPANY = "22222222-2222-4222-8222-222222222222"
  * Thenable chain stub (same pattern as `reports-repository.test.ts`): every
  * builder call returns the proxy; each `await` pops one queued result.
  * `computeCsHealthFactors` issues exactly three sequential selects
- * (last-activity, recent-activity-count, open-deals-count), so tests queue
+ * (last activity, tickets opened, open deals), so tests queue
  * one row array per select, in that order.
  */
 function mockDb(queued: unknown[][] = []) {
@@ -39,7 +39,7 @@ function mockDb(queued: unknown[][] = []) {
 }
 
 describe("customer-success-repository/computeCsHealthFactors", () => {
-  test("no activity ever, no open deals: recency and expansion bottom out, contact volume tops out", async () => {
+  test("no activity ever, no open deals: recency and expansion bottom out, ticket volume tops out", async () => {
     const db = mockDb([[{ lastActivityAt: null }], [{ count: 0 }], [{ count: 0 }]])
     const result = await computeCsHealthFactors(db, WS, COMPANY)
 

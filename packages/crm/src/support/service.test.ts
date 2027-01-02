@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import type { ServiceContext } from "../index"
 import {
+  captureEvents,
   createStore,
   expectAllowed,
   expectDenied,
@@ -8,6 +9,7 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
+  type CapturedEvents,
   type FrozenTime,
 } from "@unsealed-crm/testing"
 import type { BaseRecord } from "@unsealed-crm/validation"
@@ -396,5 +398,111 @@ describe("support/service", () => {
       await expectAllowed(() => service.list(ctx, {}))
       await expectAllowed(() => service.get(ctx, ticketId))
     })
+  })
+})
+
+describe("support/events", () => {
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  const names = () => events.events.map((e) => e.event)
+
+  test("a new ticket is announced with what its readers act on", async () => {
+    const { service, ctx } = setup()
+    const ticket = await seed(service, ctx)
+    expect(names()).toEqual(["ticket.created"])
+    expect(events.events[0]).toMatchObject({
+      workspaceId: ctx.workspaceId,
+      actorId: ctx.actorId,
+      entityType: "ticket",
+      entityId: ticket.id,
+      after: { subject: "Cannot log in", status: "new", priority: "normal", assigneeId: null },
+    })
+  })
+
+  test("a ticket that starts with an assignee is created and assigned", async () => {
+    const { service, ctx } = setup()
+    await service.create(ctx, {
+      subject: "Broken",
+      requesterId: "person_1",
+      assigneeId: "user_2",
+    })
+    expect(names()).toEqual(["ticket.created", "ticket.assigned"])
+    expect(events.events[1]).toMatchObject({ after: { assigneeId: "user_2" } })
+  })
+
+  test("only a change of hands is an assignment, and only a higher priority an escalation", async () => {
+    const { service, ctx } = setup()
+    const ticket = await seed(service, ctx)
+    events.clear()
+
+    await service.update(ctx, ticket.id, { assigneeId: "user_2", priority: "high" })
+    expect(names()).toEqual(["ticket.updated", "ticket.assigned", "ticket.escalated"])
+    expect(events.events[1]).toMatchObject({
+      before: { assigneeId: null },
+      after: { assigneeId: "user_2" },
+    })
+    events.clear()
+
+    await service.update(ctx, ticket.id, { assigneeId: "user_2", priority: "low" })
+    await service.update(ctx, ticket.id, { assigneeId: null })
+    expect(names()).toEqual(["ticket.updated", "ticket.updated"])
+  })
+
+  test("resolving and closing have their own names, every other step is an update", async () => {
+    const { service, ctx } = setup()
+    const ticket = await seed(service, ctx)
+    events.clear()
+    for (const status of ["open", "resolved", "closed", "open"]) {
+      await service.transition(ctx, ticket.id, { status })
+    }
+    expect(names()).toEqual([
+      "ticket.updated",
+      "ticket.resolved",
+      "ticket.closed",
+      "ticket.updated",
+    ])
+    expect(events.events[1]).toMatchObject({
+      before: { status: "open" },
+      after: { status: "resolved" },
+    })
+  })
+
+  test("a reply carries its text, an internal note only says that there is one", async () => {
+    const { service, ctx } = setup()
+    const ticket = await seed(service, ctx)
+    events.clear()
+    await service.addComment(ctx, ticket.id, { body: "We are on it" })
+    await service.addComment(ctx, ticket.id, { body: "customer is angry", isInternal: true })
+
+    expect(names()).toEqual(["ticket.commented", "ticket.commented"])
+    expect(events.events[0]).toMatchObject({
+      entityId: ticket.id,
+      after: {
+        subject: "Cannot log in",
+        comment: { authorId: ctx.actorId, isInternal: false, body: "We are on it" },
+      },
+    })
+    expect(events.events[1]).toMatchObject({ after: { comment: { isInternal: true } } })
+    expect(JSON.stringify(events.events[1])).not.toContain("angry")
+  })
+
+  test("deleting and restoring are announced, a refused change is not", async () => {
+    const { service, ctx } = setup()
+    const ticket = await seed(service, ctx)
+    events.clear()
+    await service.softDelete(ctx, ticket.id)
+    await service.restore(ctx, ticket.id)
+    expect(names()).toEqual(["ticket.deleted", "ticket.updated"])
+    events.clear()
+    await service.transition(ctx, ticket.id, { status: "pending" }).catch(() => undefined)
+    expect(events.count()).toBe(0)
   })
 })

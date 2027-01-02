@@ -1,4 +1,4 @@
-import { and, count, eq, isNull } from "drizzle-orm"
+import { and, count, eq, isNull, sql } from "drizzle-orm"
 import type { Database } from "../client"
 import { deals } from "../schema/deals"
 import { memberships, workspaces } from "../schema/core"
@@ -98,7 +98,7 @@ export function createOnboardingRepository() {
       db: Database,
       workspaceId: string,
       actorId?: string,
-    ): Promise<OnboardingProgressRow> {
+    ): Promise<OnboardingProgressRow & { created?: boolean }> {
       const existing = await this.getByWorkspace(db, workspaceId)
       if (existing) return existing
       const rows = await db
@@ -109,7 +109,7 @@ export function createOnboardingRepository() {
         })
         .onConflictDoNothing({ target: onboardingProgress.workspaceId })
         .returning()
-      if (rows[0]) return rows[0]
+      if (rows[0]) return { ...rows[0], created: true }
       // Lost the create race to a concurrent request: read the winner's row.
       const created = await this.getByWorkspace(db, workspaceId)
       if (!created) throw new Error("onboarding.getOrCreate: row missing after insert race")
@@ -126,17 +126,26 @@ export function createOnboardingRepository() {
       workspaceId: string,
       stepKey: string,
       atIso: string,
-    ): Promise<OnboardingProgressRow> {
+    ): Promise<OnboardingProgressRow & { recorded?: boolean }> {
       const row = await this.getOrCreate(db, workspaceId)
-      const current = toStepCompletedAt(row.stepCompletedAt)
-      if (current[stepKey]) return row
-      const next = { ...current, [stepKey]: atIso }
+      if (toStepCompletedAt(row.stepCompletedAt)[stepKey]) return row
+      // One statement, so that of two requests that see the same step finished
+      // exactly one records it, and two that see different steps keep both.
       const updated = await db
         .update(onboardingProgress)
-        .set({ stepCompletedAt: next, updatedAt: new Date() })
-        .where(eq(onboardingProgress.workspaceId, workspaceId))
+        .set({
+          stepCompletedAt: sql`${onboardingProgress.stepCompletedAt} || ${JSON.stringify({ [stepKey]: atIso })}::jsonb`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(onboardingProgress.workspaceId, workspaceId),
+            sql`${onboardingProgress.stepCompletedAt} ->> ${stepKey} IS NULL`,
+          ),
+        )
         .returning()
-      return updated[0] ?? row
+      if (updated[0]) return { ...updated[0], recorded: true }
+      return this.getOrCreate(db, workspaceId)
     },
 
     async setDismissed(

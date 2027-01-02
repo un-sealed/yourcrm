@@ -10,6 +10,7 @@ import {
 } from "./workspace-access"
 
 export type CurrentUser = {
+  id: string
   name: string
   email: string
   /** Runs the software (system admin console), not just a workspace. */
@@ -22,7 +23,7 @@ export type CurrentUser = {
 
 type MeResponse = {
   data: {
-    user: { email: string; name?: string | null; systemRole?: string | null }
+    user: { id: string; email: string; name?: string | null; systemRole?: string | null }
     workspaceId?: string | null
     memberships?: { workspaceId: string; role: string }[]
   }
@@ -41,6 +42,7 @@ export function useCurrentUser() {
       try {
         const res = await apiFetchRaw<MeResponse>(CURRENT_USER_PATH, { signal })
         return {
+          id: res.data.user.id,
           name: res.data.user.name ?? res.data.user.email,
           email: res.data.user.email,
           isSystemAdmin: res.data.user.systemRole === "system_admin",

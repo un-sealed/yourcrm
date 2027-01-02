@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import {
   captureEvents,
   createStore,
@@ -681,19 +681,52 @@ describe("custom-objects/events", () => {
     events = captureEvents()
   })
 
-  test("BLOCKED: no domain event is emitted yet", async () => {
-    // `@unsealed-crm/events` has no CustomObjectEvents group and this module may
-    // neither add one nor emit a string literal, so spec 33's
-    // custom_object.created / custom_field.created / schema.updated are not
-    // emitted. This test pins that so the gap stays visible and so adding
-    // the constants is a deliberate, test-updating change.
+  afterEach(() => {
+    events.release()
+  })
+
+  test("a record event says what kind of record it is", async () => {
     const h = setup()
-    try {
-      await seedObject(h)
-      await h.service.createRecord(h.ctx, "deal-room", { values: { title: "Acme" } })
-      expect(events.count()).toBe(0)
-    } finally {
-      events.release()
-    }
+    await seedObject(h)
+    const record = await h.service.createRecord(h.ctx, "deal-room", { values: { title: "Acme" } })
+    await h.service.updateRecord(h.ctx, "deal-room", record.id, { values: { title: "Acme Ltd" } })
+    await h.service.deleteRecord(h.ctx, "deal-room", record.id)
+
+    const seen = events.events.filter((e) => e.event.startsWith("custom_record."))
+    expect(seen.map((e) => e.event)).toEqual([
+      "custom_record.created",
+      "custom_record.updated",
+      "custom_record.deleted",
+    ])
+    expect(seen[0]).toMatchObject({
+      workspaceId: h.ctx.workspaceId,
+      actorId: h.ctx.actorId,
+      entityType: "custom_object_record",
+      entityId: record.id,
+      after: {
+        id: record.id,
+        objectType: "deal-room",
+        displayName: "Acme",
+        ownerId: h.ctx.actorId,
+        fieldValues: { title: "Acme" },
+      },
+    })
+    expect(seen[1]).toMatchObject({
+      before: { displayName: "Acme" },
+      after: { displayName: "Acme Ltd", objectType: "deal-room" },
+    })
+  })
+
+  test("a new field is also a new shape of its object, with every field", async () => {
+    const h = setup()
+    await seedObject(h)
+    const shapes = events.events.filter((e) => e.event === "schema.updated")
+    const fields = events.events.filter((e) => e.event === "custom_field.created")
+    expect(events.events[0]?.event).toBe("custom_object.created")
+    expect(fields.length).toBeGreaterThan(0)
+    expect(shapes).toHaveLength(fields.length)
+    const last = shapes.at(-1)?.after as { slug: string; fields: unknown[] }
+    expect(last.slug).toBe("deal-room")
+    expect(last.fields).toHaveLength(fields.length)
   })
 })

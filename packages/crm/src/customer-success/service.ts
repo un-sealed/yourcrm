@@ -1,4 +1,6 @@
+import { CustomerSuccessEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import { csPermission, resolveAccountRowScope } from "./access"
 import {
   applyCsPlaybookSchema,
@@ -63,10 +65,16 @@ function dueDateFromOffset(offsetDays: number): string {
  *     (health score / renewal / playbook task) — a record outside the
  *     caller's scope reads as NOT_FOUND, never leaks via a 403;
  *  3. does the work through the injected `CustomerSuccessStore` port;
- *  4. writes the audit row with before/after (mutations only). See
- *     `types.ts` for why there is no domain-event emission here yet.
+ *  4. writes the audit row with before/after (mutations only).
+ *
+ * EVENTS: `cs_account.created` and `cs_account.health_scored`, the latter with
+ * the score before and after so a reader can tell a drop from a rise. A
+ * renewal that comes near is not announced: that needs a daily check, see
+ * `UnavailableEvents` in `@unsealed-crm/events`.
  */
 export function createCustomerSuccessService(deps: CustomerSuccessServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
   async function loadAccount(
     ctx: CustomerSuccessServiceContext,
     id: string,
@@ -135,6 +143,12 @@ export function createCustomerSuccessService(deps: CustomerSuccessServiceDeps) {
       input as Record<string, unknown>,
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: CustomerSuccessEvents.AccountCreated,
+      entityType: "cs_account",
+      entityId: account.id,
+      after: account,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -228,12 +242,20 @@ export function createCustomerSuccessService(deps: CustomerSuccessServiceDeps) {
     const account = await loadAccount(ctx, accountId)
     const companyId = String(account.companyId ?? "")
     const computation = await deps.store.computeHealthFactors(ctx.workspaceId, companyId)
+    const [previous] = await deps.store.listHealthScores(ctx.workspaceId, accountId, 1)
     const score = await deps.store.recordHealthScore(
       ctx.workspaceId,
       accountId,
       computation,
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: CustomerSuccessEvents.HealthScored,
+      entityType: "cs_account",
+      entityId: accountId,
+      before: { ...account, latestHealthScore: previous ?? null },
+      after: { ...account, latestHealthScore: score },
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

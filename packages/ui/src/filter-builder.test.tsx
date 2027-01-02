@@ -7,6 +7,7 @@ import {
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
+  operatorsForField,
   operatorsForFieldType,
   removeFilterNode,
   setGroupCombinator,
@@ -28,6 +29,15 @@ describe("ui/filter-tree helpers", () => {
     expect(operatorsForFieldType("text")).not.toContain("between")
     expect(operatorsForFieldType("number")).toContain("between")
     expect(operatorsForFieldType("boolean")).toEqual(["eq", "neq"])
+  })
+
+  test("a field can offer fewer operators than its type", () => {
+    const person: FilterFieldDef = { name: "personId", label: "Person", type: "text" }
+    expect(operatorsForField(person)).toEqual(operatorsForFieldType("text"))
+    expect(operatorsForField({ ...person, operators: ["isEmpty", "isNotEmpty"] })).toEqual([
+      "isEmpty",
+      "isNotEmpty",
+    ])
   })
 
   test("add/update/remove round-trips through groups", () => {
@@ -125,5 +135,42 @@ describe("ui/FilterBuilder", () => {
     expect(added?.children.length).toBe(1)
     const first = added?.children[0]
     expect(first?.type === "condition" ? first.field : null).toBe("name")
+  })
+
+  const oneCondition = (field: string, value: unknown): FilterTree => ({
+    type: "group",
+    id: "root",
+    combinator: "and",
+    children: [{ type: "condition", id: "c1", field, operator: "eq", value }],
+  })
+  const controlOf = (
+    label: string,
+    value: FilterTree,
+    onChange: (next: FilterTree) => void = () => undefined,
+  ) =>
+    only(
+      findAll(
+        [only(expand(<FilterBuilder value={value} onChange={onChange} fields={FIELDS} />))],
+        (candidate) => candidate.props["aria-label"] === label,
+      ),
+    )
+
+  test("a choice that was not made yet does not look like the first option", () => {
+    const choice = controlOf("Filter value for Stage", oneCondition("stage", ""))
+    expect(choice.props["placeholder"]).toBe("Choose")
+    expect(choice.props["value"]).toBe("")
+  })
+
+  test("switching to another field does not keep a value that cannot be seen there", () => {
+    const seen: FilterTree[] = []
+    const switchTo = (from: FilterTree, name: string) => {
+      const field = controlOf("Field", from, (next) => seen.push(next))
+      ;(field.props["onChange"] as (event: unknown) => void)({ currentTarget: { value: name } })
+      const changed = seen.at(-1)?.children[0]
+      return changed?.type === "condition" ? changed.value : undefined
+    }
+    expect(switchTo(oneCondition("name", "acme"), "stage")).toBe("")
+    expect(switchTo(oneCondition("name", "acme"), "value")).toBe("")
+    expect(switchTo(oneCondition("name", "acme"), "name")).toBe("acme")
   })
 })

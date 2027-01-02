@@ -1,4 +1,6 @@
+import { OnboardingEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import { ONBOARDING_STEP_KEYS, type OnboardingStepKey } from "./schemas"
 import type {
   OnboardingProgressRecord,
@@ -115,8 +117,36 @@ function toIso(value: unknown): string | null {
  * pipelines/memberships/workspaces. Nothing in this service accepts a
  * caller-supplied "step complete" flag (see correctness property 1 in the
  * module spec): a forged request has no field to carry that forgery in.
+ *
+ * EVENTS. Because steps are observed and not reported, they are announced by
+ * whichever call sees them first, and only by that one: the store keeps the
+ * first time it is given for a step.
  */
 export function createOnboardingService(deps: OnboardingServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
+  /** Announce a step of the checklist itself. */
+  function emitOnboarding(
+    ctx: OnboardingServiceContext,
+    event: string,
+    row: OnboardingProgressRecord,
+    after: Record<string, unknown>,
+  ): Promise<void> {
+    return emit(ctx, { event, entityType: "onboarding", entityId: row.id, after })
+  }
+
+  /** The workspace's checklist, started now if nobody has looked at it yet. */
+  async function loadProgress(ctx: OnboardingServiceContext): Promise<OnboardingProgressRecord> {
+    const row = await deps.store.getOrCreateProgress(ctx.workspaceId, ctx.actorId)
+    if (row.created) {
+      await emitOnboarding(ctx, OnboardingEvents.Started, row, {
+        id: row.id,
+        totalSteps: ONBOARDING_STEPS.length,
+      })
+    }
+    return row
+  }
+
   async function computeProgress(
     ctx: OnboardingServiceContext,
     signals: OnboardingSignals,
@@ -130,6 +160,21 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
         const nowIso = new Date().toISOString()
         const updated = await deps.store.markStepObservedDone(ctx.workspaceId, def.key, nowIso)
         completedAt = updated.stepCompletedAt[def.key] ?? nowIso
+        if (updated.recorded) {
+          const completedSteps = ONBOARDING_STEPS.filter(
+            (step) => updated.stepCompletedAt[step.key] !== undefined,
+          ).length
+          const after = { id: row.id, completedSteps, totalSteps: ONBOARDING_STEPS.length }
+          await emitOnboarding(ctx, OnboardingEvents.StepCompleted, row, {
+            ...after,
+            step: def.key,
+            title: def.title,
+            completedAt,
+          })
+          if (completedSteps === ONBOARDING_STEPS.length) {
+            await emitOnboarding(ctx, OnboardingEvents.Completed, row, after)
+          }
+        }
       }
       // `done` itself is NEVER read from the cache/row — only recomputed
       // above from `signals`. The cache only supplies the timestamp.
@@ -166,7 +211,7 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
     requirePermission(permissionOf(ctx, "membership", "read"))
     const [signals, row] = await Promise.all([
       deps.store.getSignals(ctx.workspaceId),
-      deps.store.getOrCreateProgress(ctx.workspaceId, ctx.actorId),
+      loadProgress(ctx),
     ])
     return computeProgress(ctx, signals, row)
   }

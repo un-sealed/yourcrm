@@ -1,4 +1,6 @@
+import { KnowledgeBaseEvents } from "@unsealed-crm/events"
 import { checkPermission, requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import { KbArticleNotFoundError, KbCategoryNotFoundError, KbConflictError } from "./errors"
 import {
   createKbArticleSchema,
@@ -67,14 +69,25 @@ function canEditArticles(ctx: KnowledgeBaseServiceContext): boolean {
  * nothing here talks to `search_index` directly or grows a second
  * full-text implementation.
  *
- * EVENTS: spec 22 §9 names `article.created`, `article.updated`,
- * `article.published`, but `@unsealed-crm/events` exports no Knowledge Base event
- * group and event names may never be string literals (hard rule). No domain
- * events are emitted — this is a BLOCKER, reported alongside this module —
- * audit rows cover every mutation in the meantime (same posture as
- * `search/service.ts`'s NOTE on `search.executed`).
+ * EVENTS: `article.published` and `article.archived` mean that readers can or
+ * can no longer see the article, so they are sent when the status really
+ * changes and not when somebody presses the button again. Taking a published
+ * article back to draft is `article.updated` with the status in `before` and
+ * `after`. Categories have no events: they only sort articles.
  */
 export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
+  /** Announce one change to an article. */
+  function emitArticle(
+    ctx: KnowledgeBaseServiceContext,
+    event: string,
+    id: string,
+    change: { before?: unknown; after?: unknown },
+  ): Promise<void> {
+    return emit(ctx, { event, entityType: "kb_article", entityId: id, ...change })
+  }
+
   async function safeIndex(ctx: KnowledgeBaseServiceContext, article: KbArticleRecord) {
     if (!deps.search) return
     await deps.search.indexArticle(ctx, {
@@ -233,6 +246,7 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
       { ...input, slug, status: "draft" },
       ctx.actorId,
     )
+    await emitArticle(ctx, KnowledgeBaseEvents.ArticleCreated, article.id, { after: article })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -271,6 +285,7 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     if (!after) throw new KbArticleNotFoundError(id)
     // Keep an already-published article's indexed copy in step with edits.
     if (after.status === "published") await safeIndex(ctx, after)
+    await emitArticle(ctx, KnowledgeBaseEvents.ArticleUpdated, id, { before, after })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -294,6 +309,9 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     const after = await deps.articles.setStatus(ctx.workspaceId, id, "published", ctx.actorId)
     if (!after) throw new KbArticleNotFoundError(id)
     await safeIndex(ctx, after)
+    if (before.status !== after.status) {
+      await emitArticle(ctx, KnowledgeBaseEvents.ArticlePublished, id, { before, after })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -317,6 +335,9 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     const after = await deps.articles.setStatus(ctx.workspaceId, id, "draft", ctx.actorId)
     if (!after) throw new KbArticleNotFoundError(id)
     await safeUnindex(ctx, id)
+    if (before.status !== after.status) {
+      await emitArticle(ctx, KnowledgeBaseEvents.ArticleUpdated, id, { before, after })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -340,6 +361,9 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     const after = await deps.articles.setStatus(ctx.workspaceId, id, "archived", ctx.actorId)
     if (!after) throw new KbArticleNotFoundError(id)
     await safeUnindex(ctx, id)
+    if (before.status !== after.status) {
+      await emitArticle(ctx, KnowledgeBaseEvents.ArticleArchived, id, { before, after })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -362,6 +386,7 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     if (!before) throw new KbArticleNotFoundError(id)
     await deps.articles.softDelete(ctx.workspaceId, id, ctx.actorId)
     await safeUnindex(ctx, id)
+    await emitArticle(ctx, KnowledgeBaseEvents.ArticleDeleted, id, { before })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -382,6 +407,7 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     await deps.articles.restore(ctx.workspaceId, id)
     const after = await deps.articles.findById(ctx.workspaceId, id)
     if (!after) throw new KbArticleNotFoundError(id)
+    await emitArticle(ctx, KnowledgeBaseEvents.ArticleUpdated, id, { after })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
