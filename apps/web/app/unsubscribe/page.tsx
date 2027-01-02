@@ -12,10 +12,20 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "next/navigation"
 import { Button } from "@unsealed-crm/ui"
-import { publicApiUrl } from "@/lib/env"
+import { ApiError, apiFetchRaw } from "@/lib/api-client"
 import { BrandMark } from "@/components/sidebar"
 
 type Status = "idle" | "pending" | "done" | "error"
+
+/** `status` is 0 when there was no answer at all. */
+function failureMessage(status: number): string {
+  // 400: not a token of ours, for example because a mail program cut the link short.
+  if (status === 400 || status === 404) {
+    return "This unsubscribe link has already been used or is no longer valid."
+  }
+  if (status === 0) return "Could not reach the server. Please try again."
+  return "Something went wrong. Please try again in a moment."
+}
 
 export default function UnsubscribePage() {
   const searchParams = useSearchParams()
@@ -32,24 +42,14 @@ export default function UnsubscribePage() {
     }
     setStatus("pending")
     try {
-      const res = await fetch(`${publicApiUrl()}/api/v1/marketing/unsubscribe`, {
+      await apiFetchRaw("/api/v1/marketing/unsubscribe", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token: token.trim() }),
+        body: { token: token.trim() },
       })
-      if (!res.ok) {
-        setStatus("error")
-        setMessage(
-          res.status === 404
-            ? "This unsubscribe link has already been used or is no longer valid."
-            : "Something went wrong. Please try again in a moment.",
-        )
-        return
-      }
       setStatus("done")
-    } catch {
+    } catch (error) {
       setStatus("error")
-      setMessage("Could not reach the server. Please try again.")
+      setMessage(failureMessage(error instanceof ApiError ? error.status : 0))
     }
   }
 

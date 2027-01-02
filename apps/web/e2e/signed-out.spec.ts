@@ -82,6 +82,15 @@ for (const next of [
   })
 }
 
+test("an unsubscribe link that was cut short is called invalid", async ({ page }) => {
+  await page.route("**/api/v1/marketing/unsubscribe", (route) =>
+    route.fulfill({ status: 400, json: { error: { code: "BAD_REQUEST", message: "x" } } }),
+  )
+  await page.goto("/unsubscribe?token=cut")
+  // Next has an (empty) alert of its own.
+  await expect(page.getByRole("alert").filter({ hasText: "no longer valid" })).toBeVisible()
+})
+
 test("public pages and the customer portal stay out of the member sign-in", async ({ page }) => {
   for (const path of ["/", "/signup", "/portal/login", "/unsubscribe?token=x", "/book/unknown"]) {
     await page.goto(path)
