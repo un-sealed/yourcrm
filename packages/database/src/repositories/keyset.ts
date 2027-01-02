@@ -34,11 +34,16 @@ export type Keyset = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** Whether Postgres will read this as a uuid; anything else fails the query. */
+export function isUuid(value: string): boolean {
+  return UUID.test(value)
+}
+
 export function keyset({ by, id, order, cursor, within }: KeysetOptions): Keyset {
   const direction = order === "asc" ? asc : desc
   const orderBy = [...by, id].map((key) => direction(key))
   if (!cursor) return { after: undefined, orderBy }
-  if (!UUID.test(cursor)) return { after: sql`false`, orderBy }
+  if (!isUuid(cursor)) return { after: sql`false`, orderBy }
 
   const beyond = sql.raw(order === "asc" ? ">" : "<")
   const list = (keys: readonly (AnyColumn | SQL<unknown>)[]) => sql.join([...keys], sql`, `)

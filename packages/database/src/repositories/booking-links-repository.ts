@@ -1,4 +1,4 @@
-import { and, eq, gte, ilike, isNull, lte, or, type SQL } from "drizzle-orm"
+import { and, eq, gte, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { workspaces } from "../schema/core"
 import {
@@ -295,7 +295,9 @@ export function createBookingLinksRepository() {
         .from(bookingLinks)
         .where(
           and(
-            eq(bookingLinks.slug, slug.trim().toLowerCase()),
+            // The unique index is on lower(slug); comparing the plain column
+            // would read the whole table on every public page view.
+            eq(sql`lower(${bookingLinks.slug})`, slug.trim().toLowerCase()),
             eq(bookingLinks.status, "active"),
             isNull(bookingLinks.deletedAt),
           ),

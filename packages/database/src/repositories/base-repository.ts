@@ -1,7 +1,7 @@
 import { and, eq, isNull, or, type SQL } from "drizzle-orm"
 import type { PgColumn, PgTableWithColumns } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
-import { keyset } from "./keyset"
+import { isUuid, keyset } from "./keyset"
 
 export type ListOptions = {
   workspaceId: string
@@ -41,6 +41,31 @@ export function ownedBy(columns: PgColumn[], actorId: string): SQL {
   const combined = parts.length === 1 ? parts[0] : or(...parts)
   if (!combined) throw new Error("ownedBy: no ownership columns")
   return combined
+}
+
+/** An id in the input names no live record of the workspace. The API answers 404. */
+export class ReferenceNotFoundError extends Error {
+  readonly code = "NOT_FOUND"
+  constructor(what: string) {
+    super(`${what} not found`)
+    this.name = "ReferenceNotFoundError"
+  }
+}
+
+/**
+ * Check an id before it is stored as a reference. A foreign key only proves
+ * that the row exists somewhere: it must be a live row of the same workspace.
+ */
+export async function assertReference(
+  db: Database,
+  table: BaseTable,
+  workspaceId: string,
+  id: string | null | undefined,
+  what: string,
+): Promise<void> {
+  if (id === null || id === undefined) return
+  const row = isUuid(id) ? await createBaseRepository(table).findById(db, workspaceId, id) : null
+  if (!row) throw new ReferenceNotFoundError(what)
 }
 
 /**

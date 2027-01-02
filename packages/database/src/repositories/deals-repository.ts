@@ -1,7 +1,8 @@
 import { and, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { deals, isDealStage, type Deal, type NewDeal } from "../schema/deals"
-import { createBaseRepository, ownedBy } from "./base-repository"
+import { pipelines, pipelineStages } from "../schema/pipelines"
+import { assertReference, createBaseRepository, ownedBy } from "./base-repository"
 import { keyset } from "./keyset"
 
 export type CreateDealInput = {
@@ -163,6 +164,15 @@ export function dealWeightedValue(
   return Math.round(num * (probability / 100) * 100) / 100
 }
 
+async function assertPipelineAndStage(
+  db: Database,
+  workspaceId: string,
+  input: { pipelineId?: string | null; stageId?: string | null },
+): Promise<void> {
+  await assertReference(db, pipelines, workspaceId, input.pipelineId, "pipeline")
+  await assertReference(db, pipelineStages, workspaceId, input.stageId, "pipeline stage")
+}
+
 /**
  * Workspace-scoped deals. `personId` / `companyId` are plain ids of other
  * modules and are not joined here; tags, custom fields and relationships
@@ -190,6 +200,7 @@ export function createDealsRepository() {
       input: CreateDealInput,
       actorId?: string,
     ): Promise<Deal> {
+      await assertPipelineAndStage(db, workspaceId, input)
       const rows = await db
         .insert(deals)
         .values({
@@ -276,6 +287,7 @@ export function createDealsRepository() {
       input: UpdateDealInput,
       actorId?: string,
     ): Promise<Deal | null> {
+      await assertPipelineAndStage(db, workspaceId, input)
       const rows = await db
         .update(deals)
         .set({ ...toDealValues(workspaceId, input, actorId), updatedAt: new Date() })
@@ -300,6 +312,7 @@ export function createDealsRepository() {
       actorId?: string,
     ): Promise<Deal | null> {
       const stage = normalizeDealStage(input.stage)
+      await assertPipelineAndStage(db, workspaceId, { stageId: input.stageId })
       const rows = await db
         .update(deals)
         .set({

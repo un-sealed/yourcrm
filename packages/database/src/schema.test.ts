@@ -11,9 +11,9 @@ createBaseRepository(memberships)
 createBaseRepository(auditEvents)
 createBaseRepository(notifications)
 
-const tables = Object.values(schema)
+const tables = (Object.values(schema) as unknown[])
   .filter((value): value is PgTable => is(value, PgTable))
-  .map(getTableConfig)
+  .map((table) => getTableConfig(table))
 
 /** `table.column type` of every column the filter picks. */
 function columnTypes(pick: (name: string) => boolean): string[] {

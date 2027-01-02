@@ -8,7 +8,7 @@ import {
   type CompanyAddress,
   type NewCompany,
 } from "../schema/companies"
-import { createBaseRepository, ownedBy } from "./base-repository"
+import { assertReference, createBaseRepository, ownedBy } from "./base-repository"
 
 export type CreateCompanyInput = {
   name: string
@@ -146,10 +146,7 @@ export function createCompaniesRepository() {
       input: CreateCompanyInput,
       actorId?: string,
     ): Promise<Company> {
-      if (input.parentCompanyId !== undefined && input.parentCompanyId !== null) {
-        const parent = await base.findById(db, workspaceId, input.parentCompanyId)
-        if (!parent) throw new Error("companies.create: parent company not found")
-      }
+      await assertReference(db, companies, workspaceId, input.parentCompanyId, "parent company")
       const rows = await db
         .insert(companies)
         .values({
@@ -207,12 +204,10 @@ export function createCompaniesRepository() {
       input: UpdateCompanyInput,
       actorId?: string,
     ): Promise<Company | null> {
-      if (input.parentCompanyId !== undefined && input.parentCompanyId !== null) {
-        if (input.parentCompanyId === id)
-          throw new Error("companies.update: a company cannot be its own parent")
-        const parent = await base.findById(db, workspaceId, input.parentCompanyId)
-        if (!parent) throw new Error("companies.update: parent company not found")
+      if (input.parentCompanyId === id) {
+        throw new Error("companies.update: a company cannot be its own parent")
       }
+      await assertReference(db, companies, workspaceId, input.parentCompanyId, "parent company")
       const rows = await db
         .update(companies)
         .set({ ...toCompanyValues(workspaceId, input, actorId), updatedAt: new Date() })
