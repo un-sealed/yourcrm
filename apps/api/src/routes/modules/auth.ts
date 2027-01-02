@@ -46,6 +46,7 @@ import type { AppEnv } from "../../hono-env"
 import { createAccountMail } from "../../lib/account-mail"
 import { createAuthStore } from "../../lib/auth-store"
 import { inBackground as runInBackground } from "../../lib/background"
+import { bearerTokenFrom } from "../../lib/bearer"
 import { rateLimitAddressOf } from "../../lib/client-ip"
 import { announceJoined } from "../../lib/member-events"
 import {
@@ -237,7 +238,8 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
   })
 
   app.post("/logout", denyApiKeys(), async (c) => {
-    await logoutUser(store(), getCookie(c, SESSION_COOKIE_NAME))
+    const bearer = bearerTokenFrom(c.req.header("authorization"))
+    await logoutUser(store(), getCookie(c, SESSION_COOKIE_NAME) ?? bearer)
     const session = c.get("session")
     if (session) await onSessionsEnded(session.user.id)
     c.header("set-cookie", clearSessionCookie())

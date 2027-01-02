@@ -276,6 +276,18 @@ describe("api/auth", () => {
     expect(meAfter.status).toBe(401)
   })
 
+  test("logout also ends a session that is used as a bearer token", async () => {
+    const app = testApp(await seededStore(), { endConnections: async () => {} })
+    const login = await postJson(app, "/api/v1/auth/login", {
+      email: "owner@unsealed.local",
+      password: "Password123!",
+    })
+    const headers = { authorization: `Bearer ${sessionTokenFromCookie(login)}` }
+    expect((await app.request("/api/v1/auth/me", { headers })).status).toBe(200)
+    expect((await app.request("/api/v1/auth/logout", { method: "POST", headers })).status).toBe(200)
+    expect((await app.request("/api/v1/auth/me", { headers })).status).toBe(401)
+  })
+
   test("logout is idempotent with no session cookie present", async () => {
     const app = testApp(await seededStore())
     const res = await app.request("/api/v1/auth/logout", { method: "POST" })
