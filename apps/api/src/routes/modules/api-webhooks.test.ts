@@ -152,6 +152,7 @@ function makeFakeService() {
           workspaceId,
           name: input.name,
           role: input.role,
+          scope: input.scope,
           keyPrefix: input.keyPrefix,
           lastFour: input.lastFour,
           createdBy: actorId ?? null,
@@ -171,6 +172,7 @@ function makeFakeService() {
           role: row.role,
           keyPrefix: row.keyPrefix,
           lastFour: row.lastFour,
+          scope: row.scope,
           createdBy: (row.createdBy as string | null) ?? null,
           expiresAt: null,
         }
@@ -469,6 +471,7 @@ describe("api/api-webhooks/api-key-auth", () => {
       role: "member",
       keyPrefix: "ucrm_sk",
       lastFour: "abcd",
+      scope: "api",
       createdBy: "user_7",
       expiresAt: new Date("2030-01-01T00:00:00.000Z"),
     }

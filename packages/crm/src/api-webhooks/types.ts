@@ -57,6 +57,8 @@ export type PublicApiKeyRecord = Record<string, unknown> & {
   workspaceId: string
   name: string
   role: string
+  /** Where it may be used: see `publicApiKeyScopeSchema`. */
+  scope: string
   keyPrefix: string
   lastFour: string
   createdBy?: string | null
@@ -72,6 +74,12 @@ export type ResolvedPublicApiKey = {
   role: string
   keyPrefix: string
   lastFour: string
+  /**
+   * Where it may be used. Whoever lets a key in has to check this: a key for
+   * assistants has a role like any other, and `requirePermission()` sees
+   * nothing but the role.
+   */
+  scope: string
   /** User who issued the key — the actor writes are attributed to. */
   createdBy: string | null
   expiresAt: Date | null
@@ -233,6 +241,7 @@ export type PublicApiKeyListResult = {
 export type CreatePublicApiKeyStoreInput = {
   name: string
   role: string
+  scope: string
   /** Plaintext. The store hashes it; there is no column for the key. */
   rawKey: string
   keyPrefix: string

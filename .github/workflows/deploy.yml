@@ -1,0 +1,169 @@
+# Puts a version into service, or takes the last one back. Started by hand:
+# Actions > Deploy > Run workflow, then choose the branch and the place.
+#
+# It needs these secrets in the GitHub environment `staging` or `production`. Without them it stops
+# before it has touched a server. How to get them: docs/deployment.md
+#
+#   DEPLOY_HOST         address of the server
+#   DEPLOY_USER         account on the server that may use Docker
+#   DEPLOY_SSH_KEY      private key for that account, used for nothing else
+#   DEPLOY_KNOWN_HOSTS  the server's own key, so that nobody can pose as the server
+#
+# And it reads these variables, if they are set: DEPLOY_PORT (22), DEPLOY_PATH (/opt/unsealed-crm).
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where
+        type: choice
+        options: [staging, production]
+        required: true
+      rollback:
+        description: Go back to the release before the current one, instead of deploying
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.rollback && 'Roll back' || 'Deploy to' }} ${{ inputs.environment }}
+
+permissions:
+  contents: read
+
+# One after the other. A deploy that has begun is never cut off.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  # A job of its own, because the server gets the token of the other one to download the images. With
+  # a token that may also write, whoever breaks into staging could replace what production will run.
+  images:
+    name: Images
+    if: ${{ !inputs.rollback }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the images and store them
+        env:
+          REVISION: ${{ github.sha }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+          TOKEN: ${{ github.token }}
+        run: |
+          export RELEASE_VERSION=${GITHUB_SHA::12} IMAGE_PREFIX=$REGISTRY/${GITHUB_REPOSITORY,,}
+          docker login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          # What was tried on staging goes to production as it is, not built a second time.
+          stored=yes
+          for image in server web backup; do
+            docker buildx imagetools inspect "$IMAGE_PREFIX-$image:$RELEASE_VERSION" > /dev/null 2>&1 || stored=
+          done
+          if [ -n "$stored" ]; then
+            echo "The images of $RELEASE_VERSION are stored already."
+          else
+            docker buildx bake --file infrastructure/docker/bake.hcl --push
+          fi
+
+  deploy:
+    name: ${{ inputs.environment }}
+    needs: images
+    # Going back needs no new images, and then the job above is skipped.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/unsealed-crm' }}
+    steps:
+      - name: Everything needed is there
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          missing=
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Nothing was changed. The GitHub environment '$ENVIRONMENT' has no value for:$missing. docs/deployment.md explains how to get them."
+            exit 1
+          fi
+          umask 077
+          mkdir "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/ssh/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          cat > "$RUNNER_TEMP/ssh/config" <<CONFIG
+          Host server
+            HostName $DEPLOY_HOST
+            Port $DEPLOY_PORT
+            User $DEPLOY_USER
+            IdentityFile $RUNNER_TEMP/ssh/key
+            IdentitiesOnly yes
+            UserKnownHostsFile $RUNNER_TEMP/ssh/known_hosts
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ServerAliveInterval 15
+            ServerAliveCountMax 8
+          CONFIG
+          echo "VERSION=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          echo "IMAGE_PREFIX=$REGISTRY/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: The server can be reached and runs Docker
+        run: ssh -F "$RUNNER_TEMP/ssh/config" server "docker version --format 'Docker {{.Server.Version}}' && test -w '$DEPLOY_PATH'"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.rollback }}
+        with:
+          persist-credentials: false
+
+      - name: Copy the release to the server
+        if: ${{ !inputs.rollback }}
+        run: |
+          release=$DEPLOY_PATH/.deploy/releases/$VERSION
+          # Under another name first, so that half a copy is never used.
+          git archive HEAD docker-compose.prod.yml infrastructure | ssh -F "$RUNNER_TEMP/ssh/config" server \
+            "rm -rf '$release.new' && mkdir -p '$release.new' && tar -x -C '$release.new' && rm -rf '$release' && mv '$release.new' '$release'"
+
+      - name: Put it into service
+        env:
+          ROLLBACK: ${{ inputs.rollback }}
+          TOKEN: ${{ github.token }}
+        run: |
+          on_server() { ssh -F "$RUNNER_TEMP/ssh/config" server "$@"; }
+          if [ "$ROLLBACK" = true ]; then
+            command="'$DEPLOY_PATH/infrastructure/deploy/deploy.sh' --rollback"
+          else
+            command="'$DEPLOY_PATH/.deploy/releases/$VERSION/infrastructure/deploy/deploy.sh' '$VERSION' --images '$IMAGE_PREFIX'"
+            # The token can only read, and is worth nothing any more once this job has ended.
+            on_server "docker login '$REGISTRY' --username '$GITHUB_ACTOR' --password-stdin" <<< "$TOKEN"
+          fi
+          status=0
+          on_server "$command" || status=$?
+          if [ "$ROLLBACK" != true ]; then on_server "docker logout '$REGISTRY'" || true; fi
+          case $status in
+            0) ;;
+            1) echo "::error::This did not work, and $ENVIRONMENT runs as it did before. The reason is in the lines above." ;;
+            255) echo "::error::The connection to the server broke off. The server carries on by itself: look at the newest file in $DEPLOY_PATH/.deploy/log before you start again." ;;
+            *) echo "::error::$ENVIRONMENT needs help now. See 'When a deploy goes wrong' in docs/deployment.md." ;;
+          esac
+          exit "$status"

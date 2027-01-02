@@ -3,6 +3,7 @@ import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   isPublicApiKeyRoleValue,
+  isPublicApiKeyScopeValue,
   isWebhookDeliveryStatusValue,
   publicApiKeys,
   webhookDeliveries,
@@ -103,6 +104,8 @@ export type RecordWebhookAttemptInput = {
 export type CreatePublicApiKeyInput = {
   name: string
   role: string
+  /** `api` or `mcp`. */
+  scope: string
   /** Plaintext. Hashed before it reaches SQL; never stored as-is. */
   rawKey: string
   keyPrefix: string
@@ -121,6 +124,7 @@ export type ResolvedPublicApiKeyRow = {
   role: string
   keyPrefix: string
   lastFour: string
+  scope: string
   createdBy: string | null
   expiresAt: Date | null
 }
@@ -143,6 +147,13 @@ function assertApiKeyRole(role: string): string {
     throw new Error("api-webhooks.apiKey: role must be one of owner, admin, member, viewer")
   }
   return role
+}
+
+function assertApiKeyScope(scope: string): string {
+  if (!isPublicApiKeyScopeValue(scope)) {
+    throw new Error("api-webhooks.apiKey: scope must be one of api, mcp")
+  }
+  return scope
 }
 
 /** Trimmed, non-empty subscription name (max 255, mirrors the column). */
@@ -613,6 +624,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           workspaceId,
           name: input.name.trim(),
           role: assertApiKeyRole(input.role),
+          scope: assertApiKeyScope(input.scope),
           // Only the digest. There is no column the raw key could go in.
           keyHash: hashApiKey(input.rawKey),
           keyPrefix: input.keyPrefix,
@@ -645,6 +657,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           role: publicApiKeys.role,
           keyPrefix: publicApiKeys.keyPrefix,
           lastFour: publicApiKeys.lastFour,
+          scope: publicApiKeys.scope,
           createdBy: publicApiKeys.createdBy,
           expiresAt: publicApiKeys.expiresAt,
         })

@@ -258,6 +258,12 @@ export type AiGovernanceServiceContext = ServiceContext & {
   actorType?: AiActorType
   /** Opaque id of the proposing agent, when `actorType` is `agent`. */
   agentId?: string | null
+  /**
+   * A person decides, whatever the policies say. Set for programs outside the
+   * product (MCP): a policy that applies changes without asking was written for
+   * our own agents, whose instructions the workspace controls.
+   */
+  alwaysAsk?: boolean
 }
 
 export type AiGovernanceServiceDeps = {

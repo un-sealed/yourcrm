@@ -1,18 +1,34 @@
-# Prometheus scrape config example for Unsealed CRM.
-# Copy the job into your prometheus.yml. /metrics is DISABLED by default —
-# set METRICS_ENABLED=1 on the API first (see docs/operations.md), and prefer
-# scraping over a private network, never the public internet.
+# Started by docker-compose.prod.yml, which fills in SITE_HOST and SITE_PORT.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
 rule_files:
-  - "rules.yml"
+  - /etc/prometheus/rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
 
 scrape_configs:
-  - job_name: "unsealed-crm-api"
-    metrics_path: /metrics
+  - job_name: unsealed-crm-api
     static_configs:
-      - targets: ["localhost:4000"]
-        labels:
-          service: "unsealed-crm-api"
+      - targets: ["api:4000"]
+
+  # The way visitors come in: certificate, Caddy, web app and API in one request.
+  - job_name: site
+    scrape_interval: 1m
+    metrics_path: /probe
+    params:
+      module: [site]
+      target: ["https://caddy:SITE_PORT/health"]
+      hostname: [SITE_HOST]
+    static_configs:
+      - targets: ["blackbox:9115"]
+
+  # Free disk space, and the numbers the backup job leaves behind.
+  - job_name: server
+    scrape_interval: 1m
+    static_configs:
+      - targets: ["node-exporter:9100"]

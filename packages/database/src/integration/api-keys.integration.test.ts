@@ -34,7 +34,14 @@ describe.skipIf(!TEST_DATABASE_URL)("API keys (integration)", () => {
     const created = await keys.createApiKey(
       db,
       WS,
-      { name: "Website", role: "member", rawKey, keyPrefix: "ucrm_sk", lastFour: "aaaa" },
+      {
+        name: "Website",
+        role: "member",
+        rawKey,
+        keyPrefix: "ucrm_sk",
+        lastFour: "aaaa",
+        scope: "api",
+      },
       USER,
     )
     const [stored] = await admin`SELECT key_hash FROM api_keys WHERE id = ${created.id}`

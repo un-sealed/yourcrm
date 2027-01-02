@@ -205,3 +205,6 @@ export const openApiPaths = {
 }
 
 export { searchDocumentEnvelope, searchHitListEnvelope }
+
+/** The same service for `lib/mcp-runtime.ts`: one search, whoever asks. */
+export { defaultService as createDefaultSearchService }
