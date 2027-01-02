@@ -23,6 +23,8 @@ docs
 **/*.log
 **/.DS_Store
 .agent-runs
+# The browser tests. `next build` checks the types of every file it finds, so config and tests go together.
 apps/web/e2e
+apps/web/playwright.config.ts
 apps/web/playwright-report
 apps/web/test-results
