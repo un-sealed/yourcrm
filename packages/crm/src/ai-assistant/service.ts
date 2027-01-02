@@ -9,7 +9,12 @@ import {
   assertAiConversationVisible,
   resolveAiConversationScope,
 } from "./access"
-import { describeAiFailure, describeAiToolFailure, requireAiProvider } from "./failures"
+import {
+  assertAiAnswered,
+  describeAiFailure,
+  describeAiToolFailure,
+  requireAiProvider,
+} from "./failures"
 import {
   aiConversationQuerySchema,
   askAiSchema,
@@ -604,11 +609,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
 
       // Steps used up on tools: force a prose answer with the tools closed.
       final ??= await complete(null)
-      if (final.text.trim() === "") {
-        throw new AiProviderError("AI_PROVIDER_INVALID_RESPONSE", {
-          detail: `the answer was empty (finish reason: ${final.finishReason})`,
-        })
-      }
+      assertAiAnswered(final)
 
       const usage = sumAiUsage(usageParts)
       assistantMessage = await deps.store.appendMessage(

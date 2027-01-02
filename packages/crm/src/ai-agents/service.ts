@@ -18,6 +18,7 @@ import {
   requireSystemAdmin,
 } from "@unsealed-crm/permissions"
 import {
+  assertAiAnswered,
   describeAiFailure,
   describeAiToolFailure,
   requireAiProvider,
@@ -1066,6 +1067,8 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
         if (completion.text !== "") work.summary = completion.text
 
         if (completion.toolCalls.length === 0) {
+          // After its work is done an agent may stay silent, but not before.
+          if (work.toolCalls.length === 0) assertAiAnswered(completion)
           ending = { status: "succeeded" }
           break
         }

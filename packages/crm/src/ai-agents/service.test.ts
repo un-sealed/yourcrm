@@ -936,6 +936,23 @@ describe("ai-agents/cost and attribution", () => {
     expect(harness.marked).toHaveLength(1)
   })
 
+  test("a run that says and does nothing has failed; silence after work has not", async () => {
+    const silent = makeHarness({ roles: { [OWNER]: "admin" }, script: [{ text: "" }] })
+    const nothing = await silent.service.executeRun(WS, await runManually(silent))
+    expect(nothing.status).toBe("failed")
+    expect([...silent.runs.values()][0]).toMatchObject({
+      errorCode: "AI_PROVIDER_INVALID_RESPONSE",
+      error: "Wax could not finish that answer. Please try again.",
+    })
+
+    const worked = makeHarness({
+      roles: { [OWNER]: "admin" },
+      script: [toolCallStep("crm_query", { objectType: "person" }), { text: "" }],
+    })
+    const done = await worked.service.executeRun(WS, await runManually(worked))
+    expect(done.status).toBe("succeeded")
+  })
+
   test("a provider failure is recorded as a failed run with its tokens", async () => {
     const harness = makeHarness({
       roles: { [OWNER]: "admin" },

@@ -671,6 +671,23 @@ describe("conversation-intelligence/service", () => {
       expect(new Set(rows.map((row) => String(row.runId))).size).toBe(2)
     })
 
+    test("no answer at all is a failure, not an empty finding", async () => {
+      for (const type of ["summary", "sentiment", "action_items", "key_topics"] as const) {
+        const h = makeHarness({ script: [{ text: " \n" }] })
+        h.readers.add("u_owner")
+        const failed = await h.service
+          .analyzeConversation(ctxFor("u_owner"), { ...ANALYSE_SUMMARY, types: [type] })
+          .catch((err: unknown) => err)
+        expect(failed).toMatchObject({
+          code: "AI_PROVIDER_INVALID_RESPONSE",
+          message: "Wax could not finish that answer. Please try again.",
+        })
+        const [row] = h.analyses.list(WORKSPACE)
+        expect(row).toMatchObject({ status: "failed", errorCode: "AI_PROVIDER_INVALID_RESPONSE" })
+        expect(row?.totalTokens).toBeGreaterThan(0)
+      }
+    })
+
     test("an answer cut off by the output cap fails loudly instead of looking empty", async () => {
       // Found by a REAL provider run: a reasoning model spent its whole
       // output budget before emitting an answer, and the empty result

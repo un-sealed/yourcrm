@@ -1,4 +1,4 @@
-import { AiProviderError, type AiProvider } from "@unsealed-crm/ai"
+import { AiProviderError, type AiCompletion, type AiProvider } from "@unsealed-crm/ai"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { ZodError } from "zod"
 import { AiBudgetExceededError } from "../ai-usage/guard"
@@ -67,6 +67,14 @@ export function requireAiProvider(provider: AiProvider | null): AiProvider {
   throw new AiProviderError("AI_PROVIDER_NOT_CONFIGURED", {
     detail:
       "No AI connection is active. Add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL.",
+  })
+}
+
+/** No words at all is a failed answer: a model that found nothing says so. */
+export function assertAiAnswered(completion: Pick<AiCompletion, "text" | "finishReason">): void {
+  if (completion.text.trim() !== "") return
+  throw new AiProviderError("AI_PROVIDER_INVALID_RESPONSE", {
+    detail: `the answer was empty (finish reason: ${completion.finishReason})`,
   })
 }
 

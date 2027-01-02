@@ -5,7 +5,7 @@ import {
   requirePermission,
   requireSystemAdmin,
 } from "@unsealed-crm/permissions"
-import { describeAiFailure, requireAiProvider } from "../ai-assistant/failures"
+import { assertAiAnswered, describeAiFailure, requireAiProvider } from "../ai-assistant/failures"
 import {
   AI_LEASE_SECONDS,
   isStaleAiWork,
@@ -612,6 +612,7 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
           "the model spent its whole output budget before it finished answering",
         )
       }
+      assertAiAnswered(completion)
       updated = await deps.store.updateAnalysis(
         ctx.workspaceId,
         analysis.id,
