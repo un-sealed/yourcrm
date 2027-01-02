@@ -59,6 +59,7 @@ export {
   UnknownIntegrationProviderError,
 } from "./registry"
 export type { IntegrationProviderRegistry, IntegrationProviderRegistryOptions } from "./registry"
+export { isProductionRuntime } from "./runtime"
 
 /**
  * Bumped from 0 (placeholder) to 1: the provider contract and registry are

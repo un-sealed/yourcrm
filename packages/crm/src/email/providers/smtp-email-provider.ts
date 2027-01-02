@@ -1,6 +1,7 @@
 import {
   defineIntegrationProvider,
   IntegrationProviderError,
+  isProductionRuntime,
   type IntegrationConfigField,
 } from "@unsealed-crm/integrations"
 import {
@@ -148,7 +149,7 @@ function configFields(production: boolean): IntegrationConfigField[] {
 }
 
 export type SmtpEmailProviderOptions = {
-  /** Public, encrypted mail servers with a login only. Default: NODE_ENV is production. */
+  /** Public, encrypted mail servers with a login only. Default: `isProductionRuntime()`. */
   production?: boolean
   /** Replaced in tests, where nothing may ask a real name server. */
   resolve?: WebhookDnsResolverPort
@@ -157,7 +158,7 @@ export type SmtpEmailProviderOptions = {
 }
 
 export function createSmtpEmailProvider(options: SmtpEmailProviderOptions = {}): EmailProvider {
-  const production = options.production ?? process.env.NODE_ENV === "production"
+  const production = options.production ?? isProductionRuntime()
   const resolve = options.resolve ?? createNodeDnsResolver()
   const createClient = options.createClient ?? createSmtpClient
   const now = options.now ?? (() => new Date())

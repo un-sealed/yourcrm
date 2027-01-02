@@ -1,4 +1,5 @@
 import type { IntegrationCapability, IntegrationProvider } from "./provider"
+import { isProductionRuntime } from "./runtime"
 
 /**
  * Connector registry: the list of providers this deployment knows about.
@@ -105,9 +106,9 @@ let defaultRegistry: IntegrationProviderRegistry | null = null
  */
 export function getIntegrationProviderRegistry(): IntegrationProviderRegistry {
   return (defaultRegistry ??= createIntegrationProviderRegistry([], {
-    // Read directly: modules register while they are imported, before an app
-    // has had the chance to validate its environment with `loadEnv()`.
-    allowSimulated: process.env.NODE_ENV !== "production",
+    // Asked here and not taken from `loadEnv()`: modules register while they
+    // are imported, before an app has validated its environment.
+    allowSimulated: !isProductionRuntime(),
   }))
 }
 

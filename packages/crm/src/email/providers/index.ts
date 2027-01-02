@@ -5,7 +5,7 @@ import { createSmtpEmailProvider, type SmtpEmailProviderOptions } from "./smtp-e
 export type EmailProvidersOptions = {
   /** Where verified webhooks go: `receiveInboundEmail` and `recordDelivery` of the email service. */
   handlers: EmailProviderHandlers
-  /** Default: NODE_ENV is production. See `SmtpEmailProviderOptions`. */
+  /** Default: `isProductionRuntime()`. See `SmtpEmailProviderOptions`. */
   production?: boolean
   smtp?: Omit<SmtpEmailProviderOptions, "production">
   resend?: Omit<ResendEmailProviderOptions, "handlers">
