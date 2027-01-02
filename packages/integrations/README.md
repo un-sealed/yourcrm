@@ -83,7 +83,8 @@ HKDF-SHA256) in `packages/database/src/repositories/integrations-repository.ts`
 before they reach SQL. `integration_credentials` has no plaintext column. The
 only path back to plaintext is `readCredentialSecret()`, used by the domain
 service to feed a provider hook. Every API response carries a masked hint
-(`sk-…4f2a`) and nothing more.
+(`sk-…4f2a`) and nothing more, and not even that for a provider that sets
+`secretIsPassword`.
 
 ## Not in P0
 
