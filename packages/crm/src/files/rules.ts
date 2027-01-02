@@ -143,5 +143,5 @@ export function formatBytes(bytes: number): string {
   // Up, never down: "25 MB is too large, up to 25 MB" would be no help.
   const shown =
     value >= 100 || Number.isInteger(value) ? Math.ceil(value) : Math.ceil(value * 10) / 10
-  return `${shown} ${units[unit]}`
+  return shown === 1 && unit === 0 ? "1 byte" : `${shown} ${units[unit]}`
 }

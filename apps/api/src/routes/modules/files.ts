@@ -1,107 +1,95 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
-import { getEnv } from "../../env"
+import { roleInWorkspace, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   createFilesService,
-  createFileSchema,
+  fileLimitsSchema,
+  fileLinkSchema,
   fileQuerySchema,
   fileSchema,
+  startedUploadSchema,
+  startUploadSchema,
   updateFileSchema,
-  uploadUrlRequestSchema,
   type FilesService,
 } from "@unsealed-crm/crm/src/files"
 import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createFilesRepository } from "@unsealed-crm/database/src/repositories/files-repository"
-import type {
-  CreateFileInput,
-  UpdateFileInput,
-} from "@unsealed-crm/database/src/repositories/files-repository"
 import { getEventBus } from "@unsealed-crm/events"
+import { logger } from "@unsealed-crm/observability"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { StorageService, storageConfigFromEnv } from "@unsealed-crm/storage"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
+import { getEnv } from "../../env"
 import type { AppEnv } from "../../hono-env"
+import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
+import { getStorage } from "../../lib/storage"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
- * Files module (spec 29-files, P0) — mirrors the people reference module.
+ * Files module (spec 29-files, P0).
  *
- * Thin HTTP layer only: zod validation at the boundary, session from the
- * auth middleware, then straight into the domain service. No business logic
- * lives here. Denials surface as 403, unknown ids as 404, oversize uploads
- * as 413, all in the shared error envelope with the request id echoed.
+ * Thin HTTP layer only: zod validation at the boundary, session from the auth
+ * middleware, then straight into the domain service.
  *
- * Bytes never flow through these handlers: `POST /upload-url` mints a
- * presigned PUT the browser uses against S3/MinIO directly, `GET
- * /:id/download-url` mints a presigned GET, and `POST /` stores metadata
- * only after the bytes land.
+ * Bytes never flow through these handlers. `POST /uploads` checks what is
+ * about to come and answers with a link, the browser sends the file to the
+ * storage, and `POST /uploads/:id/confirm` looks at what arrived. Only then
+ * does the file exist for anybody.
  */
 
 export const basePath = "/files"
 
-const fileEnvelope = z.object({ data: fileSchema.passthrough() })
-const fileListEnvelope = paginatedEnvelopeSchema(fileSchema.passthrough())
+const fileEnvelope = z.object({ data: fileSchema })
+const fileListEnvelope = paginatedEnvelopeSchema(fileSchema)
+const uploadEnvelope = z.object({ data: startedUploadSchema })
+const linkEnvelope = z.object({ data: fileLinkSchema })
+const limitsEnvelope = z.object({ data: fileLimitsSchema })
 
 export type FilesRouteDeps = {
   service?: FilesService
+  limiter?: RateLimiter
 }
 
-/**
- * Presigned PUT is not in `@unsealed-crm/storage` yet (only `presignedGet`), so
- * the default upload signer fails loudly with 501 instead of proxying bytes
- * or inventing a parallel signer. Tests inject a fake `UrlSigner`; production
- * binds the real one the moment storage grows a presigned-PUT method.
- */
-export class UploadSigningUnavailableError extends Error {
-  readonly code = "UPLOAD_SIGNING_UNAVAILABLE"
-  constructor() {
-    super("files.upload: presigned upload URLs are not configured (storage has no presigned PUT)")
-    this.name = "UploadSigningUnavailableError"
-  }
-}
+const MB = 1024 * 1024
 
-function defaultService(): FilesService {
+/** The one wiring of stored files. Other modules that send or keep files use it too. */
+export function createDefaultFilesService(): FilesService {
   const db = getDb()
   const repository = createFilesRepository()
-  const storage = () => new StorageService(storageConfigFromEnv(getEnv()))
+  const env = getEnv()
   return createFilesService({
+    limits: {
+      maxFileBytes: env.STORAGE_MAX_FILE_MB * MB,
+      workspaceBytes:
+        env.STORAGE_WORKSPACE_LIMIT_MB === 0 ? null : env.STORAGE_WORKSPACE_LIMIT_MB * MB,
+    },
+    storage: getStorage(),
     store: {
-      list: (workspaceId, query) =>
-        repository.search(db, {
-          workspaceId,
-          limit: query.limit,
-          cursor: query.cursor,
-          order: query.order,
-          query: query.query,
-          mimeType: query.mimeType,
-          subjectType: query.subjectType,
-        }),
-      findById: (workspaceId, id) => repository.findById(db, workspaceId, id),
-      create: (workspaceId, input, actorId) =>
-        repository.create(db, workspaceId, input as unknown as CreateFileInput, actorId),
-      update: (workspaceId, id, input, actorId) =>
-        repository.update(db, workspaceId, id, input as unknown as UpdateFileInput, actorId),
-      softDelete: async (workspaceId, id, actorId) => {
-        await repository.softDelete(db, workspaceId, id, actorId)
-      },
-      restore: async (workspaceId, id) => {
-        await repository.restore(db, workspaceId, id)
-      },
+      list: (workspaceId, query) => repository.search(db, { ...query, workspaceId }),
+      findVisible: (workspaceId, id, options) =>
+        repository.findVisible(db, workspaceId, id, options),
+      isSubjectVisible: (workspaceId, type, id, visibleTo) =>
+        repository.isSubjectVisible(db, workspaceId, type, id, visibleTo),
+      usedBytes: (workspaceId) => repository.usedBytes(db, workspaceId),
+      reserveUpload: (workspaceId, input, actorId, options) =>
+        repository.reserveUpload(db, workspaceId, input, actorId, options),
+      findUpload: (workspaceId, id, actorId) => repository.findUpload(db, workspaceId, id, actorId),
+      extendUpload: (workspaceId, id, discardAfter) =>
+        repository.extendUpload(db, workspaceId, id, discardAfter),
+      confirmUpload: (workspaceId, id) => repository.confirmUpload(db, workspaceId, id),
+      giveUp: (workspaceId, id, discardAfter) =>
+        repository.giveUp(db, workspaceId, id, discardAfter),
+      update: (workspaceId, id, patch, actorId) =>
+        repository.update(db, workspaceId, id, patch, actorId),
+      setDeleted: (workspaceId, id, deleted, actorId) =>
+        repository.setDeleted(db, workspaceId, id, deleted, actorId),
     },
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
     events: getEventBus(),
-    urls: {
-      signUpload: async () => {
-        throw new UploadSigningUnavailableError()
-      },
-      signDownload: (key) => storage().presignedGet(key),
-    },
   })
 }
 
@@ -116,219 +104,227 @@ function serviceContextOf(c: Context<AppEnv>) {
   }
 }
 
+const STATUS_BY_CODE = {
+  NOT_FOUND: 404,
+  UPLOAD_INCOMPLETE: 409,
+  UPLOAD_FINISHED: 409,
+  STORAGE_FULL: 409,
+  FILE_CONTENT_MISSING: 410,
+  FILE_TOO_LARGE: 413,
+  FILE_TYPE_NOT_ALLOWED: 415,
+  PREVIEW_UNAVAILABLE: 415,
+  UPLOAD_MISMATCH: 422,
+} as const
+
 function mapError(c: Context<AppEnv>, err: unknown) {
   const requestId = c.get("requestId") as string | undefined
   if (err instanceof PermissionDeniedError) {
     return c.json(errorEnvelope("FORBIDDEN", err.message, requestId), 403)
   }
-  if (err instanceof Error && (err as { code?: string }).code === "NOT_FOUND") {
-    return c.json(errorEnvelope("NOT_FOUND", err.message, requestId), 404)
+  const code = err instanceof Error ? (err as { code?: unknown }).code : undefined
+  if (err instanceof Error && code === "STORAGE_UNAVAILABLE") {
+    logger.error("files: the storage did not answer", { requestId, error: String(err.cause) })
+    const message =
+      "The file storage is not available right now. Please try again in a few minutes."
+    return c.json(errorEnvelope("STORAGE_UNAVAILABLE", message, requestId), 503)
   }
-  if (err instanceof Error && (err as { code?: string }).code === "FILE_TOO_LARGE") {
-    return c.json(errorEnvelope("FILE_TOO_LARGE", err.message, requestId), 413)
-  }
-  if (err instanceof UploadSigningUnavailableError) {
-    return c.json(errorEnvelope("UPLOAD_SIGNING_UNAVAILABLE", err.message, requestId), 501)
+  if (err instanceof Error && typeof code === "string" && code in STATUS_BY_CODE) {
+    const status = STATUS_BY_CODE[code as keyof typeof STATUS_BY_CODE]
+    return c.json(errorEnvelope(code, err.message, requestId), status)
   }
   throw err
+}
+
+/** 400 with the reasons, in the shared envelope. */
+function valid<Target extends "json" | "query", Schema extends z.ZodType>(
+  target: Target,
+  schema: Schema,
+) {
+  return zValidator(target, schema, (result, c) => {
+    if (result.success) return
+    return c.json(
+      errorEnvelope(
+        "VALIDATION_ERROR",
+        target === "json" ? "Invalid request body" : "Invalid query parameters",
+        c.req.header("x-request-id") ?? undefined,
+        validationDetails(result.error),
+      ),
+      400,
+    )
+  })
 }
 
 export function createRoutes(deps: FilesRouteDeps = {}) {
   const app = new Hono<AppEnv>()
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
-  // The connection resolves on the first request that needs it (and then the
-  // request fails loudly instead of crashing route setup).
   let cached: FilesService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  const service = () => (cached ??= createDefaultFilesService())
+  const limiter = deps.limiter ?? createRateLimiter("fileUpload")
 
-  app.get(
-    "/",
-    requireSession(),
-    zValidator("query", fileQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
-    async (c) => {
-      try {
-        const result = await service().list(serviceContextOf(c), c.req.valid("query"))
-        return c.json(result)
-      } catch (err) {
-        return mapError(c, err)
-      }
-    },
-  )
+  /** Every link lets one more file into the storage, before we have seen it. */
+  async function overLimit(c: Context<AppEnv>) {
+    const { workspaceId, actorId } = serviceContextOf(c)
+    const decision = await limiter.consume(`${workspaceId}:${actorId}`)
+    return decision.allowed ? null : tooManyRequests(c, decision.retryAfterMs)
+  }
 
-  app.post(
-    "/upload-url",
-    requireSession(),
-    zValidator("json", uploadUrlRequestSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
-    async (c) => {
-      try {
-        const result = await service().getUploadUrl(serviceContextOf(c), c.req.valid("json"))
-        return c.json({ data: result }, 201)
-      } catch (err) {
-        return mapError(c, err)
-      }
-    },
-  )
-
-  app.get("/:id/download-url", requireSession(), async (c) => {
+  const answer = async (
+    c: Context<AppEnv>,
+    run: () => Promise<unknown>,
+    status: 200 | 201 = 200,
+  ) => {
     try {
-      const result = await service().getDownloadUrl(serviceContextOf(c), c.req.param("id"))
-      return c.json({ data: result })
+      return c.json({ data: await run() }, status)
+    } catch (err) {
+      return mapError(c, err)
+    }
+  }
+
+  app.get("/", requireSession(), valid("query", fileQuerySchema), async (c) => {
+    try {
+      // The schema turns "true" into a boolean, and the service parses again.
+      return c.json(await service().list(serviceContextOf(c), c.req.query()))
     } catch (err) {
       return mapError(c, err)
     }
   })
 
-  app.get("/:id", requireSession(), async (c) => {
-    try {
-      const found = await service().get(serviceContextOf(c), c.req.param("id"))
-      return c.json({ data: found })
-    } catch (err) {
-      return mapError(c, err)
-    }
+  app.get("/limits", requireSession(), (c) =>
+    answer(c, () => service().limits(serviceContextOf(c))),
+  )
+
+  app.post("/uploads", requireSession(), valid("json", startUploadSchema), async (c) => {
+    const limited = await overLimit(c)
+    if (limited) return limited
+    return answer(c, () => service().startUpload(serviceContextOf(c), c.req.valid("json")), 201)
   })
 
-  app.post(
-    "/",
-    requireSession(),
-    zValidator("json", createFileSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
-    async (c) => {
-      try {
-        const file = await service().create(serviceContextOf(c), c.req.valid("json"))
-        return c.json({ data: file }, 201)
-      } catch (err) {
-        return mapError(c, err)
-      }
-    },
+  app.post("/uploads/:id/renew", requireSession(), async (c) => {
+    const limited = await overLimit(c)
+    if (limited) return limited
+    return answer(c, () => service().renewUpload(serviceContextOf(c), c.req.param("id")))
+  })
+
+  app.post("/uploads/:id/confirm", requireSession(), (c) =>
+    answer(c, () => service().confirmUpload(serviceContextOf(c), c.req.param("id"))),
   )
 
-  app.patch(
-    "/:id",
-    requireSession(),
-    zValidator("json", updateFileSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
+  app.delete("/uploads/:id", requireSession(), (c) =>
+    answer(c, async () => {
+      await service().cancelUpload(serviceContextOf(c), c.req.param("id"))
+      return { canceled: true }
     }),
-    async (c) => {
-      try {
-        const file = await service().update(
-          serviceContextOf(c),
-          c.req.param("id"),
-          c.req.valid("json"),
-        )
-        return c.json({ data: file })
-      } catch (err) {
-        return mapError(c, err)
-      }
-    },
   )
 
-  app.delete("/:id", requireSession(), async (c) => {
-    try {
+  app.get("/:id/download-url", requireSession(), (c) =>
+    answer(c, () => service().getDownloadUrl(serviceContextOf(c), c.req.param("id"))),
+  )
+
+  app.get("/:id/preview-url", requireSession(), (c) =>
+    answer(c, () => service().getPreviewUrl(serviceContextOf(c), c.req.param("id"))),
+  )
+
+  app.get("/:id", requireSession(), (c) =>
+    answer(c, () => service().get(serviceContextOf(c), c.req.param("id"))),
+  )
+
+  app.patch("/:id", requireSession(), valid("json", updateFileSchema), (c) =>
+    answer(c, () => service().update(serviceContextOf(c), c.req.param("id"), c.req.valid("json"))),
+  )
+
+  app.delete("/:id", requireSession(), (c) =>
+    answer(c, async () => {
       await service().softDelete(serviceContextOf(c), c.req.param("id"))
-      return c.json({ data: { deleted: true } })
-    } catch (err) {
-      return mapError(c, err)
-    }
-  })
+      return { deleted: true }
+    }),
+  )
 
-  app.post("/:id/restore", requireSession(), async (c) => {
-    try {
-      const file = await service().restore(serviceContextOf(c), c.req.param("id"))
-      return c.json({ data: file })
-    } catch (err) {
-      return mapError(c, err)
-    }
-  })
+  app.post("/:id/restore", requireSession(), (c) =>
+    answer(c, () => service().restore(serviceContextOf(c), c.req.param("id"))),
+  )
+
+  app.delete("/:id/permanent", requireSession(), (c) =>
+    answer(c, async () => {
+      await service().removeForGood(serviceContextOf(c), c.req.param("id"))
+      return { deleted: true }
+    }),
+  )
 
   return app
 }
 
+const jsonBody = (schema: z.ZodType) => ({
+  content: { "application/json": { schema: zodToJsonSchema(schema) } },
+})
+
 export const openApiPaths = {
   "/api/v1/files": {
     get: {
-      summary: "List files (cursor pagination, search, mime-type/subject filters)",
+      summary:
+        "List files, newest first (search by name, filter by type or by the record they hang on; deleted=true lists the trash, admins only)",
       operationId: "listFiles",
     },
-    post: {
-      summary: "Create a file metadata record (bytes upload separately via presigned URL)",
-      operationId: "createFile",
-      requestBody: {
-        content: { "application/json": { schema: zodToJsonSchema(createFileSchema) } },
-      },
+  },
+  "/api/v1/files/limits": {
+    get: {
+      summary: "Largest file, space used by the workspace and its limit, in bytes",
+      operationId: "getFileLimits",
     },
   },
-  "/api/v1/files/upload-url": {
+  "/api/v1/files/uploads": {
     post: {
-      summary: "Mint a presigned upload URL (PUT bytes to S3/MinIO directly)",
-      operationId: "getFileUploadUrl",
-      requestBody: {
-        content: { "application/json": { schema: zodToJsonSchema(uploadUrlRequestSchema) } },
-      },
+      summary:
+        "Start an upload: checks name, size and room, and answers with a link. PUT the file to it with exactly the given headers, then confirm",
+      operationId: "startFileUpload",
+      requestBody: jsonBody(startUploadSchema),
+    },
+  },
+  "/api/v1/files/uploads/{id}": {
+    delete: { summary: "Cancel an upload you started", operationId: "cancelFileUpload" },
+  },
+  "/api/v1/files/uploads/{id}/renew": {
+    post: {
+      summary: "A new link for the same upload, when the first one ran out",
+      operationId: "renewFileUpload",
+    },
+  },
+  "/api/v1/files/uploads/{id}/confirm": {
+    post: {
+      summary: "Finish an upload: the stored file is compared with what was announced",
+      operationId: "confirmFileUpload",
     },
   },
   "/api/v1/files/{id}": {
-    get: { summary: "Get a file metadata record", operationId: "getFile" },
+    get: { summary: "Get a file's details", operationId: "getFile" },
     patch: {
-      summary: "Update a file metadata record",
+      summary: "Rename or describe a file, or hang it on another record",
       operationId: "updateFile",
-      requestBody: {
-        content: { "application/json": { schema: zodToJsonSchema(updateFileSchema) } },
-      },
+      requestBody: jsonBody(updateFileSchema),
     },
-    delete: { summary: "Soft-delete a file", operationId: "deleteFile" },
+    delete: { summary: "Move a file to the trash", operationId: "deleteFile" },
   },
   "/api/v1/files/{id}/download-url": {
-    get: { summary: "Mint a presigned download URL", operationId: "getFileDownloadUrl" },
+    get: {
+      summary: "A link that saves the file, valid for five minutes",
+      operationId: "getFileDownloadUrl",
+    },
+  },
+  "/api/v1/files/{id}/preview-url": {
+    get: {
+      summary: "A link that shows an image or a PDF in the browser, valid for five minutes",
+      operationId: "getFilePreviewUrl",
+    },
   },
   "/api/v1/files/{id}/restore": {
-    post: { summary: "Restore a soft-deleted file", operationId: "restoreFile" },
+    post: { summary: "Take a file out of the trash", operationId: "restoreFile" },
+  },
+  "/api/v1/files/{id}/permanent": {
+    delete: {
+      summary: "Remove a file in the trash for good (admins only)",
+      operationId: "removeFileForGood",
+    },
   },
 }
 
-export { fileEnvelope, fileListEnvelope }
+export { fileEnvelope, fileListEnvelope, limitsEnvelope, linkEnvelope, uploadEnvelope }

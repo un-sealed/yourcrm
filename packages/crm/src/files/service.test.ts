@@ -1,311 +1,369 @@
-import { beforeEach, describe, expect, test } from "bun:test"
-import type { ServiceContext } from "../index"
-import {
-  captureEvents,
-  createStore,
-  expectAllowed,
-  expectDenied,
-  makeBaseRecord,
-  makeServiceContext,
-  makeSession,
-} from "@unsealed-crm/testing"
-import type { BaseRecord } from "@unsealed-crm/validation"
-import {
-  createFilesService,
-  FileTooLargeError,
-  MAX_FILE_UPLOAD_BYTES,
-  type FilesService,
-  type FileRecord,
-} from "./index"
-import type { FileAuditInput, FileListQuery, UrlSigner } from "./types"
+import { describe, expect, test } from "bun:test"
+import { captureEvents, makeServiceContext, makeSession } from "@unsealed-crm/testing"
+import { createFilesMaintenance, createFilesService, type FileAuditInput } from "./index"
+import { createMemoryFilesStore, createMemoryFileStorage } from "./testing"
 
-type StoredFile = BaseRecord & {
-  fileName: string
-  mimeType: string | null
-  sizeBytes: number
-  storageKey: string
-  subjectType: string | null
-  subjectId: string | null
-  ownerId: string | null
-  description: string | null
-}
+const WS = crypto.randomUUID()
+const OTHER_WS = crypto.randomUUID()
+const BODY = new TextEncoder().encode("%PDF-1.7 hello")
+const PDF = { fileName: "offer.pdf", mimeType: "application/pdf", sizeBytes: BODY.length }
 
-function asRecord(row: StoredFile): FileRecord {
-  return row as unknown as FileRecord
-}
+type Role = "owner" | "admin" | "member" | "viewer"
 
-function fakeUrls(): UrlSigner & { calls: { upload: string[]; download: string[] } } {
-  const calls = { upload: [] as string[], download: [] as string[] }
-  return {
-    calls,
-    signUpload: async (key: string) => {
-      calls.upload.push(key)
-      return `https://storage.example/upload/${key}`
-    },
-    signDownload: async (key: string) => {
-      calls.download.push(key)
-      return `https://storage.example/download/${key}`
-    },
-  }
-}
-
-/** Hermetic FilesStore port backed by the shared in-memory store. */
-function makeStore() {
-  const files = createStore<StoredFile>()
-  return {
-    files,
-    store: {
-      list: async (workspaceId: string, query: FileListQuery) => {
-        let rows = files.list(workspaceId)
-        if (query.mimeType) rows = rows.filter((r) => r.mimeType === query.mimeType)
-        if (query.subjectType) rows = rows.filter((r) => r.subjectType === query.subjectType)
-        if (query.query) {
-          const q = query.query.toLowerCase()
-          rows = rows.filter((r) => r.fileName.toLowerCase().includes(q))
-        }
-        const limit = Math.min(Math.max(query.limit ?? 25, 1), 200)
-        const data = rows.slice(0, limit)
-        return {
-          data: data.map(asRecord),
-          pagination: {
-            nextCursor: rows.length > limit ? (data[data.length - 1]?.id ?? null) : null,
-            limit,
-          },
-        }
-      },
-      findById: async (workspaceId: string, id: string) => {
-        const row = files.get(id, workspaceId)
-        return row ? asRecord(row) : null
-      },
-      create: async (workspaceId: string, input: Record<string, unknown>, actorId?: string) => {
-        const record: StoredFile = {
-          ...makeBaseRecord({ workspaceId }),
-          fileName: input.fileName as string,
-          mimeType: (input.mimeType as string | null) ?? null,
-          sizeBytes: (input.sizeBytes as number) ?? 0,
-          storageKey: input.storageKey as string,
-          subjectType: (input.subjectType as string | null) ?? null,
-          subjectId: (input.subjectId as string | null) ?? null,
-          ownerId: (input.ownerId as string | null) ?? null,
-          description: (input.description as string | null) ?? null,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        }
-        return asRecord(files.insert(record))
-      },
-      update: async (
-        workspaceId: string,
-        id: string,
-        input: Record<string, unknown>,
-        _actorId?: string,
-      ) => {
-        const row = files.update(id, workspaceId, input as Partial<StoredFile>)
-        return row ? asRecord(row) : null
-      },
-      softDelete: async (workspaceId: string, id: string) => {
-        files.remove(id, workspaceId)
-      },
-      restore: async (workspaceId: string, id: string) => {
-        files.restore(id, workspaceId)
-      },
-    },
-  }
-}
-
-function setup(
-  role: "owner" | "admin" | "member" | "viewer" = "owner",
-  shared?: ReturnType<typeof makeStore>,
-  workspaceId?: string,
-) {
-  const session = makeSession({ role, ...(workspaceId === undefined ? {} : { workspaceId }) })
-  const ctx = makeServiceContext({ session })
+function setup(limits = { maxFileBytes: 100, workspaceBytes: 1_000 as number | null }) {
+  const store = createMemoryFilesStore()
+  const storage = createMemoryFileStorage()
   const audits: FileAuditInput[] = []
-  const backing = shared ?? makeStore()
-  const urls = fakeUrls()
+  const clock = { now: new Date("2027-01-02T10:00:00Z") }
+  const now = () => clock.now
   const service = createFilesService({
-    store: backing.store,
+    store,
+    storage,
+    limits,
+    now,
     audit: async (input) => void audits.push(input),
-    urls,
   })
-  return { ctx, service, audits, session, backing, urls }
+  const as = (role: Role, workspaceId = WS) =>
+    makeServiceContext({ session: makeSession({ role, workspaceId }) })
+  /** All three steps of an upload. */
+  const upload = async (ctx: ReturnType<typeof as>, input: object = {}) => {
+    const started = await service.startUpload(ctx, { ...PDF, ...input })
+    expect(storage.receive(started.upload, BODY)).toBe(true)
+    return service.confirmUpload(ctx, started.id)
+  }
+  const maintenance = createFilesMaintenance({ store, storage, now })
+  return { store, storage, audits, clock, service, as, upload, maintenance }
 }
 
-async function seed(service: FilesService, ctx: ServiceContext, fileName = "contract.pdf") {
-  return service.create(ctx, { fileName, storageKey: `ws/${fileName}`, sizeBytes: 1024 })
-}
+const code = (promise: Promise<unknown>) =>
+  promise.then(
+    () => "ok",
+    (err: { code?: string }) => err.code ?? String(err),
+  )
 
-describe("files/service", () => {
-  test("create validates, emits file.uploaded and audits with after", async () => {
-    const { ctx, service, audits } = setup()
+describe("files/service upload", () => {
+  test("becomes a file only when it has arrived, and says so once", async () => {
+    const { service, storage, audits, as } = setup()
+    const member = as("member")
     const events = captureEvents()
     try {
-      const file = await expectAllowed(() =>
-        service.create(ctx, { fileName: "contract.pdf", storageKey: "ws/contract.pdf" }),
-      )
-      expect(file.fileName).toBe("contract.pdf")
-      events.expectEmitted("file.uploaded", {
-        workspaceId: ctx.workspaceId,
-        actorId: ctx.actorId,
-        entityType: "file",
-        entityId: file.id,
-      })
-      expect(audits).toHaveLength(1)
-      expect(audits[0]).toMatchObject({
-        workspaceId: ctx.workspaceId,
-        action: "create",
-        object: "file",
-        recordId: file.id,
-      })
-      expect(audits[0]?.after).toMatchObject({ fileName: "contract.pdf" })
+      const started = await service.startUpload(member, PDF)
+      expect(started.upload.method).toBe("PUT")
+      expect(started.upload.headers).toEqual({ "content-type": "application/pdf" })
+      expect((await service.list(member, {})).data).toEqual([])
+      expect(await code(service.get(member, started.id))).toBe("NOT_FOUND")
+      expect(await code(service.getDownloadUrl(member, started.id))).toBe("NOT_FOUND")
+      expect(await code(service.confirmUpload(member, started.id))).toBe("UPLOAD_INCOMPLETE")
+      expect(events.events).toEqual([])
+
+      storage.receive(started.upload, BODY)
+      const file = await service.confirmUpload(member, started.id)
+      expect(file.fileName).toBe("offer.pdf")
+      expect(file.preview).toBe("pdf")
+      expect((await service.list(member, {})).data.map((row) => row.id)).toEqual([started.id])
+
+      // The answer got lost and the browser asks again.
+      expect((await service.confirmUpload(member, started.id)).id).toBe(started.id)
+      expect(events.events.map((event) => event.event)).toEqual(["file.uploaded"])
+      expect(audits.map((row) => row.action)).toEqual(["create"])
     } finally {
       events.release()
     }
   })
 
-  test("create rejects invalid input before touching the store", async () => {
-    const { ctx, service } = setup()
-    await expect(service.create(ctx, { fileName: "  " })).rejects.toThrow()
-  })
-
-  test("create rejects a lone subjectType without subjectId", async () => {
-    const { ctx, service } = setup()
-    await expect(
-      service.create(ctx, { fileName: "a.pdf", storageKey: "k", subjectType: "person" }),
-    ).rejects.toThrow()
-  })
-
-  test("create rejects uploads above the configured size limit", async () => {
-    const { ctx, service } = setup()
-    const err = await service
-      .create(ctx, {
-        fileName: "huge.bin",
-        storageKey: "ws/huge.bin",
-        sizeBytes: MAX_FILE_UPLOAD_BYTES + 1,
-      })
-      .catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(FileTooLargeError)
-    expect((err as { code?: string }).code).toBe("FILE_TOO_LARGE")
-  })
-
-  test("get returns the file, list paginates and filters", async () => {
-    const { ctx, service } = setup()
-    const created = await seed(service, ctx)
-    const found = await expectAllowed(() => service.get(ctx, created.id))
-    expect(found.id).toBe(created.id)
-    const listed = await expectAllowed(() => service.list(ctx, { limit: 25 }))
-    expect(listed.data).toHaveLength(1)
-    expect(listed.pagination).toEqual({ nextCursor: null, limit: 25 })
-    const filtered = await expectAllowed(() => service.list(ctx, { query: "contract" }))
-    expect(filtered.data).toHaveLength(1)
-    const missed = await expectAllowed(() => service.list(ctx, { query: "invoice" }))
-    expect(missed.data).toHaveLength(0)
-  })
-
-  test("get throws NOT_FOUND for unknown ids", async () => {
-    const { ctx, service } = setup()
-    const err = await service.get(ctx, "missing").catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(Error)
-    expect((err as { code?: string }).code).toBe("NOT_FOUND")
-  })
-
-  test("update audits with before/after", async () => {
-    const { ctx, service, audits } = setup()
-    const created = await seed(service, ctx)
-    const updated = await expectAllowed(() =>
-      service.update(ctx, created.id, { description: "Signed copy" }),
-    )
-    expect(updated.description).toBe("Signed copy")
-    expect(audits.at(-1)).toMatchObject({ action: "update", recordId: created.id })
-    expect(audits.at(-1)?.before).toMatchObject({ description: null })
-    expect(audits.at(-1)?.after).toMatchObject({ description: "Signed copy" })
-  })
-
-  test("softDelete emits file.deleted and hides the row; restore revives it", async () => {
-    const { ctx, service } = setup()
-    const created = await seed(service, ctx)
+  test("the storage key is in no answer, event or audit row", async () => {
+    const { service, store, audits, as, upload } = setup()
+    const admin = as("admin")
     const events = captureEvents()
     try {
-      await expectAllowed(() => service.softDelete(ctx, created.id))
-      events.expectEmitted("file.deleted", { entityId: created.id })
-      await expect(service.get(ctx, created.id)).rejects.toMatchObject({ code: "NOT_FOUND" })
-      const restored = await expectAllowed(() => service.restore(ctx, created.id))
-      expect(restored.id).toBe(created.id)
-      await expectAllowed(() => service.get(ctx, created.id))
+      const file = await upload(admin)
+      const key = store.rows.get(file.id)?.storageKey ?? "missing"
+      expect(key).toStartWith(`${WS}/`)
+      const answers = [
+        file,
+        await service.get(admin, file.id),
+        await service.list(admin, {}),
+        await service.update(admin, file.id, { description: "signed" }),
+        await service.softDelete(admin, file.id),
+        await service.restore(admin, file.id),
+      ]
+      const told = JSON.stringify([answers, events.events, audits])
+      expect(told).not.toContain(key)
+      expect(told).not.toContain("storageKey")
     } finally {
       events.release()
     }
   })
 
-  test("getUploadUrl mints a presigned URL without touching bytes", async () => {
-    const { ctx, service, urls } = setup()
-    const result = await expectAllowed(() =>
-      service.getUploadUrl(ctx, {
-        fileName: "deck.pdf",
-        mimeType: "application/pdf",
-        sizeBytes: 10,
-      }),
-    )
-    expect(result.uploadUrl).toContain("/upload/")
-    expect(result.storageKey).toContain(ctx.workspaceId)
-    expect(urls.calls.upload).toHaveLength(1)
+  test("a key sent by the client changes nothing", async () => {
+    const { service, store, as } = setup()
+    const started = await service.startUpload(as("member"), {
+      ...PDF,
+      storageKey: `${OTHER_WS}/secret/offer.pdf`,
+      status: "ready",
+      id: "x",
+    })
+    expect(store.rows.get(started.id)?.storageKey).toStartWith(`${WS}/`)
+    expect(store.rows.get(started.id)?.status).toBe("pending")
   })
 
-  test("getUploadUrl rejects oversize uploads before signing", async () => {
-    const { ctx, service, urls } = setup()
-    await expect(
-      service.getUploadUrl(ctx, { fileName: "huge.bin", sizeBytes: MAX_FILE_UPLOAD_BYTES + 1 }),
-    ).rejects.toBeInstanceOf(FileTooLargeError)
-    expect(urls.calls.upload).toHaveLength(0)
-  })
-
-  test("getDownloadUrl returns a signed URL for the stored key", async () => {
-    const { ctx, service, urls } = setup()
-    const created = await seed(service, ctx)
-    const result = await expectAllowed(() => service.getDownloadUrl(ctx, created.id))
-    expect(result.downloadUrl).toContain("ws/contract.pdf")
-    expect(urls.calls.download).toEqual(["ws/contract.pdf"])
-  })
-
-  describe("denials", () => {
-    let backing: ReturnType<typeof makeStore>
-    let workspaceId: string
-    let fileId: string
-
-    function asRole(role: "owner" | "admin" | "member" | "viewer") {
-      return setup(role, backing, workspaceId)
+  test("another size or type than announced is thrown away, and may be tried again", async () => {
+    const { service, store, storage, as } = setup()
+    const member = as("member")
+    const started = await service.startUpload(member, PDF)
+    const key = store.rows.get(started.id)?.storageKey ?? ""
+    for (const object of [
+      { body: new Uint8Array(BODY.length + 1), contentType: "application/pdf" },
+      { body: BODY, contentType: "text/html" },
+    ]) {
+      storage.objects.set(key, object)
+      expect(await code(service.confirmUpload(member, started.id))).toBe("UPLOAD_MISMATCH")
+      expect(storage.objects.has(key)).toBe(false)
     }
+    const again = await service.renewUpload(member, started.id)
+    expect(again.id).toBe(started.id)
+    storage.receive(again.upload, BODY)
+    expect((await service.confirmUpload(member, started.id)).id).toBe(started.id)
+    expect(await code(service.renewUpload(member, started.id))).toBe("UPLOAD_FINISHED")
+  })
 
-    beforeEach(async () => {
-      backing = makeStore()
-      const owner = setup("owner", backing)
-      workspaceId = owner.ctx.workspaceId
-      fileId = (await seed(owner.service, owner.ctx)).id
+  test("refuses what does not fit, in words", async () => {
+    const { service, as } = setup({ maxFileBytes: 100, workspaceBytes: 250 })
+    const member = as("member")
+    const start = (input: object) => code(service.startUpload(member, { ...PDF, ...input }))
+    expect(await start({ sizeBytes: 101 })).toBe("FILE_TOO_LARGE")
+    expect(await start({ fileName: "setup.exe" })).toBe("FILE_TYPE_NOT_ALLOWED")
+    expect(await start({ sizeBytes: 100 })).toBe("ok")
+    expect(await start({ sizeBytes: 100 })).toBe("ok")
+    expect(await start({ sizeBytes: 51 })).toBe("STORAGE_FULL")
+    expect(await start({ sizeBytes: 50 })).toBe("ok")
+    expect(await service.limits(member)).toEqual({
+      maxFileBytes: 100,
+      workspaceBytes: 250,
+      usedBytes: 250,
     })
+    await expect(service.startUpload(member, { ...PDF, sizeBytes: 0 })).rejects.toThrow()
+  })
 
-    test("viewer cannot create", async () => {
-      const { ctx, service } = asRole("viewer")
-      await expectDenied(() => service.create(ctx, { fileName: "Nope", storageKey: "k" }))
-    })
+  test("without a limit there is always room", async () => {
+    const { service, as } = setup({ maxFileBytes: 100, workspaceBytes: null })
+    for (let i = 0; i < 20; i += 1) await service.startUpload(as("member"), PDF)
+    expect((await service.limits(as("viewer"))).workspaceBytes).toBeNull()
+  })
 
-    test("viewer cannot update", async () => {
-      const { ctx, service } = asRole("viewer")
-      await expectDenied(() => service.update(ctx, fileId, { description: "X" }))
-    })
+  test("canceling frees the space at once, and what arrives later is cleaned up", async () => {
+    const { service, store, storage, maintenance, clock, as } = setup()
+    const member = as("member")
+    const started = await service.startUpload(member, PDF)
+    storage.receive(started.upload, BODY)
+    await service.cancelUpload(member, started.id)
+    expect(storage.objects.size).toBe(0)
+    expect((await service.limits(member)).usedBytes).toBe(0)
+    expect(await code(service.confirmUpload(member, started.id))).toBe("NOT_FOUND")
+    await service.cancelUpload(member, started.id)
 
-    test("viewer cannot mint upload URLs but can still download (read is open)", async () => {
-      const { ctx, service } = asRole("viewer")
-      await expectDenied(() => service.getUploadUrl(ctx, { fileName: "x.pdf", sizeBytes: 10 }))
-      await expectAllowed(() => service.getDownloadUrl(ctx, fileId))
-    })
+    // The link still works for a few minutes. Somebody uses it.
+    storage.receive(started.upload, BODY)
+    expect(await maintenance.removeUnfinishedUploads()).toEqual({ removed: 0, failed: 0 })
+    clock.now = new Date(clock.now.getTime() + 2 * 3_600_000)
+    expect(await maintenance.removeUnfinishedUploads()).toEqual({ removed: 1, failed: 0 })
+    expect([storage.objects.size, store.rows.size]).toEqual([0, 0])
+  })
 
-    test("member cannot delete (admin-only)", async () => {
-      const { ctx, service } = asRole("member")
-      await expectDenied(() => service.softDelete(ctx, fileId))
-    })
+  test("canceling too late says that the file is there", async () => {
+    const { service, as, upload } = setup()
+    const member = as("member")
+    const file = await upload(member)
+    expect(await code(service.cancelUpload(member, file.id))).toBe("UPLOAD_FINISHED")
+    expect((await service.get(member, file.id)).id).toBe(file.id)
+  })
+})
 
-    test("viewer can still list and get (read is open)", async () => {
-      const { ctx, service } = asRole("viewer")
-      await expectAllowed(() => service.list(ctx, {}))
-      await expectAllowed(() => service.get(ctx, fileId))
+describe("files/service access", () => {
+  test("roles: viewers read, members add, admins delete", async () => {
+    const { service, as, upload } = setup()
+    const viewer = { ...as("viewer"), recordVisibility: "workspace" as const }
+    const member = as("member")
+    const file = await upload(member)
+    expect((await service.get(viewer, file.id)).id).toBe(file.id)
+    expect(await code(service.startUpload(viewer, PDF))).toBe("FORBIDDEN")
+    expect(await code(service.confirmUpload(viewer, file.id))).toBe("FORBIDDEN")
+    expect(await code(service.update(viewer, file.id, { description: "x" }))).toBe("FORBIDDEN")
+    expect(await code(service.softDelete(member, file.id))).toBe("FORBIDDEN")
+    expect(await code(service.list(member, { deleted: "true" }))).toBe("FORBIDDEN")
+    expect(await code(service.removeForGood(member, file.id))).toBe("FORBIDDEN")
+  })
+
+  test("another workspace finds nothing, whatever it knows", async () => {
+    const { service, as, upload } = setup()
+    const file = await upload(as("owner"))
+    const started = await service.startUpload(as("owner"), PDF)
+    const stranger = as("owner", OTHER_WS)
+    for (const attempt of [
+      service.get(stranger, file.id),
+      service.update(stranger, file.id, { description: "x" }),
+      service.softDelete(stranger, file.id),
+      service.getDownloadUrl(stranger, file.id),
+      service.getPreviewUrl(stranger, file.id),
+      service.read(stranger, file.id),
+      service.confirmUpload(stranger, started.id),
+      service.renewUpload(stranger, started.id),
+    ]) {
+      expect(await code(attempt)).toBe("NOT_FOUND")
+    }
+  })
+
+  test("a row that names a place outside its workspace opens nothing", async () => {
+    const { service, store, storage, as, upload, maintenance } = setup()
+    const victim = as("owner", OTHER_WS)
+    const secret = await upload(victim)
+    const secretKey = store.rows.get(secret.id)?.storageKey ?? ""
+    const thief = as("owner")
+    const planted = await upload(thief)
+    for (const key of [secretKey, `${WS}/../${secretKey}`, "s3://bucket/x", ""]) {
+      Object.assign(store.rows.get(planted.id) ?? {}, { storageKey: key })
+      for (const attempt of [
+        service.getDownloadUrl(thief, planted.id),
+        service.getPreviewUrl(thief, planted.id),
+        service.read(thief, planted.id),
+      ]) {
+        expect(await code(attempt)).toBe("FILE_CONTENT_MISSING")
+      }
+    }
+    // Nor can it be used to delete the other file.
+    Object.assign(store.rows.get(planted.id) ?? {}, { storageKey: secretKey })
+    await service.softDelete(thief, planted.id)
+    await service.removeForGood(thief, planted.id)
+    await maintenance.purgeDeletedFiles({ deletedBefore: new Date(Date.now() + 1_000) })
+    expect(storage.objects.has(secretKey)).toBe(true)
+  })
+
+  test("a file follows the record it hangs on", async () => {
+    const { service, store, as, upload } = setup()
+    const anna = as("member")
+    const ben = as("member")
+    const deal = crypto.randomUUID()
+    const onDeal = { subjectType: "deal", subjectId: deal }
+    store.subjects.set(deal, { workspaceId: WS, ownerId: anna.actorId })
+
+    const file = await upload(anna, onDeal)
+    expect(await code(service.startUpload(ben, { ...PDF, ...onDeal }))).toBe("NOT_FOUND")
+    expect(await code(service.getDownloadUrl(ben, file.id))).toBe("NOT_FOUND")
+    expect((await service.list(ben, { subjectType: "deal", subjectId: deal })).data).toEqual([])
+    expect(await code(service.get({ ...ben, recordVisibility: "workspace" }, file.id))).toBe("ok")
+
+    // The deal goes to Ben, and its files with it, whoever uploaded them.
+    store.subjects.set(deal, { workspaceId: WS, ownerId: ben.actorId })
+    expect(await code(service.get(ben, file.id))).toBe("ok")
+    expect(await code(service.get(anna, file.id))).toBe("NOT_FOUND")
+
+    // Nobody can move a file to a record they cannot open.
+    const loose = await upload(anna)
+    expect(await code(service.update(anna, loose.id, onDeal))).toBe("NOT_FOUND")
+    expect(await code(service.get(ben, loose.id))).toBe("NOT_FOUND")
+  })
+
+  test("a started upload belongs to whoever started it", async () => {
+    const { service, storage, as } = setup()
+    const started = await service.startUpload(as("member"), PDF)
+    storage.receive(started.upload, BODY)
+    const admin = as("admin")
+    expect(await code(service.confirmUpload(admin, started.id))).toBe("NOT_FOUND")
+    expect(await code(service.renewUpload(admin, started.id))).toBe("NOT_FOUND")
+    await service.cancelUpload(admin, started.id)
+    expect(storage.objects.size).toBe(1)
+  })
+})
+
+describe("files/service opening", () => {
+  test("saves under its own name, shows only images and PDF", async () => {
+    const { service, store, as, upload } = setup()
+    const member = as("member")
+    const name = '報告 "Q3"\r\nX-Evil: 1.pdf'
+    const file = await upload(member, { fileName: name })
+    const saved = new URL((await service.getDownloadUrl(member, file.id)).url).searchParams
+    expect(saved.get("disposition")).toBe("attachment")
+    expect(saved.get("name")).toBe('報告 "Q3" X-Evil: 1.pdf')
+    const shown = new URL((await service.getPreviewUrl(member, file.id)).url).searchParams
+    expect([shown.get("disposition"), shown.get("type")]).toEqual(["inline", "application/pdf"])
+
+    for (const mimeType of ["text/html", "image/svg+xml", "text/plain", null]) {
+      Object.assign(store.rows.get(file.id) ?? {}, { mimeType })
+      expect(await code(service.getPreviewUrl(member, file.id))).toBe("PREVIEW_UNAVAILABLE")
+      const link = new URL((await service.getDownloadUrl(member, file.id)).url).searchParams
+      expect(link.get("disposition")).toBe("attachment")
+      expect(link.get("type")).not.toMatch(/html|svg/)
+    }
+  })
+
+  test("says so when the stored file is gone", async () => {
+    const { service, storage, as, upload } = setup()
+    const member = as("member")
+    const file = await upload(member)
+    expect((await service.read(member, file.id)).content).toEqual(BODY)
+    storage.objects.clear()
+    for (const attempt of [
+      service.getDownloadUrl(member, file.id),
+      service.getPreviewUrl(member, file.id),
+      service.read(member, file.id),
+    ]) {
+      expect(await code(attempt)).toBe("FILE_CONTENT_MISSING")
+    }
+  })
+})
+
+describe("files/service trash", () => {
+  test("back from the trash, or gone for good", async () => {
+    const { service, storage, audits, as, upload } = setup()
+    const admin = as("admin")
+    const file = await upload(admin)
+    await service.softDelete(admin, file.id)
+    expect(await code(service.get(admin, file.id))).toBe("NOT_FOUND")
+    expect((await service.list(admin, { deleted: "true" })).data).toHaveLength(1)
+    expect((await service.limits(admin)).usedBytes).toBe(BODY.length)
+    expect(await code(service.removeForGood(admin, crypto.randomUUID()))).toBe("NOT_FOUND")
+
+    expect((await service.restore(admin, file.id)).deletedAt).toBeNull()
+    expect(await code(service.restore(admin, file.id))).toBe("NOT_FOUND")
+    expect(await code(service.removeForGood(admin, file.id))).toBe("NOT_FOUND")
+    expect(storage.objects.size).toBe(1)
+
+    await service.softDelete(admin, file.id)
+    await service.removeForGood(admin, file.id)
+    expect(storage.objects.size).toBe(0)
+    expect((await service.limits(admin)).usedBytes).toBe(0)
+    expect((await service.list(admin, { deleted: "true" })).data).toEqual([])
+    expect(await code(service.restore(admin, file.id))).toBe("NOT_FOUND")
+    expect(audits.map((row) => row.action)).toEqual([
+      "create",
+      "delete",
+      "restore",
+      "delete",
+      "purge",
+    ])
+  })
+
+  test("the clean-up keeps the row when the storage does not answer", async () => {
+    const { service, store, storage, maintenance, as, upload } = setup()
+    const admin = as("admin")
+    const file = await upload(admin)
+    await service.softDelete(admin, file.id)
+    const deletedBefore = new Date(Date.now() + 1_000)
+    const working = storage.forWorkspace
+    storage.forWorkspace = (id) => ({
+      ...working(id),
+      remove: () => Promise.reject(new Error("storage is down")),
     })
+    expect(await maintenance.purgeDeletedFiles({ deletedBefore })).toEqual({
+      removed: 0,
+      failed: 1,
+    })
+    expect(store.rows.size).toBe(1)
+    storage.forWorkspace = working
+    expect(await maintenance.purgeDeletedFiles({ deletedBefore })).toEqual({
+      removed: 1,
+      failed: 0,
+    })
+    expect([store.rows.size, storage.objects.size]).toEqual([0, 0])
   })
 })
