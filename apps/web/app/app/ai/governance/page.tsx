@@ -352,7 +352,8 @@ function AiRequestCard({
             {ACTION_ICONS[request.action] ?? PAGE_ICONS.edit}
           </Icon>
         </span>
-        <div className="min-w-0 flex-1">
+        {/* The basis sends the status to its own line on a phone, so that the heading has room. */}
+        <div className="min-w-0 flex-1 basis-[200px]">
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
             {AI_ACTION_LABELS[request.action] ?? aiLabel(request.action)}{" "}
             {aiWords(request.objectType)}

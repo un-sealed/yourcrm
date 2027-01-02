@@ -52,6 +52,21 @@ test.describe("without an AI provider", () => {
     await expect(page.getByRole("link", { name: "Open Wax" })).toBeHidden()
   })
 
+  test("a system admin is led to where a provider is connected", async ({ page }) => {
+    await stubWax(page, false)
+    await page.route("**/api/v1/auth/me", async (route) => {
+      const answer = await route.fetch()
+      const body = (await answer.json()) as { data: { user: Record<string, unknown> } }
+      body.data.user.systemRole = "system_admin"
+      await route.fulfill({ response: answer, json: body })
+    })
+    await page.goto("/app/ai")
+    await expect(page.getByRole("link", { name: "Set up Wax" })).toHaveAttribute(
+      "href",
+      "/admin/ai",
+    )
+  })
+
   test("call insights and agents stay readable, without buttons that cannot work", async ({
     page,
   }) => {
@@ -260,6 +275,10 @@ test("on a phone the buttons of an agent leave its name alone", async ({ page })
   const buttonBox = await page.getByRole("button", { name: "Turn on" }).boundingBox()
   if (nameBox === null || buttonBox === null) throw new Error("the agent is not on the page")
   expect(nameBox.width).toBeGreaterThan(200)
+  expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(PHONE.width)
+  // The list above it is cut with dots at the card's edge, not by the screen.
+  const rowBox = await page.getByRole("list", { name: "AI agents" }).boundingBox()
+  expect((rowBox?.x ?? 0) + (rowBox?.width ?? 999)).toBeLessThanOrEqual(PHONE.width)
   expect(nameBox.y + nameBox.height).toBeLessThanOrEqual(buttonBox.y)
   await expect(page.getByText("Propose a change")).toBeVisible()
   await expect(page.getByText("crm_propose_change")).toHaveCount(0)

@@ -194,6 +194,8 @@ export default function AiAssistantPage() {
   const bubbles = useMemo(() => (detail?.messages ?? []).filter(isChatBubble), [detail])
 
   useEffect(() => {
+    // An empty chat starts at its top; on a phone its text is taller than its box.
+    if (bubbles.length === 0 && pending === null) return
     endRef.current?.scrollIntoView({ block: "end" })
   }, [bubbles.length, pending])
 
@@ -314,11 +316,11 @@ export default function AiAssistantPage() {
                 <Skeleton className="ml-auto h-12 w-1/3 rounded-[22px]" />
               </div>
             ) : bubbles.length === 0 && pending === null && wax.notSetUp ? (
-              <div className="flex h-full items-center justify-center">
+              <div className="flex min-h-full items-center justify-center">
                 <WaxNotSetUp />
               </div>
             ) : bubbles.length === 0 && pending === null ? (
-              <div className="flex h-full items-center justify-center">
+              <div className="flex min-h-full items-center justify-center">
                 <EmptyState
                   icon={<WaxIcon className="h-6 w-6" />}
                   title="Ask Wax your first question"

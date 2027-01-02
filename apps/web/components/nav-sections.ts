@@ -102,7 +102,7 @@ export const NAV_GROUPS: NavSection[] = [
       { href: "/app/forms", label: "Forms" },
       { href: "/app/ai/agents", label: "AI agents" },
       { href: "/app/conversation-intelligence", label: "Call insights" },
-      { href: "/app/ai/governance", label: "AI governance" },
+      { href: "/app/ai/governance", label: "AI approvals" },
     ],
   },
   {

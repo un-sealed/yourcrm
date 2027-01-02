@@ -351,7 +351,7 @@ export default function ConversationIntelligencePage() {
 
       <WaxNotice text="New conversations cannot be analysed until it is connected. What is here stays readable." />
 
-      {status !== null ? (
+      {status !== null && canAsk ? (
         <ul aria-label="Analysis limits" className="-mt-1 mb-4 flex flex-wrap gap-2">
           {isSystemAdmin && status.model !== null && status.model !== "" ? (
             <li className={CHIP}>
@@ -367,7 +367,7 @@ export default function ConversationIntelligencePage() {
             characters per analysis
           </li>
           <li className={CHIP}>
-            {status.queued ? "background analysis available" : "on-demand only"}
+            {status.queued ? "can run in the background" : "runs while you wait"}
           </li>
         </ul>
       ) : null}
@@ -388,7 +388,7 @@ export default function ConversationIntelligencePage() {
       ) : null}
       {problem !== null && !requestOpen ? <WaxProblem problem={problem} className="mb-4" /> : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
         <Card as="aside" aria-labelledby="ci-list-title" className="p-4 md:p-4">
           <CardHeader
             id="ci-list-title"
@@ -423,7 +423,11 @@ export default function ConversationIntelligencePage() {
             <EmptyState
               className="px-2"
               title="No analyses yet"
-              description="Pick a conversation you can read and ask for a summary, a sentiment read, its action items or its key topics."
+              description={
+                canAsk
+                  ? "Pick a conversation you can read and ask for a summary, a sentiment read, its action items or its key topics."
+                  : "They appear here once Wax is set up."
+              }
               action={
                 canAsk ? (
                   <Button onClick={() => showRequest(true)}>Analyse a conversation</Button>
