@@ -64,14 +64,6 @@ function isoRequired(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : value
 }
 
-export class WorkspaceTeamSlugTakenError extends Error {
-  readonly code = "CONFLICT"
-  constructor(slug: string) {
-    super(`team slug '${slug}' is already used in this workspace`)
-    this.name = "WorkspaceTeamSlugTakenError"
-  }
-}
-
 /** Lower-kebab slug derived from a team name (or validated when supplied). */
 export function normalizeTeamSlug(value: string): string {
   const slug = value
@@ -189,8 +181,6 @@ export function createWorkspaceTeamRepository() {
       actorId?: string,
     ): Promise<WorkspaceTeamRecordRow> {
       const slug = normalizeTeamSlug(input.slug)
-      const existing = await this.findBySlug(db, workspaceId, slug)
-      if (existing) throw new WorkspaceTeamSlugTakenError(slug)
       const rows = await db
         .insert(workspaceTeams)
         .values({
@@ -216,10 +206,7 @@ export function createWorkspaceTeamRepository() {
       const values: Record<string, unknown> = { updatedAt: new Date() }
       if (input.name !== undefined) values.name = input.name.trim()
       if (input.slug !== undefined) {
-        const slug = normalizeTeamSlug(input.slug)
-        const existing = await this.findBySlug(db, workspaceId, slug)
-        if (existing && existing.id !== id) throw new WorkspaceTeamSlugTakenError(slug)
-        values.slug = slug
+        values.slug = normalizeTeamSlug(input.slug)
       }
       if (input.description !== undefined) values.description = input.description
       if (actorId !== undefined) values.updatedBy = actorId

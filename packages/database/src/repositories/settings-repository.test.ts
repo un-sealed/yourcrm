@@ -238,24 +238,4 @@ describe("settings/repository", () => {
     expect(JSON.stringify(created)).not.toContain("deadbeef")
     expect(created.expiresAt).toBe("2026-03-08T00:00:00.000Z")
   })
-
-  test("a duplicate team slug is a conflict rather than a second team", async () => {
-    const repo = createWorkspaceTeamRepository()
-    const db = mockDb([
-      [
-        {
-          id: "team-1",
-          workspaceId: WS,
-          name: "Sales",
-          slug: "sales",
-          description: null,
-          createdAt: new Date("2026-03-01T00:00:00Z"),
-          updatedAt: new Date("2026-03-01T00:00:00Z"),
-        },
-      ],
-    ])
-    await expect(repo.create(db, WS, { name: "Sales", slug: "sales" })).rejects.toMatchObject({
-      code: "CONFLICT",
-    })
-  })
 })

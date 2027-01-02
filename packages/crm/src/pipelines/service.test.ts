@@ -386,6 +386,18 @@ describe("pipelines/service", () => {
       await expectDenied(() => service.softDelete(ctx, pipelineId))
     })
 
+    test("an order that is not each stage exactly once is refused in words", async () => {
+      const { ctx, service } = setup("admin")
+      const created = await seed(service, ctx)
+      const pipelineId = created.pipeline.id
+      const ids = created.stages.map((s) => s.id)
+      const [first = ""] = ids
+      for (const order of [ids.slice(1), [...ids, "gone"], [first, ...ids.slice(0, -1)]]) {
+        const refused = await service.reorderStages(ctx, pipelineId, { order }).catch((e) => e)
+        expect(refused).toMatchObject({ code: "REFUSED", field: "order" })
+      }
+    })
+
     test("viewer cannot reorder stages", async () => {
       const { ctx, service } = asRole("viewer")
       await expectDenied(() => service.reorderStages(ctx, pipelineId, { order: ["a"] }))

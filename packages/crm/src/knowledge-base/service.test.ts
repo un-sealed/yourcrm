@@ -209,7 +209,10 @@ describe("knowledge-base/service categories", () => {
   test("create rejects a duplicate slug in the same workspace", async () => {
     const { ctx, service } = setup()
     await seedCategory(service, ctx)
-    await expect(seedCategory(service, ctx)).rejects.toMatchObject({ code: "CONFLICT" })
+    await expect(seedCategory(service, ctx)).rejects.toMatchObject({
+      code: "REFUSED",
+      field: "slug",
+    })
   })
 
   test("viewer cannot create a category", async () => {
@@ -324,7 +327,10 @@ describe("knowledge-base/service articles: slugs and categories", () => {
   test("create rejects a duplicate slug in the same workspace", async () => {
     const { ctx, service } = setup()
     await seedArticle(service, ctx)
-    await expect(seedArticle(service, ctx)).rejects.toMatchObject({ code: "CONFLICT" })
+    await expect(seedArticle(service, ctx)).rejects.toMatchObject({
+      code: "REFUSED",
+      field: "slug",
+    })
   })
 
   test("create rejects an unknown category id", async () => {
@@ -348,7 +354,8 @@ describe("knowledge-base/service articles: slugs and categories", () => {
     await seedArticle(service, ctx, "one")
     const second = await seedArticle(service, ctx, "two")
     await expect(service.updateArticle(ctx, second.id, { slug: "one" })).rejects.toMatchObject({
-      code: "CONFLICT",
+      code: "REFUSED",
+      field: "slug",
     })
   })
 

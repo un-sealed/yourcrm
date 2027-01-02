@@ -295,7 +295,7 @@ describe("invoices/service", () => {
       const sent = await expectAllowed(() => service.send(ctx, created.invoice.id))
       expect(sent.status).toBe("sent")
       events.expectEmitted("invoice.sent", { entityId: created.invoice.id })
-      await expect(service.send(ctx, created.invoice.id)).rejects.toThrow("only draft")
+      await expect(service.send(ctx, created.invoice.id)).rejects.toThrow("already been sent")
     } finally {
       events.release()
     }
