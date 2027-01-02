@@ -47,6 +47,12 @@ export function Dialog({
   const titleId = React.useMemo(() => nextDialogId(), [])
   const panelRef = React.useRef<HTMLDivElement | null>(null)
   const previousFocus = React.useRef<Element | null>(null)
+  // Callers pass a new function on every render. Were it a dependency below, each letter typed
+  // into a form in the dialog would move the focus out of its input.
+  const close = React.useRef(onOpenChange)
+  React.useEffect(() => {
+    close.current = onOpenChange
+  })
 
   React.useEffect(() => {
     if (!open) {
@@ -57,7 +63,7 @@ export function Dialog({
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.stopPropagation()
-        onOpenChange(false)
+        close.current(false)
       }
     }
     document.addEventListener("keydown", handleKeyDown, true)
@@ -67,7 +73,7 @@ export function Dialog({
         previousFocus.current.focus()
       }
     }
-  }, [open, onOpenChange])
+  }, [open])
 
   if (!open) {
     return null
@@ -112,7 +118,9 @@ export function Dialog({
         data-slot="dialog"
         onKeyDown={trapTab}
         className={cn(
-          "w-full max-w-lg rounded-card bg-surface-1 p-6 shadow-pop md:p-7",
+          // A form taller than the screen scrolls inside the panel, or its buttons could not be
+          // reached. `dvh` leaves out the browser bars of a phone.
+          "max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-card bg-surface-1 p-6 shadow-pop md:p-7",
           "focus-visible:outline-none",
           className,
         )}
