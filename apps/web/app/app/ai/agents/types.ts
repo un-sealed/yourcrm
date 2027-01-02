@@ -1,4 +1,5 @@
 import type { BadgeTone } from "@unsealed-crm/ui"
+import { describeTrigger, type WorkflowCatalogue } from "../../automation/types"
 
 /**
  * Client-side contracts for AI agents.
@@ -98,10 +99,15 @@ export const AI_AGENT_RUN_STATUS_LABELS: Record<string, string> = {
   skipped: "Skipped",
 }
 
-export function describeAiAgentTrigger(agent: AiAgent): string {
+export function describeAiAgentTrigger(
+  agent: AiAgent,
+  catalogue?: WorkflowCatalogue | null,
+): string {
   if (agent.triggerType === "manual") return "Runs when you press Run"
   const entity = agent.triggerEntityType === null ? "" : ` (${agent.triggerEntityType})`
-  return `Runs on ${agent.triggerEvent ?? "an event"}${entity}`
+  if (agent.triggerEvent === null) return `Runs on an event${entity}`
+  const { label, available } = describeTrigger(agent.triggerEvent, catalogue)
+  return `Runs on "${label}"${entity}${available ? "" : " (not available)"}`
 }
 
 /** Micro-USD -> a human number. `—` means the model has no known price. */

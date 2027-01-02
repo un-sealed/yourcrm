@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
+import { PASSWORD, SIGNED_OUT } from "./auth-state"
 
 /**
  * Automation primary workflow (spec 25 §19). Run with the web app and API
@@ -26,10 +27,165 @@ test("the builder walks trigger -> conditions -> actions", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Save automation" })).toBeDisabled()
 })
 
+/** Talks to the API as the signed-in owner, for what a test needs to exist. */
+function apiOf(request: APIRequestContext, baseURL: string | undefined) {
+  const headers = { origin: baseURL ?? "" }
+  return {
+    async create<T>(path: string, data: unknown): Promise<T> {
+      const res = await request.post(`/api/v1${path}`, { data, headers })
+      expect(res.status(), await res.text()).toBe(201)
+      return ((await res.json()) as { data: T }).data
+    },
+    remove: (path: string) => request.delete(`/api/v1${path}`, { headers }),
+  }
+}
+
+const problem = (page: Page, text: string) => page.getByRole("alert").filter({ hasText: text })
+
+test("a trigger offers its own fields and only the actions that can work", async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto("/app/automation/new")
+  await page.getByRole("textbox", { name: /^Name/ }).fill("Urgent tickets")
+  await page.getByLabel("Trigger").selectOption({ label: "Ticket created" })
+  await expect(page.getByLabel("Action 1 type").locator("option")).toHaveText([
+    "Create a task",
+    "Send an in-app notification",
+  ])
+
+  await page.getByRole("button", { name: "Add conditions" }).click()
+  await page.getByRole("button", { name: "Condition", exact: true }).click()
+  await page.getByLabel("Field", { exact: true }).selectOption({ label: "Priority" })
+  await page.getByLabel("Task title").fill("Look at")
+  await page.getByLabel("Insert a value").selectOption({ label: "Subject" })
+  await expect(page.getByLabel("Task title")).toHaveValue("Look at {{subject}}")
+
+  // A condition without a value would never match, so it cannot be saved.
+  const save = page.getByRole("button", { name: "Save automation" })
+  await expect(problem(page, "no value yet")).toBeVisible()
+  await expect(save).toBeDisabled()
+  await page.getByLabel("Filter value for Priority").selectOption({ label: "Urgent" })
+  await expect(problem(page, "no value yet")).toHaveCount(0)
+  await save.click()
+
+  await expect(page.getByRole("heading", { name: "Urgent tickets" }).first()).toBeVisible()
+  await expect(page.getByLabel("Filter value for Priority")).toHaveValue("urgent")
+  await page.getByLabel("Trigger").selectOption({ label: "Meeting booked" })
+  await expect(problem(page, "does not come with priority")).toBeVisible()
+  await apiOf(page.request, baseURL).remove(`/automation/${page.url().split("/").pop()}`)
+})
+
+test("the fields of a custom object can be used once the object is chosen", async ({
+  page,
+  baseURL,
+}) => {
+  const api = apiOf(page.request, baseURL)
+  const slug = `engine-${Date.now().toString(36)}`
+  await api.create("/custom-objects", { slug, name: "Engine", pluralName: "Engines" })
+  await api.create(`/custom-objects/${slug}/fields`, {
+    key: "power",
+    label: "Power",
+    fieldType: "number",
+    required: false,
+    displayOrder: 0,
+  })
+
+  await page.goto("/app/automation/new")
+  await page.getByLabel("Trigger").selectOption({ label: "Custom record updated" })
+  await page.getByRole("button", { name: "Add conditions" }).click()
+  await expect(page.getByText("first add a condition that says which object")).toBeVisible()
+  await page.getByRole("button", { name: "Condition", exact: true }).click()
+  await page.getByLabel("Filter value for Object").selectOption(slug)
+  await expect(page.getByText("first add a condition that says which object")).toHaveCount(0)
+  await page.getByRole("button", { name: "Condition", exact: true }).click()
+  await page.getByLabel("Field", { exact: true }).last().selectOption({ label: "Power (Engine)" })
+  await expect(page.getByLabel("Filter value for Power (Engine)")).toHaveAttribute("type", "number")
+  await api.remove(`/custom-objects/${slug}`)
+})
+
+test("an automation whose trigger is gone says so and can still be renamed", async ({
+  page,
+  baseURL,
+}) => {
+  const api = apiOf(page.request, baseURL)
+  const { id } = await api.create<{ id: string }>("/automation", {
+    name: "Old automation",
+    triggerEvent: "person.created",
+    actions: [{ type: "add_tag", tag: "vip" }],
+  })
+  // Nobody can save such a trigger any more, so the answers are changed here.
+  await page.route(/\/api\/v1\/automation(\?|\/[0-9a-f-]{36}$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue()
+    const res = await route.fetch()
+    await route.fulfill({
+      response: res,
+      body: (await res.text()).replaceAll('"person.created"', '"person.merged"'),
+    })
+  })
+
+  await page.goto("/app/automation")
+  const row = page.getByRole("row").filter({ hasText: "Old automation" }).first()
+  await expect(row).toContainText("When people merged")
+  await expect(row.getByText("Not available")).toBeVisible()
+
+  await page.goto(`/app/automation/${id}`)
+  await expect(problem(page, '"People merged" is not available any more')).toBeVisible()
+  await page.getByRole("textbox", { name: /^Name/ }).fill("Renamed automation")
+  const [sent] = await Promise.all([
+    page.waitForRequest((request) => request.method() === "PATCH"),
+    page.getByRole("button", { name: "Save changes" }).click(),
+  ])
+  expect(sent.postDataJSON()).toEqual({ name: "Renamed automation", description: null })
+  await expect(page.getByText("Saved.")).toBeVisible()
+  await api.remove(`/automation/${id}`)
+})
+
+test("a colleague can rename somebody else's automation, not change what it does", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const api = apiOf(page.request, baseURL)
+  const { id } = await api.create<{ id: string }>("/automation", {
+    name: "Runs as the owner",
+    triggerEvent: "ticket.created",
+    actions: [{ type: "create_task", title: "Look at it" }],
+  })
+  const context = await browser.newContext({ baseURL, storageState: SIGNED_OUT })
+  const signedIn = await context.request.post("/api/v1/auth/login", {
+    data: { email: "sales@unsealed.local", password: PASSWORD },
+    headers: { origin: baseURL ?? "" },
+  })
+  expect(signedIn.status()).toBe(200)
+
+  const colleague = await context.newPage()
+  await colleague.goto(`/app/automation/${id}`)
+  await colleague.getByLabel("Task title").fill("Send me {{description}}")
+  await colleague.getByRole("button", { name: "Save changes" }).click()
+  await expect(problem(colleague, "Only its owner or an admin can change")).toBeVisible()
+
+  await colleague.reload()
+  await expect(colleague.getByLabel("Task title")).toHaveValue("Look at it")
+  await colleague.getByRole("textbox", { name: /^Name/ }).fill("Better name")
+  await colleague.getByRole("button", { name: "Save changes" }).click()
+  await expect(colleague.getByText("Saved.")).toBeVisible()
+  await context.close()
+  await api.remove(`/automation/${id}`)
+})
+
 test("run history renders its own page with an explanation", async ({ page }) => {
   await page.goto("/app/automation/runs")
   await expect(page.getByRole("heading", { name: "Automation runs" })).toBeVisible()
   await expect(page.getByLabel("Filter by run status")).toBeVisible()
+})
+
+test('on a phone a text box next to "Insert a value" keeps its height', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/app/automation/new")
+  const heightOf = async (label: string | RegExp) =>
+    (await page.getByRole("textbox", { name: label }).boundingBox())?.height
+  expect(await heightOf("Task title")).toBe(await heightOf(/^Name/))
 })
 
 test("automation is usable on a mobile viewport", async ({ page }) => {

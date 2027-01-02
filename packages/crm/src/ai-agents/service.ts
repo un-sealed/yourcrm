@@ -32,6 +32,7 @@ import {
 } from "../ai-assistant/lease"
 import { canSeeAiModel, computeAiCostMicros, withoutModel } from "../ai-assistant/service"
 import { AI_UNTRUSTED_DATA_RULE } from "../ai-assistant/untrusted"
+import { explainWhyItCannotRun } from "../automation/triggers"
 import {
   assertAiAgentActorResolved,
   assertAiAgentRunAllowed,
@@ -512,6 +513,9 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
     if (input.status === "enabled" && stringOrNull(before.ownerId) === null) {
       throw new AiAgentStateError("an agent needs an owner to run as before it can be enabled")
     }
+    const waitsFor = before.triggerType === "event" ? stringOrNull(before.triggerEvent) : null
+    const problem = waitsFor === null ? null : explainWhyItCannotRun(waitsFor, [])
+    if (input.status === "enabled" && problem !== null) throw new AiAgentStateError(problem)
     const after = await deps.store.update(
       ctx.workspaceId,
       id,

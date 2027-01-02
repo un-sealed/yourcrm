@@ -159,13 +159,5 @@ export type CustomObjectsServiceContext = ServiceContext
 export type CustomObjectsServiceDeps = {
   store: CustomObjectsStore
   audit: AuditWriter<CustomObjectAuditInput>
-  /**
-   * BLOCKED, wired anyway. `@unsealed-crm/events` has no `CustomObjectEvents`
-   * group, and this module may not add one or emit a string literal, so no
-   * domain event is emitted yet (spec 33 asks for `custom_object.created`,
-   * `custom_field.created`, `schema.updated`). The port stays in the deps
-   * so emission is a one-line change once the constants land; the service
-   * test pins the current no-event behaviour so it cannot drift silently.
-   */
   events?: EventEmitter
 }
