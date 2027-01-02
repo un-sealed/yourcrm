@@ -192,7 +192,7 @@ export function createFilesRepository() {
   /**
    * Logos and other pictures in the text of an email. They can be opened from
    * that email. In a list of files, every signature would add another
-   * `image001.png`.
+   * `image001.png`. One that somebody hung on a record is a file like any other.
    */
   function shownInsideEmail(db: Database, workspaceId: string) {
     return db
@@ -324,7 +324,7 @@ export function createFilesRepository() {
             opts.subjectType ? eq(files.subjectType, opts.subjectType) : undefined,
             opts.subjectId ? eq(files.subjectId, opts.subjectId) : undefined,
             accessible(db, opts),
-            notExists(shownInsideEmail(db, opts.workspaceId)),
+            or(isNotNull(files.subjectType), notExists(shownInsideEmail(db, opts.workspaceId))),
             page.after,
           ),
         )

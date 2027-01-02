@@ -290,6 +290,14 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
       ["offer.pdf", "Hello"],
     ])
     expect((await repository.findVisible(db, workspaceId, logo.id, stranger))?.id).toBe(logo.id)
+
+    // Somebody hangs it on a company: now it is one of the files of that company.
+    const [company] = await admin`INSERT INTO companies (workspace_id, name)
+      VALUES (${workspaceId}, 'Logo Ltd') RETURNING id`
+    const subject = { subjectType: "company", subjectId: company!.id as string }
+    await repository.update(db, workspaceId, logo.id, subject)
+    const onCompany = await repository.search(db, { workspaceId, ...subject })
+    expect(onCompany.data.map((file) => file.id)).toEqual([logo.id])
   })
 
   test("a file chosen for an email is nobody else's before that email is stored", async () => {
