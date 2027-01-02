@@ -38,9 +38,11 @@ const SPECIAL: Readonly<Record<string, (tenant: Tenant) => unknown>> = {
   "ai_agents.trigger_type": () => "event",
   "booking_availability_rules.end_minute": () => 1440,
   "calendar_event_attendees.email": () => null,
+  "email_threads.normalized_subject": (tenant) => tenant.text,
   "email_threads.participant_key": (tenant) => tenant.text,
   "invoices.status": () => "sent",
   "kb_articles.status": () => "published",
+  "marketing_consents.marketing_consent": () => true,
   "memberships.role": () => "owner",
   "notification_preferences.quiet_hours_end": () => null,
   "notification_preferences.quiet_hours_start": () => null,
@@ -52,9 +54,6 @@ const SPECIAL: Readonly<Record<string, (tenant: Tenant) => unknown>> = {
   "whatsapp_conversations.contact_phone": () => PHONE,
   "workflows.status": () => "enabled",
 }
-
-/** Parents without a workspace that tenant rows point at. */
-const SHARED_PARENTS = ["users", "marketplace_apps"]
 
 /** Tables with a workspace column, in alphabetical order. */
 export async function tenantTables(sql: postgres.Sql): Promise<string[]> {
@@ -80,20 +79,15 @@ export async function insertTenantRows(
             VALUES (${workspaceId}, ${text}, ${text}, 'Asia/Tokyo')`
 
   const columns = await readColumns(sql)
-  let waiting = [...SHARED_PARENTS, ...(await tenantTables(sql))]
+  // Members are users, which belong to no workspace.
+  let waiting = ["users", ...(await tenantTables(sql))]
   // Parents first. Instead of sorting the tables by their foreign keys, try
   // again whatever was refused because its parent was not there yet.
   while (waiting.length > 0) {
     const refused: string[] = []
     for (const table of waiting) {
-      const row = Object.fromEntries(
-        columns
-          .filter((column) => column.table === table)
-          .map((column) => [column.name, valueFor(column, tenant, foreignId)] as const)
-          .filter(([, value]) => value !== undefined),
-      )
       try {
-        await sql`INSERT INTO ${sql(table)} ${sql(row)}`
+        await insertRow(sql, columns, table, tenant, foreignId)
       } catch (err) {
         if ((err as { code?: string }).code !== "23503") throw err
         refused.push(table)
@@ -102,6 +96,31 @@ export async function insertTenantRows(
     if (refused.length === waiting.length) throw new Error(`cannot fill ${refused.join(", ")}`)
     waiting = refused
   }
+}
+
+/**
+ * An app in the catalogue, which is the same for everybody: the apps that
+ * tenants install have to be there before the tenants are.
+ */
+export async function insertApp(sql: postgres.Sql, id: string, text: string): Promise<void> {
+  const app = { workspaceId: id, recordId: id, text }
+  await insertRow(sql, await readColumns(sql), "marketplace_apps", app, id)
+}
+
+async function insertRow(
+  sql: postgres.Sql,
+  columns: readonly Column[],
+  table: string,
+  tenant: Tenant,
+  foreignId: string,
+): Promise<void> {
+  const row = Object.fromEntries(
+    columns
+      .filter((column) => column.table === table)
+      .map((column) => [column.name, valueFor(column, tenant, foreignId)] as const)
+      .filter(([, value]) => value !== undefined),
+  )
+  await sql`INSERT INTO ${sql(table)} ${sql(row)}`
 }
 
 /** A fingerprint of everything the workspace owns, one entry per table. */

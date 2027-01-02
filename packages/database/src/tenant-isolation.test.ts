@@ -175,6 +175,14 @@ describe("tenant isolation/scanner", () => {
     expect(unscoped(source)).toEqual([])
   })
 
+  test("sees through a cast of the table", () => {
+    const find = (where: string) =>
+      `const find = (db, table, workspaceId, id) =>
+        db.select().from(table as PgTable).where(${where})`
+    expect(unscoped(find("eq(table.id, id)"))).toEqual(["find: select table"])
+    expect(unscoped(find("and(eq(table.id, id), eq(table.workspaceId, workspaceId))"))).toEqual([])
+  })
+
   test("does not take another function's or another table's condition for this one's", () => {
     const source = `
       function good(db, workspaceId) {

@@ -7,7 +7,14 @@ import postgres from "postgres"
 import { closeDb, getDb, type Database } from "../client"
 import { createMigratedDatabase, TEST_DATABASE_URL, type ScratchDatabase } from "./scratch-database"
 import { personEmails } from "../schema/people"
-import { fingerprint, insertTenantRows, PHONE, tenantTables, type Tenant } from "./tenant-rows"
+import {
+  fingerprint,
+  insertApp,
+  insertTenantRows,
+  PHONE,
+  tenantTables,
+  type Tenant,
+} from "./tenant-rows"
 
 /**
  * One workspace can neither read nor change what belongs to another.
@@ -30,7 +37,7 @@ import { fingerprint, insertTenantRows, PHONE, tenantTables, type Tenant } from 
 
 const VICTIM: Tenant = { workspaceId: randomUUID(), recordId: randomUUID(), text: "only-a" }
 const STRANGER: Tenant = { workspaceId: randomUUID(), recordId: randomUUID(), text: "only-b" }
-/** A workspace without any rows: what an answer looks like when nothing was found. */
+/** A workspace without any rows: what an answer looks like when nothing was found. Also an app nobody installed. */
 const NOBODY = randomUUID()
 
 type Argument = string | number | object | ((workspaceId: string) => unknown)
@@ -41,6 +48,8 @@ const everyone = { type: "group", id: "root", combinator: "and", children: [] }
 
 /** Arguments for functions that do nothing useful with the general ones of `argumentFor`. */
 const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = {
+  "Activities.create": { input: { type: "note" } },
+  "Activities.update": { input: { type: "note" } },
   "Ai.recordRun": {
     input: {
       ...{ id: randomUUID(), outcome: "succeeded", latencyMs: 1, toolCallCount: 0 },
@@ -51,7 +60,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "AiGovernance.claimRequestApply": { claim: { claimedBy: id, claimedAt: now } },
   "AiGovernance.claimRequestRevert": { claim: { claimedBy: id, claimedAt: now } },
   "AiGovernance.createPolicy": { input: { action: "delete" } },
-  "AiGovernance.createRequest": { input: { action: "create" } },
+  "AiGovernance.createRequest": { input: { action: "create", actorId: id } },
   "AiGovernance.recordDecision": {
     input: { requestId: id, decision: "approved", approverId: id },
   },
@@ -93,6 +102,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "CustomObjects.createRecord": { input: { fieldValues: {} } },
   "Dashboards.addWidget": { input: { type: "metric" } },
   "Dashboards.repositionWidget": { input: { positionX: 0, positionY: 0 } },
+  "Dashboards.updateWidget": { input: { type: "metric" } },
   "DataRequest.create": { input: { kind: "export" } },
   "DataRequest.markStatus": { status: "fulfilled" },
   "Email.findThreadByMatch": { match: { normalizedSubject: text, participantKey: text } },
@@ -111,6 +121,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "MarketingSegments.evaluate": { filter: everyone },
   "MarketingSegments.recordEvaluation": { memberCount: 7 },
   "Marketplace.createGrants": { scopes: [{ object: "person", action: "delete" }] },
+  "Marketplace.createInstallation": { input: { appId: NOBODY } },
   "People.clearOtherPrimaries": { table: personEmails, keepId: NOBODY },
   "Portal.createGrant": { input: { scopeType: "company", scopeId: NOBODY } },
   "Products.replacePrices": { prices: [{ currency: "USD", unitAmount: 1 }] },
@@ -124,6 +135,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "Search.query": { opts: (workspaceId) => ({ workspaceId, query: text, objects: ["person"] }) },
   "Search.removeByRecord": { objectType: "person" },
   "Search.upsert": { input: { objectType: "person", recordId: id, title: text } },
+  "SupportTicket.addComment": { actorId: id },
   "UnifiedInbox.findItem": { channel: "email" },
   "UnifiedInbox.findItemState": { channel: "email" },
   "UnifiedInbox.listItems": {
@@ -145,6 +157,11 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "WorkspaceTeam.addMember": { membershipId: NOBODY, teamRole: "member" },
 }
 
+/** What is done to the victim's rows first, so that there is something left to do. */
+const FIRST: Readonly<Record<string, string>> = {
+  "MarketingRecipients.prepareRecipients": "DELETE FROM campaign_recipients",
+}
+
 type AnyFunction = (...args: unknown[]) => unknown
 type Target = { name: string; parameters: string[]; run: AnyFunction; table: string | null }
 
@@ -163,6 +180,9 @@ describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
     tables = await tenantTables(admin)
     targets = await findTargets()
     await admin`INSERT INTO workspaces (id, name, slug) VALUES (${NOBODY}, 'nobody', 'nobody')`
+    await insertApp(admin, STRANGER.recordId, STRANGER.text)
+    await insertApp(admin, VICTIM.recordId, VICTIM.text)
+    await insertApp(admin, NOBODY, "not-installed")
     await insertTenantRows(admin, STRANGER, VICTIM.recordId)
     for (const target of targets) {
       before.set(target.name, (await call(target, STRANGER.workspaceId)).answer)
@@ -188,10 +208,11 @@ describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
     try {
       await db.transaction(async (tx) => {
         const connection = tx as unknown as Database
-        // There has to be something to restore.
-        if (target.table && /\.restore$/.test(target.name)) {
-          await tx.execute(sql`UPDATE ${sql.identifier(target.table)} SET deleted_at = now()
-                               WHERE workspace_id = ${VICTIM.workspaceId}`)
+        const first = /\.restore$/.test(target.name)
+          ? `UPDATE ${target.table} SET deleted_at = now()`
+          : FIRST[target.name]
+        if (first) {
+          await tx.execute(sql`${sql.raw(first)} WHERE workspace_id = ${VICTIM.workspaceId}`)
         }
         const untouched = await fingerprint(asSql(connection), tables, VICTIM.workspaceId)
         try {
@@ -254,6 +275,8 @@ function describeAnswer(value: unknown): string {
     )
       ?.replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d[.\d]*(Z|\+00)/g, "<time>")
       .replace(/"publicId":"\w{24}"/, '"publicId":"<random>"')
+      // Base64, which has no hyphen: the victim's own "only-a" stays visible.
+      .replace(/"(secret(?:Ciphertext|Iv|AuthTag))":"[\w+/=]+"/g, '"$1":"<random>"')
       .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, (id) => (known.includes(id) ? id : "<id>")) ??
     "undefined"
   )
@@ -377,8 +400,8 @@ function everyField(): Record<string, unknown> {
   const texts = ["displayName", "fileName", "firstName", "key", "keyPrefix", "label", "name"]
   texts.push("number", "pluralName", "sku", "slug", "storageKey", "subject", "title", "tokenHash")
   texts.push("body", "bodyText", "content", "text", "triggerEventId", "providerEventId")
-  texts.push("appVersion", "fromNumber", "instructions", "inviteeName", "model", "providerId")
-  texts.push("relationshipType", "toNumber", "type")
+  texts.push("appVersion", "instructions", "inviteeName", "model", "providerId")
+  texts.push("relationshipType", "type")
   return {
     ...Object.fromEntries(parents.map((name) => [name, id])),
     ...Object.fromEntries(texts.map((name) => [name, "new-a"])),
@@ -389,6 +412,7 @@ function everyField(): Record<string, unknown> {
     endAt: now,
     endsAt: now,
     expiresAt: now,
+    fromNumber: "+15550002",
     inviteeEmail: "new-a@example.com",
     inviteeTimezone: "UTC",
     objectType: "person",
@@ -401,6 +425,7 @@ function everyField(): Record<string, unknown> {
     subjectType: "person",
     targetType: "company",
     targetUrl: "https://new-a.example.com",
+    toNumber: "+15550002",
     triggerEvent: "person.created",
     url: "https://new-a.example.com",
     values: {},

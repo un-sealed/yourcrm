@@ -59,7 +59,7 @@ export function scanTableUses(fileName: string, source: string): TableUse[] {
         add(node, "upsert", inserted, own)
       }
       if (operation && table && isStatement(node, operation)) {
-        const name = table.getText()
+        const name = (ts.isAsExpression(table) ? table.expression : table).getText()
         add(node, operation, name, isScoped(name, chainArguments(node), declarations))
       }
     }
