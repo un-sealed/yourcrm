@@ -168,7 +168,7 @@ export type WebhookSubscriptionCreatedDto = z.infer<typeof webhookSubscriptionCr
 export const webhookDeliveryAttemptSchema = z.object({
   attempt: z.number().int().positive(),
   at: z.string(),
-  outcome: z.enum(["succeeded", "transient", "permanent"]),
+  outcome: z.enum(["succeeded", "transient", "permanent", "interrupted"]),
   statusCode: z.number().int().nullable(),
   durationMs: z.number().int().nonnegative(),
   responseSnippet: z.string().nullable(),

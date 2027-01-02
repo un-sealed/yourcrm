@@ -11,11 +11,7 @@ import {
 } from "@unsealed-crm/testing"
 import type { BaseRecord, ServiceContext } from "@unsealed-crm/validation"
 import { WORKFLOW_MAX_CASCADE_DEPTH } from "./schemas"
-import {
-  createWorkflowAutomationService,
-  subscribeWorkflowDispatcher,
-  workflowRunCorrelationId,
-} from "./service"
+import { createWorkflowAutomationService, workflowRunCorrelationId } from "./service"
 import type {
   WorkflowActionExecutorPort,
   WorkflowActionTarget,
@@ -135,6 +131,7 @@ function createFakeAutomationStore() {
         workflowId: String(input.workflowId),
         status: String(input.status ?? "queued"),
         depth: Number(input.depth ?? 0),
+        attempts: 0,
       }
       runs.set(run.id, run)
       runByEvent.set(key, run.id)
@@ -151,9 +148,18 @@ function createFakeAutomationStore() {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit), pagination: { nextCursor: null, limit } }
     },
-    updateRun: async (workspaceId, id, patch) => {
+    // Both mirror a single conditional UPDATE.
+    claimRun: async (workspaceId, id) => {
+      const run = runs.get(id)
+      if (!run || run.workspaceId !== workspaceId || run.status !== "queued") return null
+      const next = { ...run, status: "running", attempts: run.attempts + 1 }
+      runs.set(id, next)
+      return next
+    },
+    updateRun: async (workspaceId, id, attempt, patch) => {
       const run = runs.get(id)
       if (!run || run.workspaceId !== workspaceId) return null
+      if (run.status !== "running" || run.attempts !== attempt) return null
       const next = { ...run, ...patch, status: String(patch.status ?? run.status) }
       runs.set(id, next)
       return next
@@ -247,11 +253,13 @@ function makeHarness(
   options: {
     roles?: Record<string, string>
     driveInline?: boolean
+    notificationsOff?: boolean
     onUpdateField?: (ctx: ServiceContext, target: WorkflowActionTarget) => Promise<void>
   } = {},
 ) {
   const fake = createFakeAutomationStore()
   const { executor, calls } = createFakeExecutor(options.onUpdateField)
+  if (options.notificationsOff) executor.notify = async () => ({ notificationId: null })
   const audits: WorkflowAuditInput[] = []
   const emitted: { event: string; after?: unknown }[] = []
   const roles = options.roles ?? {}
@@ -517,10 +525,9 @@ describe("automation/execution", () => {
     await expectDenied(() => h.service.runNow(member, workflow.id, {}))
   })
 
-  test("a failed enqueue marks the run failed instead of losing it silently", async () => {
-    // The run row is keyed on the event id, so a redelivery would be a
-    // duplicate and never re-queued — a swallowed enqueue error would mean
-    // the automation never runs and nobody ever finds out.
+  test("a run that cannot be queued keeps waiting instead of being lost", async () => {
+    // The worker's reconciler queues every run again that waits for too long,
+    // so a queue that is away delays the automation and does not cancel it.
     const h = makeHarness({ roles: ADMIN_ROLES })
     const broken = createWorkflowAutomationService({
       store: h.store,
@@ -538,8 +545,18 @@ describe("automation/execution", () => {
     const result = await broken.dispatch(personCreated())
     expect(result.decisions[0]?.outcome).toBe("queue_failed")
     const run = h.runs.get(String(result.decisions[0]?.runId))
-    expect(run?.status).toBe("failed")
-    expect(String(run?.error)).toContain("redis is down")
+    expect(run?.status).toBe("queued")
+    expect((await h.service.executeRun(WS, String(run?.id))).status).toBe("succeeded")
+    expect(h.calls.createTask).toHaveLength(1)
+  })
+
+  test("a notification the recipient does not want is not a failed step", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES, notificationsOff: true })
+    seedWorkflow(h, { actions: [{ type: "notify", title: "New person" }] })
+    const result = await h.service.dispatch(personCreated())
+    const runId = String(result.decisions[0]?.runId)
+    expect((await h.service.executeRun(WS, runId)).status).toBe("succeeded")
+    expect([...h.steps.values()][0]?.result).toMatchObject({ notificationId: null })
   })
 
   test("run history exposes per-step results", async () => {
@@ -594,7 +611,8 @@ describe("automation/idempotency", () => {
     expect(h.calls.createTask).toHaveLength(1)
   })
 
-  test("a retried job resumes instead of re-applying claimed steps", async () => {
+  /** A run with two steps whose first worker died during or after step 1. */
+  async function abandonedRun(stepStatus: "running" | "succeeded" | "failed") {
     const h = makeHarness({ roles: ADMIN_ROLES })
     seedWorkflow(h, {
       actions: [
@@ -604,15 +622,88 @@ describe("automation/idempotency", () => {
     })
     const result = await h.service.dispatch(personCreated())
     const runId = String(result.decisions[0]?.runId)
+    await h.store.claimRun(WS, runId, new Date())
+    const { step } = await h.store.claimRunStep(WS, {
+      runId,
+      stepIndex: 0,
+      actionType: "create_task",
+    })
+    if (stepStatus !== "running") {
+      await h.store.completeRunStep(WS, step.id, {
+        status: stepStatus,
+        ...(stepStatus === "failed" ? { error: "title is missing" } : {}),
+      })
+    }
+    // What the reconciler does with a run nobody has worked on for a while.
+    h.runs.set(runId, { ...h.runs.get(runId)!, status: "queued" })
+    return { h, runId }
+  }
 
-    // Pretend a first attempt already claimed step 0 and died mid-flight.
-    await h.store.claimRunStep(WS, { runId, stepIndex: 0, actionType: "create_task" })
-
+  test("a run that is picked up again continues after the finished steps", async () => {
+    const { h, runId } = await abandonedRun("succeeded")
     const outcome = await h.service.executeRun(WS, runId)
-    expect(outcome.status).toBe("succeeded")
-    expect(outcome.executedSteps).toBe(1)
+    expect(outcome).toMatchObject({ status: "succeeded", executedSteps: 2 })
     expect(h.calls.createTask).toHaveLength(0)
     expect(h.calls.notify).toHaveLength(1)
+    // The start was announced by the worker that died.
+    expect(h.emitted.map((event) => event.event)).not.toContain(AutomationEvents.RunStarted)
+  })
+
+  test("a step that never finished is reported as interrupted, not as done", async () => {
+    const { h, runId } = await abandonedRun("running")
+    const outcome = await h.service.executeRun(WS, runId)
+    expect(outcome).toMatchObject({ status: "failed", executedSteps: 0 })
+    expect(outcome.error).toContain("Step 1 was interrupted")
+    expect(h.calls.createTask).toHaveLength(0)
+    expect(h.calls.notify).toHaveLength(0)
+    expect([...h.steps.values()].map((step) => step.status)).toEqual(["interrupted"])
+    expect(h.emitted.find((e) => e.event === AutomationEvents.StepFailed)?.after).toMatchObject({
+      interrupted: true,
+      stepIndex: 0,
+    })
+  })
+
+  test("a step that had failed ends the run with its own reason", async () => {
+    const { h, runId } = await abandonedRun("failed")
+    const outcome = await h.service.executeRun(WS, runId)
+    expect(outcome).toMatchObject({ status: "failed", error: "title is missing" })
+    expect(h.calls.notify).toHaveLength(0)
+  })
+
+  test("two workers with the same run perform it once", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    seedWorkflow(h)
+    const result = await h.service.dispatch(personCreated())
+    const runId = String(result.decisions[0]?.runId)
+    const outcomes = await Promise.all([
+      h.service.executeRun(WS, runId),
+      h.service.executeRun(WS, runId),
+    ])
+    expect(outcomes.map((outcome) => outcome.status).sort()).toEqual(["running", "succeeded"])
+    expect(h.calls.createTask).toHaveLength(1)
+  })
+
+  test("a worker that lost its run stops and leaves the result alone", async () => {
+    let takeOver = () => {}
+    const h = makeHarness({
+      roles: ADMIN_ROLES,
+      onUpdateField: async () => takeOver(),
+    })
+    seedWorkflow(h, {
+      actions: [
+        { type: "update_field", field: "status", value: "active" },
+        { type: "notify", title: "Notify" },
+      ],
+    })
+    const result = await h.service.dispatch(personCreated())
+    const runId = String(result.decisions[0]?.runId)
+    takeOver = () => {
+      // It was silent for minutes, and another worker finished the run.
+      h.runs.set(runId, { ...h.runs.get(runId)!, status: "failed", attempts: 2, error: "theirs" })
+    }
+    expect((await h.service.executeRun(WS, runId)).status).toBe("running")
+    expect(h.calls.notify).toHaveLength(0)
+    expect(h.runs.get(runId)).toMatchObject({ status: "failed", error: "theirs" })
   })
 
   test("two different events on the same workflow each get their own run", async () => {
@@ -769,41 +860,5 @@ describe("automation/loop-protection", () => {
     )
     expect(result.depth).toBe(3)
     expect(h.runs.get(String(result.decisions[0]?.runId))?.parentRunId).toBe(parent.id)
-  })
-})
-
-/* -------------------------------- wiring --------------------------------- */
-
-describe("automation/bus-subscription", () => {
-  test("the dispatcher subscribes to the bus and swallows its own failures", async () => {
-    const h = makeHarness({ roles: ADMIN_ROLES, driveInline: true })
-    seedWorkflow(h)
-    const bus = new EventBus()
-    const errors: unknown[] = []
-    const unsubscribe = subscribeWorkflowDispatcher(bus, h.service, (err) => errors.push(err))
-
-    await bus.emit(personCreated())
-    expect(h.calls.createTask).toHaveLength(1)
-
-    // A dispatcher blow-up must never fail the business write that caused it.
-    const exploding = createWorkflowAutomationService({
-      store: {
-        ...h.store,
-        listEnabledByTrigger: async () => {
-          throw new PermissionDeniedError({ workspaceId: WS, actorId: "x", action: "read" })
-        },
-      },
-      audit: async () => {},
-      queue: { enqueueWorkflowRun: async () => {} },
-      executor: createFakeExecutor().executor,
-      resolveActorRole: async () => "admin",
-    })
-    const stop = subscribeWorkflowDispatcher(bus, exploding, (err) => errors.push(err))
-    await bus.emit(personCreated())
-    expect(errors).toHaveLength(1)
-
-    unsubscribe()
-    stop()
-    expect(bus.listenerCount()).toBe(0)
   })
 })

@@ -93,6 +93,20 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     ],
   },
   {
+    because: `The background worker looks after the unfinished work of every workspace at once. Nobody
+      asks for these rows and nobody is shown them: the worker puts each into the queue of its own
+      workspace, and what runs then is limited to that workspace again.`,
+    statements: [
+      "repositories/api-webhooks-repository.ts listInterruptedDeliveries: select webhookDeliveries",
+      "repositories/api-webhooks-repository.ts requeueStaleDeliveries: select webhookDeliveries",
+      "repositories/api-webhooks-repository.ts requeueStaleDeliveries: update webhookDeliveries",
+      "repositories/automation-repository.ts requeueStaleRuns: select workflowRuns",
+      "repositories/automation-repository.ts requeueStaleRuns: update workflowRuns",
+      "repositories/event-outbox-repository.ts listWaiting: select eventOutbox",
+      "repositories/event-outbox-repository.ts remove: delete eventOutbox",
+    ],
+  },
+  {
     because: `Part of a larger statement that is limited: the position of a page's cursor (its
       \`within\` is the caller's workspace condition), and the merge of the inbox channels, each of
       which was limited when it was selected.`,

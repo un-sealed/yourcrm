@@ -45,7 +45,8 @@ export function webhookBackoffMs(attempt: number): number {
   return Math.min(uncapped, WEBHOOK_BACKOFF_CAP_MS)
 }
 
-export type WebhookAttemptOutcome = "succeeded" | "transient" | "permanent"
+/** `interrupted`: our worker died before it could record an answer. */
+export type WebhookAttemptOutcome = "succeeded" | "transient" | "permanent" | "interrupted"
 
 /**
  * Classify one HTTP response.
@@ -95,7 +96,7 @@ export function decideWebhookRetry(input: {
     return {
       status: "dead_lettered",
       retryInMs: null,
-      reason: `transient failure persisted for ${input.maxAttempts} attempts: ${input.detail}`,
+      reason: `not delivered after ${input.maxAttempts} attempts: ${input.detail}`,
     }
   }
   return { status: "failed", retryInMs: webhookBackoffMs(input.attempt), reason: null }

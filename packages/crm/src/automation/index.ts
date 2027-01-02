@@ -1,7 +1,6 @@
 export {
   createWorkflowAutomationService,
   parseWorkflowRunCorrelationId,
-  subscribeWorkflowDispatcher,
   WorkflowActionError,
   WorkflowNotFoundError,
   WorkflowRunNotFoundError,

@@ -2,7 +2,6 @@ export {
   createApiWebhooksService,
   PublicApiKeyNotFoundError,
   PublicApiKeyRoleExceedsCreatorError,
-  subscribeWebhookDispatcher,
   WebhookDeliveryNotFoundError,
   WebhookSubscriptionNotFoundError,
 } from "./service"

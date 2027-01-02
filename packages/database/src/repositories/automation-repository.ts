@@ -1,6 +1,5 @@
-import { and, asc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
-import { notifications } from "../schema/system"
 import { tags } from "../schema/tags"
 import {
   isWorkflowActionType,
@@ -557,10 +556,45 @@ export function createAutomationRepository() {
       }
     },
 
+    /**
+     * Take a waiting run. One conditional UPDATE, so of two workers exactly one
+     * gets the row. The other gets null and must not do anything.
+     */
+    async claimRun(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      at: Date,
+    ): Promise<WorkflowRun | null> {
+      const rows = await db
+        .update(workflowRuns)
+        .set({
+          status: "running",
+          attempts: sql`${workflowRuns.attempts} + 1`,
+          startedAt: sql`coalesce(${workflowRuns.startedAt}, ${at.toISOString()}::timestamptz)`,
+          updatedAt: at,
+        })
+        .where(
+          and(
+            eq(workflowRuns.id, id),
+            eq(workflowRuns.workspaceId, workspaceId),
+            eq(workflowRuns.status, "queued"),
+          ),
+        )
+        .returning()
+      return rows[0] ?? null
+    },
+
+    /**
+     * Write to a claimed run, also just to say that it is still being worked
+     * on. Null means the run is no longer the caller's: it was given to
+     * somebody else meanwhile, or is finished.
+     */
     async updateRun(
       db: Database,
       workspaceId: string,
       id: string,
+      attempt: number,
       patch: UpdateWorkflowRunInput,
     ): Promise<WorkflowRun | null> {
       if (patch.status !== undefined && !isWorkflowRunStatus(patch.status)) {
@@ -569,9 +603,48 @@ export function createAutomationRepository() {
       const rows = await db
         .update(workflowRuns)
         .set({ ...patch, updatedAt: new Date() })
-        .where(and(eq(workflowRuns.id, id), eq(workflowRuns.workspaceId, workspaceId)))
+        .where(
+          and(
+            eq(workflowRuns.id, id),
+            eq(workflowRuns.workspaceId, workspaceId),
+            eq(workflowRuns.status, "running"),
+            eq(workflowRuns.attempts, attempt),
+          ),
+        )
         .returning()
       return rows[0] ?? null
+    },
+
+    /**
+     * Runs nobody works on, of all workspaces: waiting for so long that their
+     * job must be lost, or started by a worker that has not been heard of
+     * since. All are `queued` afterwards, and it is the caller who queues
+     * their jobs. A run comes back at most once per waiting time.
+     */
+    async requeueStaleRuns(
+      db: Database,
+      input: { queuedBefore: Date; runningBefore: Date; limit: number },
+    ): Promise<WorkflowRun[]> {
+      const stale = db
+        .select({ id: workflowRuns.id })
+        .from(workflowRuns)
+        .where(
+          or(
+            and(eq(workflowRuns.status, "queued"), lt(workflowRuns.updatedAt, input.queuedBefore)),
+            and(
+              eq(workflowRuns.status, "running"),
+              lt(workflowRuns.updatedAt, input.runningBefore),
+            ),
+          ),
+        )
+        .orderBy(asc(workflowRuns.updatedAt))
+        .limit(input.limit)
+        .for("update", { skipLocked: true })
+      return db
+        .update(workflowRuns)
+        .set({ status: "queued", updatedAt: new Date() })
+        .where(inArray(workflowRuns.id, stale))
+        .returning()
     },
 
     /* ---------------------------- run steps ---------------------------- */
@@ -709,36 +782,6 @@ export function createAutomationRepository() {
       const tag = existing ?? (await repo.create(db, workspaceId, { name: normalized }, actorId))
       await repo.attach(db, workspaceId, tag.id, target.entityType, target.entityId, actorId)
       return { tagId: tag.id }
-    },
-
-    /**
-     * `notify` — an in-app notification row on the shared `notifications`
-     * table (spec 25 §13: in-app first). Delivery (websocket push, email)
-     * stays a worker concern fed by this row, exactly as
-     * `@unsealed-crm/notifications` documents.
-     */
-    async createNotification(
-      db: Database,
-      workspaceId: string,
-      input: { userId: string; type: string; title: string; body?: string | null },
-      actorId?: string,
-    ): Promise<{ notificationId: string }> {
-      const title = input.title.trim()
-      if (title === "") throw new WorkflowDefinitionError("notification title must not be empty")
-      const rows = await db
-        .insert(notifications)
-        .values({
-          workspaceId,
-          userId: input.userId,
-          type: input.type,
-          title: title.slice(0, 255),
-          body: input.body ?? null,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
-      const row = rows[0]
-      if (!row) throw new WorkflowDefinitionError("notifications: insert returned no rows")
-      return { notificationId: row.id }
     },
   }
 }

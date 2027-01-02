@@ -67,6 +67,8 @@ export type WorkflowRunRecord = Record<string, unknown> & {
   workflowId: string
   status: string
   depth: number
+  /** How often the run was claimed. Identifies the claim in `updateRun`. */
+  attempts: number
 }
 
 export type WorkflowRunStepRecord = Record<string, unknown> & {
@@ -157,9 +159,19 @@ export type WorkflowAutomationStore = {
   ): Promise<{ run: WorkflowRunRecord; created: boolean }>
   findRunById(workspaceId: string, id: string): Promise<WorkflowRunRecord | null>
   listRuns(workspaceId: string, query: WorkflowRunListQuery): Promise<WorkflowRunListResult>
+  /**
+   * Move a `queued` run to `running`, atomically, and count the attempt. Null
+   * when it is not waiting any more: the caller must not touch it then.
+   */
+  claimRun(workspaceId: string, id: string, at: Date): Promise<WorkflowRunRecord | null>
+  /**
+   * Write to a claimed run. Null when `attempt` is not the current claim any
+   * more. An empty patch only says that the run is still being worked on.
+   */
   updateRun(
     workspaceId: string,
     id: string,
+    attempt: number,
     patch: Record<string, unknown>,
   ): Promise<WorkflowRunRecord | null>
   /**
@@ -202,14 +214,10 @@ export type WorkflowRunJobRequest = {
 }
 
 /**
- * The queue seam.
- *
- * Structural restatement of `WorkflowRunQueuePort` from
- * `@unsealed-crm/workflows` (the canonical definition, which also owns the job
- * name, the payload schema and the deterministic job id). Domain code must
- * never import BullMQ — or, for that matter, the transport package — so
- * the service depends on this shape and the API layer binds the real
- * adapter. Same reason `AuditWriter` and the FilterTree are restated.
+ * How a recorded run reaches a worker. `packages/runtime` binds it to the
+ * `automation.run` job of `@unsealed-crm/workflows`. A run that cannot be queued
+ * stays `queued` and is picked up by the reconciler, so a failure here never
+ * loses one.
  */
 export type WorkflowRunQueuePort = {
   enqueueWorkflowRun(request: WorkflowRunJobRequest): Promise<void>
@@ -252,7 +260,8 @@ export type WorkflowActionExecutorPort = {
   notify(
     ctx: ServiceContext,
     input: { userId: string; type: string; title: string; body?: string | null },
-  ): Promise<{ notificationId: string }>
+    /** Null when the person does not want this kind now: preferences, quiet hours. */
+  ): Promise<{ notificationId: string | null }>
 }
 
 /** Structural mirror of `WriteAuditInput` (no database import here). */
