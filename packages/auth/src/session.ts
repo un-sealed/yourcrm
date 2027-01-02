@@ -1,8 +1,7 @@
 /**
- * Auth foundation. The real session provider (Better Auth / OAuth / SAML)
- * is wired in Phase 1 (spec 04-authentication). Until then this package
- * defines the stable `Session` contract every consumer codes against, plus
- * test helpers so API/MCP agents can develop without a live IdP.
+ * The stable `Session` contract every consumer codes against (spec
+ * 04-authentication), plus test helpers, so that API and MCP code can be
+ * developed without a database.
  */
 
 export type WorkspaceRole = "owner" | "admin" | "member" | "viewer"
@@ -20,6 +19,11 @@ export type SessionUser = {
   name?: string
   /** Present only for system admins. */
   systemRole?: SystemRole
+  /**
+   * False while the person has not proved that they read mail at `email`.
+   * Absent for API keys and in tests, which counts as confirmed.
+   */
+  emailVerified?: boolean
 }
 
 export type SessionMembership = {
@@ -36,8 +40,13 @@ export type SessionOrigin = "cookie" | "bearer" | "api_key"
 export type Session = {
   user: SessionUser
   memberships: SessionMembership[]
-  /** Active workspace for the current request. */
+  /**
+   * Active workspace for the current request. Absent when the person is in no
+   * workspace, or was removed from the one they were working in.
+   */
   workspaceId?: string
+  /** The stored session, for "sign out my other devices". Absent for API keys. */
+  sessionId?: string
   /**
    * The active workspace's record-visibility rule (`own` | `workspace`),
    * loaded by the API auth middleware. Absent means `own`.

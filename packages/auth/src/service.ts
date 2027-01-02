@@ -1,24 +1,41 @@
 import { AuthError } from "./errors"
 import { hashPassword, verifyPassword } from "./password"
-import {
-  createLoginRateLimiters,
-  RateLimitedError,
-  type LoginRateLimiters,
-  type RateLimiter,
-} from "./rate-limit"
+import { createLoginRateLimiters, spendAttempt, type LoginRateLimiters } from "./rate-limit"
 import { loginSchema, signupSchema, type LoginInput, type SignupInput } from "./schemas"
 import { devSession, type Session, type WorkspaceRole } from "./session"
-import type { AuthStore } from "./store"
-import { generateSessionToken, hashSessionToken, tokenHashesEqual } from "./tokens"
+import type { AuthSessionRecord, AuthStore, AuthUserRecord } from "./store"
+import {
+  generateSessionToken,
+  hashAccountToken,
+  hashSessionToken,
+  tokenHashesEqual,
+} from "./tokens"
 
 /**
- * Email+password auth service (Wave-1, spec 04). Framework-free: Hono
- * handlers and Next.js code call these functions with an `AuthStore`; all
- * SQL lives in `@unsealed-crm/database`. The `Session` shape returned here is
- * the unchanged contract `requirePermission()` consumes.
+ * Signing in and out with email and password (spec 04). Everything else about
+ * an account is in `account-service.ts`. Framework-free: Hono handlers call
+ * these functions with an `AuthStore`; all SQL lives in `@unsealed-crm/database`.
+ * The `Session` shape returned here is the contract `requirePermission()`
+ * consumes.
  */
 
-export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
+const DAY_MS = 24 * 60 * MINUTE_MS
+
+/** A session ends after this, however much it is used. */
+export const SESSION_TTL_MS = 30 * DAY_MS
+
+/**
+ * A session nobody used for this long ends earlier: the forgotten sign-in on a
+ * borrowed computer. Two weeks, so that a holiday does not sign people out.
+ */
+export const SESSION_IDLE_MS = 14 * DAY_MS
+
+/** `last_used_at` is written at most this often, not on every request. */
+const TOUCH_EVERY_MS = MINUTE_MS
+
+/** How long the code may take after the password was right. */
+export const SIGN_IN_CODE_TTL_MS = 10 * MINUTE_MS
 
 /** Generic login failure — never reveals whether the email exists. */
 export const GENERIC_LOGIN_FAILURE = "Invalid email or password"
@@ -26,6 +43,8 @@ export const GENERIC_LOGIN_FAILURE = "Invalid email or password"
 export type RequestMeta = {
   ip?: string
   userAgent?: string | null
+  /** Ties audit rows to the request they came from. */
+  requestId?: string
 }
 
 export type AuthResult = {
@@ -34,6 +53,14 @@ export type AuthResult = {
   token: string
   expiresAt: Date
 }
+
+/**
+ * With two-step sign-in the right password opens nothing yet: `challenge` can
+ * only be exchanged for a session together with a code.
+ */
+export type LoginResult =
+  | ({ status: "signed_in" } & AuthResult)
+  | { status: "code_needed"; challenge: string; expiresAt: Date }
 
 export function slugifyWorkspace(name: string): string {
   const base =
@@ -56,10 +83,9 @@ function toSessionMemberships(rows: { workspaceId: string; role: string }[]) {
 }
 
 function buildSession(
-  user: { id: string; email: string; name: string | null; systemRole?: string | null },
+  user: AuthUserRecord,
   membershipRows: { workspaceId: string; role: string }[],
-  workspaceId: string,
-  expiresAt: Date,
+  row: { id: string; workspaceId: string | null; expiresAt: Date },
 ): Session {
   return {
     user: {
@@ -67,53 +93,61 @@ function buildSession(
       email: user.email,
       ...(user.name ? { name: user.name } : {}),
       ...(user.systemRole === "system_admin" ? { systemRole: "system_admin" as const } : {}),
+      emailVerified: user.emailVerifiedAt !== null,
     },
     memberships: toSessionMemberships(membershipRows),
-    workspaceId,
-    expiresAt: expiresAt.toISOString(),
+    ...(row.workspaceId === null ? {} : { workspaceId: row.workspaceId }),
+    sessionId: row.id,
+    expiresAt: row.expiresAt.toISOString(),
   }
 }
 
-async function uniqueWorkspaceSlug(store: AuthStore, base: string): Promise<string> {
-  let slug = base
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const existing = await store.findWorkspaceBySlug(attempt === 0 ? slug : `${base}-${attempt}`)
-    if (!existing) return attempt === 0 ? slug : `${base}-${attempt}`
-    slug = `${base}-${attempt}`
+/** A free address for a new workspace: "acme", "acme-1" and so on, then a random one. */
+export async function uniqueWorkspaceSlug(store: AuthStore, name: string): Promise<string> {
+  const base = slugifyWorkspace(name)
+  for (const slug of [base, `${base}-1`, `${base}-2`]) {
+    if (!(await store.findWorkspaceBySlug(slug))) return slug
   }
-  throw new AuthError("NO_WORKSPACE", "Could not allocate a workspace slug", 500)
+  return randomWorkspaceSlug(base)
 }
 
-async function issueSession(
+/** For names that many people choose, and for two people choosing one at the same moment. */
+export function randomWorkspaceSlug(name: string): string {
+  return `${slugifyWorkspace(name)}-${hashSessionToken(generateSessionToken()).slice(0, 8)}`
+}
+
+/**
+ * Sign somebody in who has proved who they are. They continue in
+ * `workspaceId`, else where they worked last, else in the workspace they have
+ * the most to say in. Without any workspace they are still signed in: that is
+ * how somebody who was removed from one accepts an invitation to another.
+ */
+export async function startSession(
   store: AuthStore,
-  user: { id: string; email: string; name: string | null },
-  membershipRows: { workspaceId: string; role: string }[],
-  meta: RequestMeta,
-  now: number,
+  user: AuthUserRecord,
+  meta: RequestMeta = {},
+  now = Date.now(),
+  workspaceId?: string,
 ): Promise<AuthResult> {
-  // Prefer an owned/admin workspace, else the first membership.
+  const membershipRows = await store.listMembershipsForUser(user.id)
+  const wanted = workspaceId ?? (await store.findLastWorkspaceId(user.id))
   const active =
+    membershipRows.find((m) => m.workspaceId === wanted) ??
     membershipRows.find((m) => m.role === "owner") ??
     membershipRows.find((m) => m.role === "admin") ??
     membershipRows[0]
-  if (!active) throw new AuthError("NO_WORKSPACE", "Account has no workspace", 403)
   // A fresh CSPRNG token on every login: fixation-safe by construction.
   const token = generateSessionToken()
-  const tokenHash = hashSessionToken(token)
   const expiresAt = new Date(now + SESSION_TTL_MS)
-  await store.createSession({
+  const row = await store.createSession({
     userId: user.id,
-    workspaceId: active.workspaceId,
-    tokenHash,
+    workspaceId: active?.workspaceId ?? null,
+    tokenHash: hashSessionToken(token),
     expiresAt,
     userAgent: meta.userAgent ?? null,
   })
   await store.touchLastLogin(user.id).catch(() => undefined)
-  return {
-    session: buildSession(user, membershipRows, active.workspaceId, expiresAt),
-    token,
-    expiresAt,
-  }
+  return { session: buildSession(user, membershipRows, row), token, expiresAt }
 }
 
 /** Signup: user + workspace + owner membership in one store transaction. */
@@ -124,34 +158,20 @@ export async function signupUser(
   now = Date.now(),
 ): Promise<AuthResult> {
   const input = signupSchema.parse(raw)
-  const existing = await store.findUserByEmail(input.email)
-  if (existing) throw new AuthError("EMAIL_TAKEN", "An account with this email already exists", 409)
+  const taken = () => new AuthError("EMAIL_TAKEN", "An account with this email already exists", 409)
+  if (await store.findUserByEmail(input.email)) throw taken()
   const workspaceName = input.workspaceName ?? `${input.name}'s workspace`
-  const slug = await uniqueWorkspaceSlug(store, slugifyWorkspace(workspaceName))
-  const passwordHash = await hashPassword(input.password)
-  const { userId, workspaceId } = await store.createUserWithWorkspace({
+  const created = await store.createUserWithWorkspace({
     email: input.email,
     name: input.name,
-    passwordHash,
+    passwordHash: await hashPassword(input.password),
     workspaceName,
-    workspaceSlug: slug,
+    workspaceSlug: await uniqueWorkspaceSlug(store, workspaceName),
   })
-  const user = (await store.findUserById(userId)) ?? {
-    id: userId,
-    email: input.email,
-    name: input.name,
-  }
-  const memberships = await store.listMembershipsForUser(userId)
-  const token = generateSessionToken()
-  const expiresAt = new Date(now + SESSION_TTL_MS)
-  await store.createSession({
-    userId,
-    workspaceId,
-    tokenHash: hashSessionToken(token),
-    expiresAt,
-    userAgent: meta.userAgent ?? null,
-  })
-  return { session: buildSession(user, memberships, workspaceId, expiresAt), token, expiresAt }
+  // Somebody else, or the same person in another tab, was faster.
+  const user = created && (await store.findUserById(created.userId))
+  if (!created || !user) throw taken()
+  return startSession(store, user, meta, now, created.workspaceId)
 }
 
 /** No user has this id, so looking it up costs a query and finds nothing. */
@@ -174,11 +194,11 @@ function decoyPasswordHash(): Promise<string> {
   }))
 }
 
-async function spendLoginAttempt(limiter: RateLimiter, key: string, now: number): Promise<void> {
-  const { allowed, retryAfterMs } = await limiter.consume(key, now)
-  if (!allowed) {
-    throw new RateLimitedError("Too many login attempts. Try again later.", retryAfterMs)
-  }
+const TOO_MANY_LOGINS = "Too many login attempts. Try again later."
+
+/** The limiter key of an account's password attempts. */
+export function loginAccountKey(email: string): string {
+  return `account:${email}`
 }
 
 /**
@@ -186,6 +206,9 @@ async function spendLoginAttempt(limiter: RateLimiter, key: string, now: number)
  * email is unknown or the password is wrong, and both do the same work so
  * they take the same time. Rate limits apply per IP and per account before
  * any credential check.
+ *
+ * Somebody with two-step sign-in gets a challenge instead of a session; see
+ * `finishSignIn()` in `account-service.ts`.
  */
 export async function loginUser(
   store: AuthStore,
@@ -193,13 +216,13 @@ export async function loginUser(
   meta: RequestMeta = {},
   limiters: LoginRateLimiters = createLoginRateLimiters(),
   now = Date.now(),
-): Promise<AuthResult> {
+): Promise<LoginResult> {
   const input = loginSchema.parse(raw)
-  const accountKey = `account:${input.email}`
+  const accountKey = loginAccountKey(input.email)
   // The address first: once it is blocked, its attempts must not also use up
   // the account's budget and lock the real owner out.
-  await spendLoginAttempt(limiters.perIp, `ip:${meta.ip ?? "unknown"}`, now)
-  await spendLoginAttempt(limiters.perAccount, accountKey, now)
+  await spendAttempt(limiters.perIp, `ip:${meta.ip ?? "unknown"}`, TOO_MANY_LOGINS, now)
+  await spendAttempt(limiters.perAccount, accountKey, TOO_MANY_LOGINS, now)
   // Made before the lookup, so the first login after a start is equally slow
   // for every address rather than only for unknown ones.
   const unknownHash = await decoyPasswordHash()
@@ -210,8 +233,20 @@ export async function loginUser(
     throw new AuthError("INVALID_CREDENTIALS", GENERIC_LOGIN_FAILURE, 401)
   }
   await limiters.perAccount.reset(accountKey)
-  const memberships = await store.listMembershipsForUser(user.id)
-  return issueSession(store, user, memberships, meta, now)
+  const twoStep = await store.findTwoStep(user.id)
+  if (!twoStep?.confirmedAt) {
+    return { status: "signed_in", ...(await startSession(store, user, meta, now)) }
+  }
+  const challenge = generateSessionToken()
+  const expiresAt = new Date(now + SIGN_IN_CODE_TTL_MS)
+  await store.createAccountToken({
+    userId: user.id,
+    purpose: "sign_in",
+    email: user.email,
+    tokenHash: hashAccountToken("sign_in", challenge),
+    expiresAt,
+  })
+  return { status: "code_needed", challenge, expiresAt }
 }
 
 /** Logout: server-side revocation. Idempotent — unknown tokens are a no-op. */
@@ -223,10 +258,24 @@ export async function logoutUser(
   await store.revokeSessionByTokenHash(hashSessionToken(rawToken))
 }
 
+/** Could this session still be used? The cookie never decides that. */
+export function isSessionUsable(row: AuthSessionRecord, now: number): boolean {
+  return (
+    row.revokedAt === null &&
+    row.expiresAt.getTime() > now &&
+    row.lastUsedAt.getTime() > now - SESSION_IDLE_MS
+  )
+}
+
 /**
  * Resolve a raw session token to the `Session` contract. Returns null for
- * unknown, expired, or revoked sessions; expiry is enforced here, never by
- * the cookie. Refreshes `last_used_at` (best-effort).
+ * unknown, expired, unused or revoked sessions.
+ *
+ * Roles and memberships are read on every request, so a change applies to the
+ * next one. Somebody who was removed from the workspace they were working in
+ * stays signed in but without an active workspace. They are not moved to
+ * another one silently: the page they have open would then save into the
+ * wrong workspace.
  */
 export async function resolveSession(
   store: AuthStore,
@@ -236,16 +285,16 @@ export async function resolveSession(
   if (!rawToken || rawToken.length < 16) return null
   const tokenHash = hashSessionToken(rawToken)
   const row = await store.findSessionByTokenHash(tokenHash)
-  if (!row) return null
-  if (!tokenHashesEqual(row.tokenHash, tokenHash)) return null
-  if (row.revokedAt) return null
-  if (row.expiresAt.getTime() <= now) return null
+  if (!row || !tokenHashesEqual(row.tokenHash, tokenHash)) return null
+  if (!isSessionUsable(row, now)) return null
   const user = await store.findUserById(row.userId)
   if (!user) return null
   const memberships = await store.listMembershipsForUser(user.id)
-  if (!memberships.some((m) => m.workspaceId === row.workspaceId)) return null
-  await store.touchSession(row.id).catch(() => undefined)
-  return buildSession(user, memberships, row.workspaceId, row.expiresAt)
+  if (now - row.lastUsedAt.getTime() >= TOUCH_EVERY_MS) {
+    await store.touchSession(row.id).catch(() => undefined)
+  }
+  const isMember = memberships.some((m) => m.workspaceId === row.workspaceId)
+  return buildSession(user, memberships, { ...row, workspaceId: isMember ? row.workspaceId : null })
 }
 
 export { devSession }

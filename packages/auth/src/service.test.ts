@@ -17,23 +17,31 @@ import {
   tokenHashesEqual,
 } from "./index"
 
+/** `loginUser()` for accounts without two-step sign-in, where it always ends in a session. */
+async function login(...args: Parameters<typeof loginUser>) {
+  const result = await loginUser(...args)
+  if (result.status !== "signed_in") throw new Error("a code was asked for")
+  return result
+}
+
 async function seededStore() {
   const store = createMemoryAuthStore()
   const passwordHash = await hashPassword("CorrectHorse123!")
-  const { userId, workspaceId } = await store.createUserWithWorkspace({
+  const created = await store.createUserWithWorkspace({
     email: "ada@unsealed.local",
     name: "Ada",
     passwordHash,
     workspaceName: "Acme",
     workspaceSlug: "acme",
   })
-  return { store, userId, workspaceId }
+  if (!created) throw new Error("the address is taken")
+  return { store, ...created }
 }
 
 describe("auth/service login", () => {
   test("login succeeds and returns the Session contract shape", async () => {
     const { store } = await seededStore()
-    const result = await loginUser(
+    const result = await login(
       store,
       { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.1" },
@@ -47,7 +55,7 @@ describe("auth/service login", () => {
 
   test("wrong password is rejected with a generic 401", async () => {
     const { store } = await seededStore()
-    const err: unknown = await loginUser(
+    const err: unknown = await login(
       store,
       { email: "ada@unsealed.local", password: "wrong-password" },
       { ip: "10.0.0.2" },
@@ -60,12 +68,12 @@ describe("auth/service login", () => {
 
   test("unknown email yields the identical generic failure", async () => {
     const { store } = await seededStore()
-    const wrongPassword: unknown = await loginUser(
+    const wrongPassword: unknown = await login(
       store,
       { email: "ada@unsealed.local", password: "nope" },
       { ip: "10.0.0.3" },
     ).catch((e: unknown) => (e as Error).message)
-    const unknownEmail: unknown = await loginUser(
+    const unknownEmail: unknown = await login(
       store,
       { email: "nobody@unsealed.local", password: "nope" },
       { ip: "10.0.0.4" },
@@ -76,7 +84,7 @@ describe("auth/service login", () => {
 
   test("email is normalized (case/whitespace) by schema", async () => {
     const { store } = await seededStore()
-    const result = await loginUser(
+    const result = await login(
       store,
       { email: "  ADA@unsealed.local ", password: "CorrectHorse123!" },
       { ip: "10.0.0.5" },
@@ -86,12 +94,12 @@ describe("auth/service login", () => {
 
   test("every login mints a fresh token (fixation-safe)", async () => {
     const { store } = await seededStore()
-    const first = await loginUser(
+    const first = await login(
       store,
       { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.6" },
     )
-    const second = await loginUser(
+    const second = await login(
       store,
       { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.6" },
@@ -108,7 +116,7 @@ describe("auth/service login", () => {
     const limiters = createLoginRateLimiters()
     const now = Date.now()
     for (let i = 0; i < 10; i++) {
-      await loginUser(
+      await login(
         store,
         { email: "ada@unsealed.local", password: "wrong" },
         { ip: "10.0.0.7" },
@@ -116,7 +124,7 @@ describe("auth/service login", () => {
         now + i,
       ).catch(() => undefined)
     }
-    const limited: unknown = await loginUser(
+    const limited: unknown = await login(
       store,
       { email: "ada@unsealed.local", password: "wrong" },
       { ip: "10.0.0.7" },
@@ -133,7 +141,7 @@ describe("auth/service login", () => {
     const { store } = await seededStore()
     const limiters = createLoginRateLimiters()
     const attempt = (password: string, now: number) =>
-      loginUser(
+      login(
         store,
         { email: "ada@unsealed.local", password },
         { ip: "10.0.0.9" },
@@ -157,7 +165,7 @@ describe("auth/service login", () => {
     const now = Date.now()
     for (let i = 0; i < 30; i++) await limiters.perIp.consume("ip:10.0.0.10", now)
     for (let i = 0; i < 15; i++) {
-      await loginUser(
+      await login(
         store,
         { email: "ada@unsealed.local", password: "wrong" },
         { ip: "10.0.0.10" },
@@ -165,7 +173,7 @@ describe("auth/service login", () => {
         now,
       ).catch(() => undefined)
     }
-    const fromElsewhere = await loginUser(
+    const fromElsewhere = await login(
       store,
       { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.11" },
@@ -185,7 +193,7 @@ describe("auth/service login", () => {
       const workFor = async (email: string) => {
         verify.mockClear()
         lookups.mockClear()
-        await loginUser(store, { email, password: "nope" }, { ip: "10.0.0.12" }).catch(() => null)
+        await login(store, { email, password: "nope" }, { ip: "10.0.0.12" }).catch(() => null)
         return {
           verifications: verify.mock.calls.length,
           lookups: lookups.mock.calls.length,
@@ -212,7 +220,7 @@ describe("auth/service login", () => {
       users: [{ id: "user_sso", email: "sso@unsealed.local", name: "No Password" }],
       memberships: [{ userId: "user_sso", workspaceId: "ws_1", role: "member" }],
     })
-    const err: unknown = await loginUser(
+    const err: unknown = await login(
       store,
       { email: "sso@unsealed.local", password: "anything" },
       { ip: "10.0.0.13" },
@@ -225,7 +233,7 @@ describe("auth/service resolveSession", () => {
   test("expired sessions are rejected server-side", async () => {
     const store = createMemoryAuthStore()
     const passwordHash = await hashPassword("CorrectHorse123!")
-    const { userId, workspaceId } = await store.createUserWithWorkspace({
+    const person = await store.createUserWithWorkspace({
       email: "ada@unsealed.local",
       name: "Ada",
       passwordHash,
@@ -233,9 +241,9 @@ describe("auth/service resolveSession", () => {
       workspaceSlug: "acme",
     })
     const token = generateSessionToken()
+    if (!person) throw new Error("the address is taken")
     await store.createSession({
-      userId,
-      workspaceId,
+      ...person,
       tokenHash: hashSessionToken(token),
       expiresAt: new Date(Date.now() - 1000),
       userAgent: null,
@@ -245,7 +253,7 @@ describe("auth/service resolveSession", () => {
 
   test("revoked sessions are rejected after logout", async () => {
     const { store } = await seededStore()
-    const { token } = await loginUser(
+    const { token } = await login(
       store,
       { email: "ada@unsealed.local", password: "CorrectHorse123!" },
       { ip: "10.0.0.8" },

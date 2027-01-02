@@ -135,6 +135,40 @@ export function createLoginRateLimiters(): LoginRateLimiters {
   }
 }
 
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
+
+/** Limits of everything around an account except the login itself. */
+export const ACCOUNT_RATE_LIMITS = {
+  /** Reset mails asked for from one network, and for one mailbox (with or without an account). */
+  resetIp: { maxAttempts: 20, windowMs: HOUR_MS },
+  resetEmail: { maxAttempts: 5, windowMs: HOUR_MS },
+  /** Confirmation mails one person asks for, at their own or a new address. */
+  confirmMail: { maxAttempts: 5, windowMs: HOUR_MS },
+  /** Links opened from one network. They cannot be guessed; this protects the database. */
+  linkIp: { maxAttempts: 60, windowMs: TEN_MINUTES_MS },
+  /** The password typed again by somebody who is signed in, perhaps on a stolen session. */
+  password: { maxAttempts: 10, windowMs: TEN_MINUTES_MS },
+  /**
+   * Codes for one account. Three of a million are right at any moment, so the
+   * second limit keeps somebody who knows the password below 1 in 10,000 a day.
+   */
+  code: { maxAttempts: 10, windowMs: 15 * MINUTE_MS },
+  codeDay: { maxAttempts: 30, windowMs: 24 * HOUR_MS },
+  newWorkspace: { maxAttempts: 10, windowMs: 24 * HOUR_MS },
+} satisfies Record<string, RateLimitRule>
+
+export type AccountRateLimiters = Record<keyof typeof ACCOUNT_RATE_LIMITS, RateLimiter>
+
+/** One limiter per budget; `create` is `MemoryRateLimiter` unless the caller shares them. */
+export function createAccountRateLimiters(
+  create: (name: keyof typeof ACCOUNT_RATE_LIMITS) => RateLimiter = (name) =>
+    new MemoryRateLimiter(ACCOUNT_RATE_LIMITS[name]),
+): AccountRateLimiters {
+  const names = Object.keys(ACCOUNT_RATE_LIMITS) as (keyof typeof ACCOUNT_RATE_LIMITS)[]
+  return Object.fromEntries(names.map((name) => [name, create(name)])) as AccountRateLimiters
+}
+
 /** A refused attempt. `retryAfterMs` becomes the HTTP `Retry-After` header. */
 export class RateLimitedError extends AuthError {
   readonly retryAfterMs: number
@@ -143,4 +177,15 @@ export class RateLimitedError extends AuthError {
     this.name = "RateLimitedError"
     this.retryAfterMs = retryAfterMs
   }
+}
+
+/** Count one attempt, or throw. */
+export async function spendAttempt(
+  limiter: RateLimiter,
+  key: string,
+  message = "Too many attempts. Wait a few minutes, then try again.",
+  now = Date.now(),
+): Promise<void> {
+  const { allowed, retryAfterMs } = await limiter.consume(key, now)
+  if (!allowed) throw new RateLimitedError(message, retryAfterMs)
 }
