@@ -237,7 +237,8 @@ export function resolveReportObject(objectType: unknown): ReportObjectDef {
   if (typeof objectType !== "string") {
     throw new ReportDefinitionError("reports: objectType must be a string")
   }
-  const found = REPORT_OBJECTS[objectType]
+  // Own keys only: "constructor" is in every object and would pass.
+  const found = Object.hasOwn(REPORT_OBJECTS, objectType) ? REPORT_OBJECTS[objectType] : undefined
   if (!found) {
     throw new ReportDefinitionError(
       `reports: unknown object type '${objectType}' (allowed: ${REPORT_OBJECT_TYPES.join(", ")})`,
@@ -260,7 +261,8 @@ export function resolveReportField(object: ReportObjectDef, name: unknown): Repo
   if (typeof name !== "string") {
     throw new ReportDefinitionError(`reports: field name must be a string on ${object.objectType}`)
   }
-  const found = name === "id" ? recordIdOf(object) : object.fields[name]
+  const listed = Object.hasOwn(object.fields, name) ? object.fields[name] : undefined
+  const found = name === "id" ? recordIdOf(object) : listed
   if (!found) {
     throw new ReportDefinitionError(
       `reports: unknown field '${name}' on ${object.objectType} (allowed: ${Object.keys(object.fields).join(", ")})`,
@@ -367,10 +369,24 @@ function coerceList(def: ReportFieldDef, value: unknown, path: string): unknown[
   return raw.map((entry) => coerceScalar(def, entry, path))
 }
 
+/**
+ * Ids look like text to whoever builds a report, but Postgres keeps them as
+ * uuids: it has no LIKE for those, none is "", and none is the largest.
+ */
+function holdsId(def: ReportFieldDef): boolean {
+  return def.column.getSQLType() === "uuid"
+}
+
+/** Whether a missing value may be stored as "" instead of NULL. */
+function mayBeBlank(def: ReportFieldDef): boolean {
+  return (def.type === "text" || def.type === "select") && !holdsId(def)
+}
+
 function likeCondition(def: ReportFieldDef, value: unknown, path: string, shape: string): SQL {
   const text = escapeLikePattern(String(coerceScalar(def, value, path)))
   // The pattern is built in JS and bound as a parameter — never inlined.
-  return ilike(def.column, shape.replace("{}", text))
+  const pattern = shape.replace("{}", () => text)
+  return ilike(holdsId(def) ? sql`${def.column}::text` : def.column, pattern)
 }
 
 function compileCondition(
@@ -409,11 +425,9 @@ function compileCondition(
     case "notIn":
       return notInArray(column, coerceList(def, node.value, path))
     case "isEmpty":
-      return def.type === "text" || def.type === "select"
-        ? (or(isNull(column), eq(column, "")) as SQL)
-        : isNull(column)
+      return mayBeBlank(def) ? (or(isNull(column), eq(column, "")) as SQL) : isNull(column)
     case "isNotEmpty":
-      return def.type === "text" || def.type === "select"
+      return mayBeBlank(def)
         ? (and(isNotNull(column), sql`(${column} <> '')`) as SQL)
         : isNotNull(column)
     case "between": {
@@ -664,6 +678,11 @@ export function planReportExecution(
       if (def && NUMERIC_AGGREGATES.includes(config.fn) && def.type !== "number") {
         throw new ReportDefinitionError(
           `aggregations[${String(index)}]: ${config.fn} needs a numeric field, '${def.name}' is ${def.type}`,
+        )
+      }
+      if (def && config.fn !== "count" && holdsId(def)) {
+        throw new ReportDefinitionError(
+          `aggregations[${String(index)}]: '${def.name}' is an id, which can only be counted`,
         )
       }
       const expression =

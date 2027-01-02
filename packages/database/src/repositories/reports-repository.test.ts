@@ -222,6 +222,18 @@ describe("reports/sql-injection", () => {
     expect(query.sql).not.toContain("100")
   })
 
+  test("a dollar sign in a searched text is only a dollar sign", () => {
+    const query = compiled(
+      {
+        objectType: "deal",
+        columns: [{ field: "name" }],
+        filter: condition("name", "contains", "$& $$"),
+      },
+      WORKSPACE_SCOPE,
+    )
+    expect(query.params).toContain("%$& $$%")
+  })
+
   test("the projection only ever uses generated aliases", () => {
     const plan = planReportExecution(
       WS,
@@ -332,6 +344,35 @@ describe("reports/planner", () => {
     expect(
       compileReportFilter(person, { type: "group", id: "root", combinator: "and", children: [] }),
     ).toBeUndefined()
+  })
+
+  test("ids can be missing and can be matched in part, although they are uuids", () => {
+    const person = resolveReportObject("person")
+    const sqlOf = (field: string, operator: string, value?: string) =>
+      dialect.sqlToQuery(compileReportFilter(person, condition(field, operator, value))!)
+    // An empty text is no uuid: Postgres would refuse the whole query.
+    expect(sqlOf("companyId", "isEmpty").sql).toBe('"people"."company_id" is null')
+    expect(sqlOf("companyId", "isNotEmpty").sql).toBe('"people"."company_id" is not null')
+    expect(sqlOf("lastName", "isEmpty").params).toEqual([""])
+    for (const operator of ["contains", "startsWith", "endsWith"]) {
+      expect(sqlOf("id", operator, "c0").sql, operator).toContain('"people"."id"::text ilike $1')
+    }
+    const largest = { objectType: "person", aggregations: [{ fn: "max", field: "ownerId" }] }
+    expect(() =>
+      planReportExecution(
+        WS,
+        largest as Parameters<typeof planReportExecution>[1],
+        WORKSPACE_SCOPE,
+      ),
+    ).toThrow("'ownerId' is an id, which can only be counted")
+  })
+
+  test("names every object has by itself are not fields or record types", () => {
+    const person = resolveReportObject("person")
+    for (const name of ["constructor", "__proto__", "toString"]) {
+      expect(() => resolveReportObject(name), name).toThrow(/unknown object type/)
+      expect(() => resolveReportField(person, name), name).toThrow(/unknown field/)
+    }
   })
 
   test("deeply nested filters are refused", () => {
