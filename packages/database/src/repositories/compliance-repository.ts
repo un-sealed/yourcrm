@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, ilike, isNull, lte, or, type SQL } from "drizzle-orm"
+import { and, desc, eq, exists, gte, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
-import { users } from "../schema/core"
+import { memberships, users } from "../schema/core"
 import { auditEvents, type AuditEvent } from "../schema/system"
 import { dataRequests } from "../schema/settings"
 import {
@@ -97,6 +97,21 @@ function toAuditRow({
 }
 
 /**
+ * Who did it, by name, as long as they are or once were a member of the same
+ * workspace. User ids belong to no workspace, so the id alone must not be
+ * enough to learn a name.
+ */
+function actorKnownHere(db: Database): SQL | undefined {
+  const membership = db
+    .select({ one: sql`1` })
+    .from(memberships)
+    .where(
+      and(eq(memberships.userId, users.id), eq(memberships.workspaceId, auditEvents.workspaceId)),
+    )
+  return and(eq(users.id, auditEvents.actorId), exists(membership))
+}
+
+/**
  * READ-ONLY view over `audit_events`. Two methods, both SELECTs — see the
  * file header for why that is the whole point of this object.
  */
@@ -131,7 +146,7 @@ export function createAuditLogReader() {
       const rows = await db
         .select({ event: auditEvents, actorName: users.name })
         .from(auditEvents)
-        .leftJoin(users, eq(users.id, auditEvents.actorId))
+        .leftJoin(users, actorKnownHere(db))
         .where(and(...conditions))
         .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
         .limit(limit + 1)
@@ -146,7 +161,7 @@ export function createAuditLogReader() {
       const rows = await db
         .select({ event: auditEvents, actorName: users.name })
         .from(auditEvents)
-        .leftJoin(users, eq(users.id, auditEvents.actorId))
+        .leftJoin(users, actorKnownHere(db))
         .where(and(eq(auditEvents.id, id), eq(auditEvents.workspaceId, workspaceId)))
         .limit(1)
       const row = rows[0]

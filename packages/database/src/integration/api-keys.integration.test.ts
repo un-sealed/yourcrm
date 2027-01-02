@@ -20,6 +20,7 @@ describe.skipIf(!TEST_DATABASE_URL)("API keys (integration)", () => {
     db = getDb(database.url)
     await admin`INSERT INTO workspaces (id, name, slug) VALUES (${WS}, 'A', 'api-keys')`
     await admin`INSERT INTO users (id, email, name) VALUES (${USER}, 'ada@example.com', 'Ada')`
+    await admin`INSERT INTO memberships (workspace_id, user_id) VALUES (${WS}, ${USER})`
   })
   afterAll(async () => {
     await closeDb()
@@ -64,5 +65,26 @@ describe.skipIf(!TEST_DATABASE_URL)("API keys (integration)", () => {
       ["by-key", "Ada", key],
     ])
     expect(await reader.findById(db, WS, data[1]?.id ?? "")).toMatchObject({ apiKey: key })
+  })
+
+  test("the audit log names people who left, and nobody who was never a member", async () => {
+    const [left, stranger, other] = [randomUUID(), randomUUID(), randomUUID()]
+    await admin`INSERT INTO workspaces (id, name, slug) VALUES (${other}, 'B', ${other})`
+    await admin`INSERT INTO users (id, email, name) VALUES
+      (${left}, 'left@example.com', 'Grace'), (${stranger}, 'stranger@example.com', 'Eve')`
+    await admin`INSERT INTO memberships (workspace_id, user_id, deleted_at) VALUES
+      (${WS}, ${left}, now()), (${other}, ${stranger}, NULL)`
+    for (const actorId of [left, stranger]) {
+      await writeAudit(db, { workspaceId: WS, actorId, action: "named", object: "person" })
+    }
+    const reader = createAuditLogReader()
+    const { data } = await reader.list(db, WS, { action: "named" })
+    expect(data.map((row) => [row.actorId, row.actorName])).toEqual([
+      [stranger, null],
+      [left, "Grace"],
+    ])
+    for (const row of data) {
+      expect(await reader.findById(db, WS, row.id)).toMatchObject({ actorName: row.actorName })
+    }
   })
 })
