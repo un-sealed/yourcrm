@@ -1,12 +1,12 @@
 import { z } from "zod"
-import { AutomationEvents } from "@yourcrm/events"
+import { AutomationEvents } from "@unsealed-crm/events"
 
 /**
  * Workflow-run job (spec 25-automation, P0).
  *
  * This is the worker half of the queue seam. The engine's decisions —
  * trigger matching, conditions, permission inheritance, run and step
- * records, cascade depth — all live in `@yourcrm/crm/src/automation`; the
+ * records, cascade depth — all live in `@unsealed-crm/crm/src/automation`; the
  * API dispatcher records a run and enqueues it, and this handler makes it
  * execute on a worker instead of in the request path.
  *
@@ -14,12 +14,12 @@ import { AutomationEvents } from "@yourcrm/events"
  * imported: this file is the process boundary, and spec 01 requires a job
  * to be a pure function of ITS OWN validated input. The canonical contract
  * (job name, payload, deterministic job id) is
- * `@yourcrm/workflows`' `queue.ts`; keep the two in step.
+ * `@unsealed-crm/workflows`' `queue.ts`; keep the two in step.
  *
  * WHY THE RUNNER IS INJECTED
  * --------------------------
- * `@yourcrm/worker` declares neither `@yourcrm/crm` nor
- * `@yourcrm/database`, and agents may not edit `package.json`, so this
+ * `@unsealed-crm/worker` declares neither `@unsealed-crm/crm` nor
+ * `@unsealed-crm/database`, and agents may not edit `package.json`, so this
  * file cannot construct the domain service itself. It therefore takes a
  * `WorkflowRunnerPort` that the worker bootstrap registers once:
  *

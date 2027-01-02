@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for the API & webhooks page, with retry. */
 export default function ApiWebhooksError({
@@ -16,9 +17,14 @@ export default function ApiWebhooksError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading API keys and webhooks."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader eyebrow="Settings" title="API & webhooks" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading API keys and webhooks."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

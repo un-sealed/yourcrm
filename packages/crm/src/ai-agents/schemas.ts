@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { WORKFLOW_TRIGGER_EVENTS, isWorkflowTriggerEvent } from "../automation/schemas"
 
 /**
@@ -8,12 +8,12 @@ import { WORKFLOW_TRIGGER_EVENTS, isWorkflowTriggerEvent } from "../automation/s
  * Services validate inputs with these; API routes reuse them at the HTTP
  * boundary via `@hono/zod-validator`. The vocabulary here is the canonical
  * one for the domain layer and is mirrored — never widened — in
- * `@yourcrm/database`'s `schema/ai-agents.ts` and in the CHECK constraints
+ * `@unsealed-crm/database`'s `schema/ai-agents.ts` and in the CHECK constraints
  * of migration `0400_ai_agents.sql`.
  *
  * Nothing here invents a second version of something the repo already has:
  * the triggerable-event allowlist is the automation engine's
- * (`WORKFLOW_TRIGGER_EVENTS`, itself derived from the `@yourcrm/events`
+ * (`WORKFLOW_TRIGGER_EVENTS`, itself derived from the `@unsealed-crm/events`
  * constants), because "which domain events may a non-human actor react to"
  * has exactly one answer in this product.
  */
@@ -29,7 +29,7 @@ export const aiAgentStatusSchema = z.enum(AI_AGENT_STATUSES)
 
 /**
  * P0 triggers. `manual` is a person pressing Run; `event` is a domain
- * event from `@yourcrm/events`. A schedule trigger is the same shape plus
+ * event from `@unsealed-crm/events`. A schedule trigger is the same shape plus
  * a repeatable job on the existing queue seam — deliberately P1.
  */
 export const AI_AGENT_TRIGGER_TYPES = ["manual", "event"] as const

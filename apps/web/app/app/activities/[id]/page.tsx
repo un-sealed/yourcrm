@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   Badge,
@@ -18,8 +17,19 @@ import {
   TextField,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
 import type { ActivitiesListResponse, Activity } from "../_components/types"
 
 const TYPE_OPTIONS = [
@@ -34,6 +44,8 @@ const STATUS_OPTIONS = [
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ]
+
+const CHECK_ICON = <path d="M20 6 9 17l-5-5" />
 
 function statusTone(status: string): "success" | "secondary" | "warning" {
   if (status === "completed") return "success"
@@ -59,6 +71,8 @@ export default function ActivityDetailPage() {
   >([])
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -172,155 +186,204 @@ export default function ActivityDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading activity">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading activity"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[200px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[420px] rounded-card" />
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-[200px] rounded-card" />
+            <Skeleton className="h-[160px] rounded-card" />
+          </div>
+        </div>
       </div>
     )
   }
 
   if (error !== null || activity === null) {
     return (
-      <ErrorState message={error ?? "This activity does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/activities" label="Activities" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This activity does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/activities" className="text-sm text-muted-foreground hover:underline">
-        ← Back to activities
-      </Link>
-      <RecordHeader
-        title={activity.title}
-        subtitle={`${activity.type} · ${activity.status}`}
-        status={{ label: activity.status, tone: statusTone(activity.status) }}
-        owner={undefined}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/activities" label="Activities" className="mb-4" />
+
+      <RecordHero
+        name={activity.title}
         actions={
           <>
-            {activity.status !== "completed" ? (
-              <Button variant="outline" size="sm" onClick={() => void complete()}>
-                Mark completed
-              </Button>
+            {canUpdate && activity.status !== "completed" ? (
+              <QuickAction
+                label="Mark completed"
+                icon={CHECK_ICON}
+                onClick={() => void complete()}
+              />
             ) : null}
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
           </>
         }
-      />
+      >
+        <RecordHeader
+          title={activity.title}
+          subtitle={<span className="capitalize">{`${activity.type} · ${activity.status}`}</span>}
+          status={{ label: activity.status, tone: statusTone(activity.status) }}
+          owner={undefined}
+        />
+      </RecordHero>
 
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Activity sections"
-        items={[
-          {
-            value: "overview",
-            label: "Overview",
-            content: (
-              <div className="grid gap-6 py-4 lg:grid-cols-2">
-                <section aria-label="Activity details" className="flex flex-col gap-3">
-                  <h2 className="text-sm font-semibold">Details</h2>
-                  <dl className="flex flex-col gap-2 text-sm">
-                    <div className="flex items-center gap-2">
-                      <dt className="w-20 shrink-0 text-muted-foreground">Type</dt>
-                      <dd>
-                        <Badge tone="secondary">{activity.type}</Badge>
-                      </dd>
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Activity sections"
+              items={[
+                {
+                  value: "overview",
+                  label: "Overview",
+                  content: (
+                    <section aria-label="Edit activity" className="pt-1">
+                      <form onSubmit={save} className="flex flex-col gap-4">
+                        <fieldset disabled={!canUpdate} className="contents">
+                          <Field label="Title" htmlFor="activity-title">
+                            <TextField
+                              id="activity-title"
+                              value={title}
+                              onChange={(e) => setTitle(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Type" htmlFor="activity-type">
+                              <Select
+                                id="activity-type"
+                                value={type}
+                                onChange={(e) => setType(e.currentTarget.value)}
+                                options={TYPE_OPTIONS}
+                              />
+                            </Field>
+                            <Field label="Status" htmlFor="activity-status">
+                              <Select
+                                id="activity-status"
+                                value={status}
+                                onChange={(e) => setStatus(e.currentTarget.value)}
+                                options={STATUS_OPTIONS}
+                              />
+                            </Field>
+                          </div>
+                          <Field label="Notes" htmlFor="activity-body">
+                            <TextArea
+                              id="activity-body"
+                              rows={6}
+                              value={body}
+                              onChange={(e) => setBody(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <div>
+                            <Button
+                              type="submit"
+                              disabled={saving || !canUpdate}
+                              title={access.reason("update") ?? undefined}
+                            >
+                              {saving ? "Saving…" : "Save changes"}
+                            </Button>
+                          </div>
+                        </fieldset>
+                      </form>
+                    </section>
+                  ),
+                },
+                {
+                  value: "timeline",
+                  label: "Timeline",
+                  content: (
+                    <div className="pt-2">
+                      {timelineItems.length === 0 ? (
+                        <EmptyState
+                          title="No timeline entries"
+                          description="Activities linked to this record will appear here."
+                        />
+                      ) : (
+                        <Timeline items={timelineItems} />
+                      )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <dt className="w-20 shrink-0 text-muted-foreground">Status</dt>
-                      <dd>
-                        <Badge tone={statusTone(activity.status)}>{activity.status}</Badge>
-                      </dd>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <dt className="w-20 shrink-0 text-muted-foreground">Subject</dt>
-                      <dd>
-                        {activity.subjectType ? (
-                          <span>
-                            {activity.subjectType} ·{" "}
-                            <span className="text-muted-foreground">{activity.subjectId}</span>
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">No linked record</span>
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                  {activity.body ? (
-                    <div className="flex flex-col gap-1">
-                      <h3 className="text-sm font-semibold">Notes</h3>
-                      <p className="whitespace-pre-wrap text-sm">{activity.body}</p>
-                    </div>
-                  ) : (
-                    <EmptyState
-                      title="No notes"
-                      description="Add context to this activity with the edit form."
-                    />
-                  )}
-                </section>
-                <section aria-label="Edit activity">
-                  <h2 className="mb-3 text-sm font-semibold">Edit</h2>
-                  <form onSubmit={save} className="flex flex-col gap-3">
-                    <Field label="Title" htmlFor="activity-title">
-                      <TextField
-                        id="activity-title"
-                        value={title}
-                        onChange={(e) => setTitle(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <Field label="Type" htmlFor="activity-type">
-                      <Select
-                        id="activity-type"
-                        value={type}
-                        onChange={(e) => setType(e.currentTarget.value)}
-                        options={TYPE_OPTIONS}
-                      />
-                    </Field>
-                    <Field label="Status" htmlFor="activity-status">
-                      <Select
-                        id="activity-status"
-                        value={status}
-                        onChange={(e) => setStatus(e.currentTarget.value)}
-                        options={STATUS_OPTIONS}
-                      />
-                    </Field>
-                    <Field label="Notes" htmlFor="activity-body">
-                      <TextArea
-                        id="activity-body"
-                        value={body}
-                        onChange={(e) => setBody(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <div>
-                      <Button type="submit" disabled={saving}>
-                        {saving ? "Saving…" : "Save changes"}
-                      </Button>
-                    </div>
-                  </form>
-                </section>
-              </div>
-            ),
-          },
-          {
-            value: "timeline",
-            label: "Timeline",
-            content: (
-              <div className="py-4">
-                {timelineItems.length === 0 ? (
-                  <EmptyState
-                    title="No timeline entries"
-                    description="Activities linked to this record will appear here."
-                  />
-                ) : (
-                  <Timeline items={timelineItems} />
-                )}
-              </div>
-            ),
-          },
-        ]}
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <>
+            <Card aria-labelledby="activity-details-title">
+              <CardHeader id="activity-details-title" title="Details" />
+              <PropertyList
+                items={[
+                  { label: "Type", value: <Badge tone="secondary">{activity.type}</Badge> },
+                  {
+                    label: "Status",
+                    value: <Badge tone={statusTone(activity.status)}>{activity.status}</Badge>,
+                  },
+                  {
+                    label: "Subject",
+                    value: activity.subjectType ? (
+                      <span>
+                        <span className="capitalize">{activity.subjectType}</span>
+                        <span className="font-normal text-ink-muted"> · {activity.subjectId}</span>
+                      </span>
+                    ) : (
+                      <span className="font-normal text-ink-muted">No linked record</span>
+                    ),
+                  },
+                  {
+                    label: "Created",
+                    value: new Date(activity.createdAt).toLocaleDateString(),
+                  },
+                  {
+                    label: "Last updated",
+                    value: new Date(activity.updatedAt).toLocaleDateString(),
+                  },
+                ]}
+              />
+            </Card>
+            <Card aria-labelledby="activity-notes-title">
+              <CardHeader id="activity-notes-title" title="Notes" />
+              {activity.body ? (
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-secondary">
+                  {activity.body}
+                </p>
+              ) : (
+                <EmptyState
+                  className="py-6"
+                  title="No notes"
+                  description="Add context to this activity with the edit form."
+                />
+              )}
+            </Card>
+          </>
+        }
       />
 
       <ConfirmDialog

@@ -1,6 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
-import { loadEnv } from "@yourcrm/config"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   aiConversationQuerySchema,
   aiConversationSchema,
@@ -14,26 +13,27 @@ import {
   createOpenAiCompatibleAiProvider,
   updateAiConversationSchema,
   type AiAssistantService,
-} from "@yourcrm/crm/src/ai-assistant"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/ai-assistant"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiRepository,
   type AppendAiMessageInput,
   type RecordAiRunInput,
-} from "@yourcrm/database/src/repositories/ai-repository"
+} from "@unsealed-crm/database/src/repositories/ai-repository"
 import {
   createReportsRepository,
   describeReportObjects,
   type ReportExecutionRequest,
   type ReportRowScope,
-} from "@yourcrm/database/src/repositories/reports-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/reports-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { createAiServiceResolver, type AiRuntimeConfig } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -42,7 +42,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service. The interesting
- * guarantees all live in `@yourcrm/crm/src/ai-assistant`:
+ * guarantees all live in `@unsealed-crm/crm/src/ai-assistant`:
  *
  *  - tools execute under the caller's `ServiceContext`, so an answer can
  *    never contain a record the asker could not read;
@@ -90,20 +90,15 @@ export type AiRouteDeps = {
 /**
  * Composition root for the assistant.
  *
- * The provider is built from validated env (`@yourcrm/config`). The tool
+ * The provider is built from validated env (`@unsealed-crm/config`). The tool
  * set is handed the *reports* repository — the assistant answers questions
  * through the same allowlisted, row-scoped query engine the reports module
  * uses, never through SQL of its own.
  */
-function defaultService(): AiAssistantService {
+function defaultService(config: AiRuntimeConfig): AiAssistantService {
   const db = getDb()
-  const env = loadEnv()
   const repository = createAiRepository()
   const reports = createReportsRepository()
-
-  if (!env.AI_API_KEY || !env.AI_DEFAULT_MODEL) {
-    throw new AiNotConfiguredError()
-  }
 
   return createAiAssistantService({
     store: {
@@ -134,12 +129,12 @@ function defaultService(): AiAssistantService {
         repository.listRuns(db, workspaceId, conversationId, limit),
     },
     provider: createOpenAiCompatibleAiProvider({
-      baseUrl: env.AI_BASE_URL,
-      apiKey: env.AI_API_KEY,
-      model: env.AI_DEFAULT_MODEL,
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      model: config.model,
       // Required: gateways reject unrecognised clients. See the provider.
-      userAgent: env.AI_USER_AGENT,
-      timeoutMs: env.AI_REQUEST_TIMEOUT_MS,
+      userAgent: config.userAgent,
+      timeoutMs: config.timeoutMs,
     }),
     tools: createAiCrmTools({
       reports: {
@@ -164,7 +159,9 @@ function defaultService(): AiAssistantService {
 class AiNotConfiguredError extends Error {
   readonly code = "AI_PROVIDER_NOT_CONFIGURED"
   constructor() {
-    super("the AI provider is not configured (set AI_API_KEY and AI_DEFAULT_MODEL)")
+    super(
+      "the AI provider is not configured (a system admin can add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL)",
+    )
     this.name = "AiNotConfiguredError"
   }
 }
@@ -175,6 +172,9 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
+    // Gates whether responses name the model; see `canSeeAiModel`.
+    systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,
   }
 }
@@ -222,14 +222,17 @@ export function createRoutes(deps: AiRouteDeps = {}) {
   const app = new Hono<AppEnv>()
   // Lazy default wiring: route construction must never touch the database
   // or read credentials — registry and full-app tests mount every module.
-  let cached: AiAssistantService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  // The endpoint is chosen by system admins (else the AI_* env), so the
+  // service is resolved per request and rebuilt only when it changes.
+  const resolve = createAiServiceResolver(defaultService, () => new AiNotConfiguredError())
+  const service = (_c: Context<AppEnv>): Promise<AiAssistantService> =>
+    deps.service ? Promise.resolve(deps.service) : resolve()
 
   // Registered before `/conversations/:id` cannot clash (different prefix),
   // but kept first so the non-secret status endpoint is easy to find.
-  app.get("/provider", requireSession(), (c) => {
+  app.get("/provider", requireSession(), async (c) => {
     try {
-      return c.json({ data: service().describeProvider(serviceContextOf(c)) })
+      return c.json({ data: (await service(c)).describeProvider(serviceContextOf(c)) })
     } catch (err) {
       return mapError(c, err)
     }
@@ -245,7 +248,9 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const result = await service().listConversations(serviceContextOf(c), c.req.valid("query"))
+        const result = await (
+          await service(c)
+        ).listConversations(serviceContextOf(c), c.req.valid("query"))
         return c.json(result)
       } catch (err) {
         return mapError(c, err)
@@ -263,10 +268,9 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const conversation = await service().createConversation(
-          serviceContextOf(c),
-          c.req.valid("json") ?? {},
-        )
+        const conversation = await (
+          await service(c)
+        ).createConversation(serviceContextOf(c), c.req.valid("json") ?? {})
         return c.json({ data: conversation }, 201)
       } catch (err) {
         return mapError(c, err)
@@ -276,7 +280,9 @@ export function createRoutes(deps: AiRouteDeps = {}) {
 
   app.get("/conversations/:id", requireSession(), async (c) => {
     try {
-      const detail = await service().getConversation(serviceContextOf(c), c.req.param("id"))
+      const detail = await (
+        await service(c)
+      ).getConversation(serviceContextOf(c), c.req.param("id"))
       return c.json({ data: detail })
     } catch (err) {
       return mapError(c, err)
@@ -293,11 +299,9 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const conversation = await service().renameConversation(
-          serviceContextOf(c),
-          c.req.param("id"),
-          c.req.valid("json"),
-        )
+        const conversation = await (
+          await service(c)
+        ).renameConversation(serviceContextOf(c), c.req.param("id"), c.req.valid("json"))
         return c.json({ data: conversation })
       } catch (err) {
         return mapError(c, err)
@@ -307,7 +311,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
 
   app.delete("/conversations/:id", requireSession(), async (c) => {
     try {
-      await service().deleteConversation(serviceContextOf(c), c.req.param("id"))
+      await (await service(c)).deleteConversation(serviceContextOf(c), c.req.param("id"))
       return c.json({ data: { deleted: true } })
     } catch (err) {
       return mapError(c, err)
@@ -329,7 +333,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const result = await service().ask(serviceContextOf(c), c.req.valid("json"))
+        const result = await (await service(c)).ask(serviceContextOf(c), c.req.valid("json"))
         return c.json({ data: result })
       } catch (err) {
         return mapError(c, err)
@@ -343,7 +347,8 @@ export function createRoutes(deps: AiRouteDeps = {}) {
 export const openApiPaths = {
   "/api/v1/ai/provider": {
     get: {
-      summary: "Describe the configured AI provider, model and read-only tools (no secrets)",
+      summary:
+        "Describe the assistant's read-only tools. Provider and model are null unless the caller is a system admin",
       operationId: "getAiProvider",
     },
   },

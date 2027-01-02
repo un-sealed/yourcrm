@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createApiClient,
   decodeTestSession,

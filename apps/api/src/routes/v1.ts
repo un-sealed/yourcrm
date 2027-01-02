@@ -11,7 +11,7 @@ import { moduleRoutes } from "./modules/index"
  * files and run `scripts/gen-routes.ts` — they never edit this file.
  *
  * LAYERING: handlers validate -> check auth/permissions -> call domain
- * services. No business logic lives here (services land in @yourcrm/crm).
+ * services. No business logic lives here (services land in @unsealed-crm/crm).
  */
 export function v1Routes() {
   const app = new Hono<AppEnv>()

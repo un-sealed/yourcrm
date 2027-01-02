@@ -6,8 +6,8 @@ Auth is currently a contract with no implementation: `/api/v1/me` returns 401
 and there is no login. Until you finish, **no agent can build or test a
 signed-in page**, which is every page in the product.
 
-Specs: `docs/yourcrm-agent-spec-pack/04-authentication.md`,
-`docs/yourcrm-agent-spec-pack/05-users-teams-permissions.md`
+Specs: `docs/unsealed-crm-agent-spec-pack/04-authentication.md`,
+`docs/unsealed-crm-agent-spec-pack/05-users-teams-permissions.md`
 
 ## You own, exclusively
 
@@ -38,13 +38,13 @@ schema from your own file; the integrator wires the barrel.
 - Signup creates user + workspace + owner membership in one transaction.
 - Login issues an httpOnly, secure, sameSite=lax session cookie.
 - Logout revokes server-side; expiry is enforced server-side, not by the cookie.
-- `resolveSession(request)` in `@yourcrm/auth` returns the existing `Session`
+- `resolveSession(request)` in `@unsealed-crm/auth` returns the existing `Session`
   shape — workspace, user, role — so `requirePermission()` keeps working
   unchanged. **Do not change the `Session` type's shape**; the permissions
   package and every future service depend on it.
 - Wire `apps/api/src/middleware/auth.ts` to it so `requireSession()` actually
   authenticates and `/api/v1/me` returns the real user.
-- Login and signup pages: use `@yourcrm/ui` primitives if they exist yet, plain
+- Login and signup pages: use `@unsealed-crm/ui` primitives if they exist yet, plain
   Tailwind if not (another agent is building them in parallel — do not block on
   it and do not build your own table/dialog primitives).
 - Seed users from `packages/database/src/seed.ts` must be able to log in.

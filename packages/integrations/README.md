@@ -1,11 +1,11 @@
-# `@yourcrm/integrations`
+# `@unsealed-crm/integrations`
 
 The connector framework's **provider SDK**: the typed `IntegrationProvider`
 contract every third-party adapter implements, and the registry providers
 register themselves into. Nothing here — or anywhere else in the framework —
 hardcodes a vendor list.
 
-Spec: `docs/yourcrm-agent-spec-pack/31-integrations.md`. Migration `0180`.
+Spec: `docs/unsealed-crm-agent-spec-pack/31-integrations.md`. Migration `0180`.
 
 ## Where the framework lives
 
@@ -20,8 +20,8 @@ workspace dependency graph:
 | Admin routes + public webhook endpoint                                               | `apps/api/src/routes/modules/integrations.ts`               |
 | Catalogue UI                                                                         | `apps/web/app/app/integrations/`                            |
 
-> **Blocker (integrator).** Neither `@yourcrm/crm` nor `apps/api` declares
-> `@yourcrm/integrations`, so bun does not symlink it into their
+> **Blocker (integrator).** Neither `@unsealed-crm/crm` nor `apps/api` declares
+> `@unsealed-crm/integrations`, so bun does not symlink it into their
 > `node_modules` and the import does not resolve (verified: TS2307). Until the
 > dependency is declared, `packages/crm/src/integrations/types.ts` carries a
 > structural mirror of the contract (`IntegrationProviderPort`) and the API
@@ -32,7 +32,7 @@ workspace dependency graph:
 
 ```ts
 import { z } from "zod"
-import { defineIntegrationProvider, registerIntegrationProvider } from "@yourcrm/integrations"
+import { defineIntegrationProvider, registerIntegrationProvider } from "@unsealed-crm/integrations"
 
 export const resendProvider = defineIntegrationProvider({
   id: "resend",

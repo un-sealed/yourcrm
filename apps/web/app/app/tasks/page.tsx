@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
   Badge,
+  cn,
   BulkBar,
   Button,
   Checkbox,
@@ -17,7 +18,6 @@ import {
   FilterBuilder,
   SavedViews,
   Select,
-  Skeleton,
   TextArea,
   TextField,
   decodeFilterTree,
@@ -26,8 +26,11 @@ import {
   toast,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { Icon, ListToolbar, PAGE_ICONS, PageHeader, SearchInput } from "@/components/page"
 import {
   TASK_FILTER_FIELDS,
   formatDueDate,
@@ -39,7 +42,7 @@ import {
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.tasks.views"
+const VIEWS_KEY = "unsealed-crm.tasks.views"
 
 const PRIORITY_OPTIONS = [
   { value: "low", label: "Low" },
@@ -70,7 +73,45 @@ function readViews(): SavedViewState[] {
   }
 }
 
+/**
+ * A pill-shaped toggle for the toolbar's `extra` slot. The native checkbox
+ * stays (keyboard + accessible name); the pill carries the visual state.
+ */
+function ToggleChip({
+  checked,
+  onChange,
+  ariaLabel,
+  children,
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  ariaLabel: string
+  children: React.ReactNode
+}) {
+  return (
+    <label
+      className={cn(
+        "inline-flex h-11 cursor-pointer items-center gap-2 rounded-pill px-4 text-[13px] font-semibold transition-colors focus-within:ring-2 focus-within:ring-border-strong",
+        checked ? "bg-volt text-volt-ink" : "bg-surface-2 text-ink-primary hover:bg-border",
+      )}
+    >
+      <Checkbox
+        checked={checked}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+        aria-label={ariaLabel}
+        className="h-4 w-4"
+      />
+      {children}
+    </label>
+  )
+}
+
 export default function TasksListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
+  const updateReason = access.reason("update")
   const [rows, setRows] = useState<Task[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -185,6 +226,8 @@ export default function TasksListPage() {
           <Checkbox
             checked={row.status === "completed"}
             onChange={() => void toggleComplete(row)}
+            disabled={!canUpdate}
+            title={updateReason ?? undefined}
             aria-label={
               row.status === "completed" ? `Reopen ${row.title}` : `Complete ${row.title}`
             }
@@ -196,7 +239,13 @@ export default function TasksListPage() {
         header: "Title",
         sortable: true,
         accessor: (row) => (
-          <Link href={`/app/tasks/${row.id}`} className="font-medium text-primary hover:underline">
+          <Link
+            href={`/app/tasks/${row.id}`}
+            className={cn(
+              "font-semibold hover:underline",
+              row.status === "completed" ? "text-ink-muted line-through" : "text-ink-primary",
+            )}
+          >
             {row.title}
           </Link>
         ),
@@ -207,7 +256,7 @@ export default function TasksListPage() {
         accessor: (row) => {
           const overdue = isOverdue(row)
           return (
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1.5">
               <Badge tone={row.status === "completed" ? "success" : "secondary"}>
                 {row.status.replace("_", " ")}
               </Badge>
@@ -233,14 +282,20 @@ export default function TasksListPage() {
         accessor: (row) => {
           const overdue = isOverdue(row)
           return (
-            <span className={overdue ? "font-medium text-destructive" : undefined}>
+            <span
+              className={cn(
+                "tabular-nums",
+                overdue ? "font-semibold text-bad" : "text-ink-secondary",
+                row.dueDate === null && "text-ink-muted",
+              )}
+            >
               {formatDueDate(row.dueDate)}
             </span>
           )
         },
       },
     ],
-    [toggleComplete],
+    [toggleComplete, canUpdate, updateReason],
   )
 
   const bulkDelete = async () => {
@@ -292,87 +347,101 @@ export default function TasksListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Tasks</h1>
-        <Button type="button" onClick={() => setCreateOpen(true)}>
-          New task
-        </Button>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Workspace"
+        title="Tasks"
+        description="Follow-ups and to-dos across your records, due dates first."
+        actions={
+          canCreate ? (
+            <Button type="button" size="lg" onClick={() => setCreateOpen(true)}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+              New task
+            </Button>
+          ) : undefined
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search tasks…"
-          aria-label="Search tasks"
-          className="max-w-md"
-        />
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <label className="flex cursor-pointer items-center gap-2">
-            <Checkbox
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search tasks…"
+            label="Search tasks"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        extra={
+          <>
+            <ToggleChip
               checked={mineOnly}
-              onChange={(e) => {
-                setMineOnly(e.currentTarget.checked)
+              onChange={(checked) => {
+                setMineOnly(checked)
                 setCursor(null)
               }}
-              aria-label="Only my tasks"
-            />
-            Only my tasks
-          </label>
-          <label className="flex cursor-pointer items-center gap-2">
-            <Checkbox
+              ariaLabel="Only my tasks"
+            >
+              Only my tasks
+            </ToggleChip>
+            <ToggleChip
               checked={overdueOnly}
-              onChange={(e) => {
-                setOverdueOnly(e.currentTarget.checked)
+              onChange={(checked) => {
+                setOverdueOnly(checked)
                 setCursor(null)
               }}
-              aria-label="Only overdue tasks"
-            />
-            Only overdue
-          </label>
-        </div>
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={TASK_FILTER_FIELDS}
-        />
-      </div>
+              ariaLabel="Only overdue tasks"
+            >
+              Only overdue
+            </ToggleChip>
+          </>
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={TASK_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
         <ErrorState message={error} onRetry={() => void load()} />
@@ -381,7 +450,7 @@ export default function TasksListPage() {
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -392,22 +461,21 @@ export default function TasksListPage() {
               title={mineOnly ? "No tasks assigned to you" : "No tasks yet"}
               description="Create a task with a title, due date and priority to get started."
               action={
-                <Button type="button" onClick={() => setCreateOpen(true)}>
-                  New task
-                </Button>
+                canCreate ? (
+                  <Button type="button" onClick={() => setCreateOpen(true)}>
+                    <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+                    New task
+                  </Button>
+                ) : undefined
               }
             />
           }
         />
       )}
-      {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
-
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"
@@ -430,7 +498,7 @@ export default function TasksListPage() {
       />
 
       <Dialog
-        open={createOpen}
+        open={createOpen && canCreate}
         onOpenChange={setCreateOpen}
         title="New task"
         description="Required fields first — relations can be added on the detail page."
@@ -471,8 +539,8 @@ export default function TasksListPage() {
               />
             </Field>
           </div>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={creating}>

@@ -1,6 +1,6 @@
-import { CrmEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { canSeeRecord, requirePermission, visibleToActor } from "@unsealed-crm/permissions"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type {
   ActivitiesServiceContext,
@@ -107,13 +107,23 @@ function permissionOf(
 export function createActivitiesService(deps: ActivitiesServiceDeps) {
   const events = deps.events ?? getEventBus()
 
+  /**
+   * A record the caller may see, or null. Records outside the workspace's
+   * record-visibility rule read as missing (404), so their existence never
+   * leaks — and every update/delete/stage change loads through here first.
+   */
+  async function findVisible(ctx: ActivitiesServiceContext, id: string) {
+    const found = await deps.store.findById(ctx.workspaceId, id)
+    return found !== null && canSeeRecord(ctx, found) ? found : null
+  }
+
   async function list(
     ctx: ActivitiesServiceContext,
     rawQuery: unknown,
   ): Promise<ActivityListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = activityQuerySchema.parse(rawQuery)
-    return deps.store.list(ctx.workspaceId, query)
+    return deps.store.list(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   /**
@@ -126,12 +136,12 @@ export function createActivitiesService(deps: ActivitiesServiceDeps) {
   ): Promise<ActivityListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = activityTimelineQuerySchema.parse(rawQuery)
-    return deps.store.timeline(ctx.workspaceId, query)
+    return deps.store.timeline(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   async function get(ctx: ActivitiesServiceContext, id: string): Promise<ActivityRecord> {
     requirePermission(permissionOf(ctx, "read"))
-    const found = await deps.store.findById(ctx.workspaceId, id)
+    const found = await findVisible(ctx, id)
     if (!found) throw new ActivityNotFoundError(id)
     return found
   }
@@ -174,7 +184,7 @@ export function createActivitiesService(deps: ActivitiesServiceDeps) {
   ): Promise<ActivityRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const patch = updateActivitySchema.parse(rawPatch)
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new ActivityNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -210,7 +220,7 @@ export function createActivitiesService(deps: ActivitiesServiceDeps) {
 
   async function complete(ctx: ActivitiesServiceContext, id: string): Promise<ActivityRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new ActivityNotFoundError(id)
     const after = await deps.store.complete(ctx.workspaceId, id, ctx.actorId)
     if (!after) throw new ActivityNotFoundError(id)
@@ -241,7 +251,7 @@ export function createActivitiesService(deps: ActivitiesServiceDeps) {
 
   async function softDelete(ctx: ActivitiesServiceContext, id: string): Promise<ActivityRecord> {
     requirePermission(permissionOf(ctx, "delete"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new ActivityNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
     await events.emit(
@@ -269,8 +279,8 @@ export function createActivitiesService(deps: ActivitiesServiceDeps) {
 
   async function restore(ctx: ActivitiesServiceContext, id: string): Promise<ActivityRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    await deps.store.restore(ctx.workspaceId, id)
-    const after = await deps.store.findById(ctx.workspaceId, id)
+    await deps.store.restore(ctx.workspaceId, id, visibleToActor(ctx))
+    const after = await findVisible(ctx, id)
     if (!after) throw new ActivityNotFoundError(id)
     await events.emit(
       createEvent({

@@ -16,7 +16,7 @@
 -- WHAT IT DELIBERATELY DOES NOT CREATE
 -- ------------------------------------
 -- No roles/permissions tables. The role model is `memberships.role` plus the
--- role-rank policy in `@yourcrm/permissions`; this module configures it, it
+-- role-rank policy in `@unsealed-crm/permissions`; this module configures it, it
 -- does not replace it. No SSO/SCIM/MFA/IP-allowlist tables (out of P0 scope —
 -- see the extension points in packages/crm/src/settings/service.ts).
 --
@@ -31,7 +31,7 @@
 -- INVITE TOKENS
 -- -------------
 -- `token_hash` is the SHA-256 hex of a 32-byte CSPRNG token
--- (`@yourcrm/auth` tokens.ts — the same primitive sessions use). The raw
+-- (`@unsealed-crm/auth` tokens.ts — the same primitive sessions use). The raw
 -- token is returned to the inviter exactly once, at creation, and is never
 -- stored, logged or recoverable. An invite is therefore a bearer credential
 -- with an expiry, not a password: revoking or resending replaces the hash.
@@ -153,7 +153,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS workspace_invites_pending_email_uidx
 COMMENT ON TABLE workspace_invites IS
   'Workspace invitation tokens (spec 41). Hash + expiry only: the raw token is shown once at creation and never persisted.';
 COMMENT ON COLUMN workspace_invites.token_hash IS
-  'SHA-256 hex of a 32-byte CSPRNG token (@yourcrm/auth tokens.ts). Never the raw token.';
+  'SHA-256 hex of a 32-byte CSPRNG token (@unsealed-crm/auth tokens.ts). Never the raw token.';
 
 -- ---------------------------------------------------------------------------
 -- GDPR / DPDP data requests

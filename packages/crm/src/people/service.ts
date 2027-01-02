@@ -1,5 +1,5 @@
-import { CrmEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { canSeeRecord, requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import { createPersonSchema, personQuerySchema, updatePersonSchema } from "./schemas"
 import type {
   PeopleServiceContext,
@@ -39,15 +39,26 @@ function permissionOf(ctx: PeopleServiceContext, action: "read" | "create" | "up
 export function createPeopleService(deps: PeopleServiceDeps) {
   const events = deps.events ?? getEventBus()
 
+  /**
+   * A record the caller may see, or null. Records outside the workspace's
+   * record-visibility rule read as missing (404), so their existence never
+   * leaks — and every update/delete/stage change loads through here first.
+   */
+  async function findVisible(ctx: PeopleServiceContext, id: string) {
+    const found = await deps.store.findById(ctx.workspaceId, id)
+    return found !== null && canSeeRecord(ctx, found) ? found : null
+  }
+
   async function list(ctx: PeopleServiceContext, rawQuery: unknown): Promise<PersonListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = personQuerySchema.parse(rawQuery)
-    return deps.store.list(ctx.workspaceId, query)
+    return deps.store.list(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   async function get(ctx: PeopleServiceContext, id: string): Promise<PersonWithContacts> {
     requirePermission(permissionOf(ctx, "read"))
-    const found = await deps.store.findWithContacts(ctx.workspaceId, id)
+    const loaded = await deps.store.findWithContacts(ctx.workspaceId, id)
+    const found = loaded !== null && canSeeRecord(ctx, loaded.person) ? loaded : null
     if (!found) throw new PersonNotFoundError(id)
     return found
   }
@@ -90,7 +101,7 @@ export function createPeopleService(deps: PeopleServiceDeps) {
   ): Promise<PersonRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const patch = updatePersonSchema.parse(rawPatch)
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new PersonNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -126,7 +137,7 @@ export function createPeopleService(deps: PeopleServiceDeps) {
 
   async function softDelete(ctx: PeopleServiceContext, id: string): Promise<PersonRecord> {
     requirePermission(permissionOf(ctx, "delete"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new PersonNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
     await events.emit(
@@ -154,8 +165,8 @@ export function createPeopleService(deps: PeopleServiceDeps) {
 
   async function restore(ctx: PeopleServiceContext, id: string): Promise<PersonRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    await deps.store.restore(ctx.workspaceId, id)
-    const after = await deps.store.findById(ctx.workspaceId, id)
+    await deps.store.restore(ctx.workspaceId, id, visibleToActor(ctx))
+    const after = await findVisible(ctx, id)
     if (!after) throw new PersonNotFoundError(id)
     await events.emit(
       createEvent({

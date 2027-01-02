@@ -1,7 +1,7 @@
 # 03 — Security & Authentication
 
 The authentication architecture is well-designed: httpOnly session cookie
-(`yourcrm_session`), tokens stored only as SHA-256 hashes, timing-safe
+(`unsealed_crm_session`), tokens stored only as SHA-256 hashes, timing-safe
 comparison, login rate limiters, generic failure messages, and a single
 `requirePermission()` policy used identically by browser sessions, API keys and
 AI actions. The findings below are about **configuration defaults and

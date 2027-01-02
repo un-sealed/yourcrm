@@ -10,8 +10,10 @@ import {
   Select,
   Skeleton,
   TextField,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { Card, CardHeader, Icon } from "@/components/page"
+import { CodeBlock } from "./admin-kit"
 import {
   auditChangedKeys,
   auditQueryString,
@@ -77,22 +79,28 @@ export function AuditSection() {
     setFilters((current) => ({ ...current, ...patch }))
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold">Audit log</h2>
-        <p className="text-sm text-muted-foreground">
-          Append-only record of every important change. Entries can be read and filtered, never
-          edited or deleted.
-        </p>
-      </div>
+    <Card aria-labelledby="audit-heading">
+      <CardHeader
+        id="audit-heading"
+        title="Audit log"
+        subtitle="Append-only record of every important change. Entries can be read and filtered, never edited or deleted."
+        action={
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-pill bg-surface-2 px-3 text-[12px] font-semibold text-ink-secondary">
+            <Icon className="h-3.5 w-3.5">
+              <rect x="5" y="11" width="14" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </Icon>
+            Read-only
+          </span>
+        }
+      />
 
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="grid gap-3 rounded-[16px] bg-surface-2 p-4 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end">
         <Field label="Object" htmlFor="audit-object">
           <TextField
             id="audit-object"
             value={filters.object}
             placeholder="membership"
-            className="w-44"
             onChange={(e) => update({ object: e.currentTarget.value })}
           />
         </Field>
@@ -101,7 +109,6 @@ export function AuditSection() {
             id="audit-action"
             value={filters.action}
             placeholder="settings.update"
-            className="w-48"
             onChange={(e) => update({ action: e.currentTarget.value })}
           />
         </Field>
@@ -109,7 +116,6 @@ export function AuditSection() {
           <Select
             id="audit-source"
             value={filters.source}
-            className="w-40"
             options={[
               { value: "", label: "Any source" },
               ...SOURCES.map((source) => ({ value: source, label: source })),
@@ -122,7 +128,6 @@ export function AuditSection() {
             id="audit-from"
             type="date"
             value={filters.from}
-            className="w-40"
             onChange={(e) => update({ from: e.currentTarget.value })}
           />
         </Field>
@@ -131,7 +136,6 @@ export function AuditSection() {
             id="audit-to"
             type="date"
             value={filters.to}
-            className="w-40"
             onChange={(e) => update({ to: e.currentTarget.value })}
           />
         </Field>
@@ -140,72 +144,94 @@ export function AuditSection() {
         </Button>
       </div>
 
-      {loading ? (
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading audit log">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-        </div>
-      ) : error !== null ? (
-        <ErrorState message={error} onRetry={() => void load(null)} />
-      ) : events.length === 0 ? (
-        <EmptyState
-          title="No audit entries match"
-          description="Change a setting or clear the filters to see activity here."
-        />
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {events.map((event) => {
-            const changed = auditChangedKeys(event)
-            const isOpen = expanded === event.id
-            return (
-              <li key={event.id} className="rounded-md border border-border p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-medium">{describeAuditEvent(event)}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {formatSettingsTimestamp(event.createdAt)}
-                      {event.actorId === null ? "" : ` · actor ${event.actorId}`}
-                      {event.correlationId === null ? "" : ` · request ${event.correlationId}`}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone="outline">{event.source}</Badge>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-expanded={isOpen}
-                      onClick={() => setExpanded(isOpen ? null : event.id)}
-                    >
-                      {isOpen ? "Hide detail" : "Show detail"}
-                    </Button>
-                  </div>
+      <div className="mt-5">
+        {loading ? (
+          <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading audit log">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex gap-4">
+                <Skeleton className="h-3 w-3 shrink-0 rounded-full" />
+                <div className="flex flex-1 flex-col gap-2">
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-1/3" />
                 </div>
-                {isOpen ? (
-                  <div className="mt-2 flex flex-col gap-2 text-xs">
-                    <div className="text-muted-foreground">
-                      {changed.length === 0
-                        ? "No field-level diff recorded."
-                        : `Changed: ${changed.join(", ")}`}
+              </div>
+            ))}
+          </div>
+        ) : error !== null ? (
+          <ErrorState message={error} onRetry={() => void load(null)} />
+        ) : events.length === 0 ? (
+          <EmptyState
+            title="No audit entries match"
+            description="Change a setting or clear the filters to see activity here."
+          />
+        ) : (
+          <ol className="relative flex flex-col">
+            {events.map((event) => {
+              const changed = auditChangedKeys(event)
+              const isOpen = expanded === event.id
+              return (
+                <li key={event.id} className="group relative flex gap-4 pb-5 last:pb-0">
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-[5px] top-4 w-px bg-border group-last:hidden"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full bg-brand ring-4 ring-surface-1"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-ink-primary">
+                          {describeAuditEvent(event)}
+                        </div>
+                        <div className="mt-0.5 break-all text-xs text-ink-muted">
+                          <span className="tabular-nums">
+                            {formatSettingsTimestamp(event.createdAt)}
+                          </span>
+                          {event.actorId === null ? "" : ` · actor ${event.actorId}`}
+                          {event.correlationId === null ? "" : ` · request ${event.correlationId}`}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge tone="outline">{event.source}</Badge>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-expanded={isOpen}
+                          onClick={() => setExpanded(isOpen ? null : event.id)}
+                        >
+                          {isOpen ? "Hide detail" : "Show detail"}
+                        </Button>
+                      </div>
                     </div>
-                    <pre className="overflow-x-auto rounded bg-muted/40 p-2">
-                      {JSON.stringify({ before: event.before, after: event.after }, null, 2)}
-                    </pre>
+                    {isOpen ? (
+                      <div className="mt-3 flex flex-col gap-2 text-xs">
+                        <div className="text-ink-secondary">
+                          {changed.length === 0
+                            ? "No field-level diff recorded."
+                            : `Changed: ${changed.join(", ")}`}
+                        </div>
+                        <CodeBlock>
+                          {JSON.stringify({ before: event.before, after: event.after }, null, 2)}
+                        </CodeBlock>
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
-              </li>
-            )
-          })}
-        </ul>
-      )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </div>
 
       {nextCursor !== null ? (
-        <div>
+        <div className="mt-5 flex justify-center border-t border-border pt-4">
           <Button variant="outline" disabled={loadingMore} onClick={() => void load(nextCursor)}>
             {loadingMore ? "Loading…" : "Load older entries"}
           </Button>
         </div>
       ) : null}
-    </div>
+    </Card>
   )
 }

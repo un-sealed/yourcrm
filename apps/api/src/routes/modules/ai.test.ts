@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createAiAssistantService,
   createAiCrmTools,
@@ -12,15 +12,15 @@ import {
   type AiRunInsert,
   type AiRunRecord,
   type StubAiScriptStep,
-} from "@yourcrm/crm/src/ai-assistant"
+} from "@unsealed-crm/crm/src/ai-assistant"
 import {
   describeReportObjects,
   planReportExecution,
   type ReportExecutionRequest,
   type ReportRowScope,
-} from "@yourcrm/database/src/repositories/reports-repository"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/reports-repository"
+import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./ai"
@@ -31,7 +31,7 @@ import { createRoutes } from "./ai"
  * stub provider — no network, no key, no Postgres.
  *
  * The query tool still runs the REAL report planner from
- * `@yourcrm/database`, so the allowlist and the row-scope contract are
+ * `@unsealed-crm/database`, so the allowlist and the row-scope contract are
  * exercised exactly as in production.
  */
 
@@ -176,7 +176,8 @@ describe("api/ai", () => {
     res.expectError("UNAUTHORIZED")
   })
 
-  test("chat answers with the model that produced the text and a run", async () => {
+  test("chat answers with the model that produced the text and a run (system admin)", async () => {
+    session.current = { ...owner, user: { ...owner.user, systemRole: "system_admin" } }
     const api = createApiClient({ app: makeTestApp(session, makeFakeService([], [])) })
     const res = await api.post("/api/v1/ai/chat", { message: "hello there" })
     expect(res.status).toBe(200)
@@ -190,6 +191,28 @@ describe("api/ai", () => {
     expect(data.run.outcome).toBe("succeeded")
     expect(data.run.providerId).toBe("stub")
     expect(data.toolCalls).toEqual([])
+  })
+
+  test("chat never names the model or provider to a workspace owner", async () => {
+    const api = createApiClient({ app: makeTestApp(session, makeFakeService([], [])) })
+    const res = await api.post("/api/v1/ai/chat", { message: "hello there" })
+    expect(res.status).toBe(200)
+    const data = res.expectSuccess().data as {
+      conversation: { model: string | null }
+      assistantMessage: { content: string; model: string | null; providerId: string | null }
+      run: { model: string | null; providerId: string | null }
+    }
+    expect(data.assistantMessage.content).toBe("stub: hello there")
+    expect(data.assistantMessage.model).toBeNull()
+    expect(data.assistantMessage.providerId).toBeNull()
+    expect(data.run.model).toBeNull()
+    expect(data.run.providerId).toBeNull()
+    expect(data.conversation.model).toBeNull()
+    expect(JSON.stringify(data)).not.toContain("stub-echo-1")
+
+    const id = (res.expectSuccess().data as { conversation: { id: string } }).conversation.id
+    const detail = await api.get(`/api/v1/ai/conversations/${id}`)
+    expect(JSON.stringify(detail.expectSuccess().data)).not.toContain("stub-echo-1")
   })
 
   test("an empty message is a 400 with the validation envelope", async () => {
@@ -310,7 +333,22 @@ describe("api/ai", () => {
     expect(detail.runs).toHaveLength(1)
   })
 
+  test("the provider endpoint hides the model from everyone but system admins", async () => {
+    const api = createApiClient({ app: makeTestApp(session, makeFakeService([], [])) })
+    const res = await api.get("/api/v1/ai/provider")
+    expect(res.status).toBe(200)
+    const data = res.expectSuccess().data as {
+      providerId: string | null
+      model: string | null
+      tools: unknown[]
+    }
+    expect(data.providerId).toBeNull()
+    expect(data.model).toBeNull()
+    expect(data.tools).toHaveLength(2)
+  })
+
   test("the provider endpoint describes the model and tools without secrets", async () => {
+    session.current = { ...owner, user: { ...owner.user, systemRole: "system_admin" } }
     const api = createApiClient({ app: makeTestApp(session, makeFakeService([], [])) })
     const res = await api.get("/api/v1/ai/provider")
     expect(res.status).toBe(200)

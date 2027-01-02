@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for the AI agents page, with retry. */
 export default function AiAgentsError({
@@ -16,9 +17,14 @@ export default function AiAgentsError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading your AI agents."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader eyebrow="Automate & AI" title="AI agents" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading your AI agents."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

@@ -1,4 +1,4 @@
-import { loadEnv } from "@yourcrm/config"
+import { loadEnv } from "@unsealed-crm/config"
 import { closeRedis, getRedis } from "./redis"
 import { closeQueues } from "./queues"
 import { createWorker } from "./worker"
@@ -12,7 +12,9 @@ redis.once("ready", () => {
 })
 
 const worker = createWorker()
-console.log(JSON.stringify({ level: "info", msg: "worker_started", queues: ["yourcrm-default"] }))
+console.log(
+  JSON.stringify({ level: "info", msg: "worker_started", queues: ["unsealed-crm-default"] }),
+)
 
 async function shutdown(signal: string): Promise<void> {
   console.log(JSON.stringify({ level: "info", msg: "worker_shutdown", signal }))

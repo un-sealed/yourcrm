@@ -1,4 +1,4 @@
-import type { FilterCondition, FilterNode, FilterTree } from "@yourcrm/ui"
+import type { FilterCondition, FilterNode, FilterTree } from "@unsealed-crm/ui"
 import { LEAD_SOURCES, LEAD_STATUSES } from "./types"
 
 export type LeadsListParams = {

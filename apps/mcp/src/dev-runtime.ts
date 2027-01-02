@@ -1,4 +1,4 @@
-import type { AiReportQueryPort } from "@yourcrm/crm/src/ai-assistant"
+import type { AiReportQueryPort } from "@unsealed-crm/crm/src/ai-assistant"
 import type {
   ReportExecutionRequest,
   ReportExecutionResult,
@@ -6,20 +6,20 @@ import type {
   ReportObjectCatalogEntry,
   ReportResultColumn,
   ReportRowScope,
-} from "@yourcrm/crm/src/reports"
+} from "@unsealed-crm/crm/src/reports"
 import {
   createAiGovernanceService,
   type AiActionApprovalRecord,
   type AiActionRequestRecord,
   type AiGovernanceStore,
-} from "@yourcrm/crm/src/ai-governance"
+} from "@unsealed-crm/crm/src/ai-governance"
 import {
   createSearchService,
   type SearchDocumentRecord,
   type SearchHitListResult,
   type SearchStore,
   type SearchStoreQuery,
-} from "@yourcrm/crm/src/search"
+} from "@unsealed-crm/crm/src/search"
 import type { McpAuditInput, McpRuntime } from "./runtime"
 
 /**

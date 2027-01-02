@@ -1,5 +1,5 @@
 /**
- * `@yourcrm/agents` — autonomous agent runtime boundary (Phase 3).
+ * `@unsealed-crm/agents` — autonomous agent runtime boundary (Phase 3).
  *
  * INTENTIONAL PLACEHOLDER. Agent runs are approval-gated
  * (`ai.action_requested` -> `ai.action_approved` -> execute) and consume

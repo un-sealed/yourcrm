@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext } from "@yourcrm/testing"
+import { expectDenied, makeServiceContext } from "@unsealed-crm/testing"
 import { createWorkspaceTeamService, WorkspaceTeamMembershipError } from "./teams-service"
 import type {
   SettingsAuditInput,

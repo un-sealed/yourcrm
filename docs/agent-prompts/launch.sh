@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# YourCRM Wave-2 agent launcher.
+# Unsealed CRM Wave-2 agent launcher.
 #
 #   ./launch.sh preflight        probe the model pool, keep only models that answer
 #   ./launch.sh up               create a git worktree + install deps per module
@@ -45,7 +45,7 @@ ONLY=""
 WAVE="${WAVE:-2}"
 # --link is UNSAFE in this monorepo and left disabled: Bun workspaces need a
 # per-package node_modules, so symlinking only the root leaves zod/bun:test
-# unresolvable and @yourcrm/* pointing at the root checkout, not the worktree.
+# unresolvable and @unsealed-crm/* pointing at the root checkout, not the worktree.
 LINK_DEPS=0
 
 cmd="${1:-help}"; shift || true
@@ -165,7 +165,7 @@ up() {
   fi
   install_coauthor_hook
   while read -r slug; do
-    local wt="$REPO/../yourcrm-$slug"
+    local wt="$REPO/../unsealed-crm-$slug"
     if [[ -d "$wt" ]]; then
       log "worktree exists: $wt"
     else
@@ -173,11 +173,11 @@ up() {
       git -C "$REPO" worktree add -q "$wt" -b "agent/$slug"
     fi
     # Give each agent its own database — see README "infrastructure is shared".
-    local dbname="yourcrm_${slug//-/_}"
+    local dbname="unsealed_crm_${slug//-/_}"
     if [[ -f "$REPO/.env" ]]; then
       sed -E "s#^(DATABASE_URL=.*)/[a-zA-Z0-9_]+(\"?)\$#\\1/$dbname\\2#" "$REPO/.env" >"$wt/.env"
       docker compose -f "$REPO/docker-compose.yml" exec -T postgres \
-        psql -U yourcrm -d postgres -c "CREATE DATABASE $dbname" </dev/null >/dev/null 2>&1 \
+        psql -U unsealed_crm -d postgres -c "CREATE DATABASE $dbname" </dev/null >/dev/null 2>&1 \
         && log "created database $dbname" || true
     fi
     if [[ ! -e "$wt/node_modules" ]]; then
@@ -198,7 +198,7 @@ up() {
 # --- run -------------------------------------------------------------------
 run_one() {
   local slug="$1" model="$2"
-  local wt="$REPO/../yourcrm-$slug"
+  local wt="$REPO/../unsealed-crm-$slug"
   local prompt="$RUNS/$slug.prompt.md"
   local logf="$RUNS/$slug.log"
 
@@ -211,7 +211,7 @@ run_one() {
       --model "$model" \
       --agent build \
       --auto \
-      --title "yourcrm/$slug" \
+      --title "unsealed-crm/$slug" \
       "$(cat "$prompt")" 2>&1) | strip_ansi >"$logf" || true
 
   # opencode exits 0 on provider errors, so classify from the transcript.
@@ -250,10 +250,10 @@ tmux_mode() {
   command -v tmux >/dev/null || { err "tmux not installed"; exit 1; }
   mkdir -p "$RUNS"
   mapfile -t pool < <(load_pool)
-  local sess="yourcrm" i=0
+  local sess="unsealed-crm" i=0
   tmux has-session -t "$sess" 2>/dev/null && { err "tmux session '$sess' exists"; exit 1; }
   while read -r slug; do
-    local wt="$REPO/../yourcrm-$slug"
+    local wt="$REPO/../unsealed-crm-$slug"
     local model="${pool[$(( i % ${#pool[@]} ))]}"
     make_prompt "$slug" "$RUNS/$slug.prompt.md"
     if [[ $i -eq 0 ]]; then
@@ -283,14 +283,14 @@ status() {
       [[ -z "$st" ]] && st="UNCLEAR"
       note="$(sed -n '/## Blockers/,/^## /p' "$logf" | sed -n '2p' | cut -c1-60)"
     fi
-    files="$(git -C "$REPO/../yourcrm-$slug" diff --name-only HEAD 2>/dev/null | wc -l || echo 0)"
+    files="$(git -C "$REPO/../unsealed-crm-$slug" diff --name-only HEAD 2>/dev/null | wc -l || echo 0)"
     printf '%-16s %-9s %-7s %s\n' "$slug" "$st" "$files" "$note"
   done < <(modules)
 }
 
 down() {
   while read -r slug; do
-    local wt="$REPO/../yourcrm-$slug"
+    local wt="$REPO/../unsealed-crm-$slug"
     [[ -d "$wt" ]] && { log "removing $wt"; git -C "$REPO" worktree remove --force "$wt" || true; }
   done < <(modules)
 }

@@ -42,7 +42,7 @@ import { baseColumns, uuid, workspaceColumn } from "./base"
 /* -------------------------------- vocabulary ------------------------------ */
 
 /**
- * What an AI may propose to do. Each maps onto a `@yourcrm/permissions`
+ * What an AI may propose to do. Each maps onto a `@unsealed-crm/permissions`
  * action, so the governance layer reuses the one permission model instead
  * of inventing an AI-specific one (see `crm/src/ai-governance/access.ts`).
  *

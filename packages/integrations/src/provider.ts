@@ -1,9 +1,9 @@
 /**
- * `@yourcrm/integrations` — the provider contract.
+ * `@unsealed-crm/integrations` — the provider contract.
  *
  * WHAT THIS IS
  * ------------
- * The single typed description of "a third-party system YourCRM can connect
+ * The single typed description of "a third-party system Unsealed CRM can connect
  * to". Email, WhatsApp and calling adapters all implement THIS shape; the
  * framework (connection records, credential storage, health checks, webhook
  * ingestion) is written once against it and knows nothing about any vendor.
@@ -16,7 +16,7 @@
  * -----------------------------------------------------------
  * `packages/crm/src/integrations/types.ts` declares `IntegrationProviderPort`
  * and friends as a *structural mirror* of the types below. That mirror exists
- * because `@yourcrm/crm` does not declare `@yourcrm/integrations` as a
+ * because `@unsealed-crm/crm` does not declare `@unsealed-crm/integrations` as a
  * dependency yet (bun workspaces symlink only declared deps, so the import
  * would not resolve — reported as a blocker to the integrator). The mirror is
  * the same pattern `packages/crm/src/ports.ts` already uses for
@@ -27,7 +27,7 @@
 /**
  * Minimal structural shape of a config validator. Every zod schema satisfies
  * it (`z.object({...})`), and typing it structurally keeps the contract
- * mirrorable into `@yourcrm/crm` without a zod version coupling.
+ * mirrorable into `@unsealed-crm/crm` without a zod version coupling.
  */
 export type IntegrationConfigSchema = {
   parse(value: unknown): unknown

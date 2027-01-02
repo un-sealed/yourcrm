@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createInvoicesService,
   createInvoiceSchema,
@@ -8,17 +8,17 @@ import {
   recordPaymentSchema,
   updateInvoiceSchema,
   type InvoicesService,
-} from "@yourcrm/crm/src/invoices"
+} from "@unsealed-crm/crm/src/invoices"
 import type {
   CreateInvoiceInput,
   CreatePaymentInput,
   UpdateInvoiceInput,
-} from "@yourcrm/database/src/repositories/invoices-repository"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createInvoicesRepository } from "@yourcrm/database/src/repositories/invoices-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/invoices-repository"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createInvoicesRepository } from "@unsealed-crm/database/src/repositories/invoices-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -95,6 +95,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }
@@ -312,7 +313,10 @@ export const openApiPaths = {
     },
   },
   "/api/v1/invoices/{id}": {
-    get: { summary: "Get an invoice with line items, payments and totals", operationId: "getInvoice" },
+    get: {
+      summary: "Get an invoice with line items, payments and totals",
+      operationId: "getInvoice",
+    },
     patch: {
       summary: "Update an invoice",
       operationId: "updateInvoice",

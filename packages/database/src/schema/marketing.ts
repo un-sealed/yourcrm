@@ -36,10 +36,10 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  */
 
 /**
- * Persistence mirror of the `FilterTree` exported by `@yourcrm/ui`
+ * Persistence mirror of the `FilterTree` exported by `@unsealed-crm/ui`
  * (`packages/ui/src/filter-builder.tsx`) — restated exactly like
  * `schema/reports.ts`'s `ReportFilterTree`. There is exactly ONE filter
- * model in the product; `@yourcrm/database` is infrastructure and must not
+ * model in the product; `@unsealed-crm/database` is infrastructure and must not
  * import UI, so the shape is restated here and validated structurally at
  * the repository boundary. Named distinctively (`MarketingFilter*`, not
  * `Filter*`) because this file lands in the single generated schema barrel

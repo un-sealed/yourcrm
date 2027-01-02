@@ -7,9 +7,9 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
-import { PermissionDeniedError } from "@yourcrm/permissions"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { createMarketplaceService } from "./index"
 import type {
   AppInstallation,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   CONSOLE_CALLING_PROVIDER_ID,
   createCallingProviderCatalog,
@@ -10,15 +10,15 @@ import {
   type CallListQuery,
   type CallRecord,
   type CallRecordingRecord,
-} from "@yourcrm/crm/src/calling"
+} from "@unsealed-crm/crm/src/calling"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./calling"

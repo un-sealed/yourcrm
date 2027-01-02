@@ -9,8 +9,8 @@ import {
   PipelineEvents,
   ProductEvents,
   QuoteEvents,
-} from "@yourcrm/events"
-import { paginationQuerySchema } from "@yourcrm/validation"
+} from "@unsealed-crm/events"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import type { WorkflowFilterNode, WorkflowFilterTree } from "./types"
 
 /**
@@ -19,14 +19,14 @@ import type { WorkflowFilterNode, WorkflowFilterTree } from "./types"
  * Services validate inputs with these; API routes reuse them at the HTTP
  * boundary via `@hono/zod-validator`. Nothing here is a string literal that
  * duplicates another module's vocabulary: the trigger allowlist is derived
- * from the exported `@yourcrm/events` constants, and the filter encoding is
+ * from the exported `@unsealed-crm/events` constants, and the filter encoding is
  * the FilterBuilder's.
  */
 
 /* -------------------------------- triggers -------------------------------- */
 
 /**
- * Triggerable domain events, derived from the `@yourcrm/events` constants.
+ * Triggerable domain events, derived from the `@unsealed-crm/events` constants.
  *
  * Deliberately absent:
  *  - `AutomationEvents` (`workflow.run_started` / `.step_failed` /
@@ -69,7 +69,7 @@ export const workflowTriggerEventSchema = z
 /* ------------------------------- conditions ------------------------------- */
 
 /**
- * Operators of `@yourcrm/ui`'s FilterBuilder — the single filter model in
+ * Operators of `@unsealed-crm/ui`'s FilterBuilder — the single filter model in
  * the product, identical to `reportFilterOperators`. The domain layer may
  * not import UI, so the list is restated, never extended.
  */
@@ -133,7 +133,7 @@ export const workflowFilterTreeSchema = workflowFilterGroupSchema
  *    add a variant below, a method on `WorkflowActionExecutorPort`, a case
  *    in `service.ts`'s `executeAction`, and an entry in
  *    `WORKFLOW_ACTION_PERMISSIONS` using the `send_external` permission
- *    action that `@yourcrm/permissions` already defines for exactly this.
+ *    action that `@unsealed-crm/permissions` already defines for exactly this.
  *  - `call_webhook`, `assign_owner`, `create_activity`, `run_ai_agent`,
  *    `approval`, `delay`: P1 (spec 25 §3).
  */
@@ -211,7 +211,7 @@ export const WORKFLOW_TARGET_UPDATED_EVENTS: Readonly<Record<string, string>> = 
  * workflow that triggers itself terminates after this many hops.
  *
  * This is the canonical domain value: the queue payload carries it (see
- * `@yourcrm/workflows`' `workflowRunJobPayloadSchema`) rather than the
+ * `@unsealed-crm/workflows`' `workflowRunJobPayloadSchema`) rather than the
  * transport keeping a second copy that could drift.
  */
 export const WORKFLOW_MAX_CASCADE_DEPTH = 5

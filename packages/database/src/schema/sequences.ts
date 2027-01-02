@@ -42,7 +42,7 @@ import { baseColumns, ownerColumn, uuid, workspaceColumn } from "./base"
  * first: anything other than `active` means no step executes. So a job
  * already queued when the prospect replies simply does nothing — there is
  * no cancellation race to lose. `thread_id` is how an inbound reply finds
- * its enrollment (see `@yourcrm/crm/src/sequences`).
+ * its enrollment (see `@unsealed-crm/crm/src/sequences`).
  *
  * FK POLICY: foreign keys only between the tables in this file.
  * `person_id`, `deal_id` and `thread_id` belong to the people, deals and
@@ -71,7 +71,7 @@ export function isSalesSequenceStatus(value: unknown): value is SalesSequenceSta
  *
  * EXTENSION POINT — `sms`, `whatsapp` and `call` steps are out of scope for
  * P0 (spec 47 §3). Each lands as a member here, a zod variant in
- * `@yourcrm/crm/src/sequences/schemas.ts`, a method on
+ * `@unsealed-crm/crm/src/sequences/schemas.ts`, a method on
  * `SalesSequenceStepExecutorPort` and an entry in
  * `SALES_SEQUENCE_STEP_PERMISSIONS` — all of which already use the
  * `send_external` permission action for anything that leaves the building.

@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import { getEnv } from "../../env"
 import {
   createFilesService,
@@ -9,17 +9,17 @@ import {
   updateFileSchema,
   uploadUrlRequestSchema,
   type FilesService,
-} from "@yourcrm/crm/src/files"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createFilesRepository } from "@yourcrm/database/src/repositories/files-repository"
+} from "@unsealed-crm/crm/src/files"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createFilesRepository } from "@unsealed-crm/database/src/repositories/files-repository"
 import type {
   CreateFileInput,
   UpdateFileInput,
-} from "@yourcrm/database/src/repositories/files-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { StorageService, storageConfigFromEnv } from "@yourcrm/storage"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/files-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { StorageService, storageConfigFromEnv } from "@unsealed-crm/storage"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -51,7 +51,7 @@ export type FilesRouteDeps = {
 }
 
 /**
- * Presigned PUT is not in `@yourcrm/storage` yet (only `presignedGet`), so
+ * Presigned PUT is not in `@unsealed-crm/storage` yet (only `presignedGet`), so
  * the default upload signer fails loudly with 501 instead of proxying bytes
  * or inventing a parallel signer. Tests inject a fake `UrlSigner`; production
  * binds the real one the moment storage grows a presigned-PUT method.
@@ -111,6 +111,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

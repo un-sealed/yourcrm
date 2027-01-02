@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createPeopleService,
   createPersonSchema,
@@ -7,16 +7,16 @@ import {
   personSchema,
   updatePersonSchema,
   type PeopleService,
-} from "@yourcrm/crm/src/people"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createPeopleRepository } from "@yourcrm/database/src/repositories/people-repository"
+} from "@unsealed-crm/crm/src/people"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/people-repository"
 import type {
   CreatePersonInput,
   UpdatePersonInput,
-} from "@yourcrm/database/src/repositories/people-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/people-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -49,6 +49,7 @@ function defaultService(): PeopleService {
     store: {
       list: (workspaceId, query) =>
         repository.search(db, {
+          visibleTo: query.visibleTo,
           workspaceId,
           limit: query.limit,
           cursor: query.cursor,
@@ -65,8 +66,8 @@ function defaultService(): PeopleService {
       softDelete: async (workspaceId, id, actorId) => {
         await repository.softDelete(db, workspaceId, id, actorId)
       },
-      restore: async (workspaceId, id) => {
-        await repository.restore(db, workspaceId, id)
+      restore: async (workspaceId, id, visibleTo) => {
+        await repository.restore(db, workspaceId, id, visibleTo)
       },
     },
     audit: async (input) => {
@@ -82,6 +83,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

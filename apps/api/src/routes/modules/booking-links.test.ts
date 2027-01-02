@@ -1,24 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createCalendarService, type CalendarService } from "@yourcrm/crm/src/calendar"
+import type { Session } from "@unsealed-crm/auth"
+import { createCalendarService, type CalendarService } from "@unsealed-crm/crm/src/calendar"
 import type {
   CalendarAttendeeRecord,
   CalendarEventListQuery,
-} from "@yourcrm/crm/src/calendar/types"
-import { createBookingLinksService, type BookingLinksService } from "@yourcrm/crm/src/booking-links"
+} from "@unsealed-crm/crm/src/calendar/types"
+import {
+  createBookingLinksService,
+  type BookingLinksService,
+} from "@unsealed-crm/crm/src/booking-links"
 import type {
   BookingAvailabilityRuleRecord,
   BookingBusyInterval,
   BookingLinksStore,
-} from "@yourcrm/crm/src/booking-links"
+} from "@unsealed-crm/crm/src/booking-links"
 import {
   createApiClient,
   freezeTime,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes, resetBookRateLimits } from "./booking-links"
@@ -240,7 +243,7 @@ function makeCalendarService(timezone: string): CalendarService {
   const events = new Map<string, StoredEvent>()
   const attendees: CalendarAttendeeRecord[] = []
   const asEvent = (row: StoredEvent) =>
-    row as unknown as import("@yourcrm/crm/src/calendar/types").CalendarEventRecord
+    row as unknown as import("@unsealed-crm/crm/src/calendar/types").CalendarEventRecord
 
   return createCalendarService({
     store: {

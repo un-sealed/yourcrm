@@ -1,4 +1,4 @@
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import {
   CALL_TRANSCRIPT_MAX_CHARS,
@@ -21,8 +21,8 @@ import {
  *
  * The vocabulary is the canonical one for the domain layer and is
  * mirrored — never widened — in
- * `@yourcrm/database/src/schema/conversation-intelligence.ts` and in that
- * table's CHECK constraints. `@yourcrm/crm` has no database dependency,
+ * `@unsealed-crm/database/src/schema/conversation-intelligence.ts` and in that
+ * table's CHECK constraints. `@unsealed-crm/crm` has no database dependency,
  * so the lists cannot simply be imported; keep the three in step.
  *
  * Note what these schemas DO NOT accept: nowhere can a caller supply the
@@ -202,8 +202,9 @@ export const callTranscriptSchema = z.object({
 export type CallTranscriptDto = z.infer<typeof callTranscriptSchema>
 
 export const conversationIntelligenceStatusSchema = z.object({
-  providerId: z.string(),
-  model: z.string(),
+  /** Null unless the caller is a system admin: installation configuration. */
+  providerId: z.string().nullable(),
+  model: z.string().nullable(),
   maxSourceChars: z.number(),
   maxOutputTokens: z.number(),
   analysisTypes: z.array(z.string()),

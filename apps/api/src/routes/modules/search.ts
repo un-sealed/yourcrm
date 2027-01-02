@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createSearchService,
   searchDocumentRefSchema,
@@ -8,12 +8,12 @@ import {
   searchIndexDocumentSchema,
   searchQuerySchema,
   type SearchService,
-} from "@yourcrm/crm/src/search"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createSearchRepository } from "@yourcrm/database/src/repositories/search-repository"
-import type { UpsertSearchDocumentInput } from "@yourcrm/database/src/repositories/search-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/search"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createSearchRepository } from "@unsealed-crm/database/src/repositories/search-repository"
+import type { UpsertSearchDocumentInput } from "@unsealed-crm/database/src/repositories/search-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -53,6 +53,7 @@ function defaultService(): SearchService {
           cursor: query.cursor,
           actorId: query.actorId,
           includePrivate: query.includePrivate,
+          visibleTo: query.visibleTo,
         }),
       upsert: (workspaceId, input, actorId) =>
         repository.upsert(db, workspaceId, input as unknown as UpsertSearchDocumentInput, actorId),
@@ -73,6 +74,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

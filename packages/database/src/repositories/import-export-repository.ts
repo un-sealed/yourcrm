@@ -90,7 +90,11 @@ type ImportJobValues = {
   dryRun?: boolean | null
 }
 
-function toImportValues(workspaceId: string, input: ImportJobValues, actorId?: string): Partial<NewImportJob> {
+function toImportValues(
+  workspaceId: string,
+  input: ImportJobValues,
+  actorId?: string,
+): Partial<NewImportJob> {
   const values: Partial<NewImportJob> = {}
   if (input.fileName !== undefined) values.fileName = input.fileName?.trim() || null
   if (input.ownerId !== undefined) values.ownerId = input.ownerId

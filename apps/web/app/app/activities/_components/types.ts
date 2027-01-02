@@ -1,4 +1,4 @@
-import type { FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /** Activity record as returned by `GET /api/v1/activities` (envelope `data` item). */
 export type Activity = {

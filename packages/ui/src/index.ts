@@ -1,6 +1,8 @@
 export { Button, buttonVariants } from "./button"
 export type { ButtonProps } from "./button"
 export { cn } from "./utils"
+export { CloseGlyph, SortGlyph } from "./icons"
+export { floatingPanelClass, useAnchoredPopover, useDismiss } from "./floating"
 
 export { Skeleton } from "./skeleton"
 export type { SkeletonProps } from "./skeleton"
@@ -15,6 +17,8 @@ export {
   DataTable,
   getSelectionState,
   moveColumnId,
+  moveColumnTo,
+  fullColumnOrder,
   nextSortDirection,
   resolveDataTableColumns,
   toggleAllSelected,
@@ -74,14 +78,23 @@ export type { TimelineItem, TimelineProps } from "./timeline"
 export { Field } from "./field"
 export type { FieldProps } from "./field"
 
-export { TextField } from "./text-field"
+export { TextField, passwordToggleLabel } from "./text-field"
 export type { TextFieldProps } from "./text-field"
 
 export { TextArea } from "./text-area"
 export type { TextAreaProps } from "./text-area"
 
-export { Select } from "./select"
-export type { SelectOption, SelectProps } from "./select"
+export {
+  SELECT_SEARCH_THRESHOLD,
+  Select,
+  collectSelectOptions,
+  filterSelectOptions,
+  selectedOptionOf,
+} from "./select"
+export type { SelectListOption, SelectOption, SelectProps } from "./select"
+
+export { Menu, MenuItem, MenuLabel, MenuSeparator } from "./menu"
+export type { MenuItemProps, MenuProps, MenuTone, MenuTriggerProps } from "./menu"
 
 export { Checkbox } from "./checkbox"
 export type { CheckboxProps } from "./checkbox"
@@ -161,3 +174,6 @@ export type {
   WidgetPickerProps,
   WidgetPickerRowProps,
 } from "./widget-picker"
+
+export { Tooltip, TooltipBubble, placeTooltip } from "./tooltip"
+export type { TooltipBubbleProps, TooltipPlacement, TooltipProps, TooltipSide } from "./tooltip"

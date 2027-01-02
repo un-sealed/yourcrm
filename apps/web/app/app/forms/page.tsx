@@ -24,8 +24,18 @@ import {
   encodeFilterTree,
   toast,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import {
+  Card,
+  Icon,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import {
   FORM_FILTER_FIELDS,
   FORM_STATUS_TONES,
@@ -34,10 +44,11 @@ import {
   type Form,
   type FormsListResponse,
 } from "./_components/model"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.forms.views"
+const VIEWS_KEY = "unsealed-crm.forms.views"
 
 function readViews(): SavedViewState[] {
   try {
@@ -61,8 +72,12 @@ function formColumns(): DataTableColumn<Form>[] {
       header: "Name",
       sortable: true,
       accessor: (row) => (
-        <Link href={`/app/forms/${row.id}`} className="font-medium text-primary hover:underline">
-          {row.name}
+        <Link
+          href={`/app/forms/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <Monogram name={row.name} size="sm" />
+          <span className="group-hover:underline">{row.name}</span>
         </Link>
       ),
     },
@@ -77,7 +92,9 @@ function formColumns(): DataTableColumn<Form>[] {
       id: "publicId",
       header: "Share token",
       accessor: (row) => (
-        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{row.publicId}</code>
+        <code className="rounded-pill bg-surface-2 px-2.5 py-1 font-mono text-[12px] text-ink-secondary">
+          {row.publicId}
+        </code>
       ),
     },
     {
@@ -85,7 +102,7 @@ function formColumns(): DataTableColumn<Form>[] {
       header: "Updated",
       sortable: true,
       accessor: (row) => (
-        <span className="text-muted-foreground">
+        <span className="tabular-nums text-ink-secondary">
           {new Date(row.updatedAt).toLocaleDateString()}
         </span>
       ),
@@ -99,6 +116,9 @@ const CREATE_STATUS_OPTIONS = [
 ]
 
 export default function FormsListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canDelete = access.can("delete")
   const router = useRouter()
   const [rows, setRows] = useState<Form[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
@@ -232,72 +252,88 @@ export default function FormsListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Forms</h1>
-        <Button type="button" onClick={() => setCreateOpen(true)}>
-          New form
-        </Button>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Automate & AI"
+        title="Forms"
+        description="Lead-capture forms you can share, embed and route into the CRM."
+        actions={
+          canCreate ? (
+            <Button type="button" size="lg" onClick={() => setCreateOpen(true)}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+              New form
+            </Button>
+          ) : null
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search forms…"
-          aria-label="Search forms"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={FORM_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search forms…"
+            label="Search forms"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={FORM_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -308,9 +344,12 @@ export default function FormsListPage() {
               title="No forms yet"
               description="Create your first lead-capture form, add fields, then publish it to share."
               action={
-                <Button type="button" onClick={() => setCreateOpen(true)}>
-                  New form
-                </Button>
+                canCreate ? (
+                  <Button type="button" size="lg" onClick={() => setCreateOpen(true)}>
+                    <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+                    New form
+                  </Button>
+                ) : null
               }
             />
           }
@@ -323,16 +362,18 @@ export default function FormsListPage() {
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
-        <Button
-          type="button"
-          variant="destructive"
-          size="sm"
-          onClick={() => setConfirmBulkDelete(true)}
-        >
-          Delete
-        </Button>
-      </BulkBar>
+      {canDelete ? (
+        <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => setConfirmBulkDelete(true)}
+          >
+            Delete
+          </Button>
+        </BulkBar>
+      ) : null}
 
       <ConfirmDialog
         open={confirmBulkDelete}
@@ -377,8 +418,8 @@ export default function FormsListPage() {
               options={CREATE_STATUS_OPTIONS}
             />
           </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={creating}>

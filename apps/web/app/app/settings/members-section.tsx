@@ -11,8 +11,10 @@ import {
   Select,
   Skeleton,
   TextField,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { Card, CardHeader, Monogram } from "@/components/page"
+import { CodeBlock, InsetHead, InsetRow, InsetTable, Notice, Td, Th, Tr } from "./admin-kit"
 import {
   assignableRoles,
   formatSettingsTimestamp,
@@ -170,32 +172,35 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
   const roleOptions = assignableRoles(actorRole).map((role) => ({ value: role, label: role }))
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3" aria-labelledby="members-heading">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="members-heading" className="text-lg font-semibold">
-            Members
-          </h2>
-          <TextField
-            aria-label="Search members"
-            placeholder="Search by name or email"
-            value={search}
-            className="w-64"
-            onChange={(e) => setSearch(e.currentTarget.value)}
-          />
-        </div>
+    <div className="flex flex-col gap-4">
+      <Card aria-labelledby="members-heading">
+        <CardHeader
+          id="members-heading"
+          title="Members"
+          subtitle="Everyone with access to this workspace, and their role."
+          action={
+            <TextField
+              aria-label="Search members"
+              placeholder="Search by name or email"
+              value={search}
+              className="w-full rounded-pill bg-surface-2 sm:w-64"
+              onChange={(e) => setSearch(e.currentTarget.value)}
+            />
+          }
+        />
 
         {actionError !== null ? (
-          <p role="alert" className="text-sm font-medium text-destructive">
+          <Notice tone="error" className="mb-4">
             {actionError}
-          </p>
+          </Notice>
         ) : null}
 
         {loading ? (
           <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading members">
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-11 w-full rounded-[14px]" />
+            <Skeleton className="h-[52px] w-full rounded-ctl" />
+            <Skeleton className="h-[52px] w-full rounded-ctl" />
+            <Skeleton className="h-[52px] w-full rounded-ctl" />
           </div>
         ) : error !== null ? (
           <ErrorState message={error} onRetry={() => void load()} />
@@ -205,98 +210,93 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
             description="Invite a teammate below, or clear the search."
           />
         ) : (
-          <div className="overflow-x-auto rounded-md border border-border">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Workspace members and their roles</caption>
-              <thead className="bg-muted/50 text-left">
-                <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Member
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Role
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Status
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
-                    Last sign-in
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => {
-                  const isSelf = member.userId === actorUserId
-                  return (
-                    <tr key={member.membershipId} className="border-t border-border">
-                      <td className="px-3 py-2">
-                        <div className="font-medium">
-                          {member.name ?? member.email}
-                          {isSelf ? (
-                            <span className="ml-2 text-xs text-muted-foreground">(you)</span>
-                          ) : null}
+          <InsetTable caption="Workspace members and their roles">
+            <InsetHead>
+              <Th>Member</Th>
+              <Th>Role</Th>
+              <Th>Status</Th>
+              <Th>Last sign-in</Th>
+              <Th align="right">Actions</Th>
+            </InsetHead>
+            <tbody>
+              {members.map((member) => {
+                const isSelf = member.userId === actorUserId
+                return (
+                  <Tr key={member.membershipId}>
+                    <Td>
+                      <div className="flex items-center gap-3">
+                        <Monogram name={member.name ?? member.email} size="sm" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-ink-primary">
+                            {member.name ?? member.email}
+                            {isSelf ? (
+                              <span className="ml-2 text-xs font-normal text-ink-muted">(you)</span>
+                            ) : null}
+                          </div>
+                          <div className="text-xs text-ink-muted">{member.email}</div>
                         </div>
-                        <div className="text-xs text-muted-foreground">{member.email}</div>
-                      </td>
-                      <td className="px-3 py-2">
-                        {isSelf ? (
-                          <Badge tone={roleTone(member.role)}>{member.role}</Badge>
-                        ) : (
-                          <Select
-                            aria-label={`Role for ${member.email}`}
-                            value={member.role}
-                            className="w-32"
-                            disabled={busyId === member.membershipId || roleOptions.length === 0}
-                            options={
-                              roleOptions.some((option) => option.value === member.role)
-                                ? roleOptions
-                                : [{ value: member.role, label: member.role }, ...roleOptions]
-                            }
-                            onChange={(e) => void changeRole(member, e.currentTarget.value)}
-                          />
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Badge tone={member.active ? "success" : "secondary"}>
-                          {memberStatusLabel(member)}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 text-muted-foreground">
-                        {formatSettingsTimestamp(member.lastLoginAt)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {isSelf ? (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant={member.active ? "outline" : "secondary"}
-                            disabled={busyId === member.membershipId}
-                            onClick={() => setPending({ member, next: !member.active })}
-                          >
-                            {member.active ? "Deactivate" : "Reactivate"}
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </div>
+                    </Td>
+                    <Td>
+                      {isSelf ? (
+                        <Badge tone={roleTone(member.role)}>{member.role}</Badge>
+                      ) : (
+                        <Select
+                          aria-label={`Role for ${member.email}`}
+                          value={member.role}
+                          className="w-32"
+                          disabled={busyId === member.membershipId || roleOptions.length === 0}
+                          options={
+                            roleOptions.some((option) => option.value === member.role)
+                              ? roleOptions
+                              : [{ value: member.role, label: member.role }, ...roleOptions]
+                          }
+                          onChange={(e) => void changeRole(member, e.currentTarget.value)}
+                        />
+                      )}
+                    </Td>
+                    <Td>
+                      <Badge tone={member.active ? "success" : "secondary"}>
+                        {memberStatusLabel(member)}
+                      </Badge>
+                    </Td>
+                    <Td className="tabular-nums text-ink-secondary">
+                      {formatSettingsTimestamp(member.lastLoginAt)}
+                    </Td>
+                    <Td align="right">
+                      {isSelf ? (
+                        <span className="text-xs text-ink-muted">—</span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant={member.active ? "outline" : "secondary"}
+                          disabled={busyId === member.membershipId}
+                          onClick={() => setPending({ member, next: !member.active })}
+                        >
+                          {member.active ? "Deactivate" : "Reactivate"}
+                        </Button>
+                      )}
+                    </Td>
+                  </Tr>
+                )
+              })}
+            </tbody>
+          </InsetTable>
         )}
-      </section>
+      </Card>
 
-      <section className="flex flex-col gap-3" aria-labelledby="invites-heading">
-        <h2 id="invites-heading" className="text-lg font-semibold">
-          Invitations
-        </h2>
+      <Card aria-labelledby="invites-heading">
+        <CardHeader
+          id="invites-heading"
+          title="Invitations"
+          subtitle="Invite a teammate by email. Links expire if they are not accepted."
+        />
 
-        <form className="flex flex-wrap items-end gap-2" onSubmit={sendInvite}>
-          <Field label="Email" htmlFor="invite-email" className="min-w-64">
+        <form
+          className="flex flex-col gap-3 rounded-[16px] bg-surface-2 p-4 sm:flex-row sm:flex-wrap sm:items-end"
+          onSubmit={sendInvite}
+        >
+          <Field label="Email" htmlFor="invite-email" className="min-w-0 flex-1 sm:min-w-64">
             <TextField
               id="invite-email"
               type="email"
@@ -310,7 +310,7 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
             <Select
               id="invite-role"
               value={inviteRole}
-              className="w-32"
+              className="sm:w-36"
               options={roleOptions}
               onChange={(e) => setInviteRole(e.currentTarget.value)}
             />
@@ -323,17 +323,17 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
         {issuedLink !== null ? (
           <div
             role="status"
-            className="flex flex-col gap-1 rounded-md border border-border bg-muted/40 p-3"
+            className="mt-4 flex flex-col gap-2 rounded-[16px] bg-volt-soft p-4 ring-1 ring-inset ring-border"
           >
-            <p className="text-sm font-medium">
+            <p className="text-sm font-semibold text-ink-primary">
               Invitation link for {issuedLink.email} — copy it now.
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ink-secondary">
               Only a hash is stored, so this link cannot be shown again. Resend to mint a new one.
             </p>
-            <code className="break-all rounded bg-background p-2 text-xs">
+            <CodeBlock className="break-all bg-surface-1 p-3">
               {`/signup?invite=${issuedLink.token}`}
-            </code>
+            </CodeBlock>
             <div>
               <Button size="sm" variant="ghost" onClick={() => setIssuedLink(null)}>
                 Dismiss
@@ -342,53 +342,57 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
           </div>
         ) : null}
 
-        {loading ? (
-          <Skeleton className="h-12 w-full" />
-        ) : invites.length === 0 ? (
-          <EmptyState
-            title="No pending invitations"
-            description="Invited people appear here until they accept or the invite expires."
-          />
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {invites.map((invite) => {
-              const state = inviteState(invite)
-              return (
-                <li
-                  key={invite.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-                >
-                  <div>
-                    <div className="font-medium">{invite.email}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {invite.role} · expires {formatSettingsTimestamp(invite.expiresAt)}
+        <div className="mt-4">
+          {loading ? (
+            <Skeleton className="h-[60px] w-full rounded-[16px]" />
+          ) : invites.length === 0 ? (
+            <EmptyState
+              title="No pending invitations"
+              description="Invited people appear here until they accept or the invite expires."
+            />
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {invites.map((invite) => {
+                const state = inviteState(invite)
+                return (
+                  <InsetRow key={invite.id}>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Monogram name={invite.email} size="sm" />
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-ink-primary">
+                          {invite.email}
+                        </div>
+                        <div className="text-xs text-ink-muted">
+                          {invite.role} · expires {formatSettingsTimestamp(invite.expiresAt)}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone={inviteStateTone(state)}>{state}</Badge>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busyId === invite.id}
-                      onClick={() => void resend(invite)}
-                    >
-                      Resend
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busyId === invite.id}
-                      onClick={() => void revoke(invite)}
-                    >
-                      Revoke
-                    </Button>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={inviteStateTone(state)}>{state}</Badge>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === invite.id}
+                        onClick={() => void resend(invite)}
+                      >
+                        Resend
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === invite.id}
+                        onClick={() => void revoke(invite)}
+                      >
+                        Revoke
+                      </Button>
+                    </div>
+                  </InsetRow>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </Card>
 
       <ConfirmDialog
         open={pending !== null}

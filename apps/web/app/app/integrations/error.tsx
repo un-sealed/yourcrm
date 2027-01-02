@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for the integrations page, with retry. */
 export default function IntegrationsError({
@@ -16,9 +17,14 @@ export default function IntegrationsError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading integrations."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader eyebrow="Settings" title="Integrations" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading integrations."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

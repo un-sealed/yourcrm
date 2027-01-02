@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { EventBus } from "@yourcrm/events"
+import { EventBus } from "@unsealed-crm/events"
 import {
   captureEvents,
   createStore,
@@ -9,8 +9,8 @@ import {
   makeServiceContext,
   makeSession,
   type CapturedEvents,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createConsoleCallingProvider, CONSOLE_CALLING_PROVIDER_ID } from "./provider"
 import {
   AmbiguousCallingConnectionError,

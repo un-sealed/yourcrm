@@ -1,6 +1,6 @@
 # Operations runbook
 
-Who this is for: whoever runs a YourCRM deployment (self-hosted or cloud).
+Who this is for: the Unsealed team operating the hosted Unsealed CRM service.
 It covers health endpoints, logs, correlation IDs, backups/restores, and
 where to start when something is broken.
 
@@ -50,7 +50,7 @@ instead of 500ing.
     "redis": { "ok": false, "error": "timeout" }, // "timeout" | "unreachable" only
     "storage": { "ok": true, "latencyMs": 16 },
     "worker": { "ok": true, "note": "see apps/worker" },
-    "queues": { "ok": true, "depth": { "yourcrm-default": 0, "...": 0 } },
+    "queues": { "ok": true, "depth": { "unsealed-crm-default": 0, "...": 0 } },
   },
 }
 ```
@@ -62,7 +62,7 @@ Known limits (documented, not hidden):
 
 - `storage` proves configuration/credentials via a presign, not a live
   bucket round-trip (`StorageService.healthcheck()` performs no network
-  I/O). A real `HeadBucket` check belongs in `@yourcrm/storage`.
+  I/O). A real `HeadBucket` check belongs in `@unsealed-crm/storage`.
 - `worker` is a static pointer: worker health is observed via worker logs
   (`worker_started` / `worker_redis_ready`) and queue depths, not via HTTP.
 - `queues.depth` reads BullMQ Redis keys best-effort; if it fails while
@@ -72,14 +72,14 @@ Known limits (documented, not hidden):
 
 Hand-rolled Prometheus exposition (no new dependencies). Exposed:
 
-- `yourcrm_http_requests_total{method,route,status}` — request count.
-- `yourcrm_http_request_duration_ms_{bucket,sum,count}{method,route,status}` —
+- `unsealed_crm_http_requests_total{method,route,status}` — request count.
+- `unsealed_crm_http_request_duration_ms_{bucket,sum,count}{method,route,status}` —
   duration histogram (buckets 5ms…5s).
-- `yourcrm_dependency_up{name}` / `yourcrm_dependency_latency_ms{name}` —
+- `unsealed_crm_dependency_up{name}` / `unsealed_crm_dependency_latency_ms{name}` —
   last `/ready` result per dependency.
-- `yourcrm_queue_depth{queue}` — waiting+active BullMQ jobs per queue.
-- `yourcrm_process_uptime_seconds`, `yourcrm_process_memory_bytes{kind}`.
-- `yourcrm_db_pool_max_connections` — static (10), mirrors the pool size in
+- `unsealed_crm_queue_depth{queue}` — waiting+active BullMQ jobs per queue.
+- `unsealed_crm_process_uptime_seconds`, `unsealed_crm_process_memory_bytes{kind}`.
+- `unsealed_crm_db_pool_max_connections` — static (10), mirrors the pool size in
   `packages/database/src/client.ts`.
 
 Gating: `/metrics` answers `404` unless `METRICS_ENABLED=1|true|yes`.
@@ -127,7 +127,7 @@ Rules: never log secrets, tokens, passwords, or full request bodies.
    in health envelopes and error envelopes.
 3. Every log line for the request carries the same `requestId`.
 4. Domain writes store it as `correlation_id` on audit rows; domain events
-   carry it as `correlationId` (`@yourcrm/events` envelope).
+   carry it as `correlationId` (`@unsealed-crm/events` envelope).
 
 Tracing one user report: take the `x-request-id` response header (or the
 `requestId` in the error body) → `grep '"requestId":"<id>"'` across API and
@@ -147,14 +147,14 @@ Scripts: `infrastructure/backup/` (details + scheduling in its `README.md`).
 
 ### Tested restore procedure (last verified 2026-09-19, local compose stack)
 
-1. `export DATABASE_URL=… BACKUP_DIR=/tmp/opencode/yourcrm-backup-test`
+1. `export DATABASE_URL=… BACKUP_DIR=/tmp/opencode/unsealed-crm-backup-test`
 2. `./infrastructure/backup/backup-postgres.sh` → 20K dump, 8 tables.
-3. `./infrastructure/backup/restore-postgres.sh <dump> …/yourcrm_restore_test`
+3. `./infrastructure/backup/restore-postgres.sh <dump> …/unsealed_crm_restore_test`
    → exit 0, `OK: restored; public schema holds 8 table(s), all dump tables
 verified`. Row counts identical source vs. restored (users 2, workspaces
    1, memberships 2, sessions 2, credentials 2, audit_events/notifications 0).
 4. Storage: seeded 2 scratch objects → `backup-storage.sh` → restored into
-   `yourcrm-restore-test` → `mc diff` empty, file contents identical.
+   `unsealed-crm-restore-test` → `mc diff` empty, file contents identical.
 5. Scratch database, buckets and temp files removed afterwards.
 
 Notes from that run (kept, not hidden):

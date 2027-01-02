@@ -6,6 +6,7 @@ import {
   Badge,
   BulkBar,
   Button,
+  CloseGlyph,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -14,21 +15,30 @@ import {
   SavedViews,
   Skeleton,
   TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { countConditions } from "@/lib/filter-count"
+import {
+  ActionLink,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import type { CompaniesListResponse, Company } from "./types"
 import { COMPANY_FILTER_FIELDS } from "./types"
 import { treeToCompaniesParams } from "./filters"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.companies.views"
+const VIEWS_KEY = "unsealed-crm.companies.views"
 
 function readViews(): SavedViewState[] {
   try {
@@ -54,9 +64,10 @@ function companyColumns(): DataTableColumn<Company>[] {
       accessor: (row) => (
         <Link
           href={`/app/companies/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.name}
+          <Monogram name={row.name} size="sm" />
+          <span className="group-hover:underline">{row.name}</span>
         </Link>
       ),
     },
@@ -64,13 +75,13 @@ function companyColumns(): DataTableColumn<Company>[] {
       id: "domain",
       header: "Domain",
       sortable: true,
-      accessor: (row) => row.domain ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) => row.domain ?? <span className="text-ink-muted">—</span>,
     },
     {
       id: "industry",
       header: "Industry",
       sortable: true,
-      accessor: (row) => row.industry ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) => row.industry ?? <span className="text-ink-muted">—</span>,
       renderEdit: ({ row, onCommit, onCancel }) => (
         <form
           onSubmit={(e) => {
@@ -84,19 +95,13 @@ function companyColumns(): DataTableColumn<Company>[] {
             name="industry"
             defaultValue={row.industry ?? ""}
             aria-label="Edit industry"
-            className="h-7 text-xs"
+            className="h-8 text-[13px]"
           />
-          <Button type="submit" size="sm" className="h-7 px-2 text-xs">
+          <Button type="submit" size="sm">
             Save
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={onCancel}
-          >
-            ✕
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            <CloseGlyph />
           </Button>
         </form>
       ),
@@ -104,7 +109,12 @@ function companyColumns(): DataTableColumn<Company>[] {
     {
       id: "size",
       header: "Size",
-      accessor: (row) => row.size ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.size ? (
+          <span className="tabular-nums text-ink-secondary">{row.size}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       id: "status",
@@ -117,6 +127,10 @@ function companyColumns(): DataTableColumn<Company>[] {
 }
 
 export default function CompaniesListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Company[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -211,7 +225,11 @@ export default function CompaniesListPage() {
     [load],
   )
 
-  const columns = useMemo(() => companyColumns(), [])
+  // Inline edits are PATCHes (update); without it the cells stay read-only.
+  const columns = useMemo(
+    () => companyColumns().map((c) => (canUpdate ? c : { ...c, renderEdit: undefined })),
+    [canUpdate],
+  )
 
   const bulkDelete = async () => {
     setBulkWorking(true)
@@ -230,63 +248,76 @@ export default function CompaniesListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Companies</h1>
-        <Link href="/app/companies/new" className={buttonVariants()}>
-          New company
-        </Link>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Customers"
+        title="Companies"
+        description="The accounts you sell to, with their people and history."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/companies/new" icon={PAGE_ICONS.plus}>
+              New company
+            </ActionLink>
+          ) : undefined
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search companies…"
-          aria-label="Search companies"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={COMPANY_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search companies…"
+            label="Search companies"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={COMPANY_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
         <ErrorState message={error} onRetry={() => void load()} />
@@ -295,7 +326,7 @@ export default function CompaniesListPage() {
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -307,9 +338,11 @@ export default function CompaniesListPage() {
               title="No companies yet"
               description="Add your first account to start building the pipeline."
               action={
-                <Link href="/app/companies/new" className={buttonVariants()}>
-                  New company
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/companies/new" icon={PAGE_ICONS.plus}>
+                    New company
+                  </ActionLink>
+                ) : undefined
               }
             />
           }
@@ -322,7 +355,10 @@ export default function CompaniesListPage() {
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"

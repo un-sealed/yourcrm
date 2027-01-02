@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
-import { createEvent, getEventBus, type DomainEvent } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { createEvent, getEventBus, type DomainEvent } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   generatePublicApiKey,
   looksLikePublicApiKey,
@@ -427,7 +427,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
     result.matched = subscriptions.length
     if (subscriptions.length === 0) return result
 
-    // The signed body IS the canonical envelope (`@yourcrm/events`): a
+    // The signed body IS the canonical envelope (`@unsealed-crm/events`): a
     // subscriber gets workspace, actor, entity, correlation id and schema
     // version, and — per the envelope rules — never a secret.
     const body = JSON.stringify(event)

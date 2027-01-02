@@ -22,7 +22,7 @@ export type PermissionAction = (typeof PERMISSION_ACTIONS)[number]
 export type PermissionContext = {
   workspaceId: string
   actorId: string
-  /** Workspace role, resolved by @yourcrm/auth. */
+  /** Workspace role, resolved by @unsealed-crm/auth. */
   role?: "owner" | "admin" | "member" | "viewer" | string
   object?: string
   recordId?: string
@@ -77,6 +77,27 @@ export class PermissionDeniedError extends Error {
   ) {
     super(reason ?? `Forbidden: cannot ${ctx.action}${ctx.object ? ` on ${ctx.object}` : ""}`)
     this.name = "PermissionDeniedError"
+  }
+}
+
+/** Caller of an installation-wide (system admin) operation. */
+export type SystemPermissionContext = {
+  actorId: string
+  /** From the session: `system_admin` or absent. Workspace roles never count. */
+  systemRole?: string | null
+}
+
+/**
+ * Gate for software-level settings (AI provider, …). Only the
+ * `system_admin` system role passes — a workspace owner/admin does not,
+ * because these settings affect every workspace on the installation.
+ */
+export function requireSystemAdmin(ctx: SystemPermissionContext): void {
+  if (ctx.systemRole !== "system_admin") {
+    throw new PermissionDeniedError(
+      { workspaceId: "", actorId: ctx.actorId, action: "admin", object: "system" },
+      "Only system admins can do this",
+    )
   }
 }
 

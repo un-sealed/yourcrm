@@ -1,12 +1,13 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, Field, Select, TextArea, TextField, toast } from "@yourcrm/ui"
+import { Button, Field, Select, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { KbArticle, KbCategory } from "../types"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 
 function slugify(value: string): string {
   return value
@@ -19,7 +20,7 @@ function slugify(value: string): string {
 /** Create-article form: required fields first, body last. Slug is derived
  * from the title but stays editable — it is validated server-side against a
  * strict allowlist and must be unique in the workspace. */
-export default function NewArticlePage() {
+function NewArticleForm() {
   const router = useRouter()
   const [title, setTitle] = useState("")
   const [slug, setSlug] = useState("")
@@ -74,78 +75,92 @@ export default function NewArticlePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New article</h1>
-        <Link href="/app/knowledge-base" className="text-sm text-muted-foreground hover:underline">
-          Back to knowledge base
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Title" htmlFor="kb-title" required error={fieldError}>
-          <TextField
-            id="kb-title"
-            value={title}
-            onChange={(e) => setTitle(e.currentTarget.value)}
-            placeholder="How to reset your password"
-            required
-            invalid={fieldError !== null && title.trim() === ""}
-          />
-        </Field>
-        <Field
-          label="Slug"
-          htmlFor="kb-slug"
-          required
-          hint="Lowercase letters, numbers and single - or _ separators. Must be unique in this workspace."
-        >
-          <TextField
-            id="kb-slug"
-            value={slug}
-            onChange={(e) => {
-              setSlug(e.currentTarget.value)
-              setSlugTouched(true)
-            }}
-            placeholder="how-to-reset-your-password"
-            required
-          />
-        </Field>
-        <Field label="Category" htmlFor="kb-category">
-          <Select
-            id="kb-category"
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.currentTarget.value)}
-            options={[
-              { value: "", label: "Uncategorized" },
-              ...categories.map((c) => ({ value: c.id, label: c.name })),
-            ]}
-          />
-        </Field>
-        <Field
-          label="Body (Markdown)"
-          htmlFor="kb-body"
-          hint="Stored as plain Markdown source and displayed as plain text — no HTML is rendered."
-        >
-          <TextArea
-            id="kb-body"
-            value={body}
-            onChange={(e) => setBody(e.currentTarget.value)}
-            placeholder="## Overview&#10;&#10;Write the article here…"
-            rows={14}
-          />
-        </Field>
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => router.push("/app/knowledge-base")}
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/knowledge-base", label: "Knowledge base" }}
+        title="New article"
+        description="Write a help article. It is saved as a draft until you publish it."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection
+            title="Article"
+            description="The title readers see and the address it lives at."
           >
+            <Field label="Title" htmlFor="kb-title" required error={fieldError}>
+              <TextField
+                id="kb-title"
+                value={title}
+                onChange={(e) => setTitle(e.currentTarget.value)}
+                placeholder="How to reset your password"
+                required
+                invalid={fieldError !== null && title.trim() === ""}
+              />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Slug"
+                htmlFor="kb-slug"
+                required
+                hint="Lowercase letters, numbers and single - or _ separators. Must be unique in this workspace."
+              >
+                <TextField
+                  id="kb-slug"
+                  value={slug}
+                  onChange={(e) => {
+                    setSlug(e.currentTarget.value)
+                    setSlugTouched(true)
+                  }}
+                  placeholder="how-to-reset-your-password"
+                  required
+                />
+              </Field>
+              <Field label="Category" htmlFor="kb-category">
+                <Select
+                  id="kb-category"
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.currentTarget.value)}
+                  options={[
+                    { value: "", label: "Uncategorized" },
+                    ...categories.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
+              </Field>
+            </div>
+          </FormSection>
+          <FormSection title="Content" description="Written in Markdown. Optional for a draft.">
+            <Field
+              label="Body (Markdown)"
+              htmlFor="kb-body"
+              hint="Stored as plain Markdown source and displayed as plain text — no HTML is rendered."
+            >
+              <TextArea
+                id="kb-body"
+                value={body}
+                onChange={(e) => setBody(e.currentTarget.value)}
+                placeholder="## Overview&#10;&#10;Write the article here…"
+                rows={14}
+              />
+            </Field>
+          </FormSection>
+        </FormCard>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/knowledge-base")}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create article"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
+  )
+}
+
+export default function NewArticlePage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New article" eyebrow="Service">
+      <NewArticleForm />
+    </RequireWorkspaceAccess>
   )
 }

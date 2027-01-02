@@ -4,8 +4,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Reports service ports (mirrors the `people` reference module).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the
  * API layer adapts the drizzle repository (`reports-repository.ts`) and
  * `writeAudit` to them, and the hermetic test fakes satisfy them the same
  * way.
@@ -16,10 +16,10 @@ import type { AuditWriter, EventEmitter } from "../ports"
  */
 
 /**
- * Filter tree in the encoding exported by `@yourcrm/ui`'s FilterBuilder
+ * Filter tree in the encoding exported by `@unsealed-crm/ui`'s FilterBuilder
  * (`FilterTree`). There is exactly ONE filter model in the product; the
  * domain layer may not import UI, so the shape is restated here and in
- * `@yourcrm/database`'s `schema/reports.ts`. Keep the three in step —
+ * `@unsealed-crm/database`'s `schema/reports.ts`. Keep the three in step —
  * never introduce a second model.
  */
 export type ReportFilterCondition = {

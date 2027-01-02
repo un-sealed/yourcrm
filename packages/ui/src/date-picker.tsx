@@ -1,4 +1,5 @@
 import * as React from "react"
+import { openNativePicker } from "./text-field"
 import { cn } from "./utils"
 
 export interface DatePickerProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -11,21 +12,25 @@ export interface DatePickerProps extends React.InputHTMLAttributes<HTMLInputElem
  * installed in this workspace). Controlled via `value` (`YYYY-MM-DD`).
  */
 export const DatePicker = React.forwardRef<HTMLInputElement, DatePickerProps>(function DatePicker(
-  { className, invalid = false, ...props },
+  { className, invalid = false, onClick, ...props },
   ref,
 ) {
   return (
     <input
       ref={ref}
       type="date"
+      onClick={(event) => {
+        onClick?.(event)
+        if (!event.defaultPrevented) openNativePicker(event)
+      }}
       data-slot="date-picker"
       aria-invalid={invalid || undefined}
       className={cn(
-        "h-9 w-full rounded-lg border bg-card px-3 text-sm text-foreground shadow-xs transition-colors",
-        "focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+        "h-10 w-full cursor-pointer rounded-ctl border bg-surface-1 px-3.5 text-sm text-ink-primary transition-[border-color,box-shadow] hover:border-border-strong",
+        "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10",
         "disabled:cursor-not-allowed disabled:opacity-50",
         "dark:[color-scheme:dark]",
-        invalid ? "border-destructive" : "border-input",
+        invalid ? "border-bad focus-visible:border-bad focus-visible:ring-bad/10" : "border-border",
         className,
       )}
       {...props}

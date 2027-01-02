@@ -1,4 +1,4 @@
-import type { FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /** Knowledge base category as returned by `GET /api/v1/knowledge-base/categories`. */
 export type KbCategory = {

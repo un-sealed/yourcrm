@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   createMarketingCampaignSchema,
   marketingCampaignQuerySchema,
@@ -62,7 +62,7 @@ function permissionOf(
  * via `batch-service.ts`'s `sendBatch`, never inline in this request.
  *
  * EVENTS BLOCKER: see `segments-service.ts` — no `MarketingEvents` group
- * exists in `@yourcrm/events` yet, so mutations here are audited but do not
+ * exists in `@unsealed-crm/events` yet, so mutations here are audited but do not
  * emit domain events (no string literals per the hard rule).
  */
 export function createMarketingCampaignsService(deps: MarketingCampaignsServiceDeps) {

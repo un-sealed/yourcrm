@@ -1,6 +1,6 @@
 -- 0110_search: Global search index (spec 28-search, P0).
 -- One denormalized row per indexed record, written by the indexing service
--- in @yourcrm/crm. Postgres full-text only (no pgvector, no embeddings).
+-- in @unsealed-crm/crm. Postgres full-text only (no pgvector, no embeddings).
 -- Follows 0001_foundation.sql conventions (base columns, IF NOT EXISTS,
 -- indexes beside the table).
 --

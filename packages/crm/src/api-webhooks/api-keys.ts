@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { checkPermission, PERMISSION_ACTIONS } from "@yourcrm/permissions"
+import { checkPermission, PERMISSION_ACTIONS } from "@unsealed-crm/permissions"
 
 /**
  * Public API keys: generation, shape, and the "never exceed the creator"
@@ -16,7 +16,7 @@ import { checkPermission, PERMISSION_ACTIONS } from "@yourcrm/permissions"
  *
  * A plain SHA-256 (no slow KDF) is correct for this input: the key is 32
  * CSPRNG bytes, so there is no password-shaped guessing attack to slow
- * down — the same reasoning `@yourcrm/auth`'s `hashSessionToken` records
+ * down — the same reasoning `@unsealed-crm/auth`'s `hashSessionToken` records
  * for session tokens.
  */
 
@@ -56,7 +56,7 @@ export function publicApiKeyLastFour(rawKey: string): string {
  * Derived from the shared policy rather than from a second copy of the
  * role ranking: for every action in `PERMISSION_ACTIONS`, a key's role may
  * only be allowed where its creator's role is also allowed. If
- * `@yourcrm/permissions` changes its model — adds an action, re-ranks a
+ * `@unsealed-crm/permissions` changes its model — adds an action, re-ranks a
  * role — this follows automatically, because there is no local table to
  * forget to update.
  */

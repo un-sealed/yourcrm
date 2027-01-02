@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { CALL_STATUSES } from "./status"
 
 /**
@@ -76,7 +76,7 @@ export const callQuerySchema = paginationQuerySchema.extend({
 export type CallQuery = z.infer<typeof callQuerySchema>
 
 export const addCallRecordingSchema = z.object({
-  /** Storage key (`@yourcrm/storage`) or provider-hosted URL. Never bytes. */
+  /** Storage key (`@unsealed-crm/storage`) or provider-hosted URL. Never bytes. */
   url: z.string().trim().min(1).max(2048),
   durationSeconds: z.coerce.number().int().min(0).max(86400).nullish(),
   sizeBytes: z.coerce.number().int().min(0).nullish(),

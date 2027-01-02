@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createDashboardSchema,
   createDashboardsService,
@@ -11,12 +11,12 @@ import {
   updateDashboardSchema,
   updateWidgetSchema,
   type DashboardsService,
-} from "@yourcrm/crm/src/dashboards"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createDashboardsRepository } from "@yourcrm/database/src/repositories/dashboards-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/dashboards"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createDashboardsRepository } from "@unsealed-crm/database/src/repositories/dashboards-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -123,6 +123,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

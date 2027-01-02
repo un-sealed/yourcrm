@@ -8,8 +8,8 @@ found broken in `02` is covered by no test at all.
 
 | Area | Test files |
 | --- | --- |
-| `@yourcrm/crm` domain services | 75 |
-| `@yourcrm/database` repositories | 35 |
+| `@unsealed-crm/crm` domain services | 75 |
+| `@unsealed-crm/database` repositories | 35 |
 | `apps/api` route modules | 42 |
 | `apps/api` (middleware, app, openapi, health…) | 5 |
 | `apps/worker` jobs | 7 |
@@ -17,7 +17,7 @@ found broken in `02` is covered by no test at all.
 | `apps/web` Playwright e2e specs | 11 |
 | other packages (auth, permissions, config, ui, testing, …) | 27 |
 
-`bun run test` runs **1159 tests across 75 files** in `@yourcrm/crm` alone,
+`bun run test` runs **1159 tests across 75 files** in `@unsealed-crm/crm` alone,
 all passing, with meaningful assertions: permission denial paths, event
 emission, audit rows, idempotency, and property-style invariants
 (e.g. “an app cannot act outside its granted scopes”).
@@ -94,7 +94,7 @@ Zero scripts, zero tests, and outside every pipeline (cross-ref `04.8`).
 
 | # | Severity | Item |
 | --- | --- | --- |
-| 8.1 | INFO | ~245 test files, 1159+ assertions passing in `@yourcrm/crm` |
+| 8.1 | INFO | ~245 test files, 1159+ assertions passing in `@unsealed-crm/crm` |
 | 8.2 | HIGH | No test asserts boot hooks, worker runner binding, or route mounts |
 | 8.3 | HIGH | Playwright covers 11/37 modules; e2e job is non-blocking |
 | 8.4 | INFO | Permission-denial coverage is strong |

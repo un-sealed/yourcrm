@@ -1,22 +1,32 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
+  Badge,
   Button,
   ConfirmDialog,
   EmptyState,
   ErrorState,
   Field,
-  RecordHeader,
   Select,
   Skeleton,
   TextArea,
   TextField,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  Icon,
+  PAGE_ICONS,
+  PageHeader,
+  PropertyList,
+} from "@/components/page"
 import { clampCell, pointToCell } from "../_components/grid-math"
 import { WidgetBody } from "../_components/widget-tile"
 import {
@@ -28,6 +38,10 @@ import {
 } from "../types"
 
 const ROW_HEIGHT_PX = 96
+
+/** Small circular nudge control on a widget tile (keyboard alternative to drag). */
+const NUDGE_CLASS =
+  "flex h-7 w-7 items-center justify-center rounded-full bg-surface-2 text-[12px] text-ink-secondary transition-colors hover:bg-brand hover:text-surface-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
 
 type WidgetFormState = {
   mode: "add" | "edit"
@@ -66,10 +80,18 @@ function widgetToForm(widget: DashboardWidget): WidgetFormState {
   }
 }
 
-/** Dashboard detail: header, editable name/description, widget grid. */
+/**
+ * Dashboard detail — a workspace page: header with the primary "Add widget"
+ * action, the widget grid (white tiles on the canvas) in the main column,
+ * and the details form + facts in the side column.
+ */
 export default function DashboardDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
+  const access = useWorkspaceAccess()
+  // Widget add/edit/remove/reposition and detail edits are all "update".
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const id = params.id
 
   const [dashboard, setDashboard] = useState<DashboardDetail | null>(null)
@@ -82,6 +104,10 @@ export default function DashboardDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const [widgetForm, setWidgetForm] = useState<WidgetFormState | null>(null)
+  // Read the input value in the handler, never inside the updater: React
+  // clears `event.currentTarget` before a deferred updater runs.
+  const patchWidgetForm = (patch: Partial<WidgetFormState>) =>
+    setWidgetForm((f) => (f ? { ...f, ...patch } : f))
   const [widgetFormError, setWidgetFormError] = useState<string | null>(null)
   const [widgetSubmitting, setWidgetSubmitting] = useState(false)
   const [confirmRemoveWidget, setConfirmRemoveWidget] = useState<string | null>(null)
@@ -257,299 +283,352 @@ export default function DashboardDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading dashboard">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-64 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading dashboard"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-10 w-72" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="grid grid-cols-12 gap-4">
+            <Skeleton className="col-span-12 h-[208px] rounded-card sm:col-span-4" />
+            <Skeleton className="col-span-12 h-[208px] rounded-card sm:col-span-8" />
+            <Skeleton className="col-span-12 h-[208px] rounded-card" />
+          </div>
+          <Skeleton className="h-[280px] rounded-card" />
+        </div>
       </div>
     )
   }
 
   if (error !== null || dashboard === null) {
     return (
-      <ErrorState message={error ?? "This dashboard does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/dashboards" label="Dashboards" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This dashboard does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
+  const openAddWidget = () => {
+    setWidgetFormError(null)
+    setWidgetForm(emptyWidgetForm())
+  }
+
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/dashboards" className="text-sm text-muted-foreground hover:underline">
-        ← Back to dashboards
-      </Link>
-      <RecordHeader
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        back={{ href: "/app/dashboards", label: "Dashboards" }}
+        eyebrow="Dashboard"
         title={dashboard.name}
-        subtitle={dashboard.description ?? "No description"}
+        description={dashboard.description ?? "No description"}
         actions={
-          <>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setWidgetFormError(null)
-                setWidgetForm(emptyWidgetForm())
-              }}
-            >
-              Add widget
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
-          </>
+          canUpdate || canDelete ? (
+            <>
+              {canUpdate ? (
+                <Button type="button" size="lg" onClick={openAddWidget}>
+                  <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+                  Add widget
+                </Button>
+              ) : null}
+              {canDelete ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="text-bad hover:bg-bad-soft"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Delete
+                </Button>
+              ) : null}
+            </>
+          ) : undefined
         }
       />
 
-      <section aria-label="Edit dashboard" className="rounded-md border border-border p-4">
-        <form onSubmit={saveDetails} className="grid gap-3 sm:grid-cols-2">
-          <Field label="Name" htmlFor="dashboard-name">
-            <TextField
-              id="dashboard-name"
-              value={name}
-              onChange={(e) => setName(e.currentTarget.value)}
-            />
-          </Field>
-          <Field label="Description" htmlFor="dashboard-description">
-            <TextField
-              id="dashboard-description"
-              value={description}
-              onChange={(e) => setDescription(e.currentTarget.value)}
-            />
-          </Field>
-          <div className="sm:col-span-2">
-            <Button type="submit" size="sm" disabled={saving}>
-              {saving ? "Saving…" : "Save changes"}
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      {widgetForm ? (
-        <section
-          aria-label={widgetForm.mode === "add" ? "Add widget" : "Edit widget"}
-          className="rounded-md border border-border p-4"
-        >
-          <form onSubmit={submitWidgetForm} className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold">
-              {widgetForm.mode === "add" ? "Add widget" : "Edit widget"}
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Type" htmlFor="widget-type" required>
-                <Select
-                  id="widget-type"
-                  value={widgetForm.type}
-                  onChange={(e) =>
-                    setWidgetForm((f) =>
-                      f ? { ...f, type: e.currentTarget.value as WidgetType } : f,
-                    )
-                  }
-                  options={WIDGET_TYPE_OPTIONS}
-                />
-              </Field>
-              <Field label="Title" htmlFor="widget-title" required error={widgetFormError}>
-                <TextField
-                  id="widget-title"
-                  value={widgetForm.title}
-                  onChange={(e) =>
-                    setWidgetForm((f) => (f ? { ...f, title: e.currentTarget.value } : f))
-                  }
-                  placeholder="Open deals"
-                  required
-                />
-              </Field>
-              <Field label="Width (1-12 columns)" htmlFor="widget-width">
-                <TextField
-                  id="widget-width"
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={widgetForm.width}
-                  onChange={(e) =>
-                    setWidgetForm((f) =>
-                      f ? { ...f, width: Number(e.currentTarget.value) || 1 } : f,
-                    )
-                  }
-                />
-              </Field>
-              <Field label="Height (rows)" htmlFor="widget-height">
-                <TextField
-                  id="widget-height"
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={widgetForm.height}
-                  onChange={(e) =>
-                    setWidgetForm((f) =>
-                      f ? { ...f, height: Number(e.currentTarget.value) || 1 } : f,
-                    )
-                  }
-                />
-              </Field>
-            </div>
-            <details>
-              <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-              <div className="mt-3 flex flex-col gap-3">
-                <Field
-                  label="Report ID (optional)"
-                  htmlFor="widget-report-id"
-                  hint="Opaque id of a report from the Reports module. Not validated here."
-                >
-                  <TextField
-                    id="widget-report-id"
-                    value={widgetForm.reportId}
-                    onChange={(e) =>
-                      setWidgetForm((f) => (f ? { ...f, reportId: e.currentTarget.value } : f))
-                    }
+      <DetailGrid
+        main={
+          <>
+            {widgetForm && canUpdate ? (
+              <Card aria-label={widgetForm.mode === "add" ? "Add widget" : "Edit widget"}>
+                <form onSubmit={submitWidgetForm} className="flex flex-col gap-4">
+                  <CardHeader
+                    className="mb-1"
+                    title={widgetForm.mode === "add" ? "Add widget" : "Edit widget"}
+                    subtitle="Widgets snap to a 12-column grid; drag them to rearrange."
                   />
-                </Field>
-                <Field
-                  label="Config (JSON, optional)"
-                  htmlFor="widget-config"
-                  hint='Preview data, e.g. {"value": 42, "unit": "deals"} for metric, {"series": [{"label": "Mon", "value": 3}]} for bar/line.'
-                >
-                  <TextArea
-                    id="widget-config"
-                    value={widgetForm.configText}
-                    onChange={(e) =>
-                      setWidgetForm((f) => (f ? { ...f, configText: e.currentTarget.value } : f))
-                    }
-                    rows={4}
-                  />
-                </Field>
-              </div>
-            </details>
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" disabled={widgetSubmitting}>
-                {widgetSubmitting
-                  ? "Saving…"
-                  : widgetForm.mode === "add"
-                    ? "Add widget"
-                    : "Save widget"}
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => setWidgetForm(null)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </section>
-      ) : null}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Type" htmlFor="widget-type" required>
+                      <Select
+                        id="widget-type"
+                        value={widgetForm.type}
+                        onChange={(e) =>
+                          patchWidgetForm({ type: e.currentTarget.value as WidgetType })
+                        }
+                        options={WIDGET_TYPE_OPTIONS}
+                      />
+                    </Field>
+                    <Field label="Title" htmlFor="widget-title" required error={widgetFormError}>
+                      <TextField
+                        id="widget-title"
+                        value={widgetForm.title}
+                        onChange={(e) => patchWidgetForm({ title: e.currentTarget.value })}
+                        placeholder="Open deals"
+                        required
+                      />
+                    </Field>
+                    <Field label="Width (1-12 columns)" htmlFor="widget-width">
+                      <TextField
+                        id="widget-width"
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={widgetForm.width}
+                        onChange={(e) =>
+                          patchWidgetForm({ width: Number(e.currentTarget.value) || 1 })
+                        }
+                      />
+                    </Field>
+                    <Field label="Height (rows)" htmlFor="widget-height">
+                      <TextField
+                        id="widget-height"
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={widgetForm.height}
+                        onChange={(e) =>
+                          patchWidgetForm({ height: Number(e.currentTarget.value) || 1 })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <details className="rounded-[16px] bg-surface-2 px-4 py-3">
+                    <summary className="cursor-pointer text-[13px] font-semibold text-ink-primary">
+                      Advanced
+                    </summary>
+                    <div className="mt-3 flex flex-col gap-4 pb-1">
+                      <Field
+                        label="Report ID (optional)"
+                        htmlFor="widget-report-id"
+                        hint="Opaque id of a report from the Reports module. Not validated here."
+                      >
+                        <TextField
+                          id="widget-report-id"
+                          value={widgetForm.reportId}
+                          onChange={(e) => patchWidgetForm({ reportId: e.currentTarget.value })}
+                        />
+                      </Field>
+                      <Field
+                        label="Config (JSON, optional)"
+                        htmlFor="widget-config"
+                        hint='Preview data, e.g. {"value": 42, "unit": "deals"} for metric, {"series": [{"label": "Mon", "value": 3}]} for bar/line.'
+                      >
+                        <TextArea
+                          id="widget-config"
+                          value={widgetForm.configText}
+                          onChange={(e) => patchWidgetForm({ configText: e.currentTarget.value })}
+                          rows={4}
+                          className="font-mono text-[13px]"
+                        />
+                      </Field>
+                    </div>
+                  </details>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button type="button" variant="ghost" onClick={() => setWidgetForm(null)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={widgetSubmitting}>
+                      {widgetSubmitting
+                        ? "Saving…"
+                        : widgetForm.mode === "add"
+                          ? "Add widget"
+                          : "Save widget"}
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+            ) : null}
 
-      {dashboard.widgets.length === 0 ? (
-        <EmptyState
-          title="No widgets yet"
-          description="Add a metric, table, bar or line widget to start visualizing this dashboard. Click “Add widget” above to place your first one — you can drag it anywhere on the grid afterwards."
-          action={
-            <Button
-              type="button"
-              onClick={() => {
-                setWidgetFormError(null)
-                setWidgetForm(emptyWidgetForm())
-              }}
-            >
-              Add widget
-            </Button>
-          }
-        />
-      ) : (
-        <div
-          ref={gridRef}
-          className="grid grid-cols-12 gap-3"
-          style={{ gridAutoRows: `${ROW_HEIGHT_PX}px` }}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={onDropWidget}
-          role="list"
-          aria-label="Dashboard widgets"
-        >
-          {dashboard.widgets.map((widget) => (
-            <div
-              key={widget.id}
-              role="listitem"
-              draggable
-              onDragStart={() => setDragId(widget.id)}
-              onDragEnd={() => setDragId(null)}
-              style={{
-                gridColumn: `${widget.positionX + 1} / span ${widget.width}`,
-                gridRow: `${widget.positionY + 1} / span ${widget.height}`,
-              }}
-              className="flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card p-3 shadow-panel"
-              aria-label={`${widget.title} (${widget.type} widget)`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="truncate text-sm font-semibold">{widget.title}</h3>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-1.5 text-xs"
-                    onClick={() => {
-                      setWidgetFormError(null)
-                      setWidgetForm(widgetToForm(widget))
-                    }}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-1.5 text-xs text-destructive"
-                    onClick={() => setConfirmRemoveWidget(widget.id)}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </div>
-              <div className="flex-1 overflow-auto">
-                <WidgetBody widget={widget} />
-              </div>
+            {dashboard.widgets.length === 0 ? (
+              <Card>
+                <EmptyState
+                  title="No widgets yet"
+                  description="Add a metric, table, bar or line widget to start visualizing this dashboard. Click “Add widget” above to place your first one — you can drag it anywhere on the grid afterwards."
+                  action={
+                    canUpdate ? (
+                      <Button type="button" onClick={openAddWidget}>
+                        <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+                        Add widget
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </Card>
+            ) : (
               <div
-                className="flex items-center gap-1"
-                aria-label={`Move ${widget.title} (keyboard-accessible alternative to drag and drop)`}
+                ref={gridRef}
+                className="grid grid-cols-12 gap-4"
+                style={{ gridAutoRows: `${ROW_HEIGHT_PX}px` }}
+                onDragOver={canUpdate ? (e) => e.preventDefault() : undefined}
+                onDrop={canUpdate ? onDropWidget : undefined}
+                role="list"
+                aria-label="Dashboard widgets"
               >
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 w-6 p-0 text-xs"
-                  aria-label="Move left"
-                  onClick={() => nudgeWidget(widget, -1, 0)}
-                >
-                  ←
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 w-6 p-0 text-xs"
-                  aria-label="Move right"
-                  onClick={() => nudgeWidget(widget, 1, 0)}
-                >
-                  →
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 w-6 p-0 text-xs"
-                  aria-label="Move up"
-                  onClick={() => nudgeWidget(widget, 0, -1)}
-                >
-                  ↑
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 w-6 p-0 text-xs"
-                  aria-label="Move down"
-                  onClick={() => nudgeWidget(widget, 0, 1)}
-                >
-                  ↓
-                </Button>
+                {dashboard.widgets.map((widget) => (
+                  <div
+                    key={widget.id}
+                    role="listitem"
+                    draggable={canUpdate}
+                    onDragStart={canUpdate ? () => setDragId(widget.id) : undefined}
+                    onDragEnd={canUpdate ? () => setDragId(null) : undefined}
+                    style={{
+                      gridColumn: `${widget.positionX + 1} / span ${widget.width}`,
+                      gridRow: `${widget.positionY + 1} / span ${widget.height}`,
+                    }}
+                    className={
+                      dragId === widget.id
+                        ? "flex cursor-grabbing flex-col gap-3 overflow-hidden rounded-card bg-surface-1 p-4 opacity-60 shadow-pop ring-2 ring-border-strong"
+                        : canUpdate
+                          ? "flex cursor-grab flex-col gap-3 overflow-hidden rounded-card bg-surface-1 p-4 shadow-card"
+                          : "flex flex-col gap-3 overflow-hidden rounded-card bg-surface-1 p-4 shadow-card"
+                    }
+                    aria-label={`${widget.title} (${widget.type} widget)`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <h3 className="truncate text-[14px] font-semibold text-ink-primary">
+                          {widget.title}
+                        </h3>
+                        <Badge tone="secondary">{widget.type}</Badge>
+                      </div>
+                      {canUpdate ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2.5 text-[12px]"
+                            onClick={() => {
+                              setWidgetFormError(null)
+                              setWidgetForm(widgetToForm(widget))
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2.5 text-[12px] text-bad hover:bg-bad-soft hover:text-bad"
+                            onClick={() => setConfirmRemoveWidget(widget.id)}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="min-h-0 flex-1 overflow-auto">
+                      <WidgetBody widget={widget} />
+                    </div>
+                    {canUpdate ? (
+                      <div
+                        className="flex items-center gap-1"
+                        aria-label={`Move ${widget.title} (keyboard-accessible alternative to drag and drop)`}
+                      >
+                        <button
+                          type="button"
+                          className={NUDGE_CLASS}
+                          aria-label="Move left"
+                          onClick={() => nudgeWidget(widget, -1, 0)}
+                        >
+                          ←
+                        </button>
+                        <button
+                          type="button"
+                          className={NUDGE_CLASS}
+                          aria-label="Move right"
+                          onClick={() => nudgeWidget(widget, 1, 0)}
+                        >
+                          →
+                        </button>
+                        <button
+                          type="button"
+                          className={NUDGE_CLASS}
+                          aria-label="Move up"
+                          onClick={() => nudgeWidget(widget, 0, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className={NUDGE_CLASS}
+                          aria-label="Move down"
+                          onClick={() => nudgeWidget(widget, 0, 1)}
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            )}
+          </>
+        }
+        side={
+          <>
+            {canUpdate ? (
+              <Card aria-label="Edit dashboard">
+                <CardHeader title="Details" subtitle="Name and describe this dashboard." />
+                <form onSubmit={saveDetails} className="flex flex-col gap-4">
+                  <Field label="Name" htmlFor="dashboard-name">
+                    <TextField
+                      id="dashboard-name"
+                      value={name}
+                      onChange={(e) => setName(e.currentTarget.value)}
+                    />
+                  </Field>
+                  <Field label="Description" htmlFor="dashboard-description">
+                    <TextField
+                      id="dashboard-description"
+                      value={description}
+                      onChange={(e) => setDescription(e.currentTarget.value)}
+                    />
+                  </Field>
+                  <div>
+                    <Button type="submit" disabled={saving}>
+                      {saving ? "Saving…" : "Save changes"}
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+            ) : null}
+            <Card aria-labelledby="dashboard-about-title">
+              <CardHeader id="dashboard-about-title" title="About" />
+              <PropertyList
+                items={[
+                  {
+                    label: "Widgets",
+                    value: <span className="tabular-nums">{dashboard.widgets.length}</span>,
+                  },
+                  { label: "Created", value: new Date(dashboard.createdAt).toLocaleDateString() },
+                  {
+                    label: "Last updated",
+                    value: new Date(dashboard.updatedAt).toLocaleDateString(),
+                  },
+                ]}
+              />
+            </Card>
+          </>
+        }
+      />
 
       <ConfirmDialog
         open={confirmDelete}

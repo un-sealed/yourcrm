@@ -8,10 +8,11 @@ import {
   Select,
   TextArea,
   TextField,
+  cn,
   createFilterId,
   emptyFilterTree,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import {
   ACTION_TYPE_OPTIONS,
   describeActionProblem,
@@ -22,6 +23,7 @@ import {
   type WorkflowActionType,
   type WorkflowCatalogue,
 } from "./types"
+import { Card, CardHeader, FormCard, FormSection, Icon, PAGE_ICONS } from "@/components/page"
 
 export type WorkflowDraft = {
   name: string
@@ -85,109 +87,122 @@ export function WorkflowEditor({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          1. Name it
-        </h2>
-        <Field label="Name" htmlFor="workflow-name" required>
-          <TextField
-            id="workflow-name"
-            value={draft.name}
-            disabled={disabled}
-            placeholder="Welcome new people"
-            onChange={(e) => patch({ name: e.target.value })}
-          />
-        </Field>
-        <Field label="Description" htmlFor="workflow-description" hint="Optional.">
-          <TextArea
-            id="workflow-description"
-            rows={2}
-            value={draft.description}
-            disabled={disabled}
-            onChange={(e) => patch({ description: e.target.value })}
-          />
-        </Field>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          2. When this happens
-        </h2>
-        <Field
-          label="Trigger"
-          htmlFor="workflow-trigger"
-          required
-          hint="Only real CRM events can start an automation — an automation's own events cannot."
-        >
-          <Select
-            id="workflow-trigger"
-            value={draft.triggerEvent}
-            disabled={disabled}
-            placeholder="Choose an event"
-            options={triggerOptions}
-            onChange={(e) => patch({ triggerEvent: e.target.value })}
-          />
-        </Field>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          3. Only if (optional)
-        </h2>
-        {draft.conditions === null ? (
-          <div>
-            <Button
-              variant="outline"
-              size="sm"
+    <div className="flex flex-col gap-4">
+      <FormCard>
+        <FormSection title="Name it" description="What your team will see in the list.">
+          <Field label="Name" htmlFor="workflow-name" required>
+            <TextField
+              id="workflow-name"
+              value={draft.name}
               disabled={disabled}
-              onClick={() => patch({ conditions: emptyFilterTree(createFilterId("group")) })}
+              placeholder="Welcome new people"
+              onChange={(e) => patch({ name: e.target.value })}
+            />
+          </Field>
+          <Field label="Description" htmlFor="workflow-description" hint="Optional.">
+            <TextArea
+              id="workflow-description"
+              rows={2}
+              value={draft.description}
+              disabled={disabled}
+              onChange={(e) => patch({ description: e.target.value })}
+            />
+          </Field>
+        </FormSection>
+      </FormCard>
+
+      <ol aria-label="Workflow steps" className="flex flex-col">
+        <SpineStep
+          marker={<Icon className="h-[18px] w-[18px]">{STEP_ICONS.bolt}</Icon>}
+          tone="volt"
+        >
+          <Card>
+            <CardHeader
+              title="When this happens"
+              subtitle="The CRM event that starts the automation."
+            />
+            <Field
+              label="Trigger"
+              htmlFor="workflow-trigger"
+              required
+              hint="Only real CRM events can start an automation — an automation's own events cannot."
             >
-              Add conditions
-            </Button>
-            <p className="mt-1 text-xs text-muted-foreground">
-              With no conditions the automation runs on every matching event.
+              <Select
+                id="workflow-trigger"
+                value={draft.triggerEvent}
+                disabled={disabled}
+                placeholder="Choose an event"
+                options={triggerOptions}
+                onChange={(e) => patch({ triggerEvent: e.target.value })}
+              />
+            </Field>
+          </Card>
+        </SpineStep>
+
+        <SpineStep marker={<Icon className="h-[18px] w-[18px]">{PAGE_ICONS.filter}</Icon>}>
+          <Card>
+            <CardHeader
+              title="Only if (optional)"
+              subtitle="Narrow which events the automation reacts to."
+              action={
+                draft.conditions !== null ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => patch({ conditions: null })}
+                  >
+                    Remove conditions
+                  </Button>
+                ) : undefined
+              }
+            />
+            {draft.conditions === null ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-[16px] bg-surface-2 p-4">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => patch({ conditions: emptyFilterTree(createFilterId("group")) })}
+                >
+                  Add conditions
+                </Button>
+                <p className="text-[13px] text-ink-muted">
+                  With no conditions the automation runs on every matching event.
+                </p>
+              </div>
+            ) : (
+              <FilterBuilder
+                value={draft.conditions}
+                fields={conditionFields}
+                onChange={(tree) => patch({ conditions: tree })}
+              />
+            )}
+          </Card>
+        </SpineStep>
+
+        <SpineStep marker={<Icon className="h-[18px] w-[18px]">{PAGE_ICONS.arrowRight}</Icon>}>
+          <div className="pb-1 pt-2.5">
+            <h2 className="text-[17px] font-semibold text-ink-primary">Do this</h2>
+            <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-muted">
+              Actions run in order and stop at the first failure. They run with the automation
+              owner&apos;s permissions — never more. Use{" "}
+              <code className="rounded-[6px] bg-surface-1 px-1.5 py-0.5 text-[12px] text-ink-primary shadow-card">
+                {"{{field}}"}
+              </code>{" "}
+              to insert a value from the record.
             </p>
           </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <FilterBuilder
-              value={draft.conditions}
-              fields={conditionFields}
-              onChange={(tree) => patch({ conditions: tree })}
-            />
-            <div>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={disabled}
-                onClick={() => patch({ conditions: null })}
-              >
-                Remove conditions
-              </Button>
-            </div>
-          </div>
-        )}
-      </section>
+        </SpineStep>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          4. Do this
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          Actions run in order and stop at the first failure. They run with the automation
-          owner&apos;s permissions — never more. Use <code>{"{{field}}"}</code> to insert a value
-          from the record.
-        </p>
-
-        <ol className="flex flex-col gap-3">
-          {draft.actions.map((action, index) => {
-            const problem = describeActionProblem(action)
-            return (
-              <li key={index} className="rounded-md border border-border p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+        {draft.actions.map((action, index) => {
+          const problem = describeActionProblem(action)
+          return (
+            <SpineStep key={index} marker={index + 1} tone="ink">
+              <Card aria-label={`Action ${index + 1}`}>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <Select
-                    className="max-w-[16rem]"
+                    className="h-10 max-w-[16rem] rounded-pill bg-surface-2 pl-4 font-semibold"
                     aria-label={`Action ${index + 1} type`}
                     value={action.type}
                     disabled={disabled}
@@ -199,37 +214,40 @@ export function WorkflowEditor({
                   <div className="flex items-center gap-1">
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="icon"
+                      className="h-9 w-9"
                       disabled={disabled || index === 0}
                       aria-label={`Move action ${index + 1} up`}
                       onClick={() => moveAction(index, -1)}
                     >
-                      Up
+                      <Icon className="h-4 w-4">{STEP_ICONS.up}</Icon>
                     </Button>
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="icon"
+                      className="h-9 w-9"
                       disabled={disabled || index === draft.actions.length - 1}
                       aria-label={`Move action ${index + 1} down`}
                       onClick={() => moveAction(index, 1)}
                     >
-                      Down
+                      <Icon className="h-4 w-4">{STEP_ICONS.down}</Icon>
                     </Button>
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="icon"
+                      className="h-9 w-9 hover:bg-bad-soft hover:text-bad"
                       disabled={disabled || draft.actions.length === 1}
                       aria-label={`Remove action ${index + 1}`}
                       onClick={() =>
                         patch({ actions: draft.actions.filter((_item, i) => i !== index) })
                       }
                     >
-                      Remove
+                      <Icon className="h-4 w-4">{PAGE_ICONS.trash}</Icon>
                     </Button>
                   </div>
                 </div>
 
-                <div className="mt-3 flex flex-col gap-2">
+                <div className="flex flex-col gap-3">
                   {action.type === "create_task" ? (
                     <>
                       <Field label="Task title" htmlFor={`action-${index}-title`} required>
@@ -339,35 +357,84 @@ export function WorkflowEditor({
                   ) : null}
 
                   {problem !== null ? (
-                    <p role="alert" className="text-xs text-destructive">
+                    <p
+                      role="alert"
+                      className="rounded-[12px] bg-bad-soft px-3 py-2 text-[13px] text-bad"
+                    >
                       {problem}
                     </p>
                   ) : null}
                 </div>
-              </li>
-            )
-          })}
-        </ol>
+              </Card>
+            </SpineStep>
+          )
+        })}
 
-        <div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={disabled || draft.actions.length >= maxActions}
-            onClick={() =>
-              patch({ actions: [...draft.actions, emptyWorkflowAction("create_task")] })
-            }
-          >
-            Add action
-          </Button>
-          {draft.actions.length >= maxActions ? (
-            <p className="mt-1 text-xs text-muted-foreground">
-              An automation may have at most {maxActions} actions.
-            </p>
-          ) : null}
-        </div>
-      </section>
+        <SpineStep marker={<Icon className="h-[18px] w-[18px]">{PAGE_ICONS.plus}</Icon>} last>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button
+              variant="outline"
+              disabled={disabled || draft.actions.length >= maxActions}
+              onClick={() =>
+                patch({ actions: [...draft.actions, emptyWorkflowAction("create_task")] })
+              }
+            >
+              Add action
+            </Button>
+            {draft.actions.length >= maxActions ? (
+              <p className="text-[13px] text-ink-muted">
+                An automation may have at most {maxActions} actions.
+              </p>
+            ) : null}
+          </div>
+        </SpineStep>
+      </ol>
     </div>
+  )
+}
+
+const STEP_ICONS = {
+  bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
+  up: <path d="M12 19V5M6 11l6-6 6 6" />,
+  down: <path d="M12 5v14M18 13l-6 6-6-6" />,
+}
+
+/**
+ * One node on the workflow spine: a disc on the left, joined to the next
+ * node by a hairline, with the step's content (usually a `Card`) beside it.
+ */
+function SpineStep({
+  marker,
+  tone = "plain",
+  last = false,
+  children,
+}: {
+  marker: React.ReactNode
+  tone?: "plain" | "volt" | "ink"
+  last?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <li className="relative grid grid-cols-[44px_minmax(0,1fr)] gap-3 pb-4 last:pb-0 md:gap-4">
+      {!last ? (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-0 left-[21px] top-11 w-0.5 rounded-full bg-border-strong"
+        />
+      ) : null}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "relative mt-1 flex h-11 w-11 items-center justify-center rounded-full text-sm font-semibold tabular-nums",
+          tone === "volt" && "bg-volt text-volt-ink",
+          tone === "ink" && "bg-brand text-surface-1",
+          tone === "plain" && "bg-surface-1 text-ink-primary shadow-card ring-1 ring-border",
+        )}
+      >
+        {marker}
+      </span>
+      <div className="min-w-0">{children}</div>
+    </li>
   )
 }
 

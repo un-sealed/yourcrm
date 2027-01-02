@@ -1,4 +1,4 @@
-import type { Session, SessionMembership, SessionUser, WorkspaceRole } from "@yourcrm/auth"
+import type { Session, SessionMembership, SessionUser, WorkspaceRole } from "@unsealed-crm/auth"
 import { nextId } from "./time"
 
 export type TestWorkspace = {
@@ -40,7 +40,7 @@ export type MakeSessionOptions = Partial<Session> & {
 
 /**
  * Session fixture using the real `Session` type and real role values from
- * `@yourcrm/auth` — roles are never redeclared here so fixtures cannot drift
+ * `@unsealed-crm/auth` — roles are never redeclared here so fixtures cannot drift
  * from production.
  *
  * ```ts

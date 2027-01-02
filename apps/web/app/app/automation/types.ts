@@ -1,9 +1,9 @@
-import type { BadgeTone, FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { BadgeTone, FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /**
  * Client-side contracts for the automation module.
  *
- * The filter model is `@yourcrm/ui`'s `FilterTree` — the same tree the
+ * The filter model is `@unsealed-crm/ui`'s `FilterTree` — the same tree the
  * server stores in `workflows.conditions` and evaluates at run time. The
  * builder round-trips without a translation layer, which is the whole
  * point of having exactly one filter model.

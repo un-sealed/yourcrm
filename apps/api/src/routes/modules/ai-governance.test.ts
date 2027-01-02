@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createAiGovernanceService,
   type AiActionApplierPort,
@@ -10,8 +10,8 @@ import {
   type AiGovernanceService,
   type AiGovernanceStore,
   type AiPolicyRecord,
-} from "@yourcrm/crm/src/ai-governance"
-import { createApiClient, makeSession, nextId, resetIdCounter } from "@yourcrm/testing"
+} from "@unsealed-crm/crm/src/ai-governance"
+import { createApiClient, makeSession, nextId, resetIdCounter } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./ai-governance"

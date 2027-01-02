@@ -18,7 +18,7 @@ import { baseColumns, workspaceColumn } from "./base"
  *
  * SCOPE: a single owner per link, no payment collection, no round-robin/team
  * links, no Google/Microsoft calendar sync, no SMS reminders — see
- * docs/yourcrm-agent-spec-pack/48-booking-links.md.
+ * docs/unsealed-crm-agent-spec-pack/48-booking-links.md.
  *
  * - `bookingLinks`: a public scheduling page (`/book/:slug`) owned by one
  *   CRM user. `ownerId` is a PLAIN uuid column with an index and NO foreign

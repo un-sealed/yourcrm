@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { makeServiceContext } from "@yourcrm/testing"
+import { makeServiceContext } from "@unsealed-crm/testing"
 import {
   canReadConversationSubjectType,
   conversationPermission,

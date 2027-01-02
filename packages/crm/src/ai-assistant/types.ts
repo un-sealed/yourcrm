@@ -18,7 +18,7 @@ import type {
  *
  * Why: bun workspaces symlink only *declared* dependencies, and neither
  * `packages/crm/package.json` nor `apps/api/package.json` declares
- * `@yourcrm/ai`, so `import ... from "@yourcrm/ai"` does not resolve here
+ * `@unsealed-crm/ai`, so `import ... from "@unsealed-crm/ai"` does not resolve here
  * (verified). Editing package.json is outside this agent's scope, so the
  * gap is reported as a blocker to the integrator. This is exactly the
  * pattern `../integrations/types.ts` already uses for
@@ -27,7 +27,7 @@ import type {
  * When the dependency is wired, this whole block collapses to:
  *
  * ```ts
- * import type { AiProvider } from "@yourcrm/ai"
+ * import type { AiProvider } from "@unsealed-crm/ai"
  * export type AiProviderPort = AiProvider
  * ```
  *
@@ -37,9 +37,9 @@ import type {
  *
  * ## Everything else here is a store port
  *
- * `@yourcrm/crm` has no database dependency, so the service talks to the
+ * `@unsealed-crm/crm` has no database dependency, so the service talks to the
  * structural stores below. `apps/api` adapts
- * `@yourcrm/database/src/repositories/ai-repository` to them; tests satisfy
+ * `@unsealed-crm/database/src/repositories/ai-repository` to them; tests satisfy
  * them with in-memory fakes.
  *
  * ## Naming
@@ -194,7 +194,8 @@ export type AiMessageRecord = Record<string, unknown> & {
 export type AiRunRecord = Record<string, unknown> & {
   id: string
   conversationId: string
-  model: string
+  /** Null when withheld from a caller who is not a system admin. */
+  model: string | null
   outcome: string
 }
 
@@ -317,7 +318,10 @@ export type AiModelPrice = { inputMicrosPerMillion: number; outputMicrosPerMilli
 
 export type AiModelPricingTable = Record<string, AiModelPrice>
 
-export type AiAssistantServiceContext = ServiceContext
+export type AiAssistantServiceContext = ServiceContext & {
+  /** From the session. Only `system_admin` may see which model answers. */
+  systemRole?: string | null
+}
 
 export type AiAssistantServiceDeps = {
   store: AiAssistantStore
@@ -357,10 +361,13 @@ export type AiAskResult = {
   toolCalls: AiToolCallReport[]
 }
 
-/** Non-secret provider description handed to the UI for attribution. */
+/**
+ * Non-secret provider description handed to the UI. `providerId` and
+ * `model` are null for everyone but system admins: users only see Wax.
+ */
 export type AiProviderStatus = {
-  providerId: string
-  model: string
+  providerId: string | null
+  model: string | null
   tools: { name: string; description: string }[]
 }
 

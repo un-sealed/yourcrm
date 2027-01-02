@@ -8,7 +8,7 @@ import {
   type Activity,
   type NewActivity,
 } from "../schema/activities"
-import { createBaseRepository } from "./base-repository"
+import { createBaseRepository, ownedBy } from "./base-repository"
 
 export type CreateActivityInput = {
   title: string
@@ -89,6 +89,16 @@ export function createActivitiesRepository() {
   return {
     ...base,
 
+    /** Restore, but only a record `visibleTo` may see (null = no restriction). */
+    async restore(db: Database, workspaceId: string, id: string, visibleTo?: string | null) {
+      await base.restore(
+        db,
+        workspaceId,
+        id,
+        visibleTo ? ownedBy([activities.ownerId, activities.createdBy], visibleTo) : undefined,
+      )
+    },
+
     async create(
       db: Database,
       workspaceId: string,
@@ -113,6 +123,8 @@ export function createActivitiesRepository() {
     async search(
       db: Database,
       opts: { workspaceId: string; limit?: number; cursor?: string; order?: "asc" | "desc" } & {
+        /** Record visibility: only rows this actor owns/created/is assigned. */
+        visibleTo?: string | null
         query?: string
         type?: string
         status?: string
@@ -121,6 +133,8 @@ export function createActivitiesRepository() {
       },
     ) {
       const conditions: SQL[] = []
+      if (opts.visibleTo)
+        conditions.push(ownedBy([activities.ownerId, activities.createdBy], opts.visibleTo))
       if (opts.query) {
         const q = `%${opts.query.trim()}%`
         const textMatch = or(ilike(activities.title, q), ilike(activities.body, q))
@@ -162,6 +176,8 @@ export function createActivitiesRepository() {
         limit?: number
         cursor?: string
         order?: "asc" | "desc"
+        /** Record visibility: only activities this actor owns/created. */
+        visibleTo?: string | null
       },
     ) {
       if (!isActivitySubjectType(opts.subjectType)) {
@@ -175,6 +191,9 @@ export function createActivitiesRepository() {
         where: [
           eq(activities.subjectType, opts.subjectType),
           eq(activities.subjectId, opts.subjectId),
+          ...(opts.visibleTo
+            ? [ownedBy([activities.ownerId, activities.createdBy], opts.visibleTo)]
+            : []),
         ],
       })
       return { data: result.data as Activity[], pagination: result.pagination }

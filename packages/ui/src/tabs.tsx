@@ -56,12 +56,12 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(function Tabs(
   const active = items.find((item) => item.value === value) ?? null
 
   return (
-    <div ref={ref} data-slot="tabs" className={cn("flex flex-col gap-3", className)}>
+    <div ref={ref} data-slot="tabs" className={cn("flex flex-col gap-4", className)}>
       <div
         role="tablist"
         aria-label={ariaLabel}
         onKeyDown={handleKeyDown}
-        className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-muted/60 p-1"
+        className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-pill bg-surface-1 p-1 shadow-card ring-1 ring-border"
       >
         {items.map((item, index) => {
           const selected = item.value === value
@@ -80,12 +80,12 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(function Tabs(
               disabled={item.disabled}
               onClick={() => onValueChange(item.value)}
               className={cn(
-                "rounded-md px-3 py-1.5 text-sm font-medium transition-all",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-9 rounded-pill px-4 text-[13px] font-semibold transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong",
                 "disabled:cursor-not-allowed disabled:opacity-50",
                 selected
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "bg-brand text-surface-1"
+                  : "text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
               )}
             >
               {item.label}

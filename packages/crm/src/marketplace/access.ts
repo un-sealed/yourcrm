@@ -1,4 +1,8 @@
-import { checkPermission, PermissionDeniedError, type PermissionAction } from "@yourcrm/permissions"
+import {
+  checkPermission,
+  PermissionDeniedError,
+  type PermissionAction,
+} from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { AppScope, AppScopeGrant } from "./types"
 
@@ -13,7 +17,7 @@ import type { AppScope, AppScopeGrant } from "./types"
  *     workspace role, exactly like a workflow inherits its owner's role
  *     (`assertWorkflowActionAllowed`). A viewer who installs an app that
  *     requests `delete` does not hand the app delete — the role-rank gate in
- *     `@yourcrm/permissions` says a viewer cannot delete, so that scope is
+ *     `@unsealed-crm/permissions` says a viewer cannot delete, so that scope is
  *     silently dropped from the grant set, not silently upgraded.
  *
  *  2. RUN-TIME ENFORCEMENT — of what was actually granted (table

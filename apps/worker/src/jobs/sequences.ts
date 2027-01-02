@@ -5,7 +5,7 @@ import { z } from "zod"
  *
  * The worker half of the sequences queue seam. The engine's decisions —
  * exit conditions, step idempotency, permission inheritance, scheduling —
- * all live in `@yourcrm/crm/src/sequences`; the API enrols somebody and
+ * all live in `@unsealed-crm/crm/src/sequences`; the API enrols somebody and
  * enqueues their first step, each executed step enqueues the next, and
  * this handler makes them run on a worker instead of in the request path.
  *
@@ -13,7 +13,7 @@ import { z } from "zod"
  * restated here rather than imported: this file is the process boundary,
  * and spec 01 requires a job to be a pure function of ITS OWN validated
  * input. The canonical port is `SalesSequenceStepQueuePort` in
- * `@yourcrm/crm/src/sequences/types.ts`; keep the two in step.
+ * `@unsealed-crm/crm/src/sequences/types.ts`; keep the two in step.
  *
  * WHY THE RUNNER IS INJECTED
  * --------------------------

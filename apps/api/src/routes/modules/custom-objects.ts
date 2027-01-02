@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createCustomObjectFieldSchema,
   createCustomObjectRecordSchema,
@@ -15,22 +15,22 @@ import {
   updateCustomObjectSchema,
   type CustomObjectFieldRecord,
   type CustomObjectsService,
-} from "@yourcrm/crm/src/custom-objects"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/custom-objects"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createCustomFieldDefinitionsRepository,
   type CreateCustomFieldDefinitionInput,
   type UpdateCustomFieldDefinitionInput,
-} from "@yourcrm/database/src/repositories/custom-fields-repository"
+} from "@unsealed-crm/database/src/repositories/custom-fields-repository"
 import {
   createCustomObjectsRepository,
   type CreateCustomObjectDefinitionInput,
   type CreateCustomObjectRecordInput,
   type UpdateCustomObjectDefinitionInput,
   type UpdateCustomObjectRecordInput,
-} from "@yourcrm/database/src/repositories/custom-objects-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/custom-objects-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -168,7 +168,7 @@ function defaultService(): CustomObjectsService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
-    // No `events`: @yourcrm/events has no CustomObjectEvents group and this
+    // No `events`: @unsealed-crm/events has no CustomObjectEvents group and this
     // module may neither add one nor emit a string literal. See the blocker
     // note on CustomObjectsServiceDeps.events.
   })
@@ -180,6 +180,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

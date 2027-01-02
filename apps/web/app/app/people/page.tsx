@@ -6,6 +6,7 @@ import {
   Badge,
   BulkBar,
   Button,
+  CloseGlyph,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -14,20 +15,29 @@ import {
   SavedViews,
   Skeleton,
   TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  ActionLink,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import { displayName, PERSON_FILTER_FIELDS, type PeopleListResponse, type Person } from "./types"
 import { treeToPeopleParams } from "./filters"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
-const VIEWS_KEY = "yourcrm.people.views"
+const VIEWS_KEY = "unsealed-crm.people.views"
 
 function readViews(): SavedViewState[] {
   try {
@@ -51,8 +61,12 @@ function personColumns(): DataTableColumn<Person>[] {
       header: "Name",
       sortable: true,
       accessor: (row) => (
-        <Link href={`/app/people/${row.id}`} className="font-medium text-primary hover:underline">
-          {displayName(row)}
+        <Link
+          href={`/app/people/${row.id}`}
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
+        >
+          <Monogram name={displayName(row)} size="sm" />
+          <span className="group-hover:underline">{displayName(row)}</span>
         </Link>
       ),
     },
@@ -60,7 +74,7 @@ function personColumns(): DataTableColumn<Person>[] {
       id: "title",
       header: "Title",
       sortable: true,
-      accessor: (row) => row.title ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) => row.title ?? <span className="text-ink-muted">—</span>,
       renderEdit: ({ row, onCommit, onCancel }) => (
         <form
           onSubmit={(e) => {
@@ -74,19 +88,13 @@ function personColumns(): DataTableColumn<Person>[] {
             name="title"
             defaultValue={row.title ?? ""}
             aria-label="Edit title"
-            className="h-7 text-xs"
+            className="h-8 text-[13px]"
           />
-          <Button type="submit" size="sm" className="h-7 px-2 text-xs">
+          <Button type="submit" size="sm">
             Save
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={onCancel}
-          >
-            ✕
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            <CloseGlyph />
           </Button>
         </form>
       ),
@@ -101,12 +109,21 @@ function personColumns(): DataTableColumn<Person>[] {
     {
       id: "channel",
       header: "Channel",
-      accessor: (row) => row.preferredChannel ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.preferredChannel ? (
+          <span className="capitalize text-ink-secondary">{row.preferredChannel}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
   ]
 }
 
 export default function PeopleListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Person[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -200,7 +217,11 @@ export default function PeopleListPage() {
     [load],
   )
 
-  const columns = useMemo(() => personColumns(), [])
+  // Inline edits are PATCHes (update); without it the cells stay read-only.
+  const columns = useMemo(
+    () => personColumns().map((c) => (canUpdate ? c : { ...c, renderEdit: undefined })),
+    [canUpdate],
+  )
 
   const bulkDelete = async () => {
     setBulkWorking(true)
@@ -219,63 +240,76 @@ export default function PeopleListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">People</h1>
-        <Link href="/app/people/new" className={buttonVariants()}>
-          New person
-        </Link>
-      </div>
-
-      <SavedViews
-        views={views}
-        activeId={activeViewId}
-        onSelect={(id) => {
-          const view = views.find((v) => v.id === id)
-          if (view) {
-            setActiveViewId(id)
-            setTree(view.tree)
-            setSearch(view.search)
-            setCursor(null)
-          }
-        }}
-        onCreate={(name) => {
-          const view: SavedViewState = {
-            id: crypto.randomUUID(),
-            name,
-            tree,
-            search,
-          }
-          persistViews([...views, view])
-          setActiveViewId(view.id)
-        }}
-        onRename={(id, name) => persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))}
-        onDelete={(id) => {
-          persistViews(views.filter((v) => v.id !== id))
-          if (activeViewId === id) setActiveViewId(null)
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Customers"
+        title="People"
+        description="Everyone you sell to and work with, in one place."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/people/new" icon={PAGE_ICONS.plus}>
+              New person
+            </ActionLink>
+          ) : undefined
+        }
       />
 
-      <div className="flex flex-col gap-2">
-        <TextField
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search people…"
-          aria-label="Search people"
-          className="max-w-md"
-        />
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={PERSON_FILTER_FIELDS}
-        />
-      </div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search people…"
+            label="Search people"
+          />
+        }
+        views={
+          <SavedViews
+            views={views}
+            activeId={activeViewId}
+            onSelect={(id) => {
+              const view = views.find((v) => v.id === id)
+              if (view) {
+                setActiveViewId(id)
+                setTree(view.tree)
+                setSearch(view.search)
+                setCursor(null)
+              }
+            }}
+            onCreate={(name) => {
+              const view: SavedViewState = {
+                id: crypto.randomUUID(),
+                name,
+                tree,
+                search,
+              }
+              persistViews([...views, view])
+              setActiveViewId(view.id)
+            }}
+            onRename={(id, name) =>
+              persistViews(views.map((v) => (v.id === id ? { ...v, name } : v)))
+            }
+            onDelete={(id) => {
+              persistViews(views.filter((v) => v.id !== id))
+              if (activeViewId === id) setActiveViewId(null)
+            }}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={PERSON_FILTER_FIELDS}
+          />
+        }
+      />
 
       {error !== null ? (
         <ErrorState message={error} onRetry={() => void load()} />
@@ -284,7 +318,7 @@ export default function PeopleListPage() {
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -296,9 +330,11 @@ export default function PeopleListPage() {
               title="No people yet"
               description="Add your first contact to start building the pipeline."
               action={
-                <Link href="/app/people/new" className={buttonVariants()}>
-                  New person
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/people/new" icon={PAGE_ICONS.plus}>
+                    New person
+                  </ActionLink>
+                ) : undefined
               }
             />
           }
@@ -311,7 +347,10 @@ export default function PeopleListPage() {
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+      <BulkBar
+        selectedCount={canDelete ? selectedIds.length : 0}
+        onClear={() => setSelectedIds([])}
+      >
         <Button
           type="button"
           variant="destructive"

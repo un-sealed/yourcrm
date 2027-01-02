@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { upsertMarketingConsentSchema } from "./schemas"
 import type {
   MarketingConsentRecord,

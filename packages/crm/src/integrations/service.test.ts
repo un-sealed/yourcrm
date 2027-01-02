@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { EventBus } from "@yourcrm/events"
+import { EventBus } from "@unsealed-crm/events"
 import {
   captureEvents,
   createStore,
@@ -8,8 +8,8 @@ import {
   makeServiceContext,
   makeSession,
   type CapturedEvents,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { z } from "zod"
 import { IntegrationEvents } from "./event-names"
 import { createGenericWebhookIntegrationProvider } from "./generic-webhook-provider"
@@ -233,7 +233,7 @@ function connectInput(overrides: Record<string, unknown> = {}) {
 
 function signedDelivery(body: string) {
   return {
-    "x-yourcrm-signature": signIntegrationWebhookBody({
+    "x-unsealed-crm-signature": signIntegrationWebhookBody({
       secret: WEBHOOK_SECRET,
       rawBody: body,
       algorithm: "sha256",
@@ -450,7 +450,7 @@ describe("integrations/webhook ingestion", () => {
     await expect(
       harness.service.ingestWebhook({
         connectionId,
-        headers: { "x-yourcrm-signature": "sha256=deadbeefdeadbeef" },
+        headers: { "x-unsealed-crm-signature": "sha256=deadbeefdeadbeef" },
         rawBody,
       }),
     ).rejects.toThrow(IntegrationSignatureError)

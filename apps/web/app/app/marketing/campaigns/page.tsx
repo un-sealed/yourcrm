@@ -9,11 +9,18 @@ import {
   ErrorState,
   Select,
   Skeleton,
-  TextField,
-  buttonVariants,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import {
+  ActionLink,
+  Card,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import {
   CAMPAIGN_STATUS_LABEL,
   CAMPAIGN_STATUS_TONE,
@@ -21,9 +28,12 @@ import {
   type MarketingCampaign,
   type MarketingCampaignsListResponse,
 } from "../types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 /** Campaign list: search, status filter, empty/error states. */
 export default function MarketingCampaignsListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
   const [rows, setRows] = useState<MarketingCampaign[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -68,13 +78,18 @@ export default function MarketingCampaignsListPage() {
         accessor: (row) => (
           <Link
             href={`/app/marketing/campaigns/${row.id}`}
-            className="font-medium text-primary hover:underline"
+            className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
           >
-            {row.name}
+            <Monogram name={row.name} size="sm" />
+            <span className="group-hover:underline">{row.name}</span>
           </Link>
         ),
       },
-      { id: "subject", header: "Subject", accessor: (row) => row.subject },
+      {
+        id: "subject",
+        header: "Subject",
+        accessor: (row) => <span className="text-ink-secondary">{row.subject}</span>,
+      },
       {
         id: "status",
         header: "Status",
@@ -86,52 +101,70 @@ export default function MarketingCampaignsListPage() {
         id: "recipients",
         header: "Sent / Recipients",
         align: "right",
-        accessor: (row) => `${row.sentCount} / ${row.recipientCount}`,
+        accessor: (row) => (
+          <span className="tabular-nums text-ink-secondary">
+            <span className="font-semibold text-ink-primary">{row.sentCount.toLocaleString()}</span>
+            {" / "}
+            {row.recipientCount.toLocaleString()}
+          </span>
+        ),
       },
     ],
     [],
   )
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Campaigns</h1>
-        <Link href="/app/marketing/campaigns/new" className={buttonVariants()}>
-          New campaign
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        back={{ href: "/app/marketing", label: "Marketing" }}
+        eyebrow="Engage"
+        title="Campaigns"
+        description="Email sent to a segment — drafted, scheduled, then delivered to people who consented."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/marketing/campaigns/new" icon={PAGE_ICONS.plus}>
+              New campaign
+            </ActionLink>
+          ) : null
+        }
+      />
 
-      <div className="flex flex-wrap gap-2">
-        <TextField
-          value={search}
-          onChange={(event) => {
-            setSearch(event.currentTarget.value)
-            setCursor(null)
-          }}
-          placeholder="Search campaigns…"
-          aria-label="Search campaigns"
-          className="max-w-md"
-        />
-        <Select
-          aria-label="Filter by status"
-          className="w-48"
-          value={status}
-          onChange={(event) => {
-            setStatus(event.currentTarget.value)
-            setCursor(null)
-          }}
-          options={[
-            { value: "", label: "All statuses" },
-            ...MARKETING_CAMPAIGN_STATUSES.map((value) => ({
-              value,
-              label: CAMPAIGN_STATUS_LABEL[value],
-            })),
-          ]}
-        />
-      </div>
+      <ListToolbar
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search campaigns…"
+            label="Search campaigns"
+          />
+        }
+        extra={
+          <Select
+            aria-label="Filter by status"
+            className="h-11 w-48 rounded-pill border-transparent bg-surface-2 text-[13px] font-semibold"
+            value={status}
+            onChange={(event) => {
+              setStatus(event.currentTarget.value)
+              setCursor(null)
+            }}
+            options={[
+              { value: "", label: "All statuses" },
+              ...MARKETING_CAMPAIGN_STATUSES.map((value) => ({
+                value,
+                label: CAMPAIGN_STATUS_LABEL[value],
+              })),
+            ]}
+          />
+        }
+      />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
@@ -146,9 +179,11 @@ export default function MarketingCampaignsListPage() {
               title="No campaigns yet"
               description="Create a campaign, pick a segment to target, and send when ready."
               action={
-                <Link href="/app/marketing/campaigns/new" className={buttonVariants()}>
-                  New campaign
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/marketing/campaigns/new" icon={PAGE_ICONS.plus}>
+                    New campaign
+                  </ActionLink>
+                ) : null
               }
             />
           }
@@ -156,9 +191,9 @@ export default function MarketingCampaignsListPage() {
       )}
 
       {loading && rows.length === 0 && error === null ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
+        <div className="mt-2 flex flex-col gap-2" aria-hidden="true">
+          <Skeleton className="h-12 w-full rounded-[16px]" />
+          <Skeleton className="h-12 w-full rounded-[16px]" />
         </div>
       ) : null}
     </div>

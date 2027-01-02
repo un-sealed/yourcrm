@@ -16,7 +16,7 @@ import {
  *
  * A team is a *grouping*, not a role: joining one grants no permission rank,
  * and `team_members.team_role` ("member" | "lead") is a position inside the
- * team. `memberships.role` remains the only thing `@yourcrm/permissions`
+ * team. `memberships.role` remains the only thing `@unsealed-crm/permissions`
  * reads. That is why `addMember` verifies the membership belongs to this
  * workspace but never touches its role.
  *

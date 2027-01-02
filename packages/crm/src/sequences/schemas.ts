@@ -1,6 +1,6 @@
 import { z } from "zod"
-import { CommunicationEvents } from "@yourcrm/events"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { CommunicationEvents } from "@unsealed-crm/events"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 
 /**
  * Sales sequence zod schemas (spec 47-sales-engagement, P0).
@@ -8,7 +8,7 @@ import { paginationQuerySchema } from "@yourcrm/validation"
  * Services validate inputs with these; API routes reuse them at the HTTP
  * boundary via `@hono/zod-validator`. Nothing here is a string literal
  * duplicating another module's vocabulary: the exit-trigger allowlist is
- * derived from the exported `@yourcrm/events` constants.
+ * derived from the exported `@unsealed-crm/events` constants.
  *
  * Every exported name is prefixed `salesSequence` / `SalesSequence`:
  * `packages/crm/src/index.ts` is a single generated `export *` barrel
@@ -56,8 +56,8 @@ export const salesSequenceManualExitReasonSchema = z.enum(["removed", "unsubscri
 /**
  * P0 step vocabulary (spec 47 §3). Three types, each delegating to a
  * module that already exists:
- *   email -> `@yourcrm/crm/src/email`'s service
- *   task  -> `@yourcrm/crm/src/tasks`' service
+ *   email -> `@unsealed-crm/crm/src/email`'s service
+ *   task  -> `@unsealed-crm/crm/src/tasks`' service
  *   wait  -> pure scheduling, touches nothing
  *
  * EXTENSION POINT — deliberately NOT in P0: `sms`, `whatsapp` and `call`
@@ -287,7 +287,7 @@ export type UnsubscribeFromSalesSequencesInput = z.infer<typeof unsubscribeFromS
  * THE POINT OF THIS MODULE. Inbound events that stop an enrollment dead,
  * mapped to the exit reason they record.
  *
- * Built from the `@yourcrm/events` constants, never from string literals —
+ * Built from the `@unsealed-crm/events` constants, never from string literals —
  * the email module (spec 14) already emits `email.received` when a reply
  * lands and `email.bounced` when a mailbox rejects us, and consuming those
  * is what keeps this module from inventing a second inbound path.

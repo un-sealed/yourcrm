@@ -93,7 +93,7 @@ function isFilterNode(value: unknown): value is WorkflowFilterNode {
 /**
  * Structural check on a stored condition tree. The root is always a group
  * (an empty group means "match everything"); the encoding is the one
- * `@yourcrm/ui`'s FilterBuilder produces, restated in `schema/automation.ts`.
+ * `@unsealed-crm/ui`'s FilterBuilder produces, restated in `schema/automation.ts`.
  */
 export function validateWorkflowConditions(value: unknown): WorkflowFilterTree | null {
   if (value === null || value === undefined) return null
@@ -254,7 +254,7 @@ function toWorkflowValues(
  *    duplicates no business rules.
  *
  * Permission is checked BEFORE this is reached, against the workflow
- * owner's live role (`@yourcrm/crm/src/automation/access.ts`).
+ * owner's live role (`@unsealed-crm/crm/src/automation/access.ts`).
  */
 export type WorkflowTargetDef = {
   objectType: string
@@ -702,7 +702,7 @@ export function createAutomationRepository() {
      * `notify` — an in-app notification row on the shared `notifications`
      * table (spec 25 §13: in-app first). Delivery (websocket push, email)
      * stays a worker concern fed by this row, exactly as
-     * `@yourcrm/notifications` documents.
+     * `@unsealed-crm/notifications` documents.
      */
     async createNotification(
       db: Database,

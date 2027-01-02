@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createApiWebhooksService,
   createFetchWebhookTransport,
@@ -20,12 +20,12 @@ import {
   type ApiWebhooksService,
   type ResolvedPublicApiKey,
   type WebhookDeliveryJobRequest,
-} from "@yourcrm/crm/src/api-webhooks"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createApiWebhooksRepository } from "@yourcrm/database/src/repositories/api-webhooks-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/api-webhooks"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createApiWebhooksRepository } from "@unsealed-crm/database/src/repositories/api-webhooks-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -40,7 +40,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * auth middleware, then straight into the domain service. Everything that
  * matters — the SSRF policy, HMAC signing, the retry/dead-letter schedule,
  * idempotency and the role clamp on issued keys — lives in
- * `@yourcrm/crm/src/api-webhooks`; this file only BINDS it:
+ * `@unsealed-crm/crm/src/api-webhooks`; this file only BINDS it:
  *
  *   store/deliveries/apiKeys -> api-webhooks repository (migration 0360)
  *   audit                    -> writeAudit
@@ -57,7 +57,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * INTEGRATION NOTES (both need a `package.json` change, which an agent may
  * not make):
  *
- *  1. `@yourcrm/api` declares neither `bullmq` nor `@yourcrm/worker`, so
+ *  1. `@unsealed-crm/api` declares neither `bullmq` nor `@unsealed-crm/worker`, so
  *     `defaultQueue()` records the enqueue as a structured log line
  *     instead of pushing to BullMQ, and deliveries stay `pending`.
  *     Swapping in the real adapter is a four-line change in one function:
@@ -171,6 +171,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }
@@ -217,7 +218,7 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
   /* ------------------------------ catalogue ----------------------------- */
 
   // The event picker's source of truth. Public to any signed-in caller:
-  // it is the list of names `@yourcrm/events` exports, not workspace data.
+  // it is the list of names `@unsealed-crm/events` exports, not workspace data.
   app.get("/events", requireSession(), (c) => c.json({ data: listSubscribableEvents() }))
 
   /* ---------------------------- subscriptions --------------------------- */

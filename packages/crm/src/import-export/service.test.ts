@@ -8,19 +8,15 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import {
   createImportExportService,
   type ExportJobRecord,
   type ImportExportService,
   type ImportJobRecord,
 } from "./index"
-import type {
-  ExportJobListQuery,
-  ImportExportAuditInput,
-  ImportJobListQuery,
-} from "./types"
+import type { ExportJobListQuery, ImportExportAuditInput, ImportJobListQuery } from "./types"
 
 type StoredImport = BaseRecord & {
   objectType: string
@@ -170,11 +166,19 @@ function setup(
   return { ctx, service, audits, session, backing }
 }
 
-async function seedImport(service: ImportExportService, ctx: ServiceContext, objectType = "person") {
+async function seedImport(
+  service: ImportExportService,
+  ctx: ServiceContext,
+  objectType = "person",
+) {
   return service.createImport(ctx, { objectType })
 }
 
-async function seedExport(service: ImportExportService, ctx: ServiceContext, objectType = "person") {
+async function seedExport(
+  service: ImportExportService,
+  ctx: ServiceContext,
+  objectType = "person",
+) {
   return service.createExport(ctx, { objectType })
 }
 
@@ -351,11 +355,25 @@ describe("import-export/service", () => {
       await expectDenied(() => service.softDeleteExport(ctx, exportId))
     })
 
-    test("viewer can still list and get (read is open)", async () => {
-      const { ctx, service } = asRole("viewer")
+    // Import/export is a workspace administration tool (spec 30 §8).
+    test("member cannot create, run or even list imports and exports (admin-only)", async () => {
+      for (const role of ["member", "viewer"] as const) {
+        const { ctx, service } = asRole(role)
+        await expectDenied(() => service.createImport(ctx, { objectType: "person" }))
+        await expectDenied(() => service.createExport(ctx, { objectType: "person" }))
+        await expectDenied(() => service.updateImport(ctx, importId, { fileName: "x.csv" }))
+        await expectDenied(() => service.listImports(ctx, {}))
+        await expectDenied(() => service.getImport(ctx, importId))
+        await expectDenied(() => service.listExports(ctx, {}))
+        await expectDenied(() => service.getExport(ctx, exportId))
+      }
+    })
+
+    test("admin can list, create and read imports and exports", async () => {
+      const { ctx, service } = asRole("admin")
       await expectAllowed(() => service.listImports(ctx, {}))
       await expectAllowed(() => service.getImport(ctx, importId))
-      await expectAllowed(() => service.listExports(ctx, {}))
+      await expectAllowed(() => service.createExport(ctx, { objectType: "person" }))
       await expectAllowed(() => service.getExport(ctx, exportId))
     })
   })

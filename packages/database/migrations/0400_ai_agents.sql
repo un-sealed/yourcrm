@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS ai_agents (
   -- ignored at run time: scope can only ever shrink.
   tools JSONB NOT NULL DEFAULT '[]'::jsonb,
   trigger_type VARCHAR(16) NOT NULL DEFAULT 'manual',
-  -- A @yourcrm/events event name (the automation engine's allowlist).
+  -- A @unsealed-crm/events event name (the automation engine's allowlist).
   trigger_event VARCHAR(128),
   trigger_entity_type VARCHAR(64),
   status VARCHAR(16) NOT NULL DEFAULT 'disabled',

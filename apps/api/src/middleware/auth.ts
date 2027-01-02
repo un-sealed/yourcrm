@@ -8,10 +8,10 @@ import {
   SESSION_COOKIE_NAME,
   type AuthStore,
   type Session,
-} from "@yourcrm/auth"
-import { getDb } from "@yourcrm/database"
+} from "@unsealed-crm/auth"
+import { getDb } from "@unsealed-crm/database"
 // NOTE (wave-1 integration): `schema/auth.ts` is not yet re-exported from
-// `@yourcrm/database`'s barrel (owned by the shared-tables agent this wave),
+// `@unsealed-crm/database`'s barrel (owned by the shared-tables agent this wave),
 // so the store adapter imports it via subpath. The integrator replaces this
 // with a barrel import; the function names are the contract.
 import {
@@ -19,6 +19,7 @@ import {
   findUserByEmail,
   findUserById,
   findWorkspaceBySlug,
+  findWorkspaceRecordVisibility,
   getCredential,
   insertSession,
   listMembershipsForUser,
@@ -26,12 +27,12 @@ import {
   touchLastLogin,
   touchSession,
   type AuthDb,
-} from "@yourcrm/database/src/schema/auth"
+} from "@unsealed-crm/database/src/schema/auth"
 
 /**
- * Authentication middleware. Resolves the `yourcrm_session` cookie (or an
+ * Authentication middleware. Resolves the `unsealed_crm_session` cookie (or an
  * `Authorization: Bearer` token for API/MCP clients) into the stable
- * `Session` contract via `@yourcrm/auth` + the drizzle auth store, so
+ * `Session` contract via `@unsealed-crm/auth` + the drizzle auth store, so
  * `requireSession()` and `/api/v1/me` see the real user.
  *
  * No session (or no reachable database, e.g. in unit tests) yields a null
@@ -43,11 +44,15 @@ function toAuthStore(db: AuthDb): AuthStore {
   return {
     findUserByEmail: async (email) => {
       const row = await findUserByEmail(db, email)
-      return row ? { id: row.id, email: row.email, name: row.name } : null
+      return row
+        ? { id: row.id, email: row.email, name: row.name, systemRole: row.systemRole }
+        : null
     },
     findUserById: async (id) => {
       const row = await findUserById(db, id)
-      return row ? { id: row.id, email: row.email, name: row.name } : null
+      return row
+        ? { id: row.id, email: row.email, name: row.name, systemRole: row.systemRole }
+        : null
     },
     listMembershipsForUser: async (userId) => {
       const rows = await listMembershipsForUser(db, userId)
@@ -129,6 +134,15 @@ export function auth(store?: AuthStore) {
       try {
         const active: AuthStore = store ?? toAuthStore(getDb())
         session = await resolveSession(active, token)
+        // The workspace's record-visibility rule rides on the session so
+        // every service context gets it from the server, never the client.
+        // Skipped when a test store is injected (no database).
+        if (session?.workspaceId && store === undefined) {
+          session = {
+            ...session,
+            recordVisibility: await findWorkspaceRecordVisibility(getDb(), session.workspaceId),
+          }
+        }
       } catch {
         // Unreachable DB / store failure: stay unauthenticated (401 downstream).
         session = null

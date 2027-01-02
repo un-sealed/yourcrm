@@ -15,17 +15,29 @@ import {
   ErrorState,
   Field,
   FilterBuilder,
-  RecordHeader,
   Select,
-  Skeleton,
   Tabs,
   TextField,
-  buttonVariants,
   emptyFilterTree,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import { countConditions } from "@/lib/filter-count"
+import {
+  ActionLink,
+  BackLink,
+  Card,
+  CardHeader,
+  Icon,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
+import { ObjectSkeleton } from "../_components/skeletons"
 import { treeToCustomObjectParams } from "../filters"
 import {
   CUSTOM_OBJECT_FIELD_TYPE_OPTIONS,
@@ -47,6 +59,7 @@ import { parseOptionList } from "../values"
 export default function CustomObjectPage() {
   const params = useParams<{ slug: string }>()
   const slug = params.slug
+  const canCreate = useWorkspaceAccess().can("create")
 
   const [detail, setDetail] = useState<CustomObjectDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -70,15 +83,20 @@ export default function CustomObjectPage() {
   }, [loadDetail])
 
   if (error !== null) {
-    return <ErrorState message={error} onRetry={() => void loadDetail()} />
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/custom-objects" label="All objects" className="mb-4" />
+        <Card>
+          <ErrorState message={error} onRetry={() => void loadDetail()} />
+        </Card>
+      </div>
+    )
   }
 
   if (loading && detail === null) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading object">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
+      <div className="mx-auto max-w-[1440px]" aria-busy="true" aria-label="Loading object">
+        <ObjectSkeleton />
       </div>
     )
   }
@@ -86,19 +104,25 @@ export default function CustomObjectPage() {
   if (detail === null) return null
 
   return (
-    <div className="flex flex-col gap-4">
-      <RecordHeader
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        back={{ href: "/app/custom-objects", label: "All objects" }}
+        eyebrow={
+          <span className="inline-flex items-center gap-2">
+            Custom object
+            <code className="rounded-pill bg-surface-1 px-2 py-0.5 font-mono text-[11.5px] text-ink-secondary shadow-card">
+              {detail.slug}
+            </code>
+          </span>
+        }
         title={detail.pluralName}
-        subtitle={detail.description ?? `API slug: ${detail.slug}`}
+        description={detail.description ?? `API slug: ${detail.slug}`}
         actions={
-          <>
-            <Link href="/app/custom-objects" className={buttonVariants({ variant: "outline" })}>
-              All objects
-            </Link>
-            <Link href={`/app/custom-objects/${slug}/records/new`} className={buttonVariants()}>
+          canCreate ? (
+            <ActionLink href={`/app/custom-objects/${slug}/records/new`} icon={PAGE_ICONS.plus}>
               New {detail.name.toLowerCase()}
-            </Link>
-          </>
+            </ActionLink>
+          ) : undefined
         }
       />
 
@@ -126,6 +150,9 @@ export default function CustomObjectPage() {
 /* ------------------------------- records -------------------------------- */
 
 function RecordsTab({ slug, detail }: { slug: string; detail: CustomObjectDetail }) {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<CustomObjectRecord[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -180,9 +207,10 @@ function RecordsTab({ slug, detail }: { slug: string; detail: CustomObjectDetail
       accessor: (row) => (
         <Link
           href={`/app/custom-objects/${slug}/records/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.displayName}
+          <Monogram name={row.displayName} size="sm" />
+          <span className="group-hover:underline">{row.displayName}</span>
         </Link>
       ),
     }
@@ -195,7 +223,11 @@ function RecordsTab({ slug, detail }: { slug: string; detail: CustomObjectDetail
         header: field.label,
         accessor: (row) => {
           const rendered = formatCustomFieldValue(field, row.fieldValues[field.key])
-          return rendered === "—" ? <span className="text-muted-foreground">—</span> : rendered
+          return rendered === "—" ? (
+            <span className="text-ink-muted">—</span>
+          ) : (
+            <span className="text-ink-secondary">{rendered}</span>
+          )
         },
       }))
     return [nameColumn, ...fieldColumns]
@@ -219,42 +251,52 @@ function RecordsTab({ slug, detail }: { slug: string; detail: CustomObjectDetail
 
   if (detail.fields.length === 0) {
     return (
-      <EmptyState
-        title={`${detail.name} has no fields yet`}
-        description="Add at least one field before creating records."
-      />
+      <Card>
+        <EmptyState
+          title={`${detail.name} has no fields yet`}
+          description="Add at least one field before creating records."
+        />
+      </Card>
     )
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <TextField
-        value={search}
-        onChange={(e) => {
-          setSearch(e.currentTarget.value)
-          setCursor(null)
-        }}
-        placeholder={`Search ${detail.pluralName.toLowerCase()}…`}
-        aria-label={`Search ${detail.pluralName}`}
-        className="max-w-md"
-      />
-      <FilterBuilder
-        value={tree}
-        onChange={(next) => {
-          setTree(next)
-          setCursor(null)
-        }}
-        fields={filterFields}
+    <div>
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder={`Search ${detail.pluralName.toLowerCase()}…`}
+            label={`Search ${detail.pluralName}`}
+          />
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={filterFields}
+          />
+        }
       />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -266,20 +308,32 @@ function RecordsTab({ slug, detail }: { slug: string; detail: CustomObjectDetail
               title={`No ${detail.pluralName.toLowerCase()} yet`}
               description="Create the first one to see it here."
               action={
-                <Link href={`/app/custom-objects/${slug}/records/new`} className={buttonVariants()}>
-                  New {detail.name.toLowerCase()}
-                </Link>
+                canCreate ? (
+                  <ActionLink
+                    href={`/app/custom-objects/${slug}/records/new`}
+                    icon={PAGE_ICONS.plus}
+                  >
+                    New {detail.name.toLowerCase()}
+                  </ActionLink>
+                ) : undefined
               }
             />
           }
         />
       )}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
-        <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmBulk(true)}>
-          Delete
-        </Button>
-      </BulkBar>
+      {canDelete ? (
+        <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => setConfirmBulk(true)}
+          >
+            Delete
+          </Button>
+        </BulkBar>
+      ) : null}
 
       <ConfirmDialog
         open={confirmBulk}
@@ -306,6 +360,8 @@ function FieldsTab({
   detail: CustomObjectDetail
   onChanged: () => void
 }) {
+  // Field definitions are schema changes: admin only.
+  const canManageSchema = useWorkspaceAccess().can("admin")
   const [adding, setAdding] = useState(false)
   const [key, setKey] = useState("")
   const [label, setLabel] = useState("")
@@ -372,43 +428,79 @@ function FieldsTab({
 
   const columns = useMemo<DataTableColumn<CustomObjectFieldDef>[]>(
     () => [
-      { id: "label", header: "Label", accessor: (row) => row.label },
+      {
+        id: "label",
+        header: "Label",
+        accessor: (row) => <span className="font-semibold text-ink-primary">{row.label}</span>,
+      },
       {
         id: "key",
         header: "Key",
-        accessor: (row) => <code className="text-xs text-muted-foreground">{row.key}</code>,
+        accessor: (row) => (
+          <code className="rounded-pill bg-surface-2 px-2.5 py-1 font-mono text-[12px] text-ink-secondary">
+            {row.key}
+          </code>
+        ),
       },
-      { id: "type", header: "Type", accessor: (row) => <Badge>{row.fieldType}</Badge> },
+      {
+        id: "type",
+        header: "Type",
+        accessor: (row) => <Badge tone="secondary">{row.fieldType}</Badge>,
+      },
       {
         id: "required",
         header: "Required",
-        accessor: (row) => (row.required ? "Yes" : "No"),
+        accessor: (row) =>
+          row.required ? (
+            <Badge tone="info">Yes</Badge>
+          ) : (
+            <span className="text-ink-muted">No</span>
+          ),
       },
-      {
-        id: "actions",
-        header: "",
-        align: "right",
-        accessor: (row) => (
-          <Button type="button" variant="ghost" size="sm" onClick={() => setPendingDelete(row)}>
-            Remove
-          </Button>
-        ),
-      },
+      ...(canManageSchema
+        ? [
+            {
+              id: "actions",
+              header: "",
+              align: "right" as const,
+              accessor: (row: CustomObjectFieldDef) => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-bad hover:bg-bad-soft hover:text-bad"
+                  onClick={() => setPendingDelete(row)}
+                >
+                  Remove
+                </Button>
+              ),
+            },
+          ]
+        : []),
     ],
-    [],
+    [canManageSchema],
   )
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          A field&apos;s key and type are permanent. Removing a field hides it and keeps the values
-          already stored, so it can be brought back.
-        </p>
-        <Button type="button" onClick={() => setAdding(true)}>
-          Add field
-        </Button>
-      </div>
+    <Card aria-labelledby="fields-title">
+      <CardHeader
+        id="fields-title"
+        title="Fields"
+        subtitle={
+          <span className="block max-w-2xl">
+            A field&apos;s key and type are permanent. Removing a field hides it and keeps the
+            values already stored, so it can be brought back.
+          </span>
+        }
+        action={
+          canManageSchema ? (
+            <Button type="button" onClick={() => setAdding(true)}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+              Add field
+            </Button>
+          ) : undefined
+        }
+      />
 
       {error !== null ? <ErrorState message={error} onRetry={onChanged} /> : null}
 
@@ -422,16 +514,18 @@ function FieldsTab({
             title="No fields yet"
             description="Add the first field to start capturing data."
             action={
-              <Button type="button" onClick={() => setAdding(true)}>
-                Add field
-              </Button>
+              canManageSchema ? (
+                <Button type="button" onClick={() => setAdding(true)}>
+                  Add field
+                </Button>
+              ) : undefined
             }
           />
         }
       />
 
       <Dialog
-        open={adding}
+        open={adding && canManageSchema}
         onOpenChange={setAdding}
         title="Add field"
         description="The key and type cannot be changed afterwards — records store their values under this key."
@@ -477,7 +571,10 @@ function FieldsTab({
               />
             </Field>
           ) : null}
-          <label htmlFor="field-required" className="flex items-center gap-2 text-sm">
+          <label
+            htmlFor="field-required"
+            className="flex cursor-pointer items-center gap-2.5 rounded-[16px] bg-surface-2 px-4 py-3 text-sm font-medium text-ink-primary"
+          >
             <Checkbox
               id="field-required"
               checked={required}
@@ -485,8 +582,8 @@ function FieldsTab({
             />
             Required
           </label>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setAdding(false)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setAdding(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
@@ -508,6 +605,6 @@ function FieldsTab({
         loading={deleting}
         onConfirm={() => void confirmDelete()}
       />
-    </div>
+    </Card>
   )
 }

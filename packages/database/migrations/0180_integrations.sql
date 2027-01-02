@@ -11,7 +11,7 @@
 -- packages/integrations/src/provider.ts.
 --
 -- SECRETS: integration_credentials has NO plaintext column, on purpose.
--- Secrets are sealed with AES-256-GCM (ENCRYPTION_KEY, @yourcrm/config) in
+-- Secrets are sealed with AES-256-GCM (ENCRYPTION_KEY, @unsealed-crm/config) in
 -- repositories/integrations-repository.ts before they reach SQL: ciphertext,
 -- a per-write random iv and the GCM auth_tag are stored separately, so a
 -- tampered row fails authentication instead of decrypting to garbage. `hint`

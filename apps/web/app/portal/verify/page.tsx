@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Skeleton } from "@yourcrm/ui"
+import { Skeleton } from "@unsealed-crm/ui"
 import { exchangePortalToken } from "../portal-client"
 
 /**
@@ -46,12 +46,23 @@ function VerifyPortalToken() {
 
   if (failed) {
     return (
-      <div className="flex flex-col gap-3" role="alert">
-        <h1 className="text-xl font-semibold">This link no longer works</h1>
-        <p className="text-sm text-muted-foreground">
+      <div className="flex flex-col items-center gap-3 text-center" role="alert">
+        <span
+          aria-hidden="true"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-bad-soft text-lg font-bold text-bad"
+        >
+          !
+        </span>
+        <h1 className="mt-2 text-[24px] font-light tracking-[-0.03em] text-ink-primary">
+          This link no longer works
+        </h1>
+        <p className="text-sm text-ink-secondary">
           Sign-in links can only be used once and expire after 15 minutes.
         </p>
-        <Link href="/portal/login" className="text-sm underline">
+        <Link
+          href="/portal/login"
+          className="mt-3 inline-flex h-11 items-center rounded-pill bg-brand px-5 text-sm font-semibold text-surface-1 transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2"
+        >
           Request a new link
         </Link>
       </div>
@@ -59,17 +70,21 @@ function VerifyPortalToken() {
   }
 
   return (
-    <div className="flex flex-col gap-3" aria-busy="true">
-      <h1 className="text-xl font-semibold">Signing you in…</h1>
+    <div className="flex flex-col items-center gap-3 text-center" aria-busy="true">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-2">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-border border-t-brand" />
+      </span>
+      <h1 className="mt-2 text-[24px] font-light tracking-[-0.03em] text-ink-primary">
+        Signing you in…
+      </h1>
       <Skeleton className="h-4 w-48" />
-      <Skeleton className="h-4 w-32" />
     </div>
   )
 }
 
 export default function PortalVerifyPage() {
   return (
-    <Suspense fallback={<Skeleton className="h-6 w-40" />}>
+    <Suspense fallback={<Skeleton className="mx-auto h-6 w-40" />}>
       <VerifyPortalToken />
     </Suspense>
   )

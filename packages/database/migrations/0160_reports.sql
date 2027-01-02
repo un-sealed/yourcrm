@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS reports (
   object_type VARCHAR(64) NOT NULL,
   -- 'private' (owner + workspace admins) or 'shared' (whole workspace).
   visibility VARCHAR(32) NOT NULL DEFAULT 'shared',
-  -- Filter tree in the @yourcrm/ui FilterBuilder encoding:
+  -- Filter tree in the @unsealed-crm/ui FilterBuilder encoding:
   -- { type: 'group', id, combinator: 'and'|'or', children: [...] }.
   filter JSONB,
   group_by VARCHAR(128),

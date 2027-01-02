@@ -7,10 +7,19 @@
 
 export type WorkspaceRole = "owner" | "admin" | "member" | "viewer"
 
+/**
+ * Installation-wide role. A system admin runs the SOFTWARE (AI provider and
+ * other instance settings), which is a different job from a workspace
+ * owner/admin running their own team's CRM.
+ */
+export type SystemRole = "system_admin"
+
 export type SessionUser = {
   id: string
   email: string
   name?: string
+  /** Present only for system admins. */
+  systemRole?: SystemRole
 }
 
 export type SessionMembership = {
@@ -23,6 +32,11 @@ export type Session = {
   memberships: SessionMembership[]
   /** Active workspace for the current request. */
   workspaceId?: string
+  /**
+   * The active workspace's record-visibility rule (`own` | `workspace`),
+   * loaded by the API auth middleware. Absent means `own`.
+   */
+  recordVisibility?: "own" | "workspace"
   expiresAt?: string
 }
 
@@ -41,6 +55,11 @@ export function requireWorkspace(session: Session | null): string {
   return session.workspaceId
 }
 
+/** True when the caller is a system (software) admin. */
+export function isSystemAdmin(session: Session | null): boolean {
+  return session?.user.systemRole === "system_admin"
+}
+
 /** Resolve the caller's role in the active workspace (defaults to viewer). */
 export function roleInWorkspace(session: Session | null): WorkspaceRole {
   if (!session?.workspaceId) return "viewer"
@@ -50,7 +69,7 @@ export function roleInWorkspace(session: Session | null): WorkspaceRole {
 /** Test/dev helper: build a session without an IdP. */
 export function devSession(overrides: Partial<Session> = {}): Session {
   return {
-    user: { id: "user_dev", email: "dev@yourcrm.local" },
+    user: { id: "user_dev", email: "dev@unsealed.local" },
     memberships: [{ workspaceId: "ws_dev", role: "owner" }],
     workspaceId: "ws_dev",
     ...overrides,

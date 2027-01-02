@@ -13,7 +13,7 @@ bun run typecheck
 
 All 20 configured workspaces typecheck with `tsc --noEmit`. No errors.
 
-**INFO — `@yourcrm/mobile` is not in any pipeline.** `turbo run typecheck`
+**INFO — `@unsealed-crm/mobile` is not in any pipeline.** `turbo run typecheck`
 reports "Running typecheck in 21 packages" but only 20 tasks run. `apps/mobile`
 declares no `typecheck`/`lint`/`test` scripts (`apps/mobile/package.json` has
 only `name`, `version`, `private`). This is documented as intentional
@@ -36,12 +36,12 @@ enforced, so this is a real clean pass.
 
 ```
 bun run test
-# @yourcrm/crm:test:  1159 pass, 0 fail, 3168 expect() calls
+# @unsealed-crm/crm:test:  1159 pass, 0 fail, 3168 expect() calls
 # Ran 1159 tests across 75 files.
 # Tasks: 20 successful, 20 total
 ```
 
-No failures. The `@yourcrm/crm` suite is the largest and exercises permission
+No failures. The `@unsealed-crm/crm` suite is the largest and exercises permission
 denial paths, event emission and audit rows per module.
 
 ## 1.4 Production web build — ✅ PASS

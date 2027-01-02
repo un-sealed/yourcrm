@@ -26,7 +26,7 @@
 -- codebase (contrast with integration_webhook_events_idempotency_uidx, which
 -- is a different idempotency concern: a provider event id, not a message).
 --
--- MEDIA: bytes live in @yourcrm/storage (S3/MinIO); only the storage key and
+-- MEDIA: bytes live in @unsealed-crm/storage (S3/MinIO); only the storage key and
 -- content metadata are stored here (spec 01-architecture "files").
 --
 -- Down migration: DROP TABLE IN REVERSE ORDER

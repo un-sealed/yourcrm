@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createConsoleEmailProvider,
   createEmailService,
@@ -13,21 +13,24 @@ import {
   type EmailOutboundConnectionRecord,
   type EmailService,
   type EmailTransportPort,
-} from "@yourcrm/crm/src/email"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/email"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createEmailRepository,
   type CreateEmailMessageInput,
   type CreateEmailThreadInput,
   type UpdateEmailMessageInput,
   type UpdateEmailThreadInput,
-} from "@yourcrm/database/src/repositories/email-repository"
-import { createIntegrationsRepository } from "@yourcrm/database/src/repositories/integrations-repository"
-import { getEventBus } from "@yourcrm/events"
-import { defineIntegrationProvider, getIntegrationProviderRegistry } from "@yourcrm/integrations"
-import type { IntegrationProvider } from "@yourcrm/integrations"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/email-repository"
+import { createIntegrationsRepository } from "@unsealed-crm/database/src/repositories/integrations-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import {
+  defineIntegrationProvider,
+  getIntegrationProviderRegistry,
+} from "@unsealed-crm/integrations"
+import type { IntegrationProvider } from "@unsealed-crm/integrations"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -214,13 +217,13 @@ function defaultService(): EmailService {
  *
  * `defineIntegrationProvider` validates the id and the capability list at
  * import time rather than on the first connect attempt. The cast bridges
- * the structural mirror in `@yourcrm/crm/src/integrations/types.ts` to the
+ * the structural mirror in `@unsealed-crm/crm/src/integrations/types.ts` to the
  * canonical contract — identical shapes, see that file's header.
  *
  * INTEGRATOR: `defaultIntegrationProviders()` in
  * `apps/api/src/routes/modules/integrations.ts` still returns a hardcoded
  * list instead of the registry. That file's own header already specifies
- * the replacement now that `apps/api` declares `@yourcrm/integrations`:
+ * the replacement now that `apps/api` declares `@unsealed-crm/integrations`:
  *
  * ```ts
  * return getIntegrationProviderRegistry().list()
@@ -251,6 +254,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

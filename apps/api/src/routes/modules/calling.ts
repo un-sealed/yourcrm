@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   addCallRecordingSchema,
   AmbiguousCallingConnectionError,
@@ -21,22 +21,22 @@ import {
   RecordingConsentRequiredError,
   updateCallSchema,
   type CallingService,
-} from "@yourcrm/crm/src/calling"
+} from "@unsealed-crm/crm/src/calling"
 import {
   defineIntegrationProvider,
   getIntegrationProviderRegistry,
   type IntegrationProvider,
-} from "@yourcrm/integrations"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createCallingRepository } from "@yourcrm/database/src/repositories/calling-repository"
+} from "@unsealed-crm/integrations"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createCallingRepository } from "@unsealed-crm/database/src/repositories/calling-repository"
 import type {
   CreateCallInput,
   UpdateCallInput,
-} from "@yourcrm/database/src/repositories/calling-repository"
-import { createIntegrationsRepository } from "@yourcrm/database/src/repositories/integrations-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/calling-repository"
+import { createIntegrationsRepository } from "@unsealed-crm/database/src/repositories/integrations-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -88,8 +88,8 @@ export type CallingRouteDeps = {
  * endpoint dispatches on its OWN provider list, not this one. That file is
  * outside this module's ownership (shared with the Email/WhatsApp agents
  * building alongside this one), so it is not edited here. Once
- * `@yourcrm/integrations`'s `getIntegrationProviderRegistry()` is wired in
- * there instead of a hardcoded array (already possible — both `@yourcrm/crm`
+ * `@unsealed-crm/integrations`'s `getIntegrationProviderRegistry()` is wired in
+ * there instead of a hardcoded array (already possible — both `@unsealed-crm/crm`
  * and `apps/api` declare the dependency today), both provider lists collapse
  * into one and this note goes away.
  */
@@ -213,6 +213,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

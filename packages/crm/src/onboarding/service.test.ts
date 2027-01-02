@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { expectAllowed, expectDenied, makeServiceContext, makeSession } from "@yourcrm/testing"
+import { expectAllowed, expectDenied, makeServiceContext, makeSession } from "@unsealed-crm/testing"
 import {
   createOnboardingService,
   NoSampleDataError,

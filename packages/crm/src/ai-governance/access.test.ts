@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { PermissionDeniedError } from "@yourcrm/permissions"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import {
   assertAiActionAllowed,
   assertAiActorResolved,

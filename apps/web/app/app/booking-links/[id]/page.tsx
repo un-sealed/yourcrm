@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   Badge,
@@ -20,8 +19,18 @@ import {
   TextField,
   toast,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
 import {
   BOOKING_LINK_STATUS_TONES,
   WEEKDAY_LABELS,
@@ -32,6 +41,7 @@ import {
   type BookingLinkDetail,
   type BookingsListResponse,
 } from "../_components/model"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 type RuleRow = { enabled: boolean; start: string; end: string }
 
@@ -59,19 +69,24 @@ function rulesFromLink(link: BookingLinkDetail): RuleRow[] {
   return rows
 }
 
-function bookingColumns(onCancel: (booking: Booking) => void): DataTableColumn<Booking>[] {
+function bookingColumns(onCancel: ((booking: Booking) => void) | null): DataTableColumn<Booking>[] {
   return [
     {
       id: "when",
       header: "When (UTC)",
-      accessor: (row) => new Date(row.startsAt).toLocaleString(),
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-secondary">
+          {new Date(row.startsAt).toLocaleString()}
+        </span>
+      ),
     },
     {
       id: "invitee",
       header: "Invitee",
       accessor: (row) => (
-        <span>
-          {row.inviteeName} <span className="text-muted-foreground">({row.inviteeEmail})</span>
+        <span className="flex flex-col">
+          <span className="font-semibold text-ink-primary">{row.inviteeName}</span>
+          <span className="text-[12px] text-ink-muted">{row.inviteeEmail}</span>
         </span>
       ),
     },
@@ -87,11 +102,13 @@ function bookingColumns(onCancel: (booking: Booking) => void): DataTableColumn<B
       header: "",
       accessor: (row) =>
         row.status === "confirmed" ? (
-          <Button variant="outline" size="sm" onClick={() => onCancel(row)}>
-            Cancel
-          </Button>
+          onCancel ? (
+            <Button variant="outline" size="sm" onClick={() => onCancel(row)}>
+              Cancel
+            </Button>
+          ) : null
         ) : (
-          <span className="text-xs text-muted-foreground">
+          <span className="text-[12px] text-ink-muted">
             {row.cancellationReason ?? "Cancelled"}
           </span>
         ),
@@ -99,8 +116,53 @@ function bookingColumns(onCancel: (booking: Booking) => void): DataTableColumn<B
   ]
 }
 
+/**
+ * Read-only weekly hours: one 24h track per weekday, the open window as an
+ * ink fill over a hatched "closed" track. Times are also written out, so the
+ * bar is never the only carrier of the information.
+ */
+function WeeklyHours({ link }: { link: BookingLinkDetail }) {
+  return (
+    <ul className="flex flex-col gap-2.5">
+      {WEEKDAY_LABELS.map((label, day) => {
+        const dayRules = link.rules.filter((r) => r.dayOfWeek === day)
+        return (
+          <li key={label} className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3">
+            <span className="text-[13px] font-semibold text-ink-secondary">{label}</span>
+            <span
+              aria-hidden="true"
+              className="hatch relative h-2.5 overflow-hidden rounded-pill bg-surface-2"
+            >
+              {dayRules.map((r) => (
+                <span
+                  key={r.id}
+                  className="absolute inset-y-0 rounded-pill bg-brand"
+                  style={{
+                    left: `${(r.startMinute / 1440) * 100}%`,
+                    width: `${Math.max(1, ((r.endMinute - r.startMinute) / 1440) * 100)}%`,
+                  }}
+                />
+              ))}
+            </span>
+            <span className="text-right text-[12px] tabular-nums text-ink-muted">
+              {dayRules.length === 0
+                ? "Closed"
+                : dayRules
+                    .map((r) => `${minutesToLabel(r.startMinute)}–${minutesToLabel(r.endMinute)}`)
+                    .join(", ")}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 /** Booking link detail: header, tabbed overview/availability/bookings, edit, delete. */
 export default function BookingLinkDetailPage() {
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
+  const updateDenied = access.reason("update") ?? undefined
   const params = useParams<{ id: string }>()
   const router = useRouter()
   const id = params.id
@@ -284,214 +346,310 @@ export default function BookingLinkDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading booking link">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading booking link"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[220px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[360px] rounded-card" />
+          <Skeleton className="h-[360px] rounded-card" />
+        </div>
       </div>
     )
   }
 
   if (error !== null || link === null) {
     return (
-      <ErrorState
-        message={error ?? "This booking link does not exist."}
-        onRetry={() => void load()}
-      />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/booking-links" label="Booking links" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This booking link does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
+  const confirmedCount = bookings.filter((b) => b.status === "confirmed").length
+
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/booking-links" className="text-sm text-muted-foreground hover:underline">
-        ← Back to booking links
-      </Link>
-      <RecordHeader
-        title={link.title}
-        subtitle={`/book/${link.slug}`}
-        status={{ label: link.status, tone: BOOKING_LINK_STATUS_TONES[link.status] ?? "secondary" }}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/booking-links" label="Booking links" className="mb-4" />
+
+      <RecordHero
+        name={link.title}
         actions={
           <>
-            <a
+            <QuickAction
+              label="Open page"
+              icon={PAGE_ICONS.arrowUpRight}
               href={`/book/${link.slug}`}
-              target="_blank"
-              rel="noreferrer"
-              className="text-sm text-primary hover:underline"
-            >
-              View public page ↗
-            </a>
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+              external
+            />
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
           </>
         }
-      />
+      >
+        <RecordHeader
+          title={link.title}
+          subtitle={`/book/${link.slug}`}
+          status={{
+            label: link.status,
+            tone: BOOKING_LINK_STATUS_TONES[link.status] ?? "secondary",
+          }}
+        />
+      </RecordHero>
 
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Booking link sections"
-        items={[
-          {
-            value: "overview",
-            label: "Overview",
-            content: (
-              <form onSubmit={save} className="grid gap-4 py-4 sm:grid-cols-2">
-                <Field label="Title" htmlFor="bl-edit-title">
-                  <TextField
-                    id="bl-edit-title"
-                    value={title}
-                    onChange={(e) => setTitle(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Status" htmlFor="bl-edit-status">
-                  <Select
-                    id="bl-edit-status"
-                    value={status}
-                    onChange={(e) => setStatus(e.currentTarget.value)}
-                    options={STATUS_OPTIONS}
-                  />
-                </Field>
-                <Field label="Duration (minutes)" htmlFor="bl-edit-duration">
-                  <TextField
-                    id="bl-edit-duration"
-                    type="number"
-                    min={5}
-                    max={1440}
-                    value={durationMinutes}
-                    onChange={(e) => setDurationMinutes(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Location" htmlFor="bl-edit-location">
-                  <TextField
-                    id="bl-edit-location"
-                    value={location}
-                    onChange={(e) => setLocation(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Buffer before (minutes)" htmlFor="bl-edit-buffer-before">
-                  <TextField
-                    id="bl-edit-buffer-before"
-                    type="number"
-                    min={0}
-                    max={120}
-                    value={bufferBeforeMinutes}
-                    onChange={(e) => setBufferBeforeMinutes(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Buffer after (minutes)" htmlFor="bl-edit-buffer-after">
-                  <TextField
-                    id="bl-edit-buffer-after"
-                    type="number"
-                    min={0}
-                    max={120}
-                    value={bufferAfterMinutes}
-                    onChange={(e) => setBufferAfterMinutes(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Minimum notice (minutes)" htmlFor="bl-edit-min-notice">
-                  <TextField
-                    id="bl-edit-min-notice"
-                    type="number"
-                    min={0}
-                    value={minNoticeMinutes}
-                    onChange={(e) => setMinNoticeMinutes(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Booking horizon (days ahead)" htmlFor="bl-edit-max-days">
-                  <TextField
-                    id="bl-edit-max-days"
-                    type="number"
-                    min={1}
-                    max={365}
-                    value={maxDaysAhead}
-                    onChange={(e) => setMaxDaysAhead(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Description" htmlFor="bl-edit-description" className="sm:col-span-2">
-                  <TextArea
-                    id="bl-edit-description"
-                    value={description}
-                    onChange={(e) => setDescription(e.currentTarget.value)}
-                  />
-                </Field>
-                <div className="sm:col-span-2">
-                  <Button type="submit" disabled={saving}>
-                    {saving ? "Saving…" : "Save changes"}
-                  </Button>
-                </div>
-              </form>
-            ),
-          },
-          {
-            value: "availability",
-            label: "Availability",
-            content: (
-              <form onSubmit={saveRules} className="flex flex-col gap-4 py-4">
-                <p className="text-sm text-muted-foreground">
-                  Weekly hours, in your workspace timezone. Times outside these windows are never
-                  offered to invitees.
-                </p>
-                <div className="flex flex-col gap-2">
-                  {rules.map((rule, day) => (
-                    <div key={WEEKDAY_LABELS[day]} className="flex flex-wrap items-center gap-2">
-                      <label className="flex w-24 items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={rule.enabled}
-                          onChange={(e) => updateRule(day, { enabled: e.currentTarget.checked })}
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Booking link sections"
+              items={[
+                {
+                  value: "overview",
+                  label: "Overview",
+                  content: (
+                    <form onSubmit={save} className="grid gap-4 pt-1 sm:grid-cols-2">
+                      <Field label="Title" htmlFor="bl-edit-title">
+                        <TextField
+                          id="bl-edit-title"
+                          value={title}
+                          onChange={(e) => setTitle(e.currentTarget.value)}
                         />
-                        {WEEKDAY_LABELS[day]}
-                      </label>
-                      <TextField
-                        aria-label={`${WEEKDAY_LABELS[day]} start time`}
-                        value={rule.start}
-                        disabled={!rule.enabled}
-                        onChange={(e) => updateRule(day, { start: e.currentTarget.value })}
-                        className="w-24"
-                      />
-                      <span className="text-sm text-muted-foreground">to</span>
-                      <TextField
-                        aria-label={`${WEEKDAY_LABELS[day]} end time`}
-                        value={rule.end}
-                        disabled={!rule.enabled}
-                        onChange={(e) => updateRule(day, { end: e.currentTarget.value })}
-                        className="w-24"
+                      </Field>
+                      <Field label="Status" htmlFor="bl-edit-status">
+                        <Select
+                          id="bl-edit-status"
+                          value={status}
+                          onChange={(e) => setStatus(e.currentTarget.value)}
+                          options={STATUS_OPTIONS}
+                        />
+                      </Field>
+                      <Field label="Duration (minutes)" htmlFor="bl-edit-duration">
+                        <TextField
+                          id="bl-edit-duration"
+                          type="number"
+                          min={5}
+                          max={1440}
+                          value={durationMinutes}
+                          onChange={(e) => setDurationMinutes(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Field label="Location" htmlFor="bl-edit-location">
+                        <TextField
+                          id="bl-edit-location"
+                          value={location}
+                          onChange={(e) => setLocation(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Field label="Buffer before (minutes)" htmlFor="bl-edit-buffer-before">
+                        <TextField
+                          id="bl-edit-buffer-before"
+                          type="number"
+                          min={0}
+                          max={120}
+                          value={bufferBeforeMinutes}
+                          onChange={(e) => setBufferBeforeMinutes(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Field label="Buffer after (minutes)" htmlFor="bl-edit-buffer-after">
+                        <TextField
+                          id="bl-edit-buffer-after"
+                          type="number"
+                          min={0}
+                          max={120}
+                          value={bufferAfterMinutes}
+                          onChange={(e) => setBufferAfterMinutes(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Field label="Minimum notice (minutes)" htmlFor="bl-edit-min-notice">
+                        <TextField
+                          id="bl-edit-min-notice"
+                          type="number"
+                          min={0}
+                          value={minNoticeMinutes}
+                          onChange={(e) => setMinNoticeMinutes(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Field label="Booking horizon (days ahead)" htmlFor="bl-edit-max-days">
+                        <TextField
+                          id="bl-edit-max-days"
+                          type="number"
+                          min={1}
+                          max={365}
+                          value={maxDaysAhead}
+                          onChange={(e) => setMaxDaysAhead(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Field
+                        label="Description"
+                        htmlFor="bl-edit-description"
+                        className="sm:col-span-2"
+                      >
+                        <TextArea
+                          id="bl-edit-description"
+                          value={description}
+                          onChange={(e) => setDescription(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <div className="sm:col-span-2">
+                        <Button type="submit" disabled={saving || !canUpdate} title={updateDenied}>
+                          {saving ? "Saving…" : "Save changes"}
+                        </Button>
+                      </div>
+                    </form>
+                  ),
+                },
+                {
+                  value: "availability",
+                  label: "Availability",
+                  content: (
+                    <form onSubmit={saveRules} className="flex flex-col gap-4 pt-1">
+                      <p className="text-sm text-ink-secondary">
+                        Weekly hours, in your workspace timezone. Times outside these windows are
+                        never offered to invitees.
+                      </p>
+                      <div className="flex flex-col gap-2">
+                        {rules.map((rule, day) => (
+                          <div
+                            key={WEEKDAY_LABELS[day]}
+                            className="flex flex-wrap items-center gap-3 rounded-[16px] bg-surface-2 px-3 py-2.5"
+                          >
+                            <label className="flex w-24 items-center gap-2 text-sm font-semibold text-ink-primary">
+                              <Checkbox
+                                checked={rule.enabled}
+                                onChange={(e) =>
+                                  updateRule(day, { enabled: e.currentTarget.checked })
+                                }
+                              />
+                              {WEEKDAY_LABELS[day]}
+                            </label>
+                            <TextField
+                              aria-label={`${WEEKDAY_LABELS[day]} start time`}
+                              value={rule.start}
+                              disabled={!rule.enabled}
+                              onChange={(e) => updateRule(day, { start: e.currentTarget.value })}
+                              className="w-24 tabular-nums"
+                            />
+                            <span className="text-sm text-ink-muted">to</span>
+                            <TextField
+                              aria-label={`${WEEKDAY_LABELS[day]} end time`}
+                              value={rule.end}
+                              disabled={!rule.enabled}
+                              onChange={(e) => updateRule(day, { end: e.currentTarget.value })}
+                              className="w-24 tabular-nums"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      {rulesError !== null ? (
+                        <p role="alert" className="text-sm text-bad">
+                          {rulesError}
+                        </p>
+                      ) : null}
+                      <div>
+                        <Button
+                          type="submit"
+                          disabled={savingRules || !canUpdate}
+                          title={updateDenied}
+                        >
+                          {savingRules ? "Saving…" : "Save availability"}
+                        </Button>
+                      </div>
+                    </form>
+                  ),
+                },
+                {
+                  value: "bookings",
+                  label: `Bookings (${bookings.length})`,
+                  content: (
+                    <div className="pt-1">
+                      <DataTable
+                        rows={bookings}
+                        columns={bookingColumns(
+                          canUpdate ? (booking) => setCancelTarget(booking) : null,
+                        )}
+                        getRowId={(row) => row.id}
+                        empty={
+                          <p className="py-8 text-center text-sm text-ink-muted">
+                            No one has booked this link yet.
+                          </p>
+                        }
                       />
                     </div>
-                  ))}
-                </div>
-                {rulesError !== null ? (
-                  <p role="alert" className="text-sm text-destructive">
-                    {rulesError}
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <>
+            <Card aria-labelledby="bl-page-title">
+              <CardHeader id="bl-page-title" title="Booking page" />
+              <a
+                href={`/book/${link.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-between gap-3 rounded-[16px] bg-surface-2 p-3 text-sm font-semibold text-ink-primary transition-colors hover:bg-border"
+              >
+                <code className="min-w-0 truncate font-mono text-[13px]">/book/{link.slug}</code>
+                <span className="shrink-0 text-ink-secondary">View public page ↗</span>
+              </a>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="rounded-[16px] bg-surface-2 p-3">
+                  <p className="text-[12px] text-ink-muted">Duration</p>
+                  <p className="mt-1 text-[26px] font-light leading-none tracking-[-0.03em] text-ink-primary">
+                    {link.durationMinutes}
+                    <span className="ml-1 text-[13px] font-semibold text-ink-secondary">min</span>
                   </p>
-                ) : null}
-                <div>
-                  <Button type="submit" disabled={savingRules}>
-                    {savingRules ? "Saving…" : "Save availability"}
-                  </Button>
                 </div>
-              </form>
-            ),
-          },
-          {
-            value: "bookings",
-            label: `Bookings (${bookings.length})`,
-            content: (
-              <div className="py-4">
-                <DataTable
-                  rows={bookings}
-                  columns={bookingColumns((booking) => setCancelTarget(booking))}
-                  getRowId={(row) => row.id}
-                  empty={
-                    <p className="py-8 text-center text-sm text-muted-foreground">
-                      No one has booked this link yet.
-                    </p>
-                  }
-                />
+                <div className="rounded-[16px] bg-volt p-3 text-volt-ink">
+                  <p className="text-[12px]">Confirmed bookings</p>
+                  <p className="mt-1 text-[26px] font-light leading-none tracking-[-0.03em]">
+                    {confirmedCount}
+                  </p>
+                </div>
               </div>
-            ),
-          },
-        ]}
+            </Card>
+            <Card aria-labelledby="bl-hours-title">
+              <CardHeader id="bl-hours-title" title="Weekly hours" subtitle="Workspace timezone" />
+              <WeeklyHours link={link} />
+            </Card>
+            <Card aria-labelledby="bl-about-title">
+              <CardHeader id="bl-about-title" title="About" />
+              <PropertyList
+                items={[
+                  { label: "Location", value: link.location },
+                  {
+                    label: "Buffers",
+                    value: `${link.bufferBeforeMinutes} min before · ${link.bufferAfterMinutes} min after`,
+                  },
+                  { label: "Minimum notice", value: `${link.minNoticeMinutes} min` },
+                  { label: "Booking horizon", value: `${link.maxDaysAhead} days` },
+                  { label: "Created", value: new Date(link.createdAt).toLocaleDateString() },
+                  { label: "Last updated", value: new Date(link.updatedAt).toLocaleDateString() },
+                ]}
+              />
+            </Card>
+          </>
+        }
       />
 
       <ConfirmDialog

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 
 /**
  * Customer portal zod schemas (spec 45-customer-portal, P0).
@@ -20,7 +20,7 @@ export const portalMagicLinkRequestSchema = z.object({
 export type PortalMagicLinkRequestInput = z.infer<typeof portalMagicLinkRequestSchema>
 
 export const portalSessionExchangeSchema = z.object({
-  /** Raw magic-link token. base64url, 32 CSPRNG bytes (@yourcrm/auth). */
+  /** Raw magic-link token. base64url, 32 CSPRNG bytes (@unsealed-crm/auth). */
   token: z.string().trim().min(16).max(512),
 })
 

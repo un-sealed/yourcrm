@@ -14,7 +14,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  * cannot be reviewed or rolled back like a migration, and it multiplies the
  * schema per tenant. The price is that every write must be validated in
  * application code against the field definitions — see
- * `buildCustomObjectRecordSchema` in `@yourcrm/crm/src/custom-objects`.
+ * `buildCustomObjectRecordSchema` in `@unsealed-crm/crm/src/custom-objects`.
  *
  * FIELDS REUSE THE EXISTING CATALOG
  * ---------------------------------

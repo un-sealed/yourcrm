@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   applyCsPlaybookSchema,
   createCsAccountSchema,
@@ -18,9 +18,9 @@ import {
   type PlaybookTaskInput,
   type PlaybookTaskRecord,
   type TasksPort,
-} from "@yourcrm/crm/src/customer-success"
-import { createTasksService } from "@yourcrm/crm/src/tasks"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/customer-success"
+import { createTasksService } from "@unsealed-crm/crm/src/tasks"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createCustomerSuccessRepository,
   describeCsPlaybooks,
@@ -30,15 +30,15 @@ import {
   type CsAccountRowScope,
   type UpdateCsAccountInput,
   type UpdateCsRenewalInput,
-} from "@yourcrm/database/src/repositories/customer-success-repository"
-import { createTasksRepository } from "@yourcrm/database/src/repositories/tasks-repository"
+} from "@unsealed-crm/database/src/repositories/customer-success-repository"
+import { createTasksRepository } from "@unsealed-crm/database/src/repositories/tasks-repository"
 import type {
   CreateTaskInput,
   UpdateTaskInput,
-} from "@yourcrm/database/src/repositories/tasks-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/tasks-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -51,7 +51,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service
- * (`@yourcrm/crm/src/customer-success`); `people.ts` is the golden
+ * (`@unsealed-crm/crm/src/customer-success`); `people.ts` is the golden
  * reference for the shape, `reports.ts` for the permission-filtered
  * aggregation shape.
  *
@@ -219,6 +219,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

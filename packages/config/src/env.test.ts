@@ -6,7 +6,7 @@ describe("config/env", () => {
     __resetEnvCache()
     const env = loadEnv({} as Record<string, string | undefined>)
     expect(env.API_PORT).toBe(4000)
-    expect(env.STORAGE_BUCKET).toBe("yourcrm")
+    expect(env.STORAGE_BUCKET).toBe("unsealed-crm")
   })
 
   test("rejects a short SESSION_SECRET", () => {

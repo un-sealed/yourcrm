@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { createFilterCondition, createFilterGroup, emptyFilterTree } from "@yourcrm/ui"
-import type { FilterCondition, FilterOperator } from "@yourcrm/ui"
+import { createFilterCondition, createFilterGroup, emptyFilterTree } from "@unsealed-crm/ui"
+import type { FilterCondition, FilterOperator } from "@unsealed-crm/ui"
 import { treeToCustomObjectParams } from "./filters"
 import { formatCustomFieldValue, toFilterFields, type CustomObjectFieldDef } from "./types"
 import {

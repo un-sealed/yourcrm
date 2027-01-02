@@ -4,7 +4,7 @@ import type { NotificationChannel, NotificationChannelToggles } from "./schemas"
 
 /**
  * Notifications service ports (mirrors `packages/crm/src/people/types.ts` —
- * the reference pattern every module agent follows). `@yourcrm/crm` has no
+ * the reference pattern every module agent follows). `@unsealed-crm/crm` has no
  * database dependency, so the service depends on these structural ports;
  * the API layer adapts the drizzle repositories
  * (`notifications-repository.ts`, `notification-preferences-repository.ts`)

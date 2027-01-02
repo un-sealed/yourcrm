@@ -4,8 +4,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Unified-inbox service ports (spec 15-unified-inbox, P0).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts `unified-inbox-repository.ts` and `writeAudit` to them, and the
  * hermetic tests satisfy them with in-memory fakes. Same shape as
  * `people/types.ts`, the reference module.
@@ -17,7 +17,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Sources the inbox merges. Mirrors `INBOX_CHANNELS` in
- * `@yourcrm/database/src/schema/unified-inbox` — deliberately re-declared
+ * `@unsealed-crm/database/src/schema/unified-inbox` — deliberately re-declared
  * rather than imported, because the domain layer must not depend on the
  * database package (`docs/architecture.md`). Named `…_NAMES` so importing
  * both packages in one file stays unambiguous.
@@ -117,7 +117,7 @@ export type UnifiedInboxServiceDeps = {
   store: InboxStore
   audit: AuditWriter<InboxAuditInput>
   /**
-   * Reserved. The inbox emits no domain events in P0: `@yourcrm/events`
+   * Reserved. The inbox emits no domain events in P0: `@unsealed-crm/events`
    * exposes no `conversation.assigned` / `conversation.archived` /
    * `conversation.read` constant, and this module may not add one (see the
    * BLOCKER note in `service.ts`). Wiring stays here so adding the constants

@@ -1,9 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
+  Badge,
   Button,
   ConfirmDialog,
   Field,
@@ -16,9 +16,20 @@ import {
   TextField,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
 import type { KbArticle, KbCategory } from "../types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 const STATUS_TONE: Record<string, "secondary" | "success" | "outline"> = {
   draft: "secondary",
@@ -29,12 +40,14 @@ const STATUS_TONE: Record<string, "secondary" | "success" | "outline"> = {
 /**
  * Article detail: header with publish/unpublish/archive/delete actions,
  * read view and an edit form. `body` is Markdown SOURCE TEXT — it is
- * rendered here as plain text inside a `<pre>` (React escapes text content
+ * rendered here as plain text inside a `<pre>` in a ~70ch reading column (React escapes text content
  * automatically), never parsed into HTML and never passed through
  * `dangerouslySetInnerHTML`. That is a deliberate P0 scope call (see the
  * module report): no markdown/sanitizer dependency was added.
  */
 export default function ArticleDetailPage() {
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
   const params = useParams<{ id: string }>()
   const router = useRouter()
   const id = params.id
@@ -142,185 +155,258 @@ export default function ArticleDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading article">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading article"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[220px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[360px] rounded-card" />
+          <Skeleton className="h-[360px] rounded-card" />
+        </div>
       </div>
     )
   }
 
   if (error !== null || article === null) {
     return (
-      <ErrorState message={error ?? "This article does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/knowledge-base" label="Knowledge base" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This article does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
   const categoryName = categories.find((c) => c.id === article.categoryId)?.name ?? "Uncategorized"
+  const statusTone = STATUS_TONE[article.status] ?? "secondary"
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/knowledge-base" className="text-sm text-muted-foreground hover:underline">
-        ← Back to knowledge base
-      </Link>
-      <RecordHeader
-        title={article.title}
-        subtitle={`${categoryName} · ${article.viewCount} view${article.viewCount === 1 ? "" : "s"}`}
-        status={{ label: article.status, tone: STATUS_TONE[article.status] ?? "secondary" }}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/knowledge-base" label="Knowledge base" className="mb-4" />
+
+      <RecordHero
+        name={article.title}
         actions={
           <>
-            {article.status !== "published" ? (
-              <Button size="sm" onClick={() => void transition("publish")} disabled={working}>
-                Publish
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void transition("unpublish")}
-                disabled={working}
-              >
-                Unpublish
-              </Button>
-            )}
-            {article.status !== "archived" ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void transition("archive")}
-                disabled={working}
-              >
-                Archive
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void transition("unpublish")}
-                disabled={working}
-              >
-                Move to draft
-              </Button>
-            )}
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+            {canUpdate ? (
+              <QuickAction label="Edit" icon={PAGE_ICONS.edit} onClick={() => setTab("edit")} />
+            ) : null}
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
           </>
         }
-      />
-
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Article sections"
-        items={[
-          {
-            value: "read",
-            label: "Read",
-            content: (
-              <div className="py-4">
-                {article.body.trim() === "" ? (
-                  <p className="text-sm text-muted-foreground">This article has no content yet.</p>
-                ) : (
-                  <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed">
-                    {article.body}
-                  </pre>
-                )}
-              </div>
-            ),
-          },
-          {
-            value: "edit",
-            label: "Edit",
-            content: (
-              <form onSubmit={save} className="flex flex-col gap-3 py-4">
-                <Field label="Title" htmlFor="kb-edit-title">
-                  <TextField
-                    id="kb-edit-title"
-                    value={title}
-                    onChange={(e) => setTitle(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field
-                  label="Slug"
-                  htmlFor="kb-edit-slug"
-                  hint="Lowercase letters, numbers and single - or _ separators. Must be unique in this workspace."
-                >
-                  <TextField
-                    id="kb-edit-slug"
-                    value={slug}
-                    onChange={(e) => setSlug(e.currentTarget.value)}
-                  />
-                </Field>
-                <Field label="Category" htmlFor="kb-edit-category">
-                  <Select
-                    id="kb-edit-category"
-                    value={categoryId}
-                    onChange={(e) => setCategoryId(e.currentTarget.value)}
-                    options={[
-                      { value: "", label: "Uncategorized" },
-                      ...categories.map((c) => ({ value: c.id, label: c.name })),
-                    ]}
-                  />
-                </Field>
-                <Field
-                  label="Body (Markdown)"
-                  htmlFor="kb-edit-body"
-                  hint="Stored as plain Markdown source and displayed as plain text — no HTML is rendered."
-                >
-                  <TextArea
-                    id="kb-edit-body"
-                    value={body}
-                    onChange={(e) => setBody(e.currentTarget.value)}
-                    rows={14}
-                  />
-                </Field>
-                <div>
-                  <Button type="submit" disabled={saving}>
-                    {saving ? "Saving…" : "Save changes"}
+      >
+        <RecordHeader
+          title={article.title}
+          subtitle={`${categoryName} · ${article.viewCount} view${article.viewCount === 1 ? "" : "s"}`}
+          status={{ label: article.status, tone: statusTone }}
+          actions={
+            // Publish / unpublish / archive are all `update` on the service.
+            canUpdate ? (
+              <>
+                {article.status !== "published" ? (
+                  <Button size="sm" onClick={() => void transition("publish")} disabled={working}>
+                    Publish
                   </Button>
-                </div>
-              </form>
-            ),
-          },
-          {
-            value: "activity",
-            label: "Activity",
-            content: (
-              <div className="py-4">
-                <Timeline
-                  items={[
-                    {
-                      id: "created",
-                      actor: "System",
-                      timestamp: new Date(article.createdAt).toLocaleString(),
-                      dateTime: article.createdAt,
-                      body: "Article created.",
-                    },
-                    ...(article.publishedAt
-                      ? [
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void transition("unpublish")}
+                    disabled={working}
+                  >
+                    Unpublish
+                  </Button>
+                )}
+                {article.status !== "archived" ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void transition("archive")}
+                    disabled={working}
+                  >
+                    Archive
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void transition("unpublish")}
+                    disabled={working}
+                  >
+                    Move to draft
+                  </Button>
+                )}
+              </>
+            ) : null
+          }
+        />
+      </RecordHero>
+
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Article sections"
+              items={[
+                {
+                  value: "read",
+                  label: "Read",
+                  content: (
+                    <article className="mx-auto max-w-[70ch] py-4 md:py-6">
+                      {article.body.trim() === "" ? (
+                        <p className="text-[15px] text-ink-muted">
+                          This article has no content yet.
+                        </p>
+                      ) : (
+                        <pre className="whitespace-pre-wrap break-words font-sans text-[16px] leading-[1.75] text-ink-primary">
+                          {article.body}
+                        </pre>
+                      )}
+                    </article>
+                  ),
+                },
+                {
+                  value: "edit",
+                  label: "Edit",
+                  content: (
+                    <form onSubmit={save} className="flex flex-col gap-4 pt-1">
+                      <Field label="Title" htmlFor="kb-edit-title">
+                        <TextField
+                          id="kb-edit-title"
+                          value={title}
+                          onChange={(e) => setTitle(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field
+                          label="Slug"
+                          htmlFor="kb-edit-slug"
+                          hint="Lowercase letters, numbers and single - or _ separators. Must be unique in this workspace."
+                        >
+                          <TextField
+                            id="kb-edit-slug"
+                            value={slug}
+                            onChange={(e) => setSlug(e.currentTarget.value)}
+                          />
+                        </Field>
+                        <Field label="Category" htmlFor="kb-edit-category">
+                          <Select
+                            id="kb-edit-category"
+                            value={categoryId}
+                            onChange={(e) => setCategoryId(e.currentTarget.value)}
+                            options={[
+                              { value: "", label: "Uncategorized" },
+                              ...categories.map((c) => ({ value: c.id, label: c.name })),
+                            ]}
+                          />
+                        </Field>
+                      </div>
+                      <Field
+                        label="Body (Markdown)"
+                        htmlFor="kb-edit-body"
+                        hint="Stored as plain Markdown source and displayed as plain text — no HTML is rendered."
+                      >
+                        <TextArea
+                          id="kb-edit-body"
+                          value={body}
+                          onChange={(e) => setBody(e.currentTarget.value)}
+                          rows={14}
+                        />
+                      </Field>
+                      <div>
+                        <Button
+                          type="submit"
+                          disabled={saving || !canUpdate}
+                          title={access.reason("update") ?? undefined}
+                        >
+                          {saving ? "Saving…" : "Save changes"}
+                        </Button>
+                      </div>
+                    </form>
+                  ),
+                },
+                {
+                  value: "activity",
+                  label: "Activity",
+                  content: (
+                    <div className="pt-2">
+                      <Timeline
+                        items={[
                           {
-                            id: "published",
+                            id: "created",
                             actor: "System",
-                            timestamp: new Date(article.publishedAt).toLocaleString(),
-                            dateTime: article.publishedAt,
-                            body: "Article published.",
+                            timestamp: new Date(article.createdAt).toLocaleString(),
+                            dateTime: article.createdAt,
+                            body: "Article created.",
                           },
-                        ]
-                      : []),
-                    {
-                      id: "updated",
-                      actor: "System",
-                      timestamp: new Date(article.updatedAt).toLocaleString(),
-                      dateTime: article.updatedAt,
-                      body: "Article last updated.",
-                    },
-                  ]}
-                />
-              </div>
-            ),
-          },
-        ]}
+                          ...(article.publishedAt
+                            ? [
+                                {
+                                  id: "published",
+                                  actor: "System",
+                                  timestamp: new Date(article.publishedAt).toLocaleString(),
+                                  dateTime: article.publishedAt,
+                                  body: "Article published.",
+                                },
+                              ]
+                            : []),
+                          {
+                            id: "updated",
+                            actor: "System",
+                            timestamp: new Date(article.updatedAt).toLocaleString(),
+                            dateTime: article.updatedAt,
+                            body: "Article last updated.",
+                          },
+                        ]}
+                      />
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <Card aria-labelledby="kb-about-title">
+            <CardHeader id="kb-about-title" title="About" />
+            <PropertyList
+              items={[
+                { label: "Status", value: <Badge tone={statusTone}>{article.status}</Badge> },
+                { label: "Category", value: categoryName },
+                {
+                  label: "Views",
+                  value: <span className="tabular-nums">{article.viewCount.toLocaleString()}</span>,
+                },
+                { label: "Slug", value: <span className="break-all">{article.slug}</span> },
+                {
+                  label: "Published",
+                  value: article.publishedAt
+                    ? new Date(article.publishedAt).toLocaleDateString()
+                    : null,
+                },
+                { label: "Created", value: new Date(article.createdAt).toLocaleDateString() },
+                { label: "Last updated", value: new Date(article.updatedAt).toLocaleDateString() },
+              ]}
+            />
+          </Card>
+        }
       />
 
       <ConfirmDialog

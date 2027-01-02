@@ -11,7 +11,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  * Supported leaf operators: eq, neq, contains, not_contains, starts_with,
  * ends_with, gt, gte, lt, lte, between, in, not_in, is_null, is_not_null.
  * The root node should always be a group. `value` is omitted for
- * is_null / is_not_null. Deliberately no import from `@yourcrm/ui` here —
+ * is_null / is_not_null. Deliberately no import from `@unsealed-crm/ui` here —
  * the UI agent's exported filter type is reconciled at integration.
  */
 export type SavedViewFilterNode =

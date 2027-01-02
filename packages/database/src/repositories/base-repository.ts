@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, isNull, or, type SQL } from "drizzle-orm"
 import type { PgColumn, PgTableWithColumns } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
 
@@ -29,6 +29,17 @@ export type BaseTable = PgTableWithColumns<{
   }
   dialect: "pg"
 }>
+
+/**
+ * Record visibility: rows that `actorId` owns, created or (tasks) is
+ * assigned — the SQL side of `recordScopeFor` in @unsealed-crm/permissions.
+ */
+export function ownedBy(columns: PgColumn[], actorId: string): SQL {
+  const parts = columns.map((column) => eq(column, actorId))
+  const combined = parts.length === 1 ? parts[0] : or(...parts)
+  if (!combined) throw new Error("ownedBy: no ownership columns")
+  return combined
+}
 
 /**
  * Workspace-scoped repository with soft-delete filtering, cursor pagination
@@ -77,11 +88,14 @@ export function createBaseRepository(table: BaseTable) {
       }
     },
 
-    async restore(db: Database, workspaceId: string, id: string) {
+    /** `onlyIf` narrows the restore (record visibility); a miss restores nothing. */
+    async restore(db: Database, workspaceId: string, id: string, onlyIf?: SQL) {
       await db
         .update(table)
         .set({ deletedAt: null })
-        .where(and(eq(table.id, id), eq(table.workspaceId, workspaceId)))
+        .where(
+          and(eq(table.id, id), eq(table.workspaceId, workspaceId), ...(onlyIf ? [onlyIf] : [])),
+        )
     },
   }
 }

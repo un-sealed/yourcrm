@@ -1,12 +1,14 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, Field, Select, TextArea, TextField, toast } from "@yourcrm/ui"
+import { Button, Field, Select, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import type { QuoteDetail } from "../types"
+import { LineItemsEditor } from "../_components/line-items-editor"
 
 type DraftLine = { description: string; quantity: string; unitAmount: string; productId: string }
 
@@ -19,13 +21,13 @@ const DISCOUNT_OPTIONS = [
 ]
 
 /**
- * Create-quote form: required fields first, line items inline, discount/tax
- * and terms collapsible. Totals are never entered here — they are always
+ * Create-quote form: details, line items, discount/tax and terms as form
+ * sections. Totals are never entered here — they are always
  * computed server-side from the line items plus discount/tax on save (see
  * `computeQuoteTotals` in the quotes domain service), and the detail page shows
  * the server's numbers, never a client guess.
  */
-export default function NewQuotePage() {
+function NewQuoteForm() {
   const router = useRouter()
   const [number, setNumber] = useState("")
   const [currency, setCurrency] = useState("USD")
@@ -114,128 +116,94 @@ export default function NewQuotePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New quote</h1>
-        <Link href="/app/quotes" className="text-sm text-muted-foreground hover:underline">
-          Back to quotes
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Quote number" htmlFor="quote-number" required error={fieldError}>
-            <TextField
-              id="quote-number"
-              value={number}
-              onChange={(e) => setNumber(e.currentTarget.value)}
-              placeholder="Q-001"
-              required
-              invalid={fieldError !== null && number.trim() === ""}
-            />
-          </Field>
-          <Field label="Currency" htmlFor="quote-currency">
-            <TextField
-              id="quote-currency"
-              value={currency}
-              onChange={(e) => setCurrency(e.currentTarget.value)}
-              placeholder="USD"
-              maxLength={3}
-            />
-          </Field>
-        </div>
-        <Field label="Expires" htmlFor="quote-expires-at">
-          <TextField
-            id="quote-expires-at"
-            type="date"
-            value={expiresAt}
-            onChange={(e) => setExpiresAt(e.currentTarget.value)}
-          />
-        </Field>
-        <section aria-label="Line items" className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold">Line items</h2>
-          {lines.map((line, index) => (
-            <div key={index} className="grid gap-2 sm:grid-cols-[1fr_5rem_7rem_auto]">
-              <TextField
-                value={line.description}
-                onChange={(e) => setLine(index, { description: e.currentTarget.value })}
-                placeholder="Description"
-                aria-label={`Line ${index + 1} description`}
-              />
-              <TextField
-                value={line.quantity}
-                onChange={(e) => setLine(index, { quantity: e.currentTarget.value })}
-                placeholder="Qty"
-                inputMode="numeric"
-                aria-label={`Line ${index + 1} quantity`}
-              />
-              <TextField
-                value={line.unitAmount}
-                onChange={(e) => setLine(index, { unitAmount: e.currentTarget.value })}
-                placeholder="0.00"
-                inputMode="decimal"
-                aria-label={`Line ${index + 1} unit amount`}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={`Remove line ${index + 1}`}
-                onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
-                disabled={lines.length === 1}
-              >
-                ✕
-              </Button>
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/quotes", label: "Quotes" }}
+        title="New quote"
+        description="Line items, discount and tax. Totals are calculated by the server when you save."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection title="Details" description="The number your customer will see.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Quote number" htmlFor="quote-number" required error={fieldError}>
+                <TextField
+                  id="quote-number"
+                  value={number}
+                  onChange={(e) => setNumber(e.currentTarget.value)}
+                  placeholder="Q-001"
+                  required
+                  invalid={fieldError !== null && number.trim() === ""}
+                />
+              </Field>
+              <Field label="Currency" htmlFor="quote-currency">
+                <TextField
+                  id="quote-currency"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.currentTarget.value)}
+                  placeholder="USD"
+                  maxLength={3}
+                />
+              </Field>
             </div>
-          ))}
-          <div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setLines((prev) => [...prev, { ...EMPTY_LINE }])}
-            >
-              Add line
-            </Button>
-          </div>
-        </section>
-        <details className="rounded-md border border-border p-3" open>
-          <summary className="cursor-pointer text-sm font-medium">Discount &amp; tax</summary>
-          <div className="mt-3 grid gap-4 sm:grid-cols-3">
-            <Field label="Discount type" htmlFor="quote-discount-type">
-              <Select
-                id="quote-discount-type"
-                value={discountType}
-                onChange={(e) => setDiscountType(e.currentTarget.value)}
-                options={DISCOUNT_OPTIONS}
-              />
-            </Field>
-            <Field
-              label={discountType === "fixed" ? "Discount amount" : "Discount %"}
-              htmlFor="quote-discount-value"
-            >
+            <Field label="Expires" htmlFor="quote-expires-at">
               <TextField
-                id="quote-discount-value"
-                value={discountInput}
-                onChange={(e) => setDiscountInput(e.currentTarget.value)}
-                placeholder="0"
-                inputMode="decimal"
-                disabled={discountType === "none"}
+                id="quote-expires-at"
+                type="date"
+                value={expiresAt}
+                onChange={(e) => setExpiresAt(e.currentTarget.value)}
               />
             </Field>
-            <Field label="Tax rate %" htmlFor="quote-tax-rate">
-              <TextField
-                id="quote-tax-rate"
-                value={taxRateInput}
-                onChange={(e) => setTaxRateInput(e.currentTarget.value)}
-                placeholder="0"
-                inputMode="decimal"
-              />
-            </Field>
-          </div>
-        </details>
-        <details className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-          <div className="mt-3 flex flex-col gap-4">
+          </FormSection>
+          <FormSection
+            title="Line items"
+            description="What you are quoting. Empty rows are skipped."
+          >
+            <LineItemsEditor
+              lines={lines}
+              setLine={setLine}
+              onAdd={() => setLines((prev) => [...prev, { ...EMPTY_LINE }])}
+              onRemove={(index) => setLines((prev) => prev.filter((_, i) => i !== index))}
+            />
+          </FormSection>
+          <FormSection title="Discount & tax" description="Applied on top of the line items.">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Discount type" htmlFor="quote-discount-type">
+                <Select
+                  id="quote-discount-type"
+                  value={discountType}
+                  onChange={(e) => setDiscountType(e.currentTarget.value)}
+                  options={DISCOUNT_OPTIONS}
+                />
+              </Field>
+              <Field
+                label={discountType === "fixed" ? "Discount amount" : "Discount %"}
+                htmlFor="quote-discount-value"
+              >
+                <TextField
+                  id="quote-discount-value"
+                  value={discountInput}
+                  onChange={(e) => setDiscountInput(e.currentTarget.value)}
+                  placeholder="0"
+                  inputMode="decimal"
+                  disabled={discountType === "none"}
+                />
+              </Field>
+              <Field label="Tax rate %" htmlFor="quote-tax-rate">
+                <TextField
+                  id="quote-tax-rate"
+                  value={taxRateInput}
+                  onChange={(e) => setTaxRateInput(e.currentTarget.value)}
+                  placeholder="0"
+                  inputMode="decimal"
+                />
+              </Field>
+            </div>
+          </FormSection>
+          <FormSection
+            title="Terms & notes"
+            description="Terms print on the quote; notes stay internal."
+          >
             <Field label="Terms" htmlFor="quote-terms">
               <TextArea
                 id="quote-terms"
@@ -252,17 +220,25 @@ export default function NewQuotePage() {
                 placeholder="Internal notes…"
               />
             </Field>
-          </div>
-        </details>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => router.push("/app/quotes")}>
+          </FormSection>
+        </FormCard>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/quotes")}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create quote"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
+  )
+}
+
+export default function NewQuotePage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New quote" eyebrow="Quotes">
+      <NewQuoteForm />
+    </RequireWorkspaceAccess>
   )
 }

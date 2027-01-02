@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   connectIntegrationSchema,
   createGenericWebhookIntegrationProvider,
@@ -15,13 +15,13 @@ import {
   type IntegrationCredentialKindValue,
   type IntegrationProviderPort,
   type IntegrationsService,
-} from "@yourcrm/crm/src/integrations"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createIntegrationsRepository } from "@yourcrm/database/src/repositories/integrations-repository"
-import { getEventBus } from "@yourcrm/events"
-import { getIntegrationProviderRegistry } from "@yourcrm/integrations"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/integrations"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createIntegrationsRepository } from "@unsealed-crm/database/src/repositories/integrations-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -43,7 +43,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *   dispatched. An unverified request gets 401 and leaves no trace.
  *
  * No response on either surface can carry a credential — the DTO schemas
- * have nowhere to put one (see `@yourcrm/crm/src/integrations/schemas.ts`).
+ * have nowhere to put one (see `@unsealed-crm/crm/src/integrations/schemas.ts`).
  */
 
 export const basePath = "/integrations"
@@ -69,11 +69,11 @@ export type IntegrationsRouteDeps = {
 /**
  * Providers available to this API process.
  *
- * BLOCKER (integrator): once `apps/api` declares `@yourcrm/integrations`,
+ * BLOCKER (integrator): once `apps/api` declares `@unsealed-crm/integrations`,
  * replace this function body with
  *
  * ```ts
- * import { getIntegrationProviderRegistry } from "@yourcrm/integrations"
+ * import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
  * return getIntegrationProviderRegistry().list()
  * ```
  *
@@ -162,6 +162,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

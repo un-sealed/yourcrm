@@ -12,8 +12,10 @@ import {
   Skeleton,
   TextArea,
   TextField,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { Card, CardHeader, FormCard, FormSection } from "@/components/page"
+import { CodeBlock, InsetRow, Notice } from "./admin-kit"
 import {
   dataRequestStatusLabel,
   dataRequestStatusTone,
@@ -115,95 +117,87 @@ export function PrivacySection() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex max-w-2xl flex-col gap-3" aria-labelledby="privacy-new-heading">
-        <h2 id="privacy-new-heading" className="text-lg font-semibold">
-          New data request
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Record a GDPR/DPDP subject access or erasure request for a person. Erasure soft-deletes
-          the record immediately; the permanent purge follows your retention policy.
-        </p>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setConfirming(true)
-          }}
-        >
-          <div className="flex flex-wrap items-end gap-2">
-            <Field label="Request type" htmlFor="request-kind">
-              <Select
-                id="request-kind"
-                value={kind}
-                className="w-44"
-                options={[
-                  { value: "export", label: "Export (access)" },
-                  { value: "deletion", label: "Deletion (erasure)" },
-                ]}
-                onChange={(e) =>
-                  setKind(e.currentTarget.value === "deletion" ? "deletion" : "export")
-                }
+    <div className="flex flex-col gap-4">
+      <form
+        aria-label="New data request"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setConfirming(true)
+        }}
+      >
+        <FormCard>
+          <FormSection
+            title="New data request"
+            description="Record a GDPR/DPDP subject access or erasure request for a person. Erasure soft-deletes the record immediately; the permanent purge follows your retention policy."
+          >
+            <div className="grid gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
+              <Field label="Request type" htmlFor="request-kind">
+                <Select
+                  id="request-kind"
+                  value={kind}
+                  options={[
+                    { value: "export", label: "Export (access)" },
+                    { value: "deletion", label: "Deletion (erasure)" },
+                  ]}
+                  onChange={(e) =>
+                    setKind(e.currentTarget.value === "deletion" ? "deletion" : "export")
+                  }
+                />
+              </Field>
+              <Field label="Person id" htmlFor="request-subject" required>
+                <TextField
+                  id="request-subject"
+                  required
+                  value={subjectId}
+                  placeholder="00000000-0000-4000-8000-000000000000"
+                  onChange={(e) => setSubjectId(e.currentTarget.value)}
+                />
+              </Field>
+            </div>
+            <Field label="Reason" htmlFor="request-reason" hint="Stored with the request record.">
+              <TextArea
+                id="request-reason"
+                rows={2}
+                value={reason}
+                onChange={(e) => setReason(e.currentTarget.value)}
               />
             </Field>
-            <Field label="Person id" htmlFor="request-subject" className="min-w-80" required>
-              <TextField
-                id="request-subject"
-                required
-                value={subjectId}
-                placeholder="00000000-0000-4000-8000-000000000000"
-                onChange={(e) => setSubjectId(e.currentTarget.value)}
-              />
-            </Field>
-          </div>
-          <Field label="Reason" htmlFor="request-reason" hint="Stored with the request record.">
-            <TextArea
-              id="request-reason"
-              rows={2}
-              value={reason}
-              onChange={(e) => setReason(e.currentTarget.value)}
-            />
-          </Field>
-          <div>
-            <Button type="submit" disabled={busy || subjectId.trim() === ""}>
-              Record request
-            </Button>
-          </div>
-        </form>
-        {actionError !== null ? (
-          <p role="alert" className="text-sm font-medium text-destructive">
-            {actionError}
-          </p>
-        ) : null}
-      </section>
+            {actionError !== null ? <Notice tone="error">{actionError}</Notice> : null}
+            <div className="flex justify-end">
+              <Button type="submit" disabled={busy || subjectId.trim() === ""}>
+                Record request
+              </Button>
+            </div>
+          </FormSection>
+        </FormCard>
+      </form>
 
       {payload !== null ? (
-        <section className="flex flex-col gap-2" aria-labelledby="privacy-export-heading">
-          <h2 id="privacy-export-heading" className="text-lg font-semibold">
-            Export for {payload.subjectId}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Assembled {formatSettingsTimestamp(payload.generatedAt)} — not stored anywhere.
-          </p>
-          <pre className="max-h-80 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs">
-            {JSON.stringify(payload.record, null, 2)}
-          </pre>
-          <div>
-            <Button size="sm" variant="ghost" onClick={() => setPayload(null)}>
-              Dismiss
-            </Button>
-          </div>
-        </section>
+        <Card aria-labelledby="privacy-export-heading">
+          <CardHeader
+            id="privacy-export-heading"
+            title={`Export for ${payload.subjectId}`}
+            subtitle={`Assembled ${formatSettingsTimestamp(payload.generatedAt)} — not stored anywhere.`}
+            action={
+              <Button size="sm" variant="ghost" onClick={() => setPayload(null)}>
+                Dismiss
+              </Button>
+            }
+          />
+          <CodeBlock className="max-h-80">{JSON.stringify(payload.record, null, 2)}</CodeBlock>
+        </Card>
       ) : null}
 
-      <section className="flex flex-col gap-3" aria-labelledby="privacy-list-heading">
-        <h2 id="privacy-list-heading" className="text-lg font-semibold">
-          Requests
-        </h2>
+      <Card aria-labelledby="privacy-list-heading">
+        <CardHeader
+          id="privacy-list-heading"
+          title="Requests"
+          subtitle="Every export and erasure request, kept as compliance evidence."
+        />
         {loading ? (
           <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading data requests">
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-[64px] w-full rounded-[16px]" />
+            <Skeleton className="h-[64px] w-full rounded-[16px]" />
           </div>
         ) : error !== null ? (
           <ErrorState message={error} onRetry={() => void load()} />
@@ -215,16 +209,13 @@ export function PrivacySection() {
         ) : (
           <ul className="flex flex-col gap-2">
             {requests.map((request) => (
-              <li
-                key={request.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-              >
-                <div>
-                  <div className="font-medium">
+              <InsetRow key={request.id}>
+                <div className="min-w-0">
+                  <div className="break-all font-semibold text-ink-primary">
                     {request.kind === "export" ? "Export" : "Deletion"} · {request.subjectType}{" "}
                     {request.subjectId}
                   </div>
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-xs text-ink-muted">
                     requested {formatSettingsTimestamp(request.createdAt)}
                     {request.reason === null ? "" : ` · ${request.reason}`}
                   </div>
@@ -244,11 +235,11 @@ export function PrivacySection() {
                     </Button>
                   ) : null}
                 </div>
-              </li>
+              </InsetRow>
             ))}
           </ul>
         )}
-      </section>
+      </Card>
 
       <ConfirmDialog
         open={confirming}

@@ -1,5 +1,6 @@
+import type { RecordVisibilityFilter } from "../ports"
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 
@@ -7,8 +8,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * Leads service ports + zod schemas (the pattern every module agent mirrors,
  * folded into one file — see index.ts).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository (`leads-repository.ts`) and
  * `writeAudit` to them. Any object with matching methods satisfies the
  * port — including the `createStore` fake in hermetic tests.
@@ -38,7 +39,7 @@ export type LeadListResult = {
 }
 
 export type LeadsStore = {
-  list(workspaceId: string, query: LeadListQuery): Promise<LeadListResult>
+  list(workspaceId: string, query: LeadListQuery & RecordVisibilityFilter): Promise<LeadListResult>
   findById(workspaceId: string, id: string): Promise<LeadRecord | null>
   create(workspaceId: string, input: Record<string, unknown>, actorId?: string): Promise<LeadRecord>
   update(
@@ -48,7 +49,7 @@ export type LeadsStore = {
     actorId?: string,
   ): Promise<LeadRecord | null>
   softDelete(workspaceId: string, id: string, actorId?: string): Promise<void>
-  restore(workspaceId: string, id: string): Promise<void>
+  restore(workspaceId: string, id: string, visibleTo?: string | null): Promise<void>
 }
 
 /** Structural mirror of `WriteAuditInput` (no database import here). */

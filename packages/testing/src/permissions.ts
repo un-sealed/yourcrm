@@ -1,4 +1,4 @@
-import { PermissionDeniedError } from "@yourcrm/permissions"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
 
 function describeError(err: unknown): string {
   return err instanceof Error ? `${err.name}: ${err.message}` : String(err)
@@ -6,7 +6,7 @@ function describeError(err: unknown): string {
 
 /**
  * Assert a service call is denied. Passes only when `fn` throws (or rejects
- * with) the real `PermissionDeniedError` from `@yourcrm/permissions` —
+ * with) the real `PermissionDeniedError` from `@unsealed-crm/permissions` —
  * any other throw, or no throw, fails the test. Returns the error so tests
  * can assert on its context.
  *

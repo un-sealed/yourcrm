@@ -44,9 +44,11 @@ function makeAnalysis(overrides: Partial<ConversationAnalysis> = {}): Conversati
 
 describe("web/conversation-intelligence/types", () => {
   test("every analysis shows the model, the tokens and the run", () => {
-    expect(describeAnalysisAttribution(makeAnalysis())).toBe(
+    expect(describeAnalysisAttribution(makeAnalysis(), true)).toBe(
       "deepseek-v4-flash · 1,024 tokens · 812 ms · run 3f7a1c22",
     )
+    // Only system admins are told which model ran.
+    expect(describeAnalysisAttribution(makeAnalysis())).toBe("1,024 tokens · 812 ms · run 3f7a1c22")
   })
 
   test("the bounds line says what the model actually read", () => {

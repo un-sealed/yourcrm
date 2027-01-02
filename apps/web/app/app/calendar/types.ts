@@ -17,7 +17,7 @@ export type CalendarEvent = {
   title: string
   description: string | null
   location: string | null
-  /** UTC ISO instant, as stored (`timestamptz`). Render via `@yourcrm/crm/src/calendar/timezone`. */
+  /** UTC ISO instant, as stored (`timestamptz`). Render via `@unsealed-crm/crm/src/calendar/timezone`. */
   startAt: string
   endAt: string
   allDay: boolean

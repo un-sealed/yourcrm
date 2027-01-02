@@ -1,4 +1,4 @@
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import {
   checkWorkspaceInviteRole,
   checkWorkspaceMemberActivation,
@@ -31,7 +31,7 @@ import type {
  *      policy. Members and viewers never get past this line.
  *   2. A relational guard from `./roles.ts` — self-promotion, owner
  *      protection, granting above your own rank, and removing the last
- *      owner. `@yourcrm/permissions` cannot express these because they
+ *      owner. `@unsealed-crm/permissions` cannot express these because they
  *      depend on the target row and on the rest of the workspace.
  *
  * Both denials surface as the same `PermissionDeniedError` (HTTP 403), so a
@@ -54,7 +54,7 @@ import type {
  * changes the shape of this service, and none is stubbed here — a stub
  * would look like a security control that is not one.
  *
- * BLOCKER (reported, not worked around): `@yourcrm/events` has no
+ * BLOCKER (reported, not worked around): `@unsealed-crm/events` has no
  * settings/team/security event group (no `security.setting_changed`,
  * `user.invited`, `role.updated`, `team.member_added`), and this module may
  * not add one or use string literals. So it emits no domain events in P0 and
@@ -95,13 +95,17 @@ export class WorkspaceInviteConflictError extends Error {
   }
 }
 
-function permissionOf(ctx: SettingsServiceContext, object: string) {
+function permissionOf(
+  ctx: SettingsServiceContext,
+  object: string,
+  action: "read" | "admin" = "admin",
+) {
   return {
     workspaceId: ctx.workspaceId,
     actorId: ctx.actorId,
     role: ctx.role ?? "viewer",
     object,
-    action: "admin" as const,
+    action,
   }
 }
 
@@ -126,7 +130,11 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
   // --- workspace profile ---------------------------------------------------
 
   async function getWorkspace(ctx: SettingsServiceContext): Promise<WorkspaceSettingsRecord> {
-    requirePermission(permissionOf(ctx, "workspace_settings"))
+    // READING the profile is open to every member: the name, timezone,
+    // currency and date format drive how the whole app renders for them
+    // (the sidebar's workspace switcher reads it for everyone). Changing
+    // it — `updateWorkspace` — stays owner/admin.
+    requirePermission(permissionOf(ctx, "workspace_settings", "read"))
     const found = await deps.store.getWorkspace(ctx.workspaceId)
     if (!found) throw new WorkspaceSettingsNotFoundError(ctx.workspaceId)
     return found

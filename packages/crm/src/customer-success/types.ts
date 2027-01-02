@@ -5,14 +5,14 @@ import type { AuditWriter } from "../ports"
  * Customer Success service ports (mirrors the `people` reference module and
  * `reports` for the allowlisted, permission-scoped aggregation pieces).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the
  * API layer adapts the drizzle repository
  * (`customer-success-repository.ts`) and `writeAudit` to them, and the
  * hermetic test fakes satisfy them the same way.
  *
  * NO `EventEmitter` PORT HERE ON PURPOSE. Every other module emits its
- * mutations through a `<Domain>Events` constant from `@yourcrm/events`
+ * mutations through a `<Domain>Events` constant from `@unsealed-crm/events`
  * (`CrmEvents`, `ReportEvents`, ...) — there is no `CsEvents` group in that
  * package. Inventing `cs.account.created` etc. as string literals would
  * violate the "no string literals, allowlist only" rule this module is
@@ -54,7 +54,7 @@ export type CsPlaybookTaskRecord = Record<string, unknown> & {
  * (`access.ts`) from the caller's permissions and never accepted from
  * request input. Structural twin of `CsAccountRowScope` in
  * `customer-success-repository.ts` — same reasoning as `ReportRowScope`
- * being restated in both `@yourcrm/crm` and `@yourcrm/database`.
+ * being restated in both `@unsealed-crm/crm` and `@unsealed-crm/database`.
  */
 export type CsAccountRowScope = { kind: "workspace" } | { kind: "own"; actorId: string }
 
@@ -190,7 +190,7 @@ export type CustomerSuccessStore = {
 /**
  * Narrow port onto the tasks module — the mechanism that lets playbooks
  * reuse the real task engine instead of duplicating one. The API layer
- * wires this to the actual `createTasksService` (`@yourcrm/crm/src/tasks`),
+ * wires this to the actual `createTasksService` (`@unsealed-crm/crm/src/tasks`),
  * so a playbook-created task still runs through normal task validation,
  * audit and `CrmEvents.TaskCreated`.
  */

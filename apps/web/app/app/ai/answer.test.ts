@@ -6,6 +6,7 @@ import {
   parseAnswerBlocks,
   parseInline,
   parseToolDataset,
+  safeHref,
   splitTableRow,
   type AnswerBlock,
 } from "./answer"
@@ -67,7 +68,9 @@ describe("ai/parseAnswerBlocks", () => {
   test("a GFM table becomes a table block, not lines of pipes", () => {
     // The whole point of this module: the page used to print this verbatim.
     const blocks = parseAnswerBlocks(
-      ["Here are the deals:", "", "| Deal | Amount |", "| --- | --- |", "| Acme | 1200 |"].join("\n"),
+      ["Here are the deals:", "", "| Deal | Amount |", "| --- | --- |", "| Acme | 1200 |"].join(
+        "\n",
+      ),
     )
     const table = tableOf(blocks)
     expect(table.headers).toEqual(["Deal", "Amount"])
@@ -77,22 +80,20 @@ describe("ai/parseAnswerBlocks", () => {
 
   test("a numeric column is right-aligned even when undeclared", () => {
     const table = tableOf(
-      parseAnswerBlocks(["| Stage | Count |", "|---|---|", "| Won | 12 |", "| Lost | 3 |"].join("\n")),
+      parseAnswerBlocks(
+        ["| Stage | Count |", "|---|---|", "| Won | 12 |", "| Lost | 3 |"].join("\n"),
+      ),
     )
     expect(table.aligns).toEqual(["left", "right"])
   })
 
   test("an explicit alignment is honoured over the numeric guess", () => {
-    const table = tableOf(
-      parseAnswerBlocks(["| A | B |", "|:---:|:---|", "| 1 | 2 |"].join("\n")),
-    )
+    const table = tableOf(parseAnswerBlocks(["| A | B |", "|:---:|:---|", "| 1 | 2 |"].join("\n")))
     expect(table.aligns[0]).toBe("center")
   })
 
   test("ragged rows are padded to the header width", () => {
-    const table = tableOf(
-      parseAnswerBlocks(["| A | B | C |", "|---|---|---|", "| 1 |"].join("\n")),
-    )
+    const table = tableOf(parseAnswerBlocks(["| A | B | C |", "|---|---|---|", "| 1 |"].join("\n")))
     expect(table.rows).toEqual([["1", "", ""]])
   })
 
@@ -205,7 +206,14 @@ describe("ai/formatCellValue", () => {
   })
 
   test("an ISO date is localised, other strings pass through", () => {
-    expect(formatCellValue("2026-09-20")).toBe(new Date("2026-09-20").toLocaleDateString())
+    expect(formatCellValue("2026-09-20")).toBe(
+      new Date("2026-09-20").toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+    )
+    expect(formatCellValue("310000.00")).toBe((310000).toLocaleString())
     expect(formatCellValue("Acme Corp")).toBe("Acme Corp")
     // A string that merely starts like a date must not be mangled.
     expect(formatCellValue("2026-09-20 rollout")).toBe("2026-09-20 rollout")
@@ -229,5 +237,49 @@ describe("ai/datasetColumnAlign", () => {
   test("nulls are ignored, an all-null column stays left", () => {
     expect(datasetColumnAlign([{ a: 1 }, { a: null }], "a")).toBe("right")
     expect(datasetColumnAlign([{ a: null }], "a")).toBe("left")
+  })
+})
+
+describe("ai/answer rich blocks", () => {
+  test("links keep only web and in-app targets", () => {
+    expect(parseInline("see [Deals](/app/deals) or [docs](https://x.dev)")).toEqual([
+      { kind: "text", text: "see " },
+      { kind: "link", text: "Deals", href: "/app/deals" },
+      { kind: "text", text: " or " },
+      { kind: "link", text: "docs", href: "https://x.dev" },
+    ])
+    expect(parseInline("[x](javascript:alert(1))")[0]).toMatchObject({ kind: "text" })
+    expect(safeHref("//evil.example")).toBeNull()
+  })
+
+  test("raw record ids become id spans", () => {
+    const spans = parseInline("assignee 33333333-3333-4333-8333-333333333333 owns it")
+    expect(spans[1]).toEqual({ kind: "id", text: "33333333-3333-4333-8333-333333333333" })
+  })
+
+  test("ordered lists survive blank lines and keep their start number", () => {
+    const blocks = parseAnswerBlocks("3. three\n\n4. four\n\nAfter.")
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0]).toMatchObject({ kind: "list", ordered: true, start: 3 })
+    expect((blocks[0] as Extract<AnswerBlock, { kind: "list" }>).items).toHaveLength(2)
+  })
+
+  test("indented markers nest, indented text continues the item", () => {
+    const [list] = parseAnswerBlocks(
+      "1. **Cascade** — $310,000\n   - stage: negotiation\n   closes Dec 4\n2. Meridian",
+    )
+    const items = (list as Extract<AnswerBlock, { kind: "list" }>).items
+    expect(items).toHaveLength(2)
+    expect(items[0]?.children).toHaveLength(1)
+    expect(items[0]?.spans.at(-1)).toEqual({ kind: "text", text: "closes Dec 4" })
+  })
+
+  test("blockquotes become callouts with inner blocks, rules become dividers", () => {
+    const blocks = parseAnswerBlocks(
+      "Answer.\n\n> **Note:** covers your records\n> only.\n\n---\nEnd",
+    )
+    expect(blocks.map((block) => block.kind)).toEqual(["paragraph", "quote", "rule", "paragraph"])
+    const quote = blocks[1] as Extract<AnswerBlock, { kind: "quote" }>
+    expect(quote.blocks[0]?.kind).toBe("paragraph")
   })
 })

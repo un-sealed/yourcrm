@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { isSubscribableEventName, SUBSCRIBABLE_EVENT_NAMES } from "./event-names"
 import { checkWebhookUrl } from "./url-guard"
 import { WEBHOOK_MAX_ATTEMPTS } from "./retry"
@@ -38,7 +38,7 @@ export const webhookTargetUrlSchema = z
     }
   })
 
-/** Event names must exist in `@yourcrm/events`; see event-names.ts. */
+/** Event names must exist in `@unsealed-crm/events`; see event-names.ts. */
 export const subscribedEventNameSchema = z
   .string()
   .trim()

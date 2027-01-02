@@ -4,10 +4,10 @@ import type { AuditWriter } from "../ports"
 /**
  * Settings, security & compliance ports (specs 40 + 41, P0).
  *
- * `@yourcrm/crm` has no database and no auth dependency, so this module
+ * `@unsealed-crm/crm` has no database and no auth dependency, so this module
  * depends on structural ports only: the API layer adapts the drizzle
  * repositories (`settings-repository.ts`, `teams-repository.ts`,
- * `compliance-repository.ts`), `writeAudit` and `@yourcrm/auth`'s token
+ * `compliance-repository.ts`), `writeAudit` and `@unsealed-crm/auth`'s token
  * helpers to them, and the hermetic tests satisfy the same shapes in memory.
  *
  * Two of these ports exist for a security reason rather than a testing one:
@@ -54,6 +54,7 @@ export type WorkspaceSettingsRecord = {
   logoUrl: string | null
   brandColor: string | null
   supportEmail: string | null
+  recordVisibility: "own" | "workspace"
   updatedAt: string
 }
 
@@ -65,6 +66,7 @@ export type WorkspaceSettingsPatch = {
   logoUrl?: string | null
   brandColor?: string | null
   supportEmail?: string | null
+  recordVisibility?: "own" | "workspace"
 }
 
 export type WorkspaceProfileStore = {
@@ -170,7 +172,7 @@ export type WorkspaceInviteStore = {
 
 /**
  * Token primitives, injected so the domain layer stays free of
- * `@yourcrm/auth` (which `@yourcrm/crm` does not depend on). The API binds
+ * `@unsealed-crm/auth` (which `@unsealed-crm/crm` does not depend on). The API binds
  * these to `generateSessionToken` / `hashSessionToken` — the same 32-byte
  * CSPRNG + SHA-256 pair that backs session cookies.
  */

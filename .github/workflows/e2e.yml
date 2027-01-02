@@ -20,13 +20,13 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: yourcrm
-          POSTGRES_PASSWORD: yourcrm
-          POSTGRES_DB: yourcrm
+          POSTGRES_USER: unsealed_crm
+          POSTGRES_PASSWORD: unsealed_crm
+          POSTGRES_DB: unsealed_crm
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U yourcrm -d yourcrm"
+          --health-cmd="pg_isready -U unsealed_crm -d unsealed_crm"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
@@ -40,12 +40,12 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     env:
-      DATABASE_URL: postgres://yourcrm:yourcrm@localhost:5432/yourcrm
+      DATABASE_URL: postgres://unsealed_crm:unsealed_crm@localhost:5432/unsealed_crm
       REDIS_URL: redis://localhost:6379
       APP_URL: http://localhost:3000
       API_URL: http://localhost:4000
       PLAYWRIGHT_BASE_URL: http://localhost:3000
-      # Test-only placeholders so @yourcrm/config startup validation passes.
+      # Test-only placeholders so @unsealed-crm/config startup validation passes.
       # Not real secrets; production values always come from secrets.*.
       SESSION_SECRET: "ci-test-session-secret-not-a-real-secret-0123456789abcdef"
       ENCRYPTION_KEY: "ci-test-encryption-key-not-a-real-secret-0123456789abcdef"

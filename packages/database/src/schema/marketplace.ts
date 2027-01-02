@@ -19,7 +19,7 @@ import { baseColumns, workspaceColumn } from "./base"
  * - `marketplace_apps` — the catalogue. One row per published app manifest.
  *   Deliberately NOT workspace-scoped: a marketplace catalogue is shared
  *   across every workspace in this deployment, the same way the
- *   `@yourcrm/integrations` provider registry is process-wide rather than
+ *   `@unsealed-crm/integrations` provider registry is process-wide rather than
  *   per-workspace (see `packages/integrations/src/registry.ts`). The
  *   difference is persistence: integration providers are vendor adapters
  *   registered in code at import time; marketplace apps are third-party
@@ -115,7 +115,7 @@ export const appScopeGrants = pgTable(
       .references(() => appInstallations.id, { onDelete: "cascade" }),
     /** The CRM object the grant applies to, e.g. `"person"`, `"deal"`. */
     object: varchar("object", { length: 64 }).notNull(),
-    /** One of `@yourcrm/permissions` `PERMISSION_ACTIONS`. */
+    /** One of `@unsealed-crm/permissions` `PERMISSION_ACTIONS`. */
     action: varchar("action", { length: 32 }).notNull(),
   },
   (t) => [

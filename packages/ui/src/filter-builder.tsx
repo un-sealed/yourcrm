@@ -3,6 +3,7 @@ import { Button } from "./button"
 import { DatePicker } from "./date-picker"
 import { Select } from "./select"
 import { TextField } from "./text-field"
+import { CloseGlyph } from "./icons"
 import { cn } from "./utils"
 
 /* ------------------------------------------------------------------ */
@@ -313,7 +314,7 @@ function ValueEditor({
           type={inputType}
           value={min}
           aria-label={`${label} minimum`}
-          className="h-8 w-28 text-xs"
+          className="h-9 w-28 text-[13px]"
           onChange={(event) => onChange([event.currentTarget.value, max])}
         />
         <span aria-hidden="true" className="text-xs text-muted-foreground">
@@ -323,7 +324,7 @@ function ValueEditor({
           type={inputType}
           value={max}
           aria-label={`${label} maximum`}
-          className="h-8 w-28 text-xs"
+          className="h-9 w-28 text-[13px]"
           onChange={(event) => onChange([min, event.currentTarget.value])}
         />
       </span>
@@ -333,7 +334,7 @@ function ValueEditor({
     return (
       <Select
         aria-label={label}
-        className="h-8 w-28 text-xs"
+        className="h-9 w-28 text-[13px]"
         value={toValueString(value)}
         onChange={(event) => onChange(event.currentTarget.value === "true")}
         options={[
@@ -347,7 +348,7 @@ function ValueEditor({
     return (
       <Select
         aria-label={label}
-        className="h-8 min-w-28 text-xs"
+        className="h-9 w-auto min-w-28 flex-1 text-[13px]"
         value={toValueString(value)}
         onChange={(event) => onChange(event.currentTarget.value)}
         options={field.options ?? []}
@@ -359,7 +360,7 @@ function ValueEditor({
       <TextField
         type="number"
         aria-label={label}
-        className="h-8 w-32 text-xs"
+        className="h-9 w-32 text-[13px]"
         value={toValueString(value)}
         placeholder={operator === "in" || operator === "notIn" ? "1, 2, 3" : undefined}
         onChange={(event) => onChange(event.currentTarget.value)}
@@ -370,7 +371,7 @@ function ValueEditor({
     return (
       <DatePicker
         aria-label={label}
-        className="h-8 w-36 text-xs"
+        className="h-9 w-36 text-[13px]"
         value={toValueString(value)}
         onChange={(event) => onChange(event.currentTarget.value)}
       />
@@ -379,7 +380,7 @@ function ValueEditor({
   return (
     <TextField
       aria-label={label}
-      className="h-8 min-w-32 text-xs"
+      className="h-9 w-auto min-w-32 flex-1 text-[13px]"
       value={toValueString(value)}
       placeholder={operator === "in" || operator === "notIn" ? "a, b, c" : undefined}
       onChange={(event) => onChange(event.currentTarget.value)}
@@ -388,6 +389,8 @@ function ValueEditor({
 }
 
 interface ConditionRowProps {
+  /** "Where" on the first row, then the group's AND / OR. */
+  connector: string
   tree: FilterTree
   condition: FilterCondition
   onChange: (tree: FilterTree) => void
@@ -395,6 +398,7 @@ interface ConditionRowProps {
 }
 
 function ConditionRow({
+  connector,
   tree,
   condition,
   onChange,
@@ -403,10 +407,16 @@ function ConditionRow({
   const field = fieldFor(fields, condition.field) ?? fields[0]
   const operators = field !== undefined ? operatorsForFieldType(field.type) : []
   return (
-    <div data-slot="filter-condition" className="flex flex-wrap items-center gap-1.5">
+    <div
+      data-slot="filter-condition"
+      className="group/cond flex flex-wrap items-center gap-1.5 rounded-[14px] py-0.5 pr-0.5"
+    >
+      <span className="w-14 shrink-0 pl-1 text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+        {connector}
+      </span>
       <Select
         aria-label="Field"
-        className="h-8 w-36 text-xs"
+        className="h-9 w-36 text-[13px]"
         value={condition.field}
         onChange={(event) => {
           const next = fieldFor(fields, event.currentTarget.value)
@@ -428,7 +438,7 @@ function ConditionRow({
       />
       <Select
         aria-label="Operator"
-        className="h-8 w-36 text-xs"
+        className="h-9 w-36 text-[13px]"
         value={condition.operator}
         onChange={(event) =>
           onChange(
@@ -462,9 +472,9 @@ function ConditionRow({
         type="button"
         aria-label="Remove condition"
         onClick={() => onChange(removeFilterNode(tree, condition.id))}
-        className="rounded p-1 text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted opacity-60 transition-[opacity,background-color,color] hover:bg-bad-soft hover:text-bad hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong group-hover/cond:opacity-100"
       >
-        ✕
+        <CloseGlyph />
       </button>
     </div>
   )
@@ -492,15 +502,18 @@ function GroupView({
     <div
       data-slot="filter-group"
       className={cn(
-        "flex flex-col gap-2 rounded-md border border-border bg-background p-2",
-        depth > 0 && "border-dashed bg-muted/30",
+        "flex flex-col gap-2.5 rounded-[18px] bg-surface-1 p-3 shadow-card ring-1 ring-border",
+        depth > 0 && "border border-dashed border-border-strong bg-surface-2 shadow-none ring-0",
       )}
     >
       <div className="flex flex-wrap items-center gap-1.5">
+        <span className="pl-1 pr-1 text-[12px] font-semibold text-ink-secondary">
+          {depth === 0 ? "Match" : "Any group matching"}
+        </span>
         <div
           role="group"
           aria-label="Match"
-          className="flex overflow-hidden rounded-md border border-border"
+          className="flex overflow-hidden rounded-pill bg-surface-2 p-0.5"
         >
           {(["and", "or"] as FilterCombinator[]).map((combinator) => (
             <button
@@ -509,21 +522,25 @@ function GroupView({
               aria-pressed={group.combinator === combinator}
               onClick={() => onChange(setGroupCombinator(tree, group.id, combinator))}
               className={cn(
-                "px-2 py-1 text-xs font-medium uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "rounded-pill px-3 py-1 text-[11px] font-bold uppercase tracking-wide focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong",
                 group.combinator === combinator
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-background text-muted-foreground hover:text-foreground",
+                  ? "bg-brand text-surface-1"
+                  : "text-ink-muted hover:text-ink-primary",
               )}
             >
               {combinator}
             </button>
           ))}
         </div>
+        <span className="pr-1 text-[12px] text-ink-muted">
+          {group.combinator === "and" ? "of these conditions" : "one of these"}
+        </span>
+        <span className="flex-1" />
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           size="sm"
-          className="h-7 px-2 text-xs"
+          className="h-8 gap-1.5 px-3 text-[12px]"
           disabled={defaultField === undefined}
           onClick={() => {
             if (defaultField !== undefined) {
@@ -540,17 +557,39 @@ function GroupView({
             }
           }}
         >
-          + Condition
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            aria-hidden="true"
+            className="h-3.5 w-3.5"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          Condition
         </Button>
         {depth === 0 ? (
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs"
+            className="h-8 gap-1.5 px-3 text-[12px]"
             onClick={() => onChange(addFilterNode(tree, group.id, createFilterGroup("or")))}
           >
-            + Group
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2.4}
+              strokeLinecap="round"
+              aria-hidden="true"
+              className="h-3.5 w-3.5"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Group
           </Button>
         ) : null}
         {onRemove !== undefined ? (
@@ -558,19 +597,22 @@ function GroupView({
             type="button"
             aria-label="Remove group"
             onClick={onRemove}
-            className="rounded p-1 text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-xs text-ink-muted hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           >
-            ✕
+            <CloseGlyph />
           </button>
         ) : null}
       </div>
       {group.children.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No conditions — matches everything.</p>
+        <p className="rounded-[14px] border border-dashed border-border-strong px-4 py-3 text-center text-[12.5px] text-ink-muted">
+          No conditions yet, so every record matches. Add one to narrow the list.
+        </p>
       ) : null}
-      {group.children.map((child) =>
+      {group.children.map((child, index) =>
         child.type === "condition" ? (
           <ConditionRow
             key={child.id}
+            connector={index === 0 ? "Where" : group.combinator}
             tree={tree}
             condition={child}
             onChange={onChange}

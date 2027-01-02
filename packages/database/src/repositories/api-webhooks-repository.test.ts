@@ -47,7 +47,7 @@ function makeSubscription(overrides: Partial<WebhookSubscriptionRow> = {}): Webh
     deletedAt: null,
     name: "Ops relay",
     description: null,
-    targetUrl: "https://hooks.example.com/yourcrm",
+    targetUrl: "https://hooks.example.com/unsealed-crm",
     eventNames: ["person.created"],
     active: true,
     secretAlgorithm: "aes-256-gcm",
@@ -127,7 +127,7 @@ describe("database/api-webhooks-repository/secrets", () => {
     const db = mockDb([[makeSubscription()]])
     await repo.createSubscription(db, WS, {
       name: "Ops relay",
-      targetUrl: "https://hooks.example.com/yourcrm",
+      targetUrl: "https://hooks.example.com/unsealed-crm",
       eventNames: ["person.created"],
       secret,
     })

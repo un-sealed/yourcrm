@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { baseRecordSchema } from "@yourcrm/validation"
+import { baseRecordSchema } from "@unsealed-crm/validation"
 import { makeBaseRecord } from "./records"
 import { freezeTime, resetIdCounter, type FrozenTime } from "./time"
 

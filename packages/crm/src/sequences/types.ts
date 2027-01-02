@@ -4,8 +4,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Sales engagement / sequences ports (spec 47-sales-engagement, P0).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on the structural ports below; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on the structural ports below; the API
  * layer adapts the drizzle repository (`sequences-repository.ts`),
  * `writeAudit`, the email and tasks services and the step queue to them,
  * and the hermetic test fakes satisfy them the same way. Same shape as the
@@ -241,7 +241,7 @@ export type SalesSequenceStepJobRequest = {
  * `apps/worker/src/jobs/sequences.ts` is the worker half; it restates the
  * payload as a zod schema because a job must be a pure function of its own
  * validated input (spec 01). Same division of labour
- * `@yourcrm/workflows`' `WorkflowRunQueuePort` documents for automation.
+ * `@unsealed-crm/workflows`' `WorkflowRunQueuePort` documents for automation.
  */
 export type SalesSequenceStepQueuePort = {
   enqueueSequenceStep(request: SalesSequenceStepJobRequest): Promise<void>
@@ -323,7 +323,7 @@ export type SalesSequenceServiceDeps = {
   audit: AuditWriter<SalesSequenceAuditInput>
   /**
    * Reserved for the domain events this module owes (spec 47 §9). See the
-   * BLOCKER note in `service.ts`: `@yourcrm/events` has no sequence event
+   * BLOCKER note in `service.ts`: `@unsealed-crm/events` has no sequence event
    * group and this module may not add one, so nothing is emitted in P0 and
    * every mutation is audited instead. The port stays wired so adding the
    * constants is a one-file change.

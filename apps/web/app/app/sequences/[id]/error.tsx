@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { BackLink, Card } from "@/components/page"
 
 /** Recoverable error boundary for a sequence detail page, with retry. */
 export default function SequenceDetailError({
@@ -16,9 +17,14 @@ export default function SequenceDetailError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading this sequence."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/sequences" label="Sequences" className="mb-4" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading this sequence."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

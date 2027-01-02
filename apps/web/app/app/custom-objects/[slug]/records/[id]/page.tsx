@@ -3,17 +3,21 @@
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
-import {
-  Button,
-  ConfirmDialog,
-  ErrorState,
-  RecordHeader,
-  Skeleton,
-  buttonVariants,
-  toast,
-} from "@yourcrm/ui"
+import { Button, ConfirmDialog, ErrorState, RecordHeader, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
+import { RecordSkeleton } from "../../../_components/skeletons"
 import { CustomRecordFields } from "../../../record-fields"
 import { formatCustomFieldValue, type CustomObjectRecordDetail } from "../../../types"
 import {
@@ -34,6 +38,9 @@ export default function CustomObjectRecordPage() {
   const params = useParams<{ slug: string; id: string }>()
   const router = useRouter()
   const { slug, id } = params
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
 
   const [detail, setDetail] = useState<CustomObjectRecordDetail | null>(null)
   const [values, setValues] = useState<CustomObjectFormState>({})
@@ -110,14 +117,21 @@ export default function CustomObjectRecordPage() {
     }
   }
 
-  if (error !== null) return <ErrorState message={error} onRetry={() => void load()} />
+  if (error !== null) {
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href={`/app/custom-objects/${slug}`} label="Back" className="mb-4" />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
+  }
 
   if (loading || detail === null) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading record">
-        <Skeleton className="h-8 w-72" />
-        <Skeleton className="h-9 w-full max-w-lg" />
-        <Skeleton className="h-9 w-full max-w-lg" />
+      <div className="mx-auto max-w-[1440px]" aria-busy="true" aria-label="Loading record">
+        <RecordSkeleton />
       </div>
     )
   }
@@ -126,81 +140,134 @@ export default function CustomObjectRecordPage() {
   const orphaned = Object.entries(detail.fieldValues).filter(([key]) => !liveKeys.has(key))
 
   return (
-    <div className="flex flex-col gap-4">
-      <RecordHeader
-        title={detail.displayName}
-        subtitle={detail.object.name}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink
+        href={`/app/custom-objects/${slug}`}
+        label={detail.object.pluralName}
+        className="mb-4"
+      />
+
+      <RecordHero
+        name={detail.displayName}
         actions={
           <>
-            <Link
-              href={`/app/custom-objects/${slug}`}
-              className={buttonVariants({ variant: "outline" })}
-            >
-              Back
-            </Link>
-            <Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+            <span className="ml-auto" />
+            {canDelete ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
+          </>
+        }
+      >
+        <RecordHeader title={detail.displayName} subtitle={detail.object.name} />
+      </RecordHero>
+
+      <DetailGrid
+        main={
+          <Card aria-labelledby="record-fields-title">
+            <CardHeader
+              id="record-fields-title"
+              title="Details"
+              subtitle={`Fields defined on ${detail.object.name.toLowerCase()}.`}
+            />
+            <form onSubmit={save} className="flex flex-col gap-4">
+              <CustomRecordFields
+                fields={detail.fields}
+                values={values}
+                onChange={change}
+                disabled={saving || !canUpdate}
+              />
+              {formError !== null ? (
+                <p
+                  role="alert"
+                  className="rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+                >
+                  {formError}
+                </p>
+              ) : null}
+              {canUpdate ? (
+                <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={!dirty}
+                    onClick={() => void load()}
+                  >
+                    Reset
+                  </Button>
+                  <Button type="submit" disabled={saving || !dirty}>
+                    {saving ? "Saving…" : "Save changes"}
+                  </Button>
+                </div>
+              ) : null}
+            </form>
+          </Card>
+        }
+        side={
+          <>
+            <Card aria-labelledby="record-about-title">
+              <CardHeader id="record-about-title" title="About" />
+              <PropertyList
+                items={[
+                  {
+                    label: "Object",
+                    value: (
+                      <Link
+                        href={`/app/custom-objects/${slug}`}
+                        className="text-ink-primary hover:underline"
+                      >
+                        {detail.object.name}
+                      </Link>
+                    ),
+                  },
+                  {
+                    label: "Fields",
+                    value: <span className="tabular-nums">{detail.fields.length}</span>,
+                  },
+                  { label: "Created", value: new Date(detail.createdAt).toLocaleDateString() },
+                  {
+                    label: "Last updated",
+                    value: new Date(detail.updatedAt).toLocaleDateString(),
+                  },
+                ]}
+              />
+            </Card>
+            {orphaned.length > 0 ? (
+              <Card aria-labelledby="archived-fields-title">
+                <CardHeader
+                  id="archived-fields-title"
+                  title="Archived fields"
+                  subtitle="These values belong to fields that were removed. They are kept and reappear if the field is restored."
+                />
+                <PropertyList
+                  items={orphaned.map(([key, value]) => ({
+                    key,
+                    label: <code className="font-mono text-[12px]">{key}</code>,
+                    value: formatCustomFieldValue(
+                      {
+                        id: key,
+                        objectType: detail.object.slug,
+                        key,
+                        label: key,
+                        fieldType: "text",
+                        options: null,
+                        defaultValue: null,
+                        required: false,
+                        displayOrder: 0,
+                      },
+                      value,
+                    ),
+                  }))}
+                />
+              </Card>
+            ) : null}
           </>
         }
       />
-
-      <form onSubmit={save} className="flex max-w-2xl flex-col gap-4">
-        <CustomRecordFields
-          fields={detail.fields}
-          values={values}
-          onChange={change}
-          disabled={saving}
-        />
-        {formError !== null ? (
-          <p role="alert" className="text-sm text-destructive">
-            {formError}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={!dirty} onClick={() => void load()}>
-            Reset
-          </Button>
-          <Button type="submit" disabled={saving || !dirty}>
-            {saving ? "Saving…" : "Save changes"}
-          </Button>
-        </div>
-      </form>
-
-      {orphaned.length > 0 ? (
-        <section className="max-w-2xl rounded-md border border-border p-3">
-          <h2 className="text-sm font-medium">Archived fields</h2>
-          <p className="mb-2 text-xs text-muted-foreground">
-            These values belong to fields that were removed. They are kept and reappear if the field
-            is restored.
-          </p>
-          <dl className="flex flex-col gap-1 text-sm">
-            {orphaned.map(([key, value]) => (
-              <div key={key} className="flex gap-2">
-                <dt className="text-muted-foreground">
-                  <code className="text-xs">{key}</code>
-                </dt>
-                <dd>
-                  {formatCustomFieldValue(
-                    {
-                      id: key,
-                      objectType: detail.object.slug,
-                      key,
-                      label: key,
-                      fieldType: "text",
-                      options: null,
-                      defaultValue: null,
-                      required: false,
-                      displayOrder: 0,
-                    },
-                    value,
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ) : null}
 
       <ConfirmDialog
         open={confirmDelete}

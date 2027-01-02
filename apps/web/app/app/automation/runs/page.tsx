@@ -9,10 +9,10 @@ import {
   EmptyState,
   ErrorState,
   Select,
-  buttonVariants,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { Card, CardHeader, ListToolbar, PageHeader } from "@/components/page"
 import {
   formatRunTimestamp,
   RUN_STATUS_TONES,
@@ -71,15 +71,45 @@ export default function AutomationRunsPage() {
           <Badge tone={RUN_STATUS_TONES[row.status] ?? "secondary"}>{row.status}</Badge>
         ),
       },
-      { id: "trigger", header: "Trigger", accessor: (row) => row.triggerEvent },
-      { id: "record", header: "Record", accessor: (row) => row.entityId ?? "—" },
-      { id: "depth", header: "Depth", accessor: (row) => row.depth },
-      { id: "started", header: "Started", accessor: (row) => formatRunTimestamp(row.startedAt) },
+      {
+        id: "trigger",
+        header: "Trigger",
+        accessor: (row) => (
+          <span className="font-semibold text-ink-primary">{row.triggerEvent}</span>
+        ),
+      },
+      {
+        id: "record",
+        header: "Record",
+        accessor: (row) =>
+          row.entityId !== null ? (
+            <span className="font-mono text-[12px] text-ink-secondary">{row.entityId}</span>
+          ) : (
+            <span className="text-ink-muted">—</span>
+          ),
+      },
+      {
+        id: "depth",
+        header: "Depth",
+        accessor: (row) => <span className="tabular-nums text-ink-secondary">{row.depth}</span>,
+      },
+      {
+        id: "started",
+        header: "Started",
+        accessor: (row) => (
+          <span className="tabular-nums text-ink-secondary">
+            {formatRunTimestamp(row.startedAt)}
+          </span>
+        ),
+      },
       {
         id: "workflow",
         header: "Automation",
         accessor: (row) => (
-          <Link href={`/app/automation/${row.workflowId}`} className="text-primary hover:underline">
+          <Link
+            href={`/app/automation/${row.workflowId}`}
+            className="font-semibold text-ink-primary hover:underline"
+          >
             Open
           </Link>
         ),
@@ -97,87 +127,120 @@ export default function AutomationRunsPage() {
     [open],
   )
 
+  const header = (
+    <PageHeader
+      back={{ href: "/app/automation", label: "Automations" }}
+      eyebrow="Automate & AI"
+      title="Automation runs"
+      description="One row per triggering event. A redelivered event reuses its run rather than acting twice."
+    />
+  )
+
   if (error !== null) {
-    return <ErrorState message={error} onRetry={() => void load()} />
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        {header}
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">Automation runs</h1>
-          <p className="text-sm text-muted-foreground">
-            One row per triggering event. A redelivered event reuses its run rather than acting
-            twice.
-          </p>
-        </div>
-        <Link href="/app/automation" className={buttonVariants({ variant: "outline" })}>
-          Automations
-        </Link>
-      </header>
+    <div className="mx-auto max-w-[1440px]">
+      {header}
 
-      <Select
-        className="max-w-[14rem]"
-        aria-label="Filter by run status"
-        value={status}
-        onChange={(e) => setStatus(e.target.value)}
-        options={[
-          { value: "", label: "Any status" },
-          { value: "queued", label: "Queued" },
-          { value: "running", label: "Running" },
-          { value: "succeeded", label: "Succeeded" },
-          { value: "failed", label: "Failed" },
-          { value: "skipped", label: "Skipped" },
-        ]}
+      <ListToolbar
+        search={
+          <Select
+            className="h-11 rounded-pill border-0 bg-surface-2 pl-4 text-[13px] font-semibold"
+            aria-label="Filter by run status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            options={[
+              { value: "", label: "Any status" },
+              { value: "queued", label: "Queued" },
+              { value: "running", label: "Running" },
+              { value: "succeeded", label: "Succeeded" },
+              { value: "failed", label: "Failed" },
+              { value: "skipped", label: "Skipped" },
+            ]}
+          />
+        }
       />
 
-      {!loading && rows.length === 0 ? (
-        <EmptyState
-          title="No runs yet"
-          description="Runs appear here as soon as an enabled automation reacts to an event."
-        />
-      ) : (
-        <DataTable
-          rows={rows}
-          columns={columns}
-          getRowId={(row) => row.id}
-          selectable={false}
-          loading={loading}
-          ariaLabel="Automation runs"
-          empty="No runs match that filter."
-        />
-      )}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className={selected === null ? "min-w-0 xl:col-span-2" : "min-w-0"}>
+          {!loading && rows.length === 0 ? (
+            <Card>
+              <EmptyState
+                title="No runs yet"
+                description="Runs appear here as soon as an enabled automation reacts to an event."
+              />
+            </Card>
+          ) : (
+            <DataTable
+              rows={rows}
+              columns={columns}
+              getRowId={(row) => row.id}
+              selectable={false}
+              loading={loading}
+              ariaLabel="Automation runs"
+              empty="No runs match that filter."
+            />
+          )}
+        </div>
 
-      {selected !== null ? (
-        <section className="rounded-md border border-border p-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Steps for run {selected.id}</h2>
-            <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
-              Close
-            </Button>
-          </div>
-          {selected.error !== null ? (
-            <p className="mt-1 text-sm text-destructive">{selected.error}</p>
-          ) : null}
-          <ol className="mt-2 flex flex-col gap-1">
-            {selected.steps.length === 0 ? (
-              <li className="text-sm text-muted-foreground">No steps ran.</li>
-            ) : (
-              selected.steps.map((step) => (
-                <li key={step.id} className="flex flex-wrap items-center gap-2 text-sm">
-                  <Badge tone={RUN_STATUS_TONES[step.status] ?? "secondary"}>{step.status}</Badge>
-                  <span className="font-medium">
-                    {step.stepIndex + 1}. {step.actionType}
-                  </span>
-                  {step.error !== null ? (
-                    <span className="text-destructive">{step.error}</span>
-                  ) : null}
+        {selected !== null ? (
+          <Card aria-labelledby="run-steps-title" className="min-w-0">
+            <CardHeader
+              id="run-steps-title"
+              title={`Steps for run ${selected.id}`}
+              className="[&_h2]:break-all"
+              action={
+                <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
+                  Close
+                </Button>
+              }
+            />
+            {selected.error !== null ? (
+              <p className="mb-3 rounded-[16px] bg-bad-soft px-4 py-3 text-sm text-bad">
+                {selected.error}
+              </p>
+            ) : null}
+            <ol className="flex flex-col gap-2">
+              {selected.steps.length === 0 ? (
+                <li className="rounded-[16px] bg-surface-2 p-4 text-sm text-ink-muted">
+                  No steps ran.
                 </li>
-              ))
-            )}
-          </ol>
-        </section>
-      ) : null}
+              ) : (
+                selected.steps.map((step) => (
+                  <li
+                    key={step.id}
+                    className="flex flex-col gap-2 rounded-[16px] bg-surface-2 p-3.5 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-1 text-[12px] font-semibold tabular-nums text-ink-primary">
+                        {step.stepIndex + 1}
+                      </span>
+                      <span className="min-w-0 flex-1 font-semibold text-ink-primary">
+                        {step.actionType}
+                      </span>
+                      <Badge tone={RUN_STATUS_TONES[step.status] ?? "secondary"}>
+                        {step.status}
+                      </Badge>
+                    </div>
+                    {step.error !== null ? (
+                      <p className="text-[13px] text-bad">{step.error}</p>
+                    ) : null}
+                  </li>
+                ))
+              )}
+            </ol>
+          </Card>
+        ) : null}
+      </div>
     </div>
   )
 }

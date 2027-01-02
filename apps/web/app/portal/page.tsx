@@ -1,7 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { EmptyState, ErrorState, Skeleton } from "@yourcrm/ui"
+import { EmptyState, ErrorState, Skeleton, cn } from "@unsealed-crm/ui"
+import { Card, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import { fetchPortalIdentity, type PortalIdentity } from "./portal-client"
 import { usePortalResource } from "./use-portal-resource"
 
@@ -45,45 +46,86 @@ export default function PortalOverviewPage() {
   if (loading) {
     return (
       <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading your portal">
-        <Skeleton className="h-7 w-56" />
-        <Skeleton className="h-4 w-72" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-24 w-full" />
+        <div className="flex flex-col gap-2 pb-5 pt-1">
+          <Skeleton className="h-10 w-72" />
+          <Skeleton className="h-4 w-56" />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-[168px] rounded-card" />
+          ))}
+        </div>
       </div>
     )
   }
 
-  if (error) return <ErrorState message={error} onRetry={reload} />
-  if (!data) return <EmptyState title="Nothing to show yet." />
+  if (error)
+    return (
+      <Card>
+        <ErrorState message={error} onRetry={reload} />
+      </Card>
+    )
+  if (!data)
+    return (
+      <Card>
+        <EmptyState title="Nothing to show yet." />
+      </Card>
+    )
 
   const available = SECTIONS.filter((section) => data.entitlements[section.key])
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">
-          Welcome{data.displayName ? `, ${data.displayName}` : ""}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">Signed in as {data.email}</p>
-      </div>
+    <div>
+      <PageHeader
+        title={`Welcome${data.displayName ? `, ${data.displayName}` : ""}`}
+        description={`Signed in as ${data.email}`}
+      />
 
       {available.length === 0 ? (
-        <EmptyState
-          title="Nothing has been shared with you yet"
-          description="When we share a ticket, quote or invoice with you it will appear here."
-        />
+        <Card>
+          <EmptyState
+            title="Nothing has been shared with you yet"
+            description="When we share a ticket, quote or invoice with you it will appear here."
+          />
+        </Card>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {available.map((section) => (
-            <Link
-              key={section.key}
-              href={section.href}
-              className="rounded-lg border p-4 transition-colors hover:bg-secondary/50"
-            >
-              <p className="font-medium">{section.title}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{section.description}</p>
-            </Link>
-          ))}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {available.map((section, i) => {
+            const volt = i === 0
+            return (
+              <Link
+                key={section.key}
+                href={section.href}
+                className={cn(
+                  "group flex min-h-[168px] flex-col justify-between gap-6 rounded-card p-5 shadow-card transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-page",
+                  volt ? "bg-volt text-volt-ink" : "bg-surface-1 text-ink-primary",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex h-10 w-10 items-center justify-center self-end rounded-full transition-colors",
+                    volt
+                      ? "bg-volt-hover"
+                      : "bg-surface-2 group-hover:bg-brand group-hover:text-surface-1",
+                  )}
+                >
+                  <Icon className="h-4 w-4">{PAGE_ICONS.arrowUpRight}</Icon>
+                </span>
+                <span>
+                  <span className="block text-[17px] font-semibold">{section.title}</span>
+                  <span
+                    className={cn(
+                      "mt-1 block text-[13px] leading-relaxed",
+                      volt ? "text-volt-ink opacity-80" : "text-ink-secondary",
+                    )}
+                  >
+                    {section.description}
+                  </span>
+                </span>
+              </Link>
+            )
+          })}
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 {
-  "name": "@yourcrm/notifications",
+  "name": "@unsealed-crm/notifications",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@yourcrm/events": "workspace:*",
+    "@unsealed-crm/events": "workspace:*",
     "zod": "^3.23.8"
   },
   "devDependencies": {

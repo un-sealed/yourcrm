@@ -1,4 +1,4 @@
-import type { AiMessage } from "@yourcrm/ai"
+import type { AiMessage } from "@unsealed-crm/ai"
 import type { BoundedConversationText } from "./bounds"
 import type { ConversationActionItem, ConversationAnalysisType, ConversationSource } from "./types"
 

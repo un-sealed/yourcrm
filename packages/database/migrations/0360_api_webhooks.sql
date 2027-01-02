@@ -6,7 +6,7 @@
 -- than inventing a second one.
 --
 -- SECRETS: webhook_subscriptions has NO plaintext secret column. The signing
--- secret is sealed with AES-256-GCM (ENCRYPTION_KEY, @yourcrm/config) by
+-- secret is sealed with AES-256-GCM (ENCRYPTION_KEY, @unsealed-crm/config) by
 -- repositories/api-webhooks-repository.ts, reusing `createIntegrationCipher`
 -- from repositories/integrations-repository.ts; ciphertext, a per-write
 -- random IV and the GCM auth tag are stored separately, so a tampered row
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS webhook_subscriptions (
   name VARCHAR(255) NOT NULL,
   description TEXT,
   target_url TEXT NOT NULL,
-  -- Subscribed event names, validated against the exported @yourcrm/events
+  -- Subscribed event names, validated against the exported @unsealed-crm/events
   -- constants before they ever reach SQL. Empty means "delivers nothing",
   -- which is always a mistake, so the CHECK rejects it.
   event_names JSONB NOT NULL DEFAULT '[]'::jsonb,

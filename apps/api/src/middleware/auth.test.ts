@@ -7,7 +7,7 @@ import {
   logoutUser,
   resolveSession,
   type AuthStore,
-} from "@yourcrm/auth"
+} from "@unsealed-crm/auth"
 import type { AppEnv } from "../hono-env"
 import { auth, requireSession } from "./auth"
 import { authorize } from "../lib/authorization"
@@ -17,8 +17,8 @@ async function viewerStore(): Promise<{ store: AuthStore; viewerToken: string }>
   const viewerHash = await hashPassword("ViewerPass123!")
   const store = createMemoryAuthStore({
     users: [
-      { id: "user_owner", email: "owner@yourcrm.local", name: "Owner" },
-      { id: "user_viewer", email: "viewer@yourcrm.local", name: "Viewer" },
+      { id: "user_owner", email: "owner@unsealed.local", name: "Owner" },
+      { id: "user_viewer", email: "viewer@unsealed.local", name: "Viewer" },
     ],
     memberships: [
       { userId: "user_owner", workspaceId: "ws_acme", role: "owner" },
@@ -28,7 +28,7 @@ async function viewerStore(): Promise<{ store: AuthStore; viewerToken: string }>
   })
   const login = await loginUser(
     store,
-    { email: "viewer@yourcrm.local", password: "ViewerPass123!" },
+    { email: "viewer@unsealed.local", password: "ViewerPass123!" },
     { ip: "10.9.0.1" },
   )
   return { store, viewerToken: login.token }
@@ -54,11 +54,11 @@ describe("api/middleware/auth", () => {
   test("valid session cookie returns the real user on /me", async () => {
     const { store, viewerToken } = await viewerStore()
     const res = await testApp(store).request("/me", {
-      headers: { cookie: `yourcrm_session=${viewerToken}` },
+      headers: { cookie: `unsealed_crm_session=${viewerToken}` },
     })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { data: { user: { email: string } } }
-    expect(body.data.user.email).toBe("viewer@yourcrm.local")
+    expect(body.data.user.email).toBe("viewer@unsealed.local")
   })
 
   test("bearer tokens authenticate API clients", async () => {
@@ -73,7 +73,7 @@ describe("api/middleware/auth", () => {
     const { store, viewerToken } = await viewerStore()
     await logoutUser(store, viewerToken)
     const res = await testApp(store).request("/me", {
-      headers: { cookie: `yourcrm_session=${viewerToken}` },
+      headers: { cookie: `unsealed_crm_session=${viewerToken}` },
     })
     expect(res.status).toBe(401)
   })

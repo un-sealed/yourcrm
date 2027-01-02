@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, ErrorState, buttonVariants } from "@yourcrm/ui"
+import { Button, ErrorState, buttonVariants } from "@unsealed-crm/ui"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
+import { Card, FormActions, FormPage, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { emptyWorkflowAction, type Workflow, type WorkflowCatalogue } from "../types"
 import {
@@ -23,6 +25,14 @@ const BLANK: WorkflowDraft = {
 
 /** Create an automation. It is always saved disabled — enable it after review. */
 export default function NewAutomationPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New automation" eyebrow="Automation">
+      <NewAutomationForm />
+    </RequireWorkspaceAccess>
+  )
+}
+
+function NewAutomationForm() {
   const router = useRouter()
   const [draft, setDraft] = useState<WorkflowDraft>(BLANK)
   const [catalogue, setCatalogue] = useState<WorkflowCatalogue | null>(null)
@@ -73,40 +83,48 @@ export default function NewAutomationPage() {
     }
   }
 
+  const header = (
+    <PageHeader
+      back={{ href: "/app/automation", label: "Automations" }}
+      eyebrow="Automate & AI"
+      title="New automation"
+      description="Saved disabled — review it, then enable it when you are happy."
+    />
+  )
+
   if (catalogueError !== null) {
-    return <ErrorState message={catalogueError} onRetry={() => window.location.reload()} />
+    return (
+      <FormPage>
+        {header}
+        <Card>
+          <ErrorState message={catalogueError} onRetry={() => window.location.reload()} />
+        </Card>
+      </FormPage>
+    )
   }
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">New automation</h1>
-          <p className="text-sm text-muted-foreground">
-            Saved disabled — review it, then enable it when you are happy.
+    <FormPage>
+      {header}
+
+      <div>
+        <WorkflowEditor draft={draft} catalogue={catalogue} disabled={saving} onChange={setDraft} />
+
+        {error !== null ? (
+          <p role="alert" className="mt-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm text-bad">
+            {error}
           </p>
-        </div>
-        <Link href="/app/automation" className={buttonVariants({ variant: "outline" })}>
-          Cancel
-        </Link>
-      </header>
+        ) : null}
 
-      <WorkflowEditor draft={draft} catalogue={catalogue} disabled={saving} onChange={setDraft} />
-
-      {error !== null ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-
-      <div className="flex items-center gap-2">
-        <Button disabled={saving || !isWorkflowDraftValid(draft)} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save automation"}
-        </Button>
-        <Link href="/app/automation" className={buttonVariants({ variant: "ghost" })}>
-          Cancel
-        </Link>
+        <FormActions>
+          <Link href="/app/automation" className={buttonVariants({ variant: "ghost" })}>
+            Cancel
+          </Link>
+          <Button disabled={saving || !isWorkflowDraftValid(draft)} onClick={() => void save()}>
+            {saving ? "Saving…" : "Save automation"}
+          </Button>
+        </FormActions>
       </div>
-    </div>
+    </FormPage>
   )
 }

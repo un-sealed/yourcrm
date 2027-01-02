@@ -38,7 +38,7 @@ import { createBaseRepository } from "./base-repository"
  * validated against `CS_PLAYBOOKS` before anything is written, and this
  * module never inserts into `tasks` directly — task rows are created
  * through the tasks module's own service (`TasksPort` in
- * `@yourcrm/crm/src/customer-success`), so there is exactly one task
+ * `@unsealed-crm/crm/src/customer-success`), so there is exactly one task
  * engine in the product.
  */
 
@@ -151,7 +151,7 @@ export function describeCsPlaybooks(): {
 /**
  * Account visibility for one query, derived by the domain service from the
  * caller's permissions (`resolveAccountRowScope` in
- * `@yourcrm/crm/src/customer-success/access.ts`) and never accepted from
+ * `@unsealed-crm/crm/src/customer-success/access.ts`) and never accepted from
  * request input.
  *
  * - `workspace`: every live account in the workspace (admins/owners).

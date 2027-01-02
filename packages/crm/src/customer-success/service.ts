@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import { csPermission, resolveAccountRowScope } from "./access"
 import {
   applyCsPlaybookSchema,

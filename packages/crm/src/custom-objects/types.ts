@@ -5,7 +5,7 @@ import type { CustomObjectFieldOption } from "./field-schema"
 /**
  * Custom-objects service ports, mirroring the people reference module.
  *
- * `@yourcrm/crm` has no database dependency, so the service talks to this
+ * `@unsealed-crm/crm` has no database dependency, so the service talks to this
  * structural store port; the API layer adapts the drizzle repositories
  * (`custom-objects-repository.ts` plus the existing
  * `custom-fields-repository.ts`) to it, and hermetic tests satisfy it with
@@ -160,7 +160,7 @@ export type CustomObjectsServiceDeps = {
   store: CustomObjectsStore
   audit: AuditWriter<CustomObjectAuditInput>
   /**
-   * BLOCKED, wired anyway. `@yourcrm/events` has no `CustomObjectEvents`
+   * BLOCKED, wired anyway. `@unsealed-crm/events` has no `CustomObjectEvents`
    * group, and this module may not add one or emit a string literal, so no
    * domain event is emitted yet (spec 33 asks for `custom_object.created`,
    * `custom_field.created`, `schema.updated`). The port stays in the deps

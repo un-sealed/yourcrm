@@ -1,9 +1,9 @@
 {
   "dependencies": {
-    "@yourcrm/auth": "workspace:*",
-    "@yourcrm/events": "workspace:*",
-    "@yourcrm/permissions": "workspace:*",
-    "@yourcrm/validation": "workspace:*"
+    "@unsealed-crm/auth": "workspace:*",
+    "@unsealed-crm/events": "workspace:*",
+    "@unsealed-crm/permissions": "workspace:*",
+    "@unsealed-crm/validation": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest",
@@ -11,7 +11,7 @@
     "typescript": "^5.9.2"
   },
   "main": "./src/index.ts",
-  "name": "@yourcrm/testing",
+  "name": "@unsealed-crm/testing",
   "private": true,
   "scripts": {
     "clean": "rm -rf dist *.tsbuildinfo",

@@ -20,7 +20,7 @@ import { createBaseRepository } from "./base-repository"
  *
  * Domain rules (which words are reserved, which types exist, whether a
  * payload satisfies the definitions) live in
- * `@yourcrm/crm/src/custom-objects`; this layer keeps the structural
+ * `@unsealed-crm/crm/src/custom-objects`; this layer keeps the structural
  * guarantees that must hold no matter who calls it.
  */
 

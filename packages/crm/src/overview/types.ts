@@ -2,7 +2,7 @@ import type { ServiceContext } from "../index"
 
 /**
  * Overview service ports (mirrors the onboarding module pattern, see
- * `../onboarding/types.ts`). `@yourcrm/crm` has no database dependency, so
+ * `../onboarding/types.ts`). `@unsealed-crm/crm` has no database dependency, so
  * the service depends on this structural port instead; the API layer
  * adapts the drizzle repository (`overview-repository.ts`) to it.
  *
@@ -68,7 +68,8 @@ export type OverviewSignals = {
 }
 
 export type OverviewStore = {
-  getOverview(workspaceId: string, now: Date): Promise<OverviewSignals>
+  /** `visibleTo`: record visibility (null = the whole workspace). */
+  getOverview(workspaceId: string, now: Date, visibleTo: string | null): Promise<OverviewSignals>
 }
 
 export type OverviewServiceContext = ServiceContext

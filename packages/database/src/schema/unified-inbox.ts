@@ -53,7 +53,7 @@ import { baseColumns, workspaceColumn } from "./base"
  * auth foundation, and `owner_id` columns repo-wide are unconstrained too.
  */
 
-/** Sources the inbox merges. Mirrored by `@yourcrm/crm` unified-inbox schemas. */
+/** Sources the inbox merges. Mirrored by `@unsealed-crm/crm` unified-inbox schemas. */
 export const INBOX_CHANNELS = ["email", "whatsapp", "call"] as const
 
 export type InboxChannel = (typeof INBOX_CHANNELS)[number]

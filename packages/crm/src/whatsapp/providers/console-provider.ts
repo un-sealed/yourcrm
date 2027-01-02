@@ -19,7 +19,7 @@ import type {
  * Inbound is driven by POSTing a synthetic, HMAC-signed event to the shared
  * webhook endpoint (`POST /api/v1/integrations/:connectionId/webhook`,
  * owned by the integrations module) — sign it with
- * `signIntegrationWebhookBody` from `@yourcrm/crm/src/integrations`, exactly
+ * `signIntegrationWebhookBody` from `@unsealed-crm/crm/src/integrations`, exactly
  * like `generic-webhook-provider.ts`'s worked example.
  *
  * This is the worked example for a REAL vendor adapter (Meta WhatsApp Cloud

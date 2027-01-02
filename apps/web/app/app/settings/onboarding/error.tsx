@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { Card, PageHeader } from "@/components/page"
 
 /** Recoverable error boundary for the in-app onboarding checklist, with retry. */
 export default function SettingsOnboardingError({
@@ -16,9 +17,14 @@ export default function SettingsOnboardingError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading the onboarding checklist."}
-      onRetry={reset}
-    />
+    <div className="mx-auto w-full max-w-[1440px]">
+      <PageHeader eyebrow="Settings" title="Onboarding checklist" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading the onboarding checklist."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

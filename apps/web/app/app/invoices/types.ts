@@ -1,4 +1,4 @@
-import type { FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /** Invoice record as returned by `GET /api/v1/invoices` (envelope `data` item). */
 export type Invoice = {
@@ -66,7 +66,10 @@ export function formatMoney(cents: number, currency = "USD"): string {
   }
 }
 
-export function statusTone(status: string, overdue: boolean): "success" | "warning" | "secondary" | "destructive" {
+export function statusTone(
+  status: string,
+  overdue: boolean,
+): "success" | "warning" | "secondary" | "destructive" {
   if (overdue) return "destructive"
   if (status === "paid") return "success"
   if (status === "sent") return "warning"

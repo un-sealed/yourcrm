@@ -1,4 +1,4 @@
-# `@yourcrm/search`
+# `@unsealed-crm/search`
 
 Search abstraction. PostgreSQL full-text behind `SearchProvider`; swap to
 Meilisearch/Typesense later without touching domain callers.
@@ -19,13 +19,13 @@ Postgres provider is a thin adapter:
 
 ```text
 SearchProvider (here)
-  -> PermissionAwareSearchStore port  == createSearchService() in @yourcrm/crm
-    -> SearchStore port               == createSearchRepository() in @yourcrm/database
+  -> PermissionAwareSearchStore port  == createSearchService() in @unsealed-crm/crm
+    -> SearchStore port               == createSearchRepository() in @unsealed-crm/database
       -> search_index (GIN tsvector)
 ```
 
-Ranking and SQL live in `@yourcrm/database`; permission filtering lives in
-`@yourcrm/crm`. Nothing is duplicated here.
+Ranking and SQL live in `@unsealed-crm/database`; permission filtering lives in
+`@unsealed-crm/crm`. Nothing is duplicated here.
 
 ## Permissions
 
@@ -45,7 +45,7 @@ setSearchProvider(provider)
 
 ## Not wired yet
 
-Neither `apps/api` nor `@yourcrm/crm` declares `@yourcrm/search` as a
+Neither `apps/api` nor `@unsealed-crm/crm` declares `@unsealed-crm/search` as a
 dependency, so nothing calls `setSearchProvider` in production today. The HTTP
 surface (`/api/v1/search`) talks to the domain service directly. Add the
 dependency to `apps/api/package.json` to register this provider at bootstrap.

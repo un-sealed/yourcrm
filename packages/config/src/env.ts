@@ -18,12 +18,12 @@ export const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .min(1, "DATABASE_URL is required")
-    .default("postgres://yourcrm:yourcrm_dev@localhost:5442/yourcrm"),
+    .default("postgres://unsealed_crm:unsealed_crm_dev@localhost:5442/unsealed_crm"),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
 
   STORAGE_ENDPOINT: z.string().min(1).default("http://localhost:9000"),
   STORAGE_REGION: z.string().min(1).default("us-east-1"),
-  STORAGE_BUCKET: z.string().min(1).default("yourcrm"),
+  STORAGE_BUCKET: z.string().min(1).default("unsealed-crm"),
   STORAGE_ACCESS_KEY: z.string().min(1).default("minioadmin"),
   STORAGE_SECRET_KEY: z.string().min(1).default("minioadmin"),
   STORAGE_FORCE_PATH_STYLE: z
@@ -74,7 +74,7 @@ export const envSchema = z.object({
   AI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
   AI_API_KEY: z.string().optional(),
   AI_DEFAULT_MODEL: z.string().optional(),
-  AI_USER_AGENT: z.string().min(1).default("yourcrm/0.1"),
+  AI_USER_AGENT: z.string().min(1).default("unsealed-crm/0.1"),
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().max(600_000).default(60_000),
 
   MCP_PORT: z.coerce.number().int().positive().default(4100),

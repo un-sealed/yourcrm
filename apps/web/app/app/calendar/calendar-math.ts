@@ -3,7 +3,7 @@
  * library (none is installed), just `Date.UTC` anchors so the grid never
  * drifts with the browser's local timezone. `workspaces.timezone` is only
  * relevant when bucketing *events* onto grid cells
- * (`@yourcrm/crm/src/calendar/timezone.ts`'s `localCalendarDateKey`), never
+ * (`@unsealed-crm/crm/src/calendar/timezone.ts`'s `localCalendarDateKey`), never
  * for computing which calendar cells exist.
  */
 

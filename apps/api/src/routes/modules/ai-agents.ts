@@ -1,6 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
-import { loadEnv } from "@yourcrm/config"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   aiAgentQuerySchema,
   aiAgentRunQuerySchema,
@@ -22,30 +21,34 @@ import {
   AI_AGENT_TRIGGER_TYPES,
   type AiAgentRunJobRequest,
   type AiAgentService,
-} from "@yourcrm/crm/src/ai-agents"
-import { createAiCrmTools, createOpenAiCompatibleAiProvider } from "@yourcrm/crm/src/ai-assistant"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/ai-agents"
+import {
+  createAiCrmTools,
+  createOpenAiCompatibleAiProvider,
+} from "@unsealed-crm/crm/src/ai-assistant"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiAgentsRepository,
   type CreateAiAgentRecordInput,
   type CreateAiAgentRunInput,
   type UpdateAiAgentRecordInput,
   type UpdateAiAgentRunInput,
-} from "@yourcrm/database/src/repositories/ai-agents-repository"
+} from "@unsealed-crm/database/src/repositories/ai-agents-repository"
 import {
   createReportsRepository,
   describeReportObjects,
   type ReportExecutionRequest,
   type ReportRowScope,
-} from "@yourcrm/database/src/repositories/reports-repository"
-import { listMembershipsForUser } from "@yourcrm/database/src/schema/auth"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/reports-repository"
+import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { createAiServiceResolver, type AiRuntimeConfig } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 import { createDefaultAiGovernanceService } from "./ai-governance"
@@ -57,7 +60,7 @@ import { createDefaultAiGovernanceService } from "./ai-governance"
  * auth middleware, then straight into the domain service. The properties
  * that matter — no unapproved writes, bounded loops, live permission
  * inheritance, idempotency, recorded cost — all live in
- * `@yourcrm/crm/src/ai-agents`; this file only BINDS them:
+ * `@unsealed-crm/crm/src/ai-agents`; this file only BINDS them:
  *
  *   store            -> the AI agents repository (migration 0400)
  *   provider         -> the OpenAI-compatible provider, from validated env
@@ -103,7 +106,9 @@ export type AiAgentsRouteDeps = {
 class AiAgentsNotConfiguredError extends Error {
   readonly code = "AI_PROVIDER_NOT_CONFIGURED"
   constructor() {
-    super("the AI provider is not configured (set AI_API_KEY and AI_DEFAULT_MODEL)")
+    super(
+      "the AI provider is not configured (a system admin can add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL)",
+    )
     this.name = "AiAgentsNotConfiguredError"
   }
 }
@@ -114,7 +119,7 @@ class AiAgentsNotConfiguredError extends Error {
  * `apps/worker/src/jobs/ai-agent.ts`.
  *
  * Replace the body with, once `bullmq` is a declared dependency of
- * `@yourcrm/api`:
+ * `@unsealed-crm/api`:
  *
  * ```ts
  * await getQueue(QueueNames.Ai).add(AI_AGENT_RUN_JOB_NAME, request, {
@@ -139,13 +144,15 @@ function defaultQueue() {
   }
 }
 
-function defaultService(): AiAgentService {
+const resolveAgentService = createAiServiceResolver(
+  (config) => defaultService(config),
+  () => new AiAgentsNotConfiguredError(),
+)
+
+function defaultService(config: AiRuntimeConfig): AiAgentService {
   const db = getDb()
-  const env = loadEnv()
   const repository = createAiAgentsRepository()
   const reports = createReportsRepository()
-
-  if (!env.AI_API_KEY || !env.AI_DEFAULT_MODEL) throw new AiAgentsNotConfiguredError()
 
   /**
    * The read side: the assistant's own tools over the reports engine, so
@@ -213,12 +220,12 @@ function defaultService(): AiAgentService {
         repository.updateRun(db, workspaceId, id, patch as UpdateAiAgentRunInput),
     },
     provider: createOpenAiCompatibleAiProvider({
-      baseUrl: env.AI_BASE_URL,
-      apiKey: env.AI_API_KEY,
-      model: env.AI_DEFAULT_MODEL,
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      model: config.model,
       // Required: gateways reject unrecognised clients. See the provider.
-      userAgent: env.AI_USER_AGENT,
-      timeoutMs: env.AI_REQUEST_TIMEOUT_MS,
+      userAgent: config.userAgent,
+      timeoutMs: config.timeoutMs,
     }),
     // The proposal port is the SAME governance service the approval queue
     // is served from — one gate, one audit trail, one policy resolution.
@@ -248,6 +255,9 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
+    // Gates whether responses name the model, and who may set it; see `canSeeAiModel`.
+    systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,
   }
 }
@@ -306,8 +316,10 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
   // Lazy default wiring: route construction must never touch the database
   // or the provider — registry and full-app tests mount every module
   // without a live Postgres or an API key.
-  let cached: AiAgentService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  // The endpoint is chosen by system admins (else the AI_* env), so the
+  // service is resolved per request and rebuilt only when it changes.
+  const service = (_c: Context<AppEnv>): Promise<AiAgentService> =>
+    deps.service ? Promise.resolve(deps.service) : resolveAgentService()
 
   /** The server's own vocabulary, so the UI never hard-codes it. */
   app.get("/catalogue", requireSession(), (c) =>
@@ -337,7 +349,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        return c.json(await service().listRuns(serviceContextOf(c), c.req.valid("query")))
+        return c.json(await (await service(c)).listRuns(serviceContextOf(c), c.req.valid("query")))
       } catch (err) {
         return mapError(c, err)
       }
@@ -346,7 +358,9 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
 
   app.get("/runs/:runId", requireSession(), async (c) => {
     try {
-      return c.json({ data: await service().getRun(serviceContextOf(c), c.req.param("runId")) })
+      return c.json({
+        data: await (await service(c)).getRun(serviceContextOf(c), c.req.param("runId")),
+      })
     } catch (err) {
       return mapError(c, err)
     }
@@ -362,7 +376,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        return c.json(await service().list(serviceContextOf(c), c.req.valid("query")))
+        return c.json(await (await service(c)).list(serviceContextOf(c), c.req.valid("query")))
       } catch (err) {
         return mapError(c, err)
       }
@@ -377,7 +391,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const agent = await service().create(serviceContextOf(c), c.req.valid("json"))
+        const agent = await (await service(c)).create(serviceContextOf(c), c.req.valid("json"))
         return c.json({ data: agent }, 201)
       } catch (err) {
         return mapError(c, err)
@@ -387,7 +401,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
 
   app.get("/:id", requireSession(), async (c) => {
     try {
-      const detail = await service().get(serviceContextOf(c), c.req.param("id"))
+      const detail = await (await service(c)).get(serviceContextOf(c), c.req.param("id"))
       return c.json({ data: { ...detail.agent, runs: detail.runs } })
     } catch (err) {
       return mapError(c, err)
@@ -402,11 +416,9 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const agent = await service().update(
-          serviceContextOf(c),
-          c.req.param("id"),
-          c.req.valid("json"),
-        )
+        const agent = await (
+          await service(c)
+        ).update(serviceContextOf(c), c.req.param("id"), c.req.valid("json"))
         return c.json({ data: agent })
       } catch (err) {
         return mapError(c, err)
@@ -416,7 +428,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
 
   app.delete("/:id", requireSession(), async (c) => {
     try {
-      await service().remove(serviceContextOf(c), c.req.param("id"))
+      await (await service(c)).remove(serviceContextOf(c), c.req.param("id"))
       return c.json({ data: { deleted: true } })
     } catch (err) {
       return mapError(c, err)
@@ -432,11 +444,9 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const agent = await service().setStatus(
-          serviceContextOf(c),
-          c.req.param("id"),
-          c.req.valid("json"),
-        )
+        const agent = await (
+          await service(c)
+        ).setStatus(serviceContextOf(c), c.req.param("id"), c.req.valid("json"))
         return c.json({ data: agent })
       } catch (err) {
         return mapError(c, err)
@@ -457,11 +467,9 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const run = await service().runNow(
-          serviceContextOf(c),
-          c.req.param("id"),
-          c.req.valid("json"),
-        )
+        const run = await (
+          await service(c)
+        ).runNow(serviceContextOf(c), c.req.param("id"), c.req.valid("json"))
         return c.json({ data: run }, 202)
       } catch (err) {
         return mapError(c, err)
@@ -478,7 +486,9 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
     async (c) => {
       try {
         return c.json(
-          await service().listRuns(serviceContextOf(c), {
+          await (
+            await service(c)
+          ).listRuns(serviceContextOf(c), {
             ...c.req.valid("query"),
             agentId: c.req.param("id"),
           }),
@@ -499,7 +509,10 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
  * emit unrelated events on the shared bus.
  */
 export function subscribeAiAgentRuns(service?: AiAgentService): () => void {
-  const bound = service ?? defaultService()
+  // Resolved per event, so a provider switch applies to the next run.
+  const bound: Pick<AiAgentService, "dispatch"> = service ?? {
+    dispatch: async (event) => (await resolveAgentService()).dispatch(event),
+  }
   return subscribeAiAgentDispatcher(getEventBus(), bound, (err, event) => {
     console.error(
       JSON.stringify({

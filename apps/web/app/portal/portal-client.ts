@@ -5,7 +5,7 @@ import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
  *
  * The portal is the only part of this app that is NOT behind the member
  * session. Everything here talks to `/api/v1/portal/*`, which authenticates
- * with the `yourcrm_portal_session` cookie — a different cookie, a different
+ * with the `unsealed_crm_portal_session` cookie — a different cookie, a different
  * table and a different resolver from the member session. The browser sends
  * it automatically because `apiFetch` already uses `credentials: "include"`.
  *
@@ -140,7 +140,7 @@ export function formatPortalDate(value: string | null): string {
   return parsed.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
 }
 
-/** Subset of `BadgeTone` from `@yourcrm/ui` that the portal uses. */
+/** Subset of `BadgeTone` from `@unsealed-crm/ui` that the portal uses. */
 export type PortalTone = "default" | "success" | "warning" | "destructive" | "info"
 
 export function invoiceTone(invoice: Pick<PortalInvoice, "status" | "overdue">): PortalTone {

@@ -29,6 +29,7 @@ carries `reasoning_content`, so any loop past one tool round-trip fails.
 `ai-core`'s live verification did a single tool call, which is why it passed.
 
 Two ways out:
+
 1. Add `reasoningContent` to the assistant-message type and round-trip it in
    the provider's request/response mapping (the real fix).
 2. Use a non-thinking model — but on the current agentrouter key
@@ -80,7 +81,7 @@ wired its own boot hook. The other three still need doing.
 **[!] `registerCampaignBatchSender(...)` is unbound.**
 `apps/worker/src/jobs/campaigns.ts` takes an injected sender; binding it (the
 person→email lookup, unsubscribe-link injection, and the call into
-`@yourcrm/crm/src/email`) happens at `apps/worker/src/index.ts`. Until then
+`@unsealed-crm/crm/src/email`) happens at `apps/worker/src/index.ts`. Until then
 campaigns claim batches and send nothing.
 `apps/api/src/index.ts` must call it once at boot (next to
 `subscribeAutomationDispatcher()`). Without it, no domain event ever produces
@@ -91,11 +92,13 @@ a webhook delivery — the module is inert. Exported from
 `apps/api/src/middleware/auth.ts` is owned by another concern, so the
 api-webhooks agent exposed the pieces instead of editing it. One line in
 `apps/api/src/app.ts`, immediately after `app.use("*", auth())`:
+
 ```ts
 import { publicApiKeyAuth } from "./lib/api-key-auth"
 import { resolvePublicApiKey } from "./routes/modules/api-webhooks"
 app.use("*", publicApiKeyAuth({ resolve: resolvePublicApiKey }))
 ```
+
 The middleware never overwrites an existing session, so order is safe. Until
 it is mounted, `Authorization: Bearer <ycrm_sk_…>` is simply unauthenticated.
 
@@ -105,12 +108,14 @@ it is mounted, `Authorization: Bearer <ycrm_sk_…>` is simply unauthenticated.
 `pending`. The four-line replacement is documented in that function. The
 worker side also needs `registerWebhookSender(...)` in the bootstrap —
 `apps/worker/src/jobs/webhooks.ts` explains what to bind, and
-`@yourcrm/worker` must declare `@yourcrm/database` to construct the service.
+`@unsealed-crm/worker` must declare `@unsealed-crm/database` to construct the service.
 
 **[!] Run the generators after every merge.**
+
 ```
 bun run scripts/gen-barrels.ts && bun run scripts/gen-routes.ts && bun install
 ```
+
 Modules are invisible to `packages/crm/src/index.ts`,
 `packages/database/src/schema/index.ts` and
 `apps/api/src/routes/modules/index.ts` until this runs — an unmounted route is
@@ -118,25 +123,25 @@ a 404, which is exactly how the missing auth routes went unnoticed.
 
 ---
 
-## 2. Missing event constants in `@yourcrm/events`
+## 2. Missing event constants in `@unsealed-crm/events`
 
 Agents are forbidden from adding constants or using string literals, so any
 module needing a missing one emits **no domain events** and audits instead.
 Each is a one-line addition to `packages/events/src/envelope.ts` plus the
 barrel, then a few `emit` calls in the owning service.
 
-| Group | Constants | Spec |
-| --- | --- | --- |
-| Sequences | `sequence.enrolled` `.step_executed` `.stopped` `.replied` | 47 §9 |
-| Search | `search.executed` `command.executed` | 28 §9 |
-| Knowledge Base | `article.created` `.updated` `.published` | 22 §9 |
-| Support | `ticket.created` `.assigned` `.escalated` `.resolved` | 21 §9 |
-| Security / Teams | `security.setting_changed` `user.invited` `role.updated` `team.member_added` | 40, 41 |
-| AI governance | `ai.action_rejected` `ai.action_applied` `ai.policy_changed` `ai.kill_switch_enabled` | 38 §9 |
-| MCP | `mcp.connected` `mcp.tool_called` `mcp.write_approved` `mcp.disconnected` | 39 §9 |
-| Portal | `portal.login` `portal.quote_accepted` `portal.ticket_created` | 45 §9 |
-| Onboarding | `onboarding.started` `.step_completed` `.completed` | 42 §9 |
-| API & Webhooks | `webhook.delivery_succeeded` `.delivery_failed` `api_key.created` | 32 §9 |
+| Group            | Constants                                                                             | Spec   |
+| ---------------- | ------------------------------------------------------------------------------------- | ------ |
+| Sequences        | `sequence.enrolled` `.step_executed` `.stopped` `.replied`                            | 47 §9  |
+| Search           | `search.executed` `command.executed`                                                  | 28 §9  |
+| Knowledge Base   | `article.created` `.updated` `.published`                                             | 22 §9  |
+| Support          | `ticket.created` `.assigned` `.escalated` `.resolved`                                 | 21 §9  |
+| Security / Teams | `security.setting_changed` `user.invited` `role.updated` `team.member_added`          | 40, 41 |
+| AI governance    | `ai.action_rejected` `ai.action_applied` `ai.policy_changed` `ai.kill_switch_enabled` | 38 §9  |
+| MCP              | `mcp.connected` `mcp.tool_called` `mcp.write_approved` `mcp.disconnected`             | 39 §9  |
+| Portal           | `portal.login` `portal.quote_accepted` `portal.ticket_created`                        | 45 §9  |
+| Onboarding       | `onboarding.started` `.step_completed` `.completed`                                   | 42 §9  |
+| API & Webhooks   | `webhook.delivery_succeeded` `.delivery_failed` `api_key.created`                     | 32 §9  |
 
 Note: spec 21 §10 automation hooks are blocked on the Support group — the
 automation engine listens on the event bus, so no events means no triggers.
@@ -165,7 +170,7 @@ Reachable by URL only until added:
 - `/app/settings/onboarding` — **already added** by the onboarding agent (one line)
 - `/app/api-webhooks` → suggest a **Settings / Developer** group (spec 32 §2
   names `/app/settings/api`; the page is admin-only in the API)
-- `/app/marketing`, `/app/customer-success`, `/app/booking-links` *(pending agents)*
+- `/app/marketing`, `/app/customer-success`, `/app/booking-links` _(pending agents)_
 - `/app/book/[slug]` is a **public** page and should NOT appear in nav
 
 ---
@@ -184,8 +189,8 @@ module becomes searchable (Knowledge Base added `"article"` to all three).
 A single shared constant would remove the drift risk.
 
 **[~] The filter model exists in four places.**
-`@yourcrm/ui`'s `FilterTree` is canonical; `@yourcrm/crm` and
-`@yourcrm/database` restate it structurally (infra/domain may not import UI),
+`@unsealed-crm/ui`'s `FilterTree` is canonical; `@unsealed-crm/crm` and
+`@unsealed-crm/database` restate it structurally (infra/domain may not import UI),
 and `saved_views.filter` uses an older `{op, conditions}` encoding that does
 **not** match what `FilterBuilder` emits. Reconcile `saved_views` onto the
 builder encoding before anything depends on it.
@@ -227,7 +232,7 @@ checking at exactly the seam where service and repository types could drift.
   dependency). Documented by the agent rather than papered over.
 - **[i] API-key role clamp is a no-op today.** `owner` and `admin` allow
   identical actions under the current policy, so an admin minting an
-  owner-scoped key is not an escalation *yet*. The clamp starts refusing it
+  owner-scoped key is not an escalation _yet_. The clamp starts refusing it
   the moment the shared policy separates the two roles.
 
 - **[~] Human security review not yet done** on: credential encryption
@@ -268,6 +273,7 @@ version is the better one and its code depends on it, but `main` already has
 a different `MarketplaceEvents` group added centrally.
 
 Resolve to the **union**:
+
 ```ts
 export const MarketplaceEvents = {
   AppRegistered: "app.registered",
@@ -278,12 +284,14 @@ export const MarketplaceEvents = {
   AppError: "app.error",
 } as const
 ```
+
 Take theirs and add `ScopesGranted`. Nothing references `ScopesGranted` yet,
 so dropping it would also be safe — but it matches spec 49's intent.
 
 ## 6a. Shared-file edits from mobile-pwa — review at merge
 
 All documented by the agent, all additive:
+
 - `apps/web/components/app-shell.tsx` — sidebar `hidden md:flex`, plus
   `<OfflineBanner />` and `<MobileNav />`. Desktop behaviour unchanged.
 - `apps/web/app/layout.tsx` — manifest, icons, `<ServiceWorkerRegister />`.
@@ -315,7 +323,7 @@ All documented by the agent, all additive:
 **Which objects may AI write?** `AI_ACTION_APPLIERS` in
 `apps/api/src/routes/modules/ai-governance.ts` currently binds **only
 `person`**, as a worked example. `company`, `deal`, `lead`, `task` are
-deliberately unbound — binding an object type *is* the decision to let AI
+deliberately unbound — binding an object type _is_ the decision to let AI
 modify it. Unbound types are refused with a 400, so the safe default holds
 until you choose. One line each.
 
@@ -372,7 +380,7 @@ an anonymous caller that reaches nothing.
   co-author line (they predate the `prepare-commit-msg` hook). Fixing means
   rewriting 8 commits plus merges — safe, since nothing is shared, but it is
   history rewriting and needs an explicit decision.
-- **[i] Per-agent databases** (`yourcrm_<module>`, ~25 of them) can be dropped
+- **[i] Per-agent databases** (`unsealed_crm_<module>`, ~25 of them) can be dropped
   once their branches are merged.
 - **[i] Agent worktrees** — `./docs/agent-prompts/launch.sh down` removes
   merged ones; branches are preserved either way.
@@ -402,7 +410,7 @@ dead-letter with `AI_AGENT_RUNNER_NOT_BOUND` (loudly, by design).
 event-triggered agents never wake up. Manual runs work either way.
 
 **[~] Missing event constants.** Spec 36 §9 names `agent.published` and
-`agent.run_started`; `@yourcrm/events` has neither (only
+`agent.run_started`; `@unsealed-crm/events` has neither (only
 `AiEvents.AgentCompleted`). Per the rules this is reported, not added — the
 module emits `AgentCompleted` and `ToolCalled`, and enable/disable plus run
 start are fully covered by audit rows meanwhile.
@@ -428,8 +436,8 @@ run works end to end today. `gpt-5.6-sol` on the same gateway answers
 `402 Budget pool quota has been exhausted`.
 
 **[i] `packages/agents` stays a Phase-3 placeholder.** It declares only
-`@yourcrm/events`, so it cannot import `@yourcrm/crm`, `@yourcrm/ai` or
-`@yourcrm/permissions`, and agents may not edit `package.json`. The module
+`@unsealed-crm/events`, so it cannot import `@unsealed-crm/crm`, `@unsealed-crm/ai` or
+`@unsealed-crm/permissions`, and agents may not edit `package.json`. The module
 therefore lives in `packages/crm/src/ai-agents` next to the assistant and
 the approval queue it is built from — the same call the AI-core agent made
 for the providers. Moving it later is mechanical.

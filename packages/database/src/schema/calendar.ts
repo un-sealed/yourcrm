@@ -18,7 +18,7 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  * SCOPE: internal events only. No Google Calendar, no Microsoft/Outlook, no
  * CalDAV, no OAuth, no external sync of any kind, no recurrence — those need
  * an integrations framework and OAuth credential storage that do not exist
- * in this repo yet (see docs/yourcrm-agent-spec-pack/13-calendar.md, P1/P2).
+ * in this repo yet (see docs/unsealed-crm-agent-spec-pack/13-calendar.md, P1/P2).
  *
  * - `calendarEvents`: one row per event. `startAt`/`endAt` are `timestamptz`
  *   (UTC) — rendering in the workspace's local timezone

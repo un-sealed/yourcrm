@@ -1,14 +1,14 @@
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createAiCrmTools,
   AI_TOOL_DESCRIBE_OBJECTS,
   AI_TOOL_QUERY,
   type AiTool,
   type AiToolRegistry,
-} from "@yourcrm/crm/src/ai-assistant"
-import { SEARCH_OBJECT_TYPES } from "@yourcrm/crm/src/search"
-import { requirePermission, type PermissionAction } from "@yourcrm/permissions"
-import type { ServiceContext } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/ai-assistant"
+import { SEARCH_OBJECT_TYPES } from "@unsealed-crm/crm/src/search"
+import { requirePermission, type PermissionAction } from "@unsealed-crm/permissions"
+import type { ServiceContext } from "@unsealed-crm/validation"
 import { z } from "zod"
 import { mcpServiceContext, requireMcpSession, type McpSession } from "./auth"
 import type { McpRuntime } from "./runtime"
@@ -30,7 +30,7 @@ import type { McpRuntime } from "./runtime"
  *    handler runs. The handler then calls a domain service which runs its
  *    OWN `requirePermission()` and its own row scoping. Two independent
  *    gates, neither of which an argument can influence. A viewer asking
- *    `yourcrm_list_deals` gets `scope: "own"` from
+ *    `unsealed_crm_list_deals` gets `scope: "own"` from
  *    `resolveReportRowScope`, exactly as the same viewer would through the
  *    HTTP API — asserted in `tools.test.ts`.
  *
@@ -66,7 +66,7 @@ import type { McpRuntime } from "./runtime"
  * ## Events
  *
  * Spec 39 §9 names `mcp.connected`, `mcp.tool_called`, `mcp.write_approved`
- * and `mcp.disconnected`. `@yourcrm/events` exports no constants for them
+ * and `mcp.disconnected`. `@unsealed-crm/events` exports no constants for them
  * and event names may never be string literals, so no domain events are
  * emitted here; the audit row below covers every call in the meantime.
  * Reported as a blocker rather than papered over.
@@ -200,11 +200,15 @@ function requireAiTool(registry: AiToolRegistry, name: string): AiTool {
 
 /** The five objects that get a first-class list tool (spec 39 §3). */
 const LIST_TOOLS: { name: string; objectType: string; label: string }[] = [
-  { name: "yourcrm_list_people", objectType: "person", label: "people (contacts)" },
-  { name: "yourcrm_list_companies", objectType: "company", label: "companies (accounts)" },
-  { name: "yourcrm_list_deals", objectType: "deal", label: "deals (opportunities)" },
-  { name: "yourcrm_list_tasks", objectType: "task", label: "tasks" },
-  { name: "yourcrm_list_activities", objectType: "activity", label: "activities (timeline items)" },
+  { name: "unsealed_crm_list_people", objectType: "person", label: "people (contacts)" },
+  { name: "unsealed_crm_list_companies", objectType: "company", label: "companies (accounts)" },
+  { name: "unsealed_crm_list_deals", objectType: "deal", label: "deals (opportunities)" },
+  { name: "unsealed_crm_list_tasks", objectType: "task", label: "tasks" },
+  {
+    name: "unsealed_crm_list_activities",
+    objectType: "activity",
+    label: "activities (timeline items)",
+  },
 ]
 
 const searchArgs = z
@@ -275,7 +279,7 @@ const proposeCreateSchema: McpJsonSchema = {
     objectType: {
       type: "string",
       description:
-        "Object to create, e.g. person, company, deal, task, activity. Use yourcrm_describe_objects for the exact field names.",
+        "Object to create, e.g. person, company, deal, task, activity. Use unsealed_crm_describe_objects for the exact field names.",
     },
     values: {
       type: "object",
@@ -365,7 +369,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
 
   const readTools: McpToolDefinition[] = [
     {
-      name: "yourcrm_ping",
+      name: "unsealed_crm_ping",
       description:
         "Check that the CRM is reachable and report who you are connected as: workspace and role. Call this first if a tool refuses you.",
       inputSchema: NO_ARGUMENTS,
@@ -381,7 +385,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       }),
     },
     {
-      name: "yourcrm_describe_objects",
+      name: "unsealed_crm_describe_objects",
       description:
         "List the CRM objects this workspace can be queried on and the exact field names, types and select options on each. Call this before any list or query tool whenever you are unsure of a field name.",
       inputSchema: NO_ARGUMENTS,
@@ -389,7 +393,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       handler: async (_args, { service }) => describeTool.execute(service, {}),
     },
     {
-      name: "yourcrm_query_records",
+      name: "unsealed_crm_query_records",
       description:
         "Query any CRM object: rows, or aggregates such as counts and sums. Results are already filtered to what you are allowed to see — never claim a number is workspace-wide unless the result says the scope is 'workspace'.",
       inputSchema: querySchema,
@@ -399,7 +403,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     ...LIST_TOOLS.map(
       (entry): McpToolDefinition => ({
         name: entry.name,
-        description: `List ${entry.label} with optional filters, sorting and a column selection. Equivalent to yourcrm_query_records with objectType "${entry.objectType}". Results are filtered to what you are allowed to see.`,
+        description: `List ${entry.label} with optional filters, sorting and a column selection. Equivalent to unsealed_crm_query_records with objectType "${entry.objectType}". Results are filtered to what you are allowed to see.`,
         inputSchema: listSchema,
         access: "read",
         // The objectType is fixed HERE, not taken from the arguments, so
@@ -409,7 +413,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       }),
     ),
     {
-      name: "yourcrm_search",
+      name: "unsealed_crm_search",
       description:
         "Full-text search across the CRM: people, companies, leads, deals, activities, tasks, files, forms, products and invoices. Use this to find a record by name when you do not know its id. Only records you may read are returned.",
       inputSchema: searchSchema,
@@ -463,7 +467,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
 
   const proposeTools: McpToolDefinition[] = [
     {
-      name: "yourcrm_propose_create_record",
+      name: "unsealed_crm_propose_create_record",
       description:
         "Propose creating a CRM record. This does NOT create anything: it queues the change for a human in the workspace to approve or reject. Tell the user their approval is needed.",
       inputSchema: proposeCreateSchema,
@@ -486,7 +490,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       },
     },
     {
-      name: "yourcrm_propose_update_record",
+      name: "unsealed_crm_propose_update_record",
       description:
         "Propose changing fields on an existing CRM record. This does NOT change anything: it queues the change for a human to approve. Read the record first so `before` is the state you actually saw — a revert restores it.",
       inputSchema: proposeUpdateSchema,
@@ -511,7 +515,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       },
     },
     {
-      name: "yourcrm_propose_create_task",
+      name: "unsealed_crm_propose_create_task",
       description:
         "Propose a follow-up task. This does NOT create the task: it queues it for a human to approve. Defaults the assignee to you.",
       inputSchema: proposeTaskSchema,

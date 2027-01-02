@@ -1,9 +1,9 @@
-import { createEvent, getEventBus } from "@yourcrm/events"
+import { createEvent, getEventBus } from "@unsealed-crm/events"
 // `InvoiceEvents` is defined in the events envelope but not re-exported from
 // the package barrel (centrally owned); import the canonical constant from
 // its defining module rather than repeating the strings locally.
-import { InvoiceEvents } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { InvoiceEvents } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   createInvoiceSchema,
   invoiceQuerySchema,
@@ -112,7 +112,10 @@ export function createInvoicesService(deps: InvoicesServiceDeps) {
     lineItems: InvoiceLineItemRecord[]
     payments: PaymentRecord[]
   }): InvoiceWithDetails {
-    return { ...detail, totals: computeInvoiceTotals(detail.lineItems, detail.payments, detail.invoice) }
+    return {
+      ...detail,
+      totals: computeInvoiceTotals(detail.lineItems, detail.payments, detail.invoice),
+    }
   }
 
   async function list(ctx: InvoicesServiceContext, rawQuery: unknown): Promise<InvoiceListResult> {

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { SEARCH_OBJECT_TYPES, SEARCH_VISIBILITIES } from "./types"
 
 /**

@@ -5,7 +5,7 @@ import { getQueue, QueueNames } from "../queues"
  * Campaign batch-send job (spec 24-marketing, P0).
  *
  * This is the worker half of the BullMQ seam: `campaigns-service.ts`'s
- * `send()` (in `@yourcrm/crm/src/marketing`) materialises the
+ * `send()` (in `@unsealed-crm/crm/src/marketing`) materialises the
  * consent-filtered recipient list and enqueues the FIRST batch; this
  * handler claims and sends one batch, then — same process, same package,
  * which already declares `bullmq` — self-enqueues the next one until no
@@ -16,7 +16,7 @@ import { getQueue, QueueNames } from "../queues"
  * restated here rather than imported: this file is the process boundary,
  * and spec 01 requires a job to be a pure function of ITS OWN validated
  * input. The canonical contract (job name, payload shape) lives here since
- * `@yourcrm/marketing` has no separate queue-contract package yet — keep
+ * `@unsealed-crm/marketing` has no separate queue-contract package yet — keep
  * this file and `campaigns-service.ts`'s `MarketingQueuePort` request shape
  * in step.
  *
@@ -24,9 +24,9 @@ import { getQueue, QueueNames } from "../queues"
  * --------------------------
  * The actual batch-processing logic — claim-before-send, calling the email
  * service, recording per-recipient outcomes, flipping the campaign to
- * `sent` — lives in `@yourcrm/crm/src/marketing`'s `createMarketingBatchService`
+ * `sent` — lives in `@unsealed-crm/crm/src/marketing`'s `createMarketingBatchService`
  * (`sendBatch`). Wiring that service to live Postgres (the marketing
- * repository) and to `@yourcrm/crm/src/email`'s `sendMessage()` (the
+ * repository) and to `@unsealed-crm/crm/src/email`'s `sendMessage()` (the
  * existing email transport) is composition-root work that belongs in the
  * worker bootstrap (`apps/worker/src/index.ts`), which is out of this
  * agent's narrow file allowance (`jobs/campaigns.ts` +

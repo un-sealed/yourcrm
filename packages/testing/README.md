@@ -1,9 +1,9 @@
-# `@yourcrm/testing`
+# `@unsealed-crm/testing`
 
 Shared testing kit for module agents. Every helper is hermetic — no live
 Postgres, Redis or S3 — and every helper has its own test in `src/*.test.ts`.
 
-Import from `@yourcrm/testing` in `devDependencies` test files only. It must
+Import from `@unsealed-crm/testing` in `devDependencies` test files only. It must
 never appear in a runtime path.
 
 ```ts
@@ -18,13 +18,13 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
+} from "@unsealed-crm/testing"
 ```
 
 ## Identity fixtures
 
 Builders for workspace, user, membership and `Session`. They use the real
-`Session` type and real role values from `@yourcrm/auth` — roles are never
+`Session` type and real role values from `@unsealed-crm/auth` — roles are never
 redeclared here. Every field has a sensible default; override per field.
 
 ```ts
@@ -41,7 +41,7 @@ when asserting exact ids.
 
 ## Service context
 
-`makeServiceContext()` returns the real `ServiceContext` from `@yourcrm/crm`.
+`makeServiceContext()` returns the real `ServiceContext` from `@unsealed-crm/crm`.
 Pass a session to derive the caller, or set fields directly — explicit
 fields always win.
 
@@ -58,7 +58,7 @@ await expectAllowed(() => service.list(ctx))
 ```
 
 `expectDenied` passes **only** on the real `PermissionDeniedError` from
-`@yourcrm/permissions` — any other throw (including a typo-induced
+`@unsealed-crm/permissions` — any other throw (including a typo-induced
 `TypeError`), or no throw at all, fails the test. It returns the error for
 further assertions. `expectAllowed` returns the resolved value, fails
 clearly on denial, and rethrows any other error untouched.
@@ -106,7 +106,7 @@ Every request sends `x-request-id` (generated per request unless given).
 `expectSuccess()` asserts `{ data, pagination? }` (`pagination`, when
 present, must be `{ nextCursor, limit }`); `expectError(code?)` asserts
 `{ error: { code, message } }` via the shared schema from
-`@yourcrm/validation`. Methods: `get/post/put/patch/delete/request`, each
+`@unsealed-crm/validation`. Methods: `get/post/put/patch/delete/request`, each
 accepting `{ session, requestId, headers, expectedStatus }` overrides.
 
 The client sends the exact session fixture as `x-test-session`
@@ -115,7 +115,7 @@ The client sends the exact session fixture as `x-test-session`
 need role-accurate sessions should honor `x-test-session`:
 
 ```ts
-import { decodeTestSession } from "@yourcrm/testing"
+import { decodeTestSession } from "@unsealed-crm/testing"
 // in test middleware: const session = decodeTestSession(c.req.header("x-test-session"))
 ```
 

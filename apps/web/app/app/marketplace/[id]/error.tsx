@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { BackLink, Card } from "@/components/page"
 
 /** Recoverable error boundary for the app detail page, with retry. */
 export default function MarketplaceAppError({
@@ -16,9 +17,14 @@ export default function MarketplaceAppError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading this app."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/marketplace" label="Marketplace" className="mb-4" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading this app."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

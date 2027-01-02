@@ -1,4 +1,4 @@
-# `@yourcrm/worker` — BullMQ background jobs (Bun runtime)
+# `@unsealed-crm/worker` — BullMQ background jobs (Bun runtime)
 
 - `src/index.ts` — bootstrap: env validation, Redis connect, graceful
   shutdown (SIGTERM/SIGINT drain).

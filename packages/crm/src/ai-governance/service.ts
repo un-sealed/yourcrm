@@ -1,5 +1,6 @@
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
+import { canSeeAiModel, withoutModel } from "../ai-assistant/service"
 import {
   assertAiActionAllowed,
   assertAiActorResolved,
@@ -603,7 +604,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       approverRole: approver.role,
       reason: input.reason,
     })
-    // NOTE: `@yourcrm/events` has no `ai.action_rejected` constant. A
+    // NOTE: `@unsealed-crm/events` has no `ai.action_rejected` constant. A
     // missing constant is a blocker to report, never a string literal —
     // the rejection is fully recorded in the audit trail meanwhile.
     return { request: rejected, approval, applied: false }
@@ -787,18 +788,47 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     }
   }
 
+  /* ----------------------------- model redaction ---------------------------- */
+
+  /*
+   * A request records which model proposed it. Which model powers the AI is
+   * installation configuration, so only a system admin sees it
+   * (`canSeeAiModel`). Redaction happens HERE, at the public boundary only:
+   * the stored row, the audit trail and the events keep the real model.
+   */
+  function visible<T extends { request: AiActionRequestRecord }>(
+    ctx: AiGovernanceServiceContext,
+    outcome: T,
+  ): T {
+    return canSeeAiModel(ctx) ? outcome : { ...outcome, request: withoutModel(outcome.request) }
+  }
+
   return {
-    apply,
-    approve,
+    apply: async (ctx: AiGovernanceServiceContext, id: string) =>
+      visible(ctx, await apply(ctx, id)),
+    approve: async (ctx: AiGovernanceServiceContext, id: string, rawInput: unknown) =>
+      visible(ctx, await approve(ctx, id, rawInput)),
     createPolicy,
     deletePolicy,
     getPolicy,
-    getRequest,
+    getRequest: async (ctx: AiGovernanceServiceContext, id: string) =>
+      visible(ctx, await getRequest(ctx, id)),
     listPolicies,
-    listRequests,
-    reject,
-    requestAction,
-    revert,
+    listRequests: async (
+      ctx: AiGovernanceServiceContext,
+      rawQuery: unknown,
+    ): Promise<AiActionRequestListResult> => {
+      const result = await listRequests(ctx, rawQuery)
+      return canSeeAiModel(ctx)
+        ? result
+        : { ...result, data: result.data.map((request) => withoutModel(request)) }
+    },
+    reject: async (ctx: AiGovernanceServiceContext, id: string, rawInput: unknown) =>
+      visible(ctx, await reject(ctx, id, rawInput)),
+    requestAction: async (ctx: AiGovernanceServiceContext, rawInput: unknown) =>
+      visible(ctx, await requestAction(ctx, rawInput)),
+    revert: async (ctx: AiGovernanceServiceContext, id: string, rawInput: unknown) =>
+      visible(ctx, await revert(ctx, id, rawInput)),
     updatePolicy,
   }
 }

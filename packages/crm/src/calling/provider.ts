@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { defineIntegrationProvider } from "@yourcrm/integrations"
-import type { IntegrationWebhookOutcome } from "@yourcrm/integrations"
+import { defineIntegrationProvider } from "@unsealed-crm/integrations"
+import type { IntegrationWebhookOutcome } from "@unsealed-crm/integrations"
 import { isCallStatus, type CallStatus } from "./status"
 import type { CallingProviderCatalogPort, CallingProviderPort } from "./types"
 
@@ -57,7 +57,7 @@ export type ConsoleCallingProviderOptions = {
   /**
    * Called for each verified, de-duplicated status delivery — the API layer
    * wires this to the calling service's `applyProviderStatusEvent`, since
-   * `@yourcrm/crm` cannot reach the database itself.
+   * `@unsealed-crm/crm` cannot reach the database itself.
    */
   onStatusEvent?: (event: ConsoleCallStatusEvent) => Promise<void>
 }
@@ -76,11 +76,11 @@ export function createConsoleCallingProvider(
     configSchema: consoleCallingConfigSchema,
     secretLabel: "Dev token",
     webhook: {
-      signatureHeader: "x-yourcrm-calling-signature",
+      signatureHeader: "x-unsealed-crm-calling-signature",
       algorithm: "sha256",
       encoding: "hex",
       signaturePrefix: "sha256=",
-      eventIdHeader: "x-yourcrm-calling-event-id",
+      eventIdHeader: "x-unsealed-crm-calling-event-id",
       extractEventId: (payload) => readStringField(payload, "id"),
       extractEventType: () => "call.status",
       handle: async (delivery): Promise<IntegrationWebhookOutcome> => {

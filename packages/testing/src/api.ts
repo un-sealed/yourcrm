@@ -1,5 +1,5 @@
-import type { Session } from "@yourcrm/auth"
-import { errorEnvelopeSchema, type ErrorEnvelope } from "@yourcrm/validation"
+import type { Session } from "@unsealed-crm/auth"
+import { errorEnvelopeSchema, type ErrorEnvelope } from "@unsealed-crm/validation"
 import { nextId } from "./time"
 
 /**
@@ -162,7 +162,7 @@ function toApiResponse(res: Response, body: unknown): ApiResponse {
 /**
  * Thin test client for Hono apps. Sends `x-request-id` on every request,
  * attaches the session fixture when present, and asserts the shared
- * envelope shapes from `@yourcrm/validation`.
+ * envelope shapes from `@unsealed-crm/validation`.
  *
  * ```ts
  * const api = createApiClient({ app, session: makeSession({ role: "viewer" }) })

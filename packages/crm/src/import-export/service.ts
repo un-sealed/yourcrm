@@ -1,6 +1,6 @@
-import { TransferEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { TransferEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type {
   DryRunPreview,
@@ -172,16 +172,20 @@ export class ExportJobNotFoundError extends Error {
   }
 }
 
-function permissionOf(
-  ctx: ImportExportServiceContext,
-  action: "read" | "create" | "update" | "delete" | "export",
-) {
+/**
+ * Bulk import/export is a workspace ADMINISTRATION tool (spec 30 §8:
+ * "import/export admin rights"): one import can create or overwrite
+ * thousands of records, and one export is the whole object table leaving
+ * the building. Every method — including reading the job list, whose rows
+ * name the files that were moved — therefore needs `admin` (owner/admin).
+ */
+function permissionOf(ctx: ImportExportServiceContext) {
   return {
     workspaceId: ctx.workspaceId,
     actorId: ctx.actorId,
     role: ctx.role ?? "viewer",
     object: "import_export",
-    action,
+    action: "admin" as const,
   }
 }
 
@@ -248,7 +252,7 @@ export function previewDryRun(csvText: string, mapping?: Record<string, string>)
     for (const [source, target] of Object.entries(active)) {
       const idx = indexOf.get(source)
       if (idx === undefined) continue
-      if (((cells[idx] ?? "").trim()) === "") {
+      if ((cells[idx] ?? "").trim() === "") {
         rowErrors.push({ row: rowNumber, column: target, message: "empty value" })
       }
     }
@@ -281,13 +285,13 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     ctx: ImportExportServiceContext,
     rawQuery: unknown,
   ): Promise<ImportJobListResult> {
-    requirePermission(permissionOf(ctx, "read"))
+    requirePermission(permissionOf(ctx))
     const query = importJobQuerySchema.parse(rawQuery)
     return deps.store.listImports(ctx.workspaceId, query)
   }
 
   async function getImport(ctx: ImportExportServiceContext, id: string): Promise<ImportJobRecord> {
-    requirePermission(permissionOf(ctx, "read"))
+    requirePermission(permissionOf(ctx))
     const found = await deps.store.findImportById(ctx.workspaceId, id)
     if (!found) throw new ImportJobNotFoundError(id)
     return found
@@ -297,7 +301,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     ctx: ImportExportServiceContext,
     rawInput: unknown,
   ): Promise<ImportJobRecord> {
-    requirePermission(permissionOf(ctx, "create"))
+    requirePermission(permissionOf(ctx))
     const input = createImportJobSchema.parse(rawInput)
     const job = await deps.store.createImport(
       ctx.workspaceId,
@@ -332,7 +336,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     id: string,
     rawPatch: unknown,
   ): Promise<ImportJobRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx))
     const patch = updateImportJobSchema.parse(rawPatch)
     const before = await deps.store.findImportById(ctx.workspaceId, id)
     if (!before) throw new ImportJobNotFoundError(id)
@@ -372,7 +376,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     ctx: ImportExportServiceContext,
     id: string,
   ): Promise<ImportJobRecord> {
-    requirePermission(permissionOf(ctx, "delete"))
+    requirePermission(permissionOf(ctx))
     const before = await deps.store.findImportById(ctx.workspaceId, id)
     if (!before) throw new ImportJobNotFoundError(id)
     await deps.store.softDeleteImport(ctx.workspaceId, id, ctx.actorId)
@@ -403,7 +407,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     ctx: ImportExportServiceContext,
     id: string,
   ): Promise<ImportJobRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx))
     await deps.store.restoreImport(ctx.workspaceId, id)
     const after = await deps.store.findImportById(ctx.workspaceId, id)
     if (!after) throw new ImportJobNotFoundError(id)
@@ -436,7 +440,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     id: string,
     rawInput: unknown,
   ): Promise<DryRunPreview> {
-    requirePermission(permissionOf(ctx, "read"))
+    requirePermission(permissionOf(ctx))
     const input = dryRunImportSchema.parse(rawInput)
     const job = await deps.store.findImportById(ctx.workspaceId, id)
     if (!job) throw new ImportJobNotFoundError(id)
@@ -450,7 +454,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     id: string,
     rawInput: unknown,
   ): Promise<ImportJobRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx))
     const input = completeImportSchema.parse(rawInput)
     const before = await deps.store.findImportById(ctx.workspaceId, id)
     if (!before) throw new ImportJobNotFoundError(id)
@@ -498,13 +502,13 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     ctx: ImportExportServiceContext,
     rawQuery: unknown,
   ): Promise<ExportJobListResult> {
-    requirePermission(permissionOf(ctx, "read"))
+    requirePermission(permissionOf(ctx))
     const query = exportJobQuerySchema.parse(rawQuery)
     return deps.store.listExports(ctx.workspaceId, query)
   }
 
   async function getExport(ctx: ImportExportServiceContext, id: string): Promise<ExportJobRecord> {
-    requirePermission(permissionOf(ctx, "read"))
+    requirePermission(permissionOf(ctx))
     const found = await deps.store.findExportById(ctx.workspaceId, id)
     if (!found) throw new ExportJobNotFoundError(id)
     return found
@@ -516,7 +520,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
   ): Promise<ExportJobRecord> {
     // Exports obey the caller's permissions: the dedicated `export` action
     // (member+) rather than plain `create`, so viewers cannot exfiltrate.
-    requirePermission(permissionOf(ctx, "export"))
+    requirePermission(permissionOf(ctx))
     const input = createExportJobSchema.parse(rawInput)
     const job = await deps.store.createExport(
       ctx.workspaceId,
@@ -551,7 +555,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     id: string,
     rawPatch: unknown,
   ): Promise<ExportJobRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx))
     const patch = updateExportJobSchema.parse(rawPatch)
     const before = await deps.store.findExportById(ctx.workspaceId, id)
     if (!before) throw new ExportJobNotFoundError(id)
@@ -591,7 +595,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     ctx: ImportExportServiceContext,
     id: string,
   ): Promise<ExportJobRecord> {
-    requirePermission(permissionOf(ctx, "delete"))
+    requirePermission(permissionOf(ctx))
     const before = await deps.store.findExportById(ctx.workspaceId, id)
     if (!before) throw new ExportJobNotFoundError(id)
     await deps.store.softDeleteExport(ctx.workspaceId, id, ctx.actorId)
@@ -622,7 +626,7 @@ export function createImportExportService(deps: ImportExportServiceDeps) {
     ctx: ImportExportServiceContext,
     id: string,
   ): Promise<ExportJobRecord> {
-    requirePermission(permissionOf(ctx, "update"))
+    requirePermission(permissionOf(ctx))
     await deps.store.restoreExport(ctx.workspaceId, id)
     const after = await deps.store.findExportById(ctx.workspaceId, id)
     if (!after) throw new ExportJobNotFoundError(id)

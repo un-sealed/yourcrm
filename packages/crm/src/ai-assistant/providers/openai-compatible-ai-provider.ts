@@ -15,7 +15,7 @@ import type {
  *
  * Plain `fetch`, no SDK: the wire format is stable and shared by OpenAI,
  * OpenRouter, agentrouter, vLLM, Ollama and llama.cpp, so one small client
- * covers every backend YourCRM claims to support (spec 34 §3: BYO
+ * covers every backend Unsealed CRM claims to support (spec 34 §3: BYO
  * provider, local models).
  *
  * ## The User-Agent is not optional

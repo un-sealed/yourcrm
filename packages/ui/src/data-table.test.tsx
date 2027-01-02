@@ -4,6 +4,8 @@ import {
   DataTable,
   getSelectionState,
   moveColumnId,
+  moveColumnTo,
+  fullColumnOrder,
   nextSortDirection,
   resolveDataTableColumns,
   toggleAllSelected,
@@ -64,6 +66,22 @@ describe("ui/data-table column helpers", () => {
     expect(moveColumnId(["a", "b"], "a", -1)).toEqual(["a", "b"])
     expect(moveColumnId(["a", "b"], "b", 1)).toEqual(["a", "b"])
     expect(moveColumnId(["a", "b"], "zzz", 1)).toEqual(["a", "b"])
+  })
+
+  test("moveColumnTo drops a column before the given slot", () => {
+    expect(moveColumnTo(["a", "b", "c", "d"], "a", 3)).toEqual(["b", "c", "a", "d"])
+    expect(moveColumnTo(["a", "b", "c", "d"], "a", 4)).toEqual(["b", "c", "d", "a"])
+    expect(moveColumnTo(["a", "b", "c", "d"], "d", 0)).toEqual(["d", "a", "b", "c"])
+    expect(moveColumnTo(["a", "b", "c"], "b", 1)).toEqual(["a", "b", "c"])
+    expect(moveColumnTo(["a", "b", "c"], "b", 2)).toEqual(["a", "b", "c"])
+    expect(moveColumnTo(["a", "b"], "zzz", 0)).toEqual(["a", "b"])
+  })
+
+  test("fullColumnOrder lists every column, unordered ones last", () => {
+    expect(fullColumnOrder(COLUMNS, ["name"])).toEqual([
+      "name",
+      ...COLUMNS.map((c) => c.id).filter((id) => id !== "name"),
+    ])
   })
 
   test("toggleHiddenColumn flips visibility", () => {

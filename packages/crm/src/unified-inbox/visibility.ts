@@ -1,4 +1,4 @@
-import { checkPermission } from "@yourcrm/permissions"
+import { checkPermission } from "@unsealed-crm/permissions"
 import { INBOX_CHANNEL_NAMES } from "./types"
 import type { InboxChannelName, InboxVisibility, UnifiedInboxServiceContext } from "./types"
 

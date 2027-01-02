@@ -1,13 +1,13 @@
 "use client"
 
-import { Checkbox, DatePicker, Field, Select, TextField } from "@yourcrm/ui"
+import { Checkbox, DatePicker, Field, Select, TextField } from "@unsealed-crm/ui"
 import { optionValuesOf, type CustomObjectFieldDef } from "./types"
 import type { CustomFieldFormValue, CustomObjectFormState } from "./values"
 
 /**
  * Generic record form: one control per field definition, chosen by the
  * field's type at render time. There is no per-object form component and no
- * bespoke input — every control is a `@yourcrm/ui` primitive.
+ * bespoke input — every control is a `@unsealed-crm/ui` primitive.
  *
  * The server is the authority: this only renders the right control and
  * flags blank required fields. Everything else is validated by the zod
@@ -28,19 +28,20 @@ export function CustomRecordFields({
 }) {
   if (fields.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">
+      <p className="rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
         This object has no fields yet. Add one on the object page before creating records.
       </p>
     )
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div className="grid gap-4 sm:grid-cols-2">
       {fields.map((field) => {
         const controlId = `custom-field-${field.key}`
         const value = values[field.key]
         return (
           <Field
             key={field.id}
+            className={WIDE_TYPES.has(field.fieldType) ? "sm:col-span-2" : undefined}
             label={field.label}
             htmlFor={controlId}
             required={field.required}
@@ -61,6 +62,9 @@ export function CustomRecordFields({
   )
 }
 
+/** Field types whose controls take the full row in the two-up grid. */
+const WIDE_TYPES = new Set(["multiselect"])
+
 function CustomFieldControl({
   id,
   field,
@@ -80,12 +84,14 @@ function CustomFieldControl({
   switch (field.fieldType) {
     case "boolean":
       return (
-        <Checkbox
-          id={id}
-          checked={value === true}
-          disabled={disabled}
-          onChange={(e) => onChange(e.currentTarget.checked)}
-        />
+        <div className="flex h-10 items-center">
+          <Checkbox
+            id={id}
+            checked={value === true}
+            disabled={disabled}
+            onChange={(e) => onChange(e.currentTarget.checked)}
+          />
+        </div>
       )
     case "date":
       return (
@@ -122,14 +128,14 @@ function CustomFieldControl({
     case "multiselect": {
       const selected = Array.isArray(value) ? value : []
       return (
-        <div id={id} className="flex flex-wrap gap-3" role="group" aria-label={field.label}>
+        <div id={id} className="flex flex-wrap gap-2" role="group" aria-label={field.label}>
           {optionValuesOf(field).map((option) => {
             const optionId = `${id}-${option.value}`
             return (
               <label
                 key={option.value}
                 htmlFor={optionId}
-                className="flex items-center gap-2 text-sm"
+                className="flex h-10 cursor-pointer items-center gap-2 rounded-pill bg-surface-2 px-3.5 text-sm font-medium text-ink-primary transition-colors hover:bg-border"
               >
                 <Checkbox
                   id={optionId}

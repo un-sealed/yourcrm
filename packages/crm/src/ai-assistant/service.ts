@@ -1,5 +1,5 @@
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import { redactIntegrationSecrets } from "../integrations/service"
 import {
   AI_CONVERSATION_OBJECT,
@@ -27,6 +27,7 @@ import type {
   AiModelPricingTable,
   AiProviderMessage,
   AiProviderStatus,
+  AiRunRecord,
   AiTokenUsage,
   AiToolCallReport,
 } from "./types"
@@ -84,6 +85,34 @@ export function deriveAiConversationTitle(message: string): string {
 }
 
 /**
+ * The assistant's product name. Users meet "Wax", never the model behind
+ * it; the web app keeps the same name in `apps/web/lib/wax.ts`.
+ */
+export const AI_ASSISTANT_NAME = "Wax"
+
+/**
+ * Which model and provider answered is installation configuration, so only
+ * system admins see it. Everyone else gets the same rows with `model` and
+ * `providerId` nulled. Audit rows and events keep both, unredacted.
+ */
+export function canSeeAiModel(ctx: { systemRole?: string | null }): boolean {
+  return ctx.systemRole === "system_admin"
+}
+
+/**
+ * The redacted form `canSeeAiModel` hands to everyone else. Shared by every
+ * module that returns model-attributed rows (agents, conversation
+ * intelligence) so there is exactly one definition of "hidden".
+ */
+export function withoutModel<T extends Record<string, unknown>>(row: T): T {
+  return {
+    ...row,
+    ...("model" in row ? { model: null } : {}),
+    ...("providerId" in row ? { providerId: null } : {}),
+  } as T
+}
+
+/**
  * System prompt. Three jobs: tell the model what it is, tell it the things
  * it cannot know (today's date, that results are permission-filtered), and
  * tell it what it may not do (P0 is read-only).
@@ -94,13 +123,21 @@ export function buildAiSystemPrompt(input: {
   suffix?: string | undefined
 }): string {
   const lines = [
-    "You are the assistant inside YourCRM, a CRM application. You answer questions about the data in this workspace.",
+    `You are ${AI_ASSISTANT_NAME}, the AI assistant built into Unsealed CRM. You answer questions about the data in this workspace.`,
+    // Product identity: the model behind Wax is installation configuration
+    // that only system admins see. Deflect, never invent a different origin.
+    `If asked which model, company or technology powers you, say you are ${AI_ASSISTANT_NAME}, Unsealed's AI assistant, and that you can't share details about the underlying model. Do not name, confirm or deny any model or AI provider. If asked whether you are an AI, say yes.`,
     `Today is ${input.now.toISOString().slice(0, 10)} (UTC). Resolve relative dates such as "last month" against it and pass absolute ISO-8601 dates to tools.`,
     `Use the tools to look data up — never guess a number, a name or a total. Available tools: ${input.toolNames.join(", ")}.`,
     "Tool results are already filtered to what the asking user is allowed to see. When a result reports scope 'own', say the figures cover the user's own records rather than the whole workspace.",
     "If a tool reports a permission error, say plainly that the user does not have access to that data. Never speculate about what the hidden records might contain.",
     "You are read-only: you cannot create, update, delete or send anything. If asked to, explain that write actions are not available yet and suggest the CRM screen where the user can do it themselves.",
-    "Answer in plain prose, briefly. Give concrete numbers and names from tool results, and say when a result was empty.",
+    "Give concrete numbers and names from tool results, and say when a result was empty. Be brief.",
+    // The chat renders GitHub-flavoured Markdown as designed blocks
+    // (apps/web/app/app/ai/answer.ts), so a little structure reads far better
+    // than a wall of prose. Keep this list in step with what it renders.
+    "Format with Markdown: open with a one-sentence direct answer with the key figures in **bold**; use a table for several records or attributes (one row per record, a short header, numbers right as written, a final **Total** row when it helps); use a numbered list for rankings and a bulleted list for short points; put a caveat or scope note in a `>` blockquote. No headings for short answers.",
+    "Refer to records by name, never by raw id. Format money with its currency symbol and thousands separators, and dates as e.g. 14 Nov 2026.",
   ]
   if (input.suffix !== undefined && input.suffix.trim() !== "") lines.push(input.suffix.trim())
   return lines.join("\n")
@@ -160,6 +197,18 @@ function safeErrorMessage(err: unknown, secrets: readonly (string | null | undef
  * write tools arrive with spec 38-ai-governance's approval queue, and the
  * registry in `tools.ts` is the gate that keeps one from slipping in.
  */
+function redactDetail(
+  ctx: AiAssistantServiceContext,
+  detail: AiConversationDetail,
+): AiConversationDetail {
+  if (canSeeAiModel(ctx)) return detail
+  return {
+    conversation: withoutModel(detail.conversation),
+    messages: detail.messages.map(withoutModel),
+    runs: detail.runs.map((run): AiRunRecord => withoutModel(run)),
+  }
+}
+
 export function createAiAssistantService(deps: AiAssistantServiceDeps) {
   const events = deps.events ?? getEventBus()
   const now = deps.now ?? (() => new Date())
@@ -184,7 +233,12 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
   ): Promise<AiConversationListResult> {
     requirePermission(aiPermission(ctx, "read"))
     const query = aiConversationQuerySchema.parse(rawQuery ?? {})
-    return deps.store.listConversations(ctx.workspaceId, query, resolveAiConversationScope(ctx))
+    const result = await deps.store.listConversations(
+      ctx.workspaceId,
+      query,
+      resolveAiConversationScope(ctx),
+    )
+    return canSeeAiModel(ctx) ? result : { ...result, data: result.data.map(withoutModel) }
   }
 
   async function getConversation(
@@ -197,7 +251,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       deps.store.listMessages(ctx.workspaceId, id),
       deps.store.listRuns(ctx.workspaceId, id),
     ])
-    return { conversation, messages, runs }
+    return redactDetail(ctx, { conversation, messages, runs })
   }
 
   /**
@@ -226,7 +280,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       correlationId: ctx.correlationId,
       source: "user",
     })
-    return conversation
+    return canSeeAiModel(ctx) ? conversation : withoutModel(conversation)
   }
 
   async function renameConversation(
@@ -255,7 +309,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       correlationId: ctx.correlationId,
       source: "user",
     })
-    return after
+    return canSeeAiModel(ctx) ? after : withoutModel(after)
   }
 
   async function deleteConversation(
@@ -275,15 +329,16 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       correlationId: ctx.correlationId,
       source: "user",
     })
-    return before
+    return canSeeAiModel(ctx) ? before : withoutModel(before)
   }
 
-  /** Non-secret provider/tool description for UI attribution. */
+  /** Non-secret provider/tool description. Model and provider: admins only. */
   function describeProvider(ctx: AiAssistantServiceContext): AiProviderStatus {
     requirePermission(aiPermission(ctx, "read"))
+    const visible = canSeeAiModel(ctx)
     return {
-      providerId: deps.provider.id,
-      model: deps.provider.defaultModel,
+      providerId: visible ? deps.provider.id : null,
+      model: visible ? deps.provider.defaultModel : null,
       tools: deps.tools.list().map((tool) => ({
         name: tool.name,
         description: tool.description,
@@ -625,12 +680,20 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       source: "ai",
     })
 
-    return {
+    const result: AiAskResult = {
       conversation: updated,
       userMessage,
       assistantMessage,
       run,
       toolCalls: toolReports,
+    }
+    if (canSeeAiModel(ctx)) return result
+    return {
+      ...result,
+      conversation: withoutModel(result.conversation),
+      userMessage: withoutModel(result.userMessage),
+      assistantMessage: withoutModel(result.assistantMessage),
+      run: withoutModel(result.run),
     }
   }
 

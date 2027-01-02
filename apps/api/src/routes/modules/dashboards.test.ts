@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createDashboardsService, type DashboardsService } from "@yourcrm/crm/src/dashboards"
+import type { Session } from "@unsealed-crm/auth"
+import { createDashboardsService, type DashboardsService } from "@unsealed-crm/crm/src/dashboards"
 import type {
   DashboardRecord,
   DashboardsStore,
   DashboardWidgetRecord,
-} from "@yourcrm/crm/src/dashboards"
+} from "@unsealed-crm/crm/src/dashboards"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./dashboards"

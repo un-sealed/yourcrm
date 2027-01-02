@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext } from "@yourcrm/testing"
+import { expectDenied, makeServiceContext } from "@unsealed-crm/testing"
 import { createWorkspaceSettingsService, WorkspaceInviteConflictError } from "./service"
 import type {
   SettingsAuditInput,
@@ -29,8 +29,8 @@ type Fake = {
 
 /**
  * In-memory store satisfying the real ports, so the service under test is
- * the production one. The token port mirrors `@yourcrm/auth` (a random
- * value + SHA-256) without importing it: `@yourcrm/crm` does not depend on
+ * the production one. The token port mirrors `@unsealed-crm/auth` (a random
+ * value + SHA-256) without importing it: `@unsealed-crm/crm` does not depend on
  * the auth package, which is exactly why tokens are injected.
  */
 function makeFake(options: { secondOwner?: boolean } = {}): Fake {
@@ -47,6 +47,7 @@ function makeFake(options: { secondOwner?: boolean } = {}): Fake {
     logoUrl: null,
     brandColor: null,
     supportEmail: null,
+    recordVisibility: "own",
     updatedAt: NOW.toISOString(),
   }
   const members = new Map<string, WorkspaceMemberRecord>()
@@ -210,11 +211,24 @@ describe("settings/workspace-profile", () => {
     expect((row?.after as WorkspaceSettingsRecord).name).toBe("Acme Inc")
   })
 
-  test("members and viewers cannot read or write settings", async () => {
+  test("members and viewers can read the workspace profile but never write it", async () => {
     const service = createWorkspaceSettingsService(fake.deps)
-    await expectDenied(() => service.getWorkspace(ctxFor("member", MEMBER_USER)))
+    // Reading drives name/timezone/currency rendering for everyone.
+    expect((await service.getWorkspace(ctxFor("member", MEMBER_USER))).name).toBe("Acme")
+    expect((await service.getWorkspace(ctxFor("viewer", MEMBER_USER))).name).toBe("Acme")
     await expectDenied(() => service.updateWorkspace(ctxFor("member", MEMBER_USER), { name: "x" }))
     await expectDenied(() => service.updateWorkspace(ctxFor("viewer", MEMBER_USER), { name: "x" }))
+    expect(fake.audits).toHaveLength(0)
+  })
+
+  test("members and viewers cannot see or manage members or invites", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    for (const role of ["member", "viewer"] as const) {
+      const ctx = ctxFor(role, MEMBER_USER)
+      await expectDenied(() => service.listMembers(ctx, {}))
+      await expectDenied(() => service.listInvites(ctx, {}))
+      await expectDenied(() => service.changeMemberRole(ctx, "mem-member", { role: "admin" }))
+    }
     expect(fake.audits).toHaveLength(0)
   })
 

@@ -1,6 +1,7 @@
 export * from "./activities"
 export * from "./ai"
 export * from "./ai-agents"
+export * from "./ai-connections"
 export * from "./ai-governance"
 export * from "./api-webhooks"
 export * from "./auth"

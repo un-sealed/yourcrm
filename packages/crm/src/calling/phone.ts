@@ -1,7 +1,7 @@
 /**
  * E.164 phone normalisation (spec 17-calling, P0).
  *
- * No phone-number library is a declared dependency of `@yourcrm/crm` (adding
+ * No phone-number library is a declared dependency of `@unsealed-crm/crm` (adding
  * one is out of scope — `bun add` is not available to this agent), so this is
  * a deliberately narrow, dependency-free normaliser: it accepts what a rep or
  * a provider webhook plausibly sends and produces `+<countrycode><number>`,

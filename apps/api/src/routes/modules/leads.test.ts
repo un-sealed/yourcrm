@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createLeadsService, type LeadsService } from "@yourcrm/crm/src/leads"
-import type { LeadsStore, LeadRecord } from "@yourcrm/crm/src/leads"
+import type { Session } from "@unsealed-crm/auth"
+import { createLeadsService, type LeadsService } from "@unsealed-crm/crm/src/leads"
+import type { LeadsStore, LeadRecord } from "@unsealed-crm/crm/src/leads"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./leads"

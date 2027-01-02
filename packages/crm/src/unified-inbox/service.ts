@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   assignInboxItemSchema,
   inboxItemQuerySchema,
@@ -53,7 +53,7 @@ function permissionOf(
  *  3. writes an audit row with before/after (mutations only).
  *
  * BLOCKER — domain events. Spec 15 §9 asks for `conversation.assigned` and
- * `conversation.closed`. `@yourcrm/events` has no constant for either (only
+ * `conversation.closed`. `@unsealed-crm/events` has no constant for either (only
  * `CommunicationEvents.MessageReceived` / `MessageSent`, which the WhatsApp
  * and Email services already emit for the underlying messages), and this
  * module may not add one. Rather than emit a string literal — which would

@@ -1,19 +1,22 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createSupportTicketService, type SupportTicketService } from "@yourcrm/crm/src/support"
+import type { Session } from "@unsealed-crm/auth"
+import {
+  createSupportTicketService,
+  type SupportTicketService,
+} from "@unsealed-crm/crm/src/support"
 import type {
   SupportTicketCommentRecord,
   SupportTicketRecord,
   SupportTicketStore,
-} from "@yourcrm/crm/src/support"
+} from "@unsealed-crm/crm/src/support"
 import {
   createApiClient,
   createStore,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./support"

@@ -1,4 +1,4 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Sales sequences API shapes and presentation helpers (spec 47, P0).

@@ -1,10 +1,20 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams } from "next/navigation"
-import { Badge, Button, ConfirmDialog, ErrorState, Skeleton } from "@yourcrm/ui"
+import { Badge, Button, ConfirmDialog, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  Icon,
+  PAGE_ICONS,
+  PropertyList,
+} from "@/components/page"
+import { AppIconTile, Notice } from "../../settings/admin-kit"
 import {
   formatScope,
   parseScopeString,
@@ -37,6 +47,8 @@ function messageOf(err: unknown, fallback: string): string {
 export default function MarketplaceAppDetailPage() {
   const params = useParams<{ id: string }>()
   const id = params.id
+  // Installing and uninstalling apps is workspace administration.
+  const canAdminister = useWorkspaceAccess().can("admin")
 
   const [app, setApp] = useState<MarketplaceApp | null>(null)
   const [installationId, setInstallationId] = useState<string | null>(null)
@@ -125,16 +137,30 @@ export default function MarketplaceAppDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading app">
-        <Skeleton className="h-7 w-64" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-48 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading app"
+      >
+        <Skeleton className="h-8 w-36 rounded-pill" />
+        <Skeleton className="h-[188px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[320px] rounded-card" />
+          <Skeleton className="h-[240px] rounded-card" />
+        </div>
       </div>
     )
   }
 
   if (error !== null && app === null) {
-    return <ErrorState message={error} onRetry={() => void load()} />
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/marketplace" label="Marketplace" className="mb-4" />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
   }
 
   if (app === null) return null
@@ -144,124 +170,171 @@ export default function MarketplaceAppDetailPage() {
   const isInstalled = installationId !== null
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <Link href="/app/marketplace" className="text-xs text-primary hover:underline">
-          ← Back to marketplace
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/marketplace" label="Marketplace" className="mb-4" />
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">{app.name}</h1>
-          <p className="text-sm text-muted-foreground">
-            {app.publisher} · v{app.version}
-          </p>
-          {app.description ? (
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{app.description}</p>
-          ) : null}
+      <Card className="mb-4">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+          <AppIconTile name={app.name} size="lg" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-[28px] font-light leading-tight tracking-[-0.03em] text-ink-primary md:text-[32px]">
+                {app.name}
+              </h1>
+              <Badge tone={isInstalled ? "success" : statusTone(app.status)}>
+                {isInstalled ? "Installed" : statusLabel(app.status)}
+              </Badge>
+            </div>
+            <p className="mt-1 text-sm text-ink-muted">
+              {app.publisher} · v{app.version}
+            </p>
+            {app.description ? (
+              <p className="mt-3 max-w-2xl text-[15px] text-ink-secondary">{app.description}</p>
+            ) : null}
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+          {isInstalled || !canAdminister ? null : (
+            <Button type="button" onClick={() => setConfirmInstall(true)}>
+              Install
+            </Button>
+          )}
           {app.manifest.docsUrl ? (
             <a
               href={app.manifest.docsUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-xs text-primary hover:underline"
+              className="inline-flex h-10 items-center gap-1.5 rounded-pill border border-border bg-surface-1 px-4 text-sm font-semibold text-ink-primary transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
             >
               Documentation
+              <Icon className="h-3.5 w-3.5">{PAGE_ICONS.arrowUpRight}</Icon>
             </a>
           ) : null}
+          {isInstalled && canAdminister ? (
+            <>
+              <span className="ml-auto" />
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-bad hover:bg-bad-soft hover:text-bad"
+                onClick={() => setConfirmUninstall(true)}
+              >
+                Uninstall
+              </Button>
+            </>
+          ) : null}
         </div>
-        <Badge tone={isInstalled ? "success" : statusTone(app.status)}>
-          {isInstalled ? "Installed" : statusLabel(app.status)}
-        </Badge>
-      </header>
+      </Card>
 
-      {notice !== null ? (
-        <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          {notice}
-        </p>
-      ) : null}
-      {error !== null ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3">
-          <ErrorState message={error} onRetry={() => void load()} />
+      {notice !== null || error !== null ? (
+        <div className="mb-4 flex flex-col gap-3">
+          {notice !== null ? <Notice tone="success">{notice}</Notice> : null}
+          {error !== null ? (
+            <Card>
+              <ErrorState message={error} onRetry={() => void load()} />
+            </Card>
+          ) : null}
         </div>
       ) : null}
 
-      <section className="flex flex-col gap-2 rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">
-          {isInstalled ? "Granted access" : "This app is requesting access to"}
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          {isInstalled
-            ? "Exactly what this installation may do. Uninstalling revokes all of it."
-            : "Review this list before installing. You will never grant more than your own role permits, even if the app asks for more."}
-        </p>
-        <ul className="mt-2 flex flex-col gap-1.5">
-          {requestedScopes.map((scope) => {
-            const key = formatScope(scope)
-            const granted = !isInstalled || grantedKeys.has(`${scope.object}:${scope.action}`)
-            return (
-              <li key={key} className="flex items-center justify-between gap-2 text-sm">
-                <span>
-                  <span className="font-mono text-xs">{scope.object}</span>
-                  <span className="text-muted-foreground"> · </span>
-                  <span className="font-mono text-xs">{scope.action}</span>
-                </span>
-                {isInstalled ? (
-                  <Badge tone={granted ? "success" : "secondary"}>
-                    {granted ? "Granted" : "Not granted (exceeded your role)"}
-                  </Badge>
-                ) : null}
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+      <DetailGrid
+        main={
+          <Card aria-labelledby="app-scopes-heading">
+            <CardHeader
+              id="app-scopes-heading"
+              title={isInstalled ? "Granted access" : "This app is requesting access to"}
+              subtitle={
+                isInstalled
+                  ? "Exactly what this installation may do. Uninstalling revokes all of it."
+                  : "Review this list before installing. You will never grant more than your own role permits, even if the app asks for more."
+              }
+            />
+            <ul className="flex flex-col gap-2">
+              {requestedScopes.map((scope) => {
+                const key = formatScope(scope)
+                const granted = !isInstalled || grantedKeys.has(`${scope.object}:${scope.action}`)
+                return (
+                  <li
+                    key={key}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-surface-2 px-4 py-3 text-sm"
+                  >
+                    <span className="text-ink-primary">
+                      <span className="font-mono text-xs font-semibold">{scope.object}</span>
+                      <span className="text-ink-muted"> · </span>
+                      <span className="font-mono text-xs">{scope.action}</span>
+                    </span>
+                    {isInstalled ? (
+                      <Badge tone={granted ? "success" : "secondary"}>
+                        {granted ? "Granted" : "Not granted (exceeded your role)"}
+                      </Badge>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+        }
+        side={
+          <>
+            <Card>
+              <CardHeader title="About" />
+              <PropertyList
+                items={[
+                  { label: "Publisher", value: app.publisher },
+                  { label: "Version", value: `v${app.version}` },
+                  {
+                    label: "Status",
+                    value: isInstalled ? "Installed" : statusLabel(app.status),
+                  },
+                  {
+                    label: "Scopes requested",
+                    value: <span className="tabular-nums">{app.manifest.scopes.length}</span>,
+                  },
+                ]}
+              />
+            </Card>
 
-      {app.manifest.webhooks.length > 0 ? (
-        <section className="flex flex-col gap-2 rounded-lg border p-4">
-          <h2 className="text-sm font-semibold">Declared webhooks</h2>
-          <p className="text-xs text-muted-foreground">
-            Events this app wants to know about. Not yet delivered in this release — see{" "}
-            <code>MARKETPLACE.md</code>.
-          </p>
-          <ul className="mt-1 flex flex-wrap gap-1">
-            {app.manifest.webhooks.map((hook) => (
-              <li key={hook.event}>
-                <Badge tone="outline">{hook.event}</Badge>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+            {app.manifest.webhooks.length > 0 ? (
+              <Card>
+                <CardHeader
+                  title="Declared webhooks"
+                  subtitle={
+                    <>
+                      Events this app wants to know about. Not yet delivered in this release — see{" "}
+                      <code>MARKETPLACE.md</code>.
+                    </>
+                  }
+                />
+                <ul className="flex flex-wrap gap-1.5">
+                  {app.manifest.webhooks.map((hook) => (
+                    <li key={hook.event}>
+                      <Badge tone="outline" className="normal-case">
+                        {hook.event}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
 
-      {app.manifest.uiExtensionPoints.length > 0 ? (
-        <section className="flex flex-col gap-2 rounded-lg border p-4">
-          <h2 className="text-sm font-semibold">Declared UI extension points</h2>
-          <p className="text-xs text-muted-foreground">
-            Where this app wants a presence in the interface. Not yet mounted in this release.
-          </p>
-          <ul className="mt-1 flex flex-wrap gap-1">
-            {app.manifest.uiExtensionPoints.map((point) => (
-              <li key={point.location}>
-                <Badge tone="outline">{point.label}</Badge>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <div className="flex justify-end gap-2">
-        {isInstalled ? (
-          <Button type="button" variant="destructive" onClick={() => setConfirmUninstall(true)}>
-            Uninstall
-          </Button>
-        ) : (
-          <Button type="button" onClick={() => setConfirmInstall(true)}>
-            Install
-          </Button>
-        )}
-      </div>
+            {app.manifest.uiExtensionPoints.length > 0 ? (
+              <Card>
+                <CardHeader
+                  title="Declared UI extension points"
+                  subtitle="Where this app wants a presence in the interface. Not yet mounted in this release."
+                />
+                <ul className="flex flex-wrap gap-1.5">
+                  {app.manifest.uiExtensionPoints.map((point) => (
+                    <li key={point.location}>
+                      <Badge tone="outline">{point.label}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+          </>
+        }
+      />
 
       <ConfirmDialog
         open={confirmInstall}

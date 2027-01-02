@@ -1,7 +1,7 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
-import { FormEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { FormEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission } from "@unsealed-crm/permissions"
 import type {
   FormFieldRecord,
   FormRecord,
@@ -324,7 +324,7 @@ export function createFormsService(deps: FormsServiceDeps) {
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new FormNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
-    // No FormDeleted constant is exported by @yourcrm/events; deletions ride
+    // No FormDeleted constant is exported by @unsealed-crm/events; deletions ride
     // the FormUpdated event with a delete audit action (see report).
     await events.emit(
       createEvent({

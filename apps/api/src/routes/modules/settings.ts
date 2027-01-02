@@ -4,7 +4,7 @@ import {
   hashSessionToken,
   roleInWorkspace,
   type Session,
-} from "@yourcrm/auth"
+} from "@unsealed-crm/auth"
 import {
   createComplianceService,
   createWorkspaceSettingsService,
@@ -30,17 +30,17 @@ import {
   type ComplianceService,
   type WorkspaceSettingsService,
   type WorkspaceTeamService,
-} from "@yourcrm/crm/src/settings"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/settings"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAuditLogReader,
   createDataRequestRepository,
-} from "@yourcrm/database/src/repositories/compliance-repository"
-import { createPeopleRepository } from "@yourcrm/database/src/repositories/people-repository"
-import { createWorkspaceSettingsRepository } from "@yourcrm/database/src/repositories/settings-repository"
-import { createWorkspaceTeamRepository } from "@yourcrm/database/src/repositories/teams-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/compliance-repository"
+import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/people-repository"
+import { createWorkspaceSettingsRepository } from "@unsealed-crm/database/src/repositories/settings-repository"
+import { createWorkspaceTeamRepository } from "@unsealed-crm/database/src/repositories/teams-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -54,7 +54,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *
  * Thin HTTP layer: validate -> session -> domain service. Every escalation
  * rule, every audit row and every permission check lives in
- * `@yourcrm/crm/src/settings`, so an MCP tool or worker calling the same
+ * `@unsealed-crm/crm/src/settings`, so an MCP tool or worker calling the same
  * service gets identical behaviour.
  *
  * TWO SECURITY PROPERTIES ARE VISIBLE IN THIS FILE:
@@ -190,6 +190,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

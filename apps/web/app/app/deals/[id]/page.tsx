@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
-  Badge,
   Button,
   ConfirmDialog,
   Dialog,
@@ -18,9 +17,22 @@ import {
   TextArea,
   TextField,
   Timeline,
+  cn,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  Icon,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
 import {
   DEAL_STAGES,
   formatMoney,
@@ -29,9 +41,14 @@ import {
   type Deal,
 } from "../_components/deals-lib"
 
+import { StageChip } from "../_components/stage-chip"
+
 const OPEN_STAGES = DEAL_STAGES.filter((s) => s !== "won" && s !== "lost")
 
-/** Deal detail: header, tabbed overview/timeline, inline edit, stage moves. */
+const CHECK_ICON = <path d="M20 6 9 17l-5-5" />
+const CROSS_ICON = <path d="M18 6 6 18M6 6l12 12" />
+
+/** Deal detail: hero with close actions, tabbed edit/timeline, night value card, stage progress. */
 export default function DealDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
@@ -48,6 +65,8 @@ export default function DealDetailPage() {
   const [notes, setNotes] = useState("")
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
   const [closeOpen, setCloseOpen] = useState<"won" | "lost" | null>(null)
   const [closeReason, setCloseReason] = useState("")
   const [closing, setClosing] = useState(false)
@@ -175,286 +194,397 @@ export default function DealDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading deal">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading deal"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[220px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[520px] rounded-card" />
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-[260px] rounded-card" />
+            <Skeleton className="h-[220px] rounded-card" />
+          </div>
+        </div>
       </div>
     )
   }
 
   if (error !== null || deal === null) {
-    return <ErrorState message={error ?? "This deal does not exist."} onRetry={() => void load()} />
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/deals" label="Deals" className="mb-4" />
+        <Card>
+          <ErrorState message={error ?? "This deal does not exist."} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
   }
 
   const weighted = weightedValue(deal)
   const isClosed = deal.stage === "won" || deal.stage === "lost"
+  const hasProbability = deal.probability !== null && deal.probability !== undefined
+  const pct = hasProbability ? Math.max(0, Math.min(100, deal.probability ?? 0)) : 0
+  const openIndex = OPEN_STAGES.indexOf(deal.stage as (typeof OPEN_STAGES)[number])
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/deals" className="text-sm text-muted-foreground hover:underline">
-        ← Back to deals
-      </Link>
-      <RecordHeader
-        title={deal.name}
-        subtitle={`${formatMoney(deal.amount, deal.currency)}${deal.probability !== null && deal.probability !== undefined ? ` · ${deal.probability}%` : ""}`}
-        status={{
-          label: stageLabel(deal.stage),
-          tone: deal.stage === "won" ? "success" : deal.stage === "lost" ? "destructive" : "info",
-        }}
-        owner={undefined}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/deals" label="Deals" className="mb-4" />
+
+      <RecordHero
+        name={deal.name}
         actions={
           <>
-            {!isClosed ? (
+            {!isClosed && canUpdate ? (
               <>
-                <Button
-                  variant="outline"
-                  size="sm"
+                <QuickAction
+                  label="Mark won"
+                  icon={CHECK_ICON}
                   onClick={() => {
                     setCloseReason("")
                     setCloseOpen("won")
                   }}
-                >
-                  Mark won
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
+                />
+                <QuickAction
+                  label="Mark lost"
+                  icon={CROSS_ICON}
+                  tone="plain"
                   onClick={() => {
                     setCloseReason("")
                     setCloseOpen("lost")
                   }}
-                >
-                  Mark lost
-                </Button>
+                />
               </>
             ) : null}
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
           </>
         }
-      />
+      >
+        <RecordHeader
+          title={deal.name}
+          subtitle={`${formatMoney(deal.amount, deal.currency)}${deal.probability !== null && deal.probability !== undefined ? ` · ${deal.probability}%` : ""}`}
+          status={{
+            label: stageLabel(deal.stage),
+            tone: deal.stage === "won" ? "success" : deal.stage === "lost" ? "destructive" : "info",
+          }}
+        />
+      </RecordHero>
 
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Deal sections"
-        items={[
-          {
-            value: "overview",
-            label: "Overview",
-            content: (
-              <div className="grid gap-6 py-4 lg:grid-cols-2">
-                <div className="flex flex-col gap-6">
-                  <section aria-label="Value and forecast" className="flex flex-col gap-3">
-                    <h2 className="text-sm font-semibold">Value &amp; forecast</h2>
-                    <dl className="grid grid-cols-2 gap-3 text-sm">
-                      <div>
-                        <dt className="text-muted-foreground">Amount</dt>
-                        <dd className="font-medium">{formatMoney(deal.amount, deal.currency)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted-foreground">Weighted value</dt>
-                        <dd className="font-medium">
-                          {weighted === null ? "—" : formatMoney(weighted, deal.currency)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted-foreground">Probability</dt>
-                        <dd>
-                          {deal.probability === null || deal.probability === undefined
-                            ? "—"
-                            : `${deal.probability}%`}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted-foreground">Expected close</dt>
-                        <dd>{deal.expectedCloseDate ?? "—"}</dd>
-                      </div>
-                      {deal.closeReason ? (
-                        <div className="col-span-2">
-                          <dt className="text-muted-foreground">Close reason</dt>
-                          <dd>{deal.closeReason}</dd>
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Deal sections"
+              items={[
+                {
+                  value: "overview",
+                  label: "Overview",
+                  content: (
+                    <form
+                      onSubmit={save}
+                      aria-label="Edit deal"
+                      className="flex flex-col gap-4 pt-1"
+                    >
+                      <fieldset disabled={!canUpdate} className="contents">
+                        <Field label="Deal name" htmlFor="deal-name">
+                          <TextField
+                            id="deal-name"
+                            value={name}
+                            onChange={(e) => setName(e.currentTarget.value)}
+                          />
+                        </Field>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field label="Amount" htmlFor="deal-amount">
+                            <TextField
+                              id="deal-amount"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={amount}
+                              onChange={(e) => setAmount(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <Field label="Currency" htmlFor="deal-currency">
+                            <TextField
+                              id="deal-currency"
+                              value={currency}
+                              onChange={(e) => setCurrency(e.currentTarget.value)}
+                              maxLength={3}
+                            />
+                          </Field>
+                          <Field label="Probability (%)" htmlFor="deal-probability">
+                            <TextField
+                              id="deal-probability"
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="1"
+                              value={probability}
+                              onChange={(e) => setProbability(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <Field label="Expected close" htmlFor="deal-close-date">
+                            <TextField
+                              id="deal-close-date"
+                              type="date"
+                              value={closeDate}
+                              onChange={(e) => setCloseDate(e.currentTarget.value)}
+                            />
+                          </Field>
                         </div>
-                      ) : null}
-                      {deal.notes ? (
-                        <div className="col-span-2">
-                          <dt className="text-muted-foreground">Notes</dt>
-                          <dd className="whitespace-pre-wrap">{deal.notes}</dd>
-                        </div>
-                      ) : null}
-                    </dl>
-                  </section>
-                  <section aria-label="Pipeline and stage" className="flex flex-col gap-3">
-                    <h2 className="text-sm font-semibold">Pipeline &amp; stage</h2>
-                    <dl className="grid grid-cols-2 gap-3 text-sm">
-                      <div>
-                        <dt className="text-muted-foreground">Stage</dt>
-                        <dd>
-                          <Badge
-                            tone={
-                              deal.stage === "won"
-                                ? "success"
-                                : deal.stage === "lost"
-                                  ? "destructive"
-                                  : "secondary"
-                            }
+                        <Field label="Stage" htmlFor="deal-stage">
+                          <Select
+                            id="deal-stage"
+                            value={deal.stage}
+                            onChange={(e) => {
+                              if (e.currentTarget.value !== deal.stage) {
+                                void moveStage(e.currentTarget.value)
+                              }
+                            }}
+                            options={OPEN_STAGES.map((s) => ({ value: s, label: stageLabel(s) }))}
+                          />
+                        </Field>
+                        <Field label="Notes" htmlFor="deal-notes">
+                          <TextArea
+                            id="deal-notes"
+                            rows={5}
+                            value={notes}
+                            onChange={(e) => setNotes(e.currentTarget.value)}
+                          />
+                        </Field>
+                        <div>
+                          <Button
+                            type="submit"
+                            disabled={saving || !canUpdate}
+                            title={access.reason("update") ?? undefined}
                           >
-                            {stageLabel(deal.stage)}
-                          </Badge>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted-foreground">Pipeline</dt>
-                        <dd>{deal.pipelineId ?? "—"}</dd>
-                      </div>
-                    </dl>
-                    <Field label="Move stage" htmlFor="deal-move-stage">
-                      <Select
-                        id="deal-move-stage"
-                        value={deal.stage}
-                        onChange={(e) => {
-                          if (e.currentTarget.value !== deal.stage) {
-                            void moveStage(e.currentTarget.value)
-                          }
-                        }}
-                        options={DEAL_STAGES.map((s) => ({ value: s, label: stageLabel(s) }))}
+                            {saving ? "Saving…" : "Save changes"}
+                          </Button>
+                        </div>
+                      </fieldset>
+                    </form>
+                  ),
+                },
+                {
+                  value: "activity",
+                  label: "Activity",
+                  content: (
+                    <div className="pt-2">
+                      <Timeline
+                        items={[
+                          {
+                            id: "created",
+                            actor: "System",
+                            timestamp: new Date(deal.createdAt).toLocaleString(),
+                            dateTime: deal.createdAt,
+                            body: `Deal created in ${stageLabel(deal.stage)}.`,
+                          },
+                          {
+                            id: "updated",
+                            actor: "System",
+                            timestamp: new Date(deal.updatedAt).toLocaleString(),
+                            dateTime: deal.updatedAt,
+                            body: "Deal last updated.",
+                          },
+                        ]}
                       />
-                    </Field>
-                  </section>
-                  <section aria-label="Related records" className="flex flex-col gap-3">
-                    <h2 className="text-sm font-semibold">Related</h2>
-                    {deal.personId === null && deal.companyId === null ? (
-                      <EmptyState
-                        title="No related records"
-                        description="Link a person or company when creating or editing this deal."
-                      />
-                    ) : (
-                      <dl className="flex flex-col gap-2 text-sm">
-                        {deal.personId ? (
-                          <div className="flex items-center gap-2">
-                            <dt className="w-20 shrink-0 text-muted-foreground">Person</dt>
-                            <dd className="font-mono text-xs">{deal.personId}</dd>
-                          </div>
-                        ) : null}
-                        {deal.companyId ? (
-                          <div className="flex items-center gap-2">
-                            <dt className="w-20 shrink-0 text-muted-foreground">Company</dt>
-                            <dd className="font-mono text-xs">{deal.companyId}</dd>
-                          </div>
-                        ) : null}
-                      </dl>
-                    )}
-                  </section>
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <>
+            <section
+              aria-labelledby="deal-value-title"
+              className="relative overflow-hidden rounded-card bg-night p-6 text-night-ink ring-1 ring-inset ring-night-border"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-32 -left-16 h-64 w-80 rounded-full bg-volt/20 blur-3xl"
+              />
+              <div className="relative flex items-center justify-between gap-3">
+                <h2
+                  id="deal-value-title"
+                  className="flex items-center gap-2 text-[14px] text-night-ink-muted"
+                >
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-volt" />
+                  Value &amp; forecast
+                </h2>
+                <span className="rounded-pill border border-night-border bg-night-2 px-2.5 py-1 text-[11px] font-semibold tracking-wide">
+                  {deal.currency}
+                </span>
+              </div>
+              <p className="relative mt-4 text-[40px] font-light leading-none tracking-[-0.035em]">
+                {formatMoney(deal.amount, deal.currency)}
+              </p>
+              <p className="relative mt-2 text-[13px] text-night-ink-muted">Amount</p>
+              <div className="relative mt-6">
+                <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                  <span className="text-night-ink-muted">Probability</span>
+                  <span className="font-semibold tabular-nums">
+                    {hasProbability ? `${deal.probability}%` : "—"}
+                  </span>
                 </div>
-                <section aria-label="Edit deal">
-                  <h2 className="mb-3 text-sm font-semibold">Edit</h2>
-                  <form onSubmit={save} className="flex flex-col gap-3">
-                    <Field label="Deal name" htmlFor="deal-name">
-                      <TextField
-                        id="deal-name"
-                        value={name}
-                        onChange={(e) => setName(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Amount" htmlFor="deal-amount">
-                        <TextField
-                          id="deal-amount"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={amount}
-                          onChange={(e) => setAmount(e.currentTarget.value)}
-                        />
-                      </Field>
-                      <Field label="Currency" htmlFor="deal-currency">
-                        <TextField
-                          id="deal-currency"
-                          value={currency}
-                          onChange={(e) => setCurrency(e.currentTarget.value)}
-                          maxLength={3}
-                        />
-                      </Field>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Probability (%)" htmlFor="deal-probability">
-                        <TextField
-                          id="deal-probability"
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="1"
-                          value={probability}
-                          onChange={(e) => setProbability(e.currentTarget.value)}
-                        />
-                      </Field>
-                      <Field label="Expected close" htmlFor="deal-close-date">
-                        <TextField
-                          id="deal-close-date"
-                          type="date"
-                          value={closeDate}
-                          onChange={(e) => setCloseDate(e.currentTarget.value)}
-                        />
-                      </Field>
-                    </div>
-                    <Field label="Stage" htmlFor="deal-stage">
-                      <Select
-                        id="deal-stage"
-                        value={deal.stage}
-                        onChange={(e) => {
-                          if (e.currentTarget.value !== deal.stage) {
-                            void moveStage(e.currentTarget.value)
-                          }
-                        }}
-                        options={OPEN_STAGES.map((s) => ({ value: s, label: stageLabel(s) }))}
-                      />
-                    </Field>
-                    <Field label="Notes" htmlFor="deal-notes">
-                      <TextArea
-                        id="deal-notes"
-                        value={notes}
-                        onChange={(e) => setNotes(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <div>
-                      <Button type="submit" disabled={saving}>
-                        {saving ? "Saving…" : "Save changes"}
-                      </Button>
-                    </div>
-                  </form>
-                </section>
+                <div
+                  role="progressbar"
+                  aria-label="Win probability"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="hatch-night mt-2.5 flex h-3 w-full overflow-hidden rounded-pill bg-night-2"
+                >
+                  <span className="h-full rounded-pill bg-volt" style={{ width: `${pct}%` }} />
+                </div>
               </div>
-            ),
-          },
-          {
-            value: "activity",
-            label: "Activity",
-            content: (
-              <div className="py-4">
-                <Timeline
-                  items={[
-                    {
-                      id: "created",
-                      actor: "System",
-                      timestamp: new Date(deal.createdAt).toLocaleString(),
-                      dateTime: deal.createdAt,
-                      body: `Deal created in ${stageLabel(deal.stage)}.`,
-                    },
-                    {
-                      id: "updated",
-                      actor: "System",
-                      timestamp: new Date(deal.updatedAt).toLocaleString(),
-                      dateTime: deal.updatedAt,
-                      body: "Deal last updated.",
-                    },
-                  ]}
+              <dl className="relative mt-5 grid grid-cols-2 gap-3 text-[13px]">
+                <div className="rounded-[16px] bg-night-2 p-3">
+                  <dt className="text-night-ink-muted">Weighted value</dt>
+                  <dd className="mt-1 font-semibold">
+                    {weighted === null ? "—" : formatMoney(weighted, deal.currency)}
+                  </dd>
+                </div>
+                <div className="rounded-[16px] bg-night-2 p-3">
+                  <dt className="text-night-ink-muted">Expected close</dt>
+                  <dd className="mt-1 font-semibold tabular-nums">
+                    {deal.expectedCloseDate ?? "—"}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            <Card aria-labelledby="deal-stage-title">
+              <CardHeader
+                id="deal-stage-title"
+                title="Pipeline & stage"
+                action={<StageChip stage={deal.stage} />}
+              />
+              <ol aria-label="Stage progress" className="mb-5 flex gap-1">
+                {OPEN_STAGES.map((s, i) => {
+                  const done = deal.stage === "won" || (openIndex >= 0 && i <= openIndex)
+                  return (
+                    <li key={s} className="min-w-0 flex-1">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "block h-1.5 rounded-pill",
+                          done ? "bg-brand" : deal.stage === "lost" ? "bg-bad-soft" : "hatch",
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          "mt-1.5 block truncate text-[11px]",
+                          s === deal.stage ? "font-semibold text-ink-primary" : "text-ink-muted",
+                        )}
+                      >
+                        {stageLabel(s)}
+                        {s === deal.stage ? <span className="sr-only"> (current)</span> : null}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ol>
+              <Field label="Move stage" htmlFor="deal-move-stage">
+                <Select
+                  id="deal-move-stage"
+                  value={deal.stage}
+                  disabled={!canUpdate}
+                  title={access.reason("update") ?? undefined}
+                  onChange={(e) => {
+                    if (e.currentTarget.value !== deal.stage) {
+                      void moveStage(e.currentTarget.value)
+                    }
+                  }}
+                  options={DEAL_STAGES.map((s) => ({ value: s, label: stageLabel(s) }))}
                 />
-              </div>
-            ),
-          },
-        ]}
+              </Field>
+              <PropertyList
+                className="mt-5"
+                items={[
+                  {
+                    label: "Pipeline",
+                    value: deal.pipelineId ? (
+                      <Link
+                        href={`/app/pipelines/${deal.pipelineId}`}
+                        className="font-mono text-xs text-ink-primary underline-offset-2 hover:underline"
+                      >
+                        {deal.pipelineId}
+                      </Link>
+                    ) : null,
+                  },
+                  ...(deal.closeReason ? [{ label: "Close reason", value: deal.closeReason }] : []),
+                  { label: "Created", value: new Date(deal.createdAt).toLocaleDateString() },
+                ]}
+              />
+            </Card>
+
+            <Card aria-labelledby="deal-related-title">
+              <CardHeader id="deal-related-title" title="Related" />
+              {deal.personId === null && deal.companyId === null ? (
+                <EmptyState
+                  className="py-6"
+                  title="No related records"
+                  description="Link a person or company when creating or editing this deal."
+                />
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {[
+                    deal.personId
+                      ? {
+                          key: "person",
+                          label: "Person",
+                          id: deal.personId,
+                          href: `/app/people/${deal.personId}`,
+                        }
+                      : null,
+                    deal.companyId
+                      ? {
+                          key: "company",
+                          label: "Company",
+                          id: deal.companyId,
+                          href: `/app/companies/${deal.companyId}`,
+                        }
+                      : null,
+                  ]
+                    .filter(
+                      (r): r is { key: string; label: string; id: string; href: string } =>
+                        r !== null,
+                    )
+                    .map((r) => (
+                      <li key={r.key}>
+                        <Link
+                          href={r.href}
+                          className="group flex items-center gap-3 rounded-[16px] bg-surface-2 p-3 transition-colors hover:bg-border"
+                        >
+                          <span className="w-16 shrink-0 text-[12px] text-ink-muted">
+                            {r.label}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-primary group-hover:underline">
+                            {r.id}
+                          </span>
+                          <Icon className="h-4 w-4 text-ink-muted">{PAGE_ICONS.arrowRight}</Icon>
+                        </Link>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </Card>
+          </>
+        }
       />
 
       <Dialog
@@ -465,7 +595,7 @@ export default function DealDetailPage() {
         title={closeOpen === "won" ? "Mark deal as won" : "Mark deal as lost"}
         description="The stage changes and the team is notified through the domain event."
       >
-        <form onSubmit={closeDeal} className="mt-4 flex flex-col gap-3">
+        <form onSubmit={closeDeal} className="mt-4 flex flex-col gap-4">
           <Field label="Reason" htmlFor="deal-close-reason">
             <TextField
               id="deal-close-reason"
@@ -474,8 +604,8 @@ export default function DealDetailPage() {
               placeholder={closeOpen === "won" ? "Signed the contract" : "Chose a competitor"}
             />
           </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setCloseOpen(null)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setCloseOpen(null)}>
               Cancel
             </Button>
             <Button type="submit" disabled={closing}>

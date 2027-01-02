@@ -1,6 +1,6 @@
-# YourCRM — {{MODULE_TITLE}} Module Agent
+# Unsealed CRM — {{MODULE_TITLE}} Module Agent
 
-You are implementing **exactly one** YourCRM module: **{{MODULE_TITLE}}**.
+You are implementing **exactly one** Unsealed CRM module: **{{MODULE_TITLE}}**.
 
 You are one of several agents working on this repository in parallel, each in
 its own git worktree on its own branch. Another agent's work will be merged
@@ -16,9 +16,9 @@ Your branch: `{{BRANCH}}`
 1. `AGENTS.md` — hard rules and the completion checklist
 2. `docs/architecture.md` — request path, API conventions, dependency rules
 3. `docs/conventions.md` — TypeScript, tests, lint/format
-4. `docs/yourcrm-agent-spec-pack/{{SPEC_FILE}}` — **your module specification**
-5. `docs/yourcrm-agent-spec-pack/DATA-MODEL-CONTRACTS.md`
-6. `docs/yourcrm-agent-spec-pack/EVENTS-AND-INTEGRATIONS.md`
+4. `docs/unsealed-crm-agent-spec-pack/{{SPEC_FILE}}` — **your module specification**
+5. `docs/unsealed-crm-agent-spec-pack/DATA-MODEL-CONTRACTS.md`
+6. `docs/unsealed-crm-agent-spec-pack/EVENTS-AND-INTEGRATIONS.md`
 
 Do not read the other module specs. They are not your scope.
 
@@ -43,14 +43,14 @@ apps/web/app/app/people/
 ### Four things People learned the hard way — do not rediscover them
 
 1. **Audit goes through a port, not a direct import.** `packages/crm` may not
-   import `@yourcrm/database`, so a service cannot call `writeAudit()`.
+   import `@unsealed-crm/database`, so a service cannot call `writeAudit()`.
    Declare an `AuditWriter` port in your `types.ts`, call `deps.audit({...})`
    in the service, and bind it to the real `writeAudit` in your API route
    file. Copy People's `types.ts` + `service.ts` + route wiring exactly.
 2. **Route factories must be side-effect free.** Calling `getDb()` inside
    your `createRoutes()` breaks foundation tests at import time. Lazy-init
    the service inside the handler instead.
-3. **Use `@yourcrm/testing`, never hand-rolled fixtures**: `makeSession`,
+3. **Use `@unsealed-crm/testing`, never hand-rolled fixtures**: `makeSession`,
    `makeServiceContext`, `expectDenied`, `captureEvents`, `createApiClient`,
    `createStore`. Your denial test must use `expectDenied`.
 4. **Do not run `gen:barrels` or `gen:routes`, and never hand-edit a barrel.**
@@ -149,14 +149,14 @@ report it** (see §9). Do not work around it by duplicating the file.
 
 Do not use any identifier reserved for another agent.
 
-| Thing | Your value |
-| --- | --- |
-| Migration slot | `{{MIGRATION_SLOT}}` — file `{{MIGRATION_SLOT}}_{{MODULE_SLUG}}.sql` |
-| API route prefix | `{{ROUTE_PREFIX}}` |
-| Web route | `{{NAV_HREF}}` (already in `nav-sections.ts`) |
-| Permission object | `{{PERMISSION_OBJECT}}` |
-| DB tables | {{TABLES}} |
-| Domain events | {{EVENT_NAMES}} |
+| Thing             | Your value                                                           |
+| ----------------- | -------------------------------------------------------------------- |
+| Migration slot    | `{{MIGRATION_SLOT}}` — file `{{MIGRATION_SLOT}}_{{MODULE_SLUG}}.sql` |
+| API route prefix  | `{{ROUTE_PREFIX}}`                                                   |
+| Web route         | `{{NAV_HREF}}` (already in `nav-sections.ts`)                        |
+| Permission object | `{{PERMISSION_OBJECT}}`                                              |
+| DB tables         | {{TABLES}}                                                           |
+| Domain events     | {{EVENT_NAMES}}                                                      |
 
 Your routes are mounted by the registry at `apps/api/src/routes/modules/`.
 Export a default `{{MODULE_SLUG}}Routes()` factory exactly as
@@ -180,21 +180,21 @@ You do not edit the registry.
 3. **No business logic in route handlers.** Route = validate → check
    permission → call service → return envelope. Nothing else.
 4. **No SQL outside `packages/database`.**
-5. `packages/crm` must not import Hono, Next.js, React, or `@yourcrm/ui`.
+5. `packages/crm` must not import Hono, Next.js, React, or `@unsealed-crm/ui`.
 6. Every service method calls `requirePermission()` **first**, before any read
    or write.
-7. Every mutation emits a domain event (`@yourcrm/events`) **and** writes an
+7. Every mutation emits a domain event (`@unsealed-crm/events`) **and** writes an
    audit row via the injected `AuditWriter` port (see §2.1). Use the exported constant for each
    event name in §6 — never a bare string literal. If a constant you need is
-   not exported by `@yourcrm/events`, that is a stop condition (§9): report
+   not exported by `@unsealed-crm/events`, that is a stop condition (§9): report
    it, do not add it yourself and do not fall back to a literal.
 8. All reads are workspace-scoped and soft-delete aware — go through
    `createBaseRepository()`, do not hand-roll queries that skip it.
 9. Migrations are additive and transaction-safe. Follow the conventions in
    `packages/database/migrations/0001_foundation.sql`.
-10. Use the shared envelopes from `@yourcrm/validation` for every response.
+10. Use the shared envelopes from `@unsealed-crm/validation` for every response.
     Errors are `{ error: { code, message, requestId, details? } }`.
-11. UI: import primitives from `@yourcrm/ui`. Do not build your own table,
+11. UI: import primitives from `@unsealed-crm/ui`. Do not build your own table,
     filter, dialog, or form controls. If a primitive you need is missing,
     stop and report it (§9).
 12. Prettier style: no semicolons, 100 columns, trailing commas.
@@ -232,7 +232,7 @@ Stop work and write your report immediately if any of these happen. Do not
 improvise around them:
 
 - You need to edit a file in the §5 do-not-touch list
-- You need a `@yourcrm/ui` primitive that does not exist
+- You need a `@unsealed-crm/ui` primitive that does not exist
 - You need a dependency that is not installed
 - Your module spec contradicts `AGENTS.md`, `docs/architecture.md`, or the
   shared contracts
@@ -250,40 +250,51 @@ End your run with exactly these sections, in this order:
 
 ```markdown
 ## Module
+
 {{MODULE_TITLE}} — branch {{BRANCH}}
 
 ## Status
+
 COMPLETE | BLOCKED | PARTIAL
 
 ## Files created
+
 <one path per line>
 
 ## Files modified
+
 <one path per line — should normally be empty>
 
 ## Tables and migration
+
 <table names, migration filename>
 
 ## Events emitted
+
 <event name -> where it is emitted>
 
 ## Permission checks
+
 <service method -> action checked>
 
 ## Quality gates
+
 typecheck: PASS/FAIL
-lint:      PASS/FAIL
-test:      PASS/FAIL  (N passed)
-build:     PASS/FAIL
-migrate:   PASS/FAIL
+lint: PASS/FAIL
+test: PASS/FAIL (N passed)
+build: PASS/FAIL
+migrate: PASS/FAIL
 
 ## Deviations from the People reference
+
 <what differs and why, or "none">
 
 ## Blockers
+
 <what stopped you, or "none">
 
 ## Not implemented (deferred by scope)
+
 <list>
 ```
 

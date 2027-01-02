@@ -1,5 +1,5 @@
-import { CrmEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { CrmEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { canSeeRecord, requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import { convertLeadSchema, createLeadSchema, leadQuerySchema, updateLeadSchema } from "./types"
 import type { LeadListResult, LeadRecord, LeadsServiceContext, LeadsServiceDeps } from "./types"
 
@@ -33,15 +33,25 @@ function permissionOf(ctx: LeadsServiceContext, action: "read" | "create" | "upd
 export function createLeadsService(deps: LeadsServiceDeps) {
   const events = deps.events ?? getEventBus()
 
+  /**
+   * A record the caller may see, or null. Records outside the workspace's
+   * record-visibility rule read as missing (404), so their existence never
+   * leaks — and every update/delete/stage change loads through here first.
+   */
+  async function findVisible(ctx: LeadsServiceContext, id: string) {
+    const found = await deps.store.findById(ctx.workspaceId, id)
+    return found !== null && canSeeRecord(ctx, found) ? found : null
+  }
+
   async function list(ctx: LeadsServiceContext, rawQuery: unknown): Promise<LeadListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = leadQuerySchema.parse(rawQuery)
-    return deps.store.list(ctx.workspaceId, query)
+    return deps.store.list(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   async function get(ctx: LeadsServiceContext, id: string): Promise<LeadRecord> {
     requirePermission(permissionOf(ctx, "read"))
-    const found = await deps.store.findById(ctx.workspaceId, id)
+    const found = await findVisible(ctx, id)
     if (!found) throw new LeadNotFoundError(id)
     return found
   }
@@ -84,7 +94,7 @@ export function createLeadsService(deps: LeadsServiceDeps) {
   ): Promise<LeadRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const patch = updateLeadSchema.parse(rawPatch)
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new LeadNotFoundError(id)
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -124,7 +134,7 @@ export function createLeadsService(deps: LeadsServiceDeps) {
    */
   async function qualify(ctx: LeadsServiceContext, id: string): Promise<LeadRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new LeadNotFoundError(id)
     const after = await deps.store.update(ctx.workspaceId, id, { status: "qualified" }, ctx.actorId)
     if (!after) throw new LeadNotFoundError(id)
@@ -165,7 +175,7 @@ export function createLeadsService(deps: LeadsServiceDeps) {
   ): Promise<LeadRecord> {
     requirePermission(permissionOf(ctx, "update"))
     const targets = convertLeadSchema.parse(rawTargets ?? {})
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new LeadNotFoundError(id)
     const patch: Record<string, unknown> = { status: "converted" }
     if (targets.personId !== undefined) patch.personId = targets.personId
@@ -200,7 +210,7 @@ export function createLeadsService(deps: LeadsServiceDeps) {
 
   async function softDelete(ctx: LeadsServiceContext, id: string): Promise<LeadRecord> {
     requirePermission(permissionOf(ctx, "delete"))
-    const before = await deps.store.findById(ctx.workspaceId, id)
+    const before = await findVisible(ctx, id)
     if (!before) throw new LeadNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
     await events.emit(
@@ -228,8 +238,8 @@ export function createLeadsService(deps: LeadsServiceDeps) {
 
   async function restore(ctx: LeadsServiceContext, id: string): Promise<LeadRecord> {
     requirePermission(permissionOf(ctx, "update"))
-    await deps.store.restore(ctx.workspaceId, id)
-    const after = await deps.store.findById(ctx.workspaceId, id)
+    await deps.store.restore(ctx.workspaceId, id, visibleToActor(ctx))
+    const after = await findVisible(ctx, id)
     if (!after) throw new LeadNotFoundError(id)
     await events.emit(
       createEvent({

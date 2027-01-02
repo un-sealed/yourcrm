@@ -4,8 +4,8 @@
  * Two independent problems live here, both pure so they can be tested
  * without rendering React — the same split `types.ts` already makes.
  *
- * 1. **Assistant prose.** The model is asked for plain prose but, like every
- *    chat model, it answers in Markdown. The page used to print
+ * 1. **Assistant prose.** The model is asked for Markdown (see
+ *    `buildAiSystemPrompt`). The page used to print
  *    `message.content` into a `whitespace-pre-wrap` div, so a Markdown table
  *    arrived as a stack of pipe-separated lines. `parseAnswerBlocks` turns
  *    the text into a small block tree the view renders as real elements.
@@ -28,20 +28,33 @@ export type InlineSpan =
   | { kind: "bold"; text: string }
   | { kind: "italic"; text: string }
   | { kind: "code"; text: string }
+  /** `[text](href)` — only http(s) and in-app `/paths`; anything else stays text. */
+  | { kind: "link"; text: string; href: string }
+  /** A raw record UUID the model let slip: shown as a short chip, never inline. */
+  | { kind: "id"; text: string }
+
+export type ListItem = { spans: InlineSpan[]; children: InlineSpan[][] }
 
 export type CellAlign = "left" | "right" | "center"
 
 export type AnswerBlock =
   | { kind: "paragraph"; spans: InlineSpan[] }
   | { kind: "heading"; level: 1 | 2 | 3; spans: InlineSpan[] }
-  | { kind: "list"; ordered: boolean; items: InlineSpan[][] }
+  | { kind: "list"; ordered: boolean; start: number; items: ListItem[] }
   | { kind: "code"; language: string | null; code: string }
   | { kind: "table"; headers: string[]; rows: string[][]; aligns: CellAlign[] }
+  /** `> …` — rendered as a callout; the model is told to use it for caveats. */
+  | { kind: "quote"; blocks: AnswerBlock[] }
+  | { kind: "rule" }
 
 /** Markdown allows h1-h6; the view caps the level at 3 (see `parseAnswerBlocks`). */
 const HEADING_RE = /^(#{1,6})\s+(.*)$/
 const BULLET_RE = /^\s{0,3}[-*+]\s+(.*)$/
-const ORDERED_RE = /^\s{0,3}\d+[.)]\s+(.*)$/
+const ORDERED_RE = /^\s{0,3}(\d+)[.)]\s+(.*)$/
+/** An indented list marker: a child of the item above. */
+const CHILD_RE = /^\s{2,}(?:[-*+]|\d+[.)])\s+(.*)$/
+const QUOTE_RE = /^\s{0,3}>\s?(.*)$/
+const RULE_RE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/
 const FENCE_RE = /^\s{0,3}```(.*)$/
 /** A GFM delimiter row: `---|:--:|---:`, with or without edge pipes. */
 const DELIMITER_RE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/
@@ -99,7 +112,15 @@ export function looksNumeric(text: string): boolean {
   return bare !== "" && Number.isFinite(Number(bare))
 }
 
-const INLINE_RE = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_]+)_/g
+const INLINE_RE =
+  /`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_]+)_|\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi
+
+/** Only web links and in-app paths become anchors (no `javascript:`, no `//host`). */
+export function safeHref(href: string): string | null {
+  if (/^https?:\/\//i.test(href)) return href
+  if (href.startsWith("/") && !href.startsWith("//")) return href
+  return null
+}
 
 /** Inline emphasis. Code wins over bold, and bold over italic, by ordering. */
 export function parseInline(text: string): InlineSpan[] {
@@ -111,8 +132,14 @@ export function parseInline(text: string): InlineSpan[] {
     if (match.index > lastIndex) {
       spans.push({ kind: "text", text: text.slice(lastIndex, match.index) })
     }
-    const [, code, boldStar, boldUnder, italStar, italUnder] = match
+    const [, code, linkText, linkHref, boldStar, boldUnder, italStar, italUnder, uuid] = match
     if (code !== undefined) spans.push({ kind: "code", text: code })
+    else if (linkText !== undefined && linkHref !== undefined) {
+      const href = safeHref(linkHref)
+      spans.push(
+        href === null ? { kind: "text", text: linkText } : { kind: "link", text: linkText, href },
+      )
+    } else if (uuid !== undefined) spans.push({ kind: "id", text: uuid })
     else if (boldStar !== undefined) spans.push({ kind: "bold", text: boldStar })
     else if (boldUnder !== undefined) spans.push({ kind: "bold", text: boldUnder })
     else if (italStar !== undefined) spans.push({ kind: "italic", text: italStar })
@@ -154,7 +181,11 @@ export function parseAnswerBlocks(content: string): AnswerBlock[] {
         body.push(lines[i] ?? "")
         i += 1
       }
-      blocks.push({ kind: "code", language: language === "" ? null : language, code: body.join("\n") })
+      blocks.push({
+        kind: "code",
+        language: language === "" ? null : language,
+        code: body.join("\n"),
+      })
       continue
     }
 
@@ -189,6 +220,24 @@ export function parseAnswerBlocks(content: string): AnswerBlock[] {
       continue
     }
 
+    if (QUOTE_RE.test(line)) {
+      flushParagraph()
+      const inner: string[] = []
+      while (i < lines.length && QUOTE_RE.test(lines[i] ?? "")) {
+        inner.push(QUOTE_RE.exec(lines[i] ?? "")?.[1] ?? "")
+        i += 1
+      }
+      i -= 1
+      blocks.push({ kind: "quote", blocks: parseAnswerBlocks(inner.join("\n")) })
+      continue
+    }
+
+    if (RULE_RE.test(line)) {
+      flushParagraph()
+      blocks.push({ kind: "rule" })
+      continue
+    }
+
     const heading = HEADING_RE.exec(line)
     if (heading !== null) {
       flushParagraph()
@@ -203,18 +252,47 @@ export function parseAnswerBlocks(content: string): AnswerBlock[] {
     if (bullet !== null || ordered !== null) {
       flushParagraph()
       const isOrdered = ordered !== null && bullet === null
-      const items: InlineSpan[][] = []
+      const start = isOrdered ? Number(ordered?.[1] ?? "1") : 1
+      const items: ListItem[] = []
       while (i < lines.length) {
         const candidate = lines[i] ?? ""
-        const asBullet = BULLET_RE.exec(candidate)
-        const asOrdered = ORDERED_RE.exec(candidate)
-        const matched = isOrdered ? asOrdered : asBullet
-        if (matched === null) break
-        items.push(parseInline((matched[1] ?? "").trim()))
-        i += 1
+        const last = items[items.length - 1]
+        const child = CHILD_RE.exec(candidate)
+        if (child !== null && last !== undefined) {
+          last.children.push(parseInline((child[1] ?? "").trim()))
+          i += 1
+          continue
+        }
+        const matched = isOrdered ? ORDERED_RE.exec(candidate) : BULLET_RE.exec(candidate)
+        const text = isOrdered ? matched?.[2] : matched?.[1]
+        if (matched !== null && text !== undefined) {
+          items.push({ spans: parseInline(text.trim()), children: [] })
+          i += 1
+          continue
+        }
+        // Models often leave a blank line between items ("1. a\n\n2. b");
+        // keep one list (and its numbering) when the next item follows.
+        if (candidate.trim() === "") {
+          let peek = i + 1
+          while (peek < lines.length && (lines[peek] ?? "").trim() === "") peek += 1
+          const after = lines[peek] ?? ""
+          const continues = isOrdered ? ORDERED_RE.test(after) : BULLET_RE.test(after)
+          if (continues) {
+            i = peek
+            continue
+          }
+          break
+        }
+        // An indented line with no marker continues the item above.
+        if (/^\s{2,}\S/.test(candidate) && last !== undefined) {
+          last.spans.push({ kind: "text", text: " " }, ...parseInline(candidate.trim()))
+          i += 1
+          continue
+        }
+        break
       }
       i -= 1
-      blocks.push({ kind: "list", ordered: isOrdered, items })
+      blocks.push({ kind: "list", ordered: isOrdered, start, items })
       continue
     }
 
@@ -304,6 +382,9 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/
  * An absent value renders as an em dash rather than "null" or a blank that
  * reads as an empty string the record actually holds.
  */
+const DATE_FORMAT: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" }
+const NUMERIC_STRING_RE = /^-?\d+(\.\d+)?$/
+
 export function formatCellValue(value: unknown): string {
   if (value === null || value === undefined) return "—"
   if (typeof value === "boolean") return value ? "Yes" : "No"
@@ -314,8 +395,14 @@ export function formatCellValue(value: unknown): string {
     if (ISO_DATE_RE.test(value)) {
       const date = new Date(value)
       if (!Number.isNaN(date.getTime())) {
-        return value.length <= 10 ? date.toLocaleDateString() : date.toLocaleString()
+        return value.length <= 10
+          ? date.toLocaleDateString(undefined, DATE_FORMAT)
+          : date.toLocaleString(undefined, { ...DATE_FORMAT, hour: "2-digit", minute: "2-digit" })
       }
+    }
+    // Postgres numerics arrive as strings ("310000.00"); show them as numbers.
+    if (NUMERIC_STRING_RE.test(value)) {
+      return Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })
     }
     return value
   }
@@ -327,7 +414,14 @@ export function datasetColumnAlign(
   rows: readonly Record<string, unknown>[],
   key: string,
 ): CellAlign {
-  const values = rows.map((row) => row[key]).filter((value) => value !== null && value !== undefined)
+  const values = rows
+    .map((row) => row[key])
+    .filter((value) => value !== null && value !== undefined)
   if (values.length === 0) return "left"
-  return values.every((value) => typeof value === "number") ? "right" : "left"
+  return values.every(
+    (value) =>
+      typeof value === "number" || (typeof value === "string" && NUMERIC_STRING_RE.test(value)),
+  )
+    ? "right"
+    : "left"
 }

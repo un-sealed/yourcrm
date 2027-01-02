@@ -20,8 +20,8 @@ credentials. Make them executable once: `chmod +x infrastructure/backup/*.sh`
 ## Quick start (local)
 
 ```bash
-export DATABASE_URL=postgres://yourcrm:yourcrm_dev@localhost:5442/yourcrm
-export BACKUP_DIR=/var/backups/yourcrm   # or ./backups for a trial run
+export DATABASE_URL=postgres://unsealed_crm:unsealed_crm_dev@localhost:5442/unsealed_crm
+export BACKUP_DIR=/var/backups/unsealed-crm   # or ./backups for a trial run
 
 ./infrastructure/backup/backup-postgres.sh
 ./infrastructure/backup/backup-storage.sh
@@ -32,12 +32,12 @@ export BACKUP_DIR=/var/backups/yourcrm   # or ./backups for a trial run
 ```bash
 # Postgres: restore into a scratch database and compare table counts.
 ./infrastructure/backup/restore-postgres.sh \
-  /var/backups/yourcrm/postgres/yourcrm-<stamp>.dump \
-  postgres://yourcrm:yourcrm_dev@localhost:5442/yourcrm_restore_test
+  /var/backups/unsealed-crm/postgres/unsealed-crm-<stamp>.dump \
+  postgres://unsealed_crm:unsealed_crm_dev@localhost:5442/unsealed_crm_restore_test
 
 # Storage: restore into a scratch bucket and diff the object count.
 ./infrastructure/backup/restore-storage.sh \
-  /var/backups/yourcrm/storage/yourcrm yourcrm_restore_test
+  /var/backups/unsealed-crm/storage/unsealed-crm unsealed_crm_restore_test
 ```
 
 ## Scheduling

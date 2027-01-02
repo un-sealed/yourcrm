@@ -2,7 +2,7 @@
 -- files, following 0001_foundation.sql conventions (base columns,
 -- IF NOT EXISTS, indexes beside tables).
 -- One metadata row per stored object: bytes live in S3/MinIO
--- (@yourcrm/storage), Postgres keeps metadata only.
+-- (@unsealed-crm/storage), Postgres keeps metadata only.
 -- subject_type + subject_id are PLAIN polymorphic columns with an index and
 -- NO foreign key (same rule as taggables.record_id): subject_type names the
 -- attached record's module (person | company | deal) and subject_id is that

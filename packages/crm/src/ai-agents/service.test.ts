@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { AiEvents } from "@yourcrm/events"
-import { expectDenied, makeServiceContext, nextId, resetIdCounter } from "@yourcrm/testing"
+import { AiEvents } from "@unsealed-crm/events"
+import { expectDenied, makeServiceContext, nextId, resetIdCounter } from "@unsealed-crm/testing"
 import {
   createStubAiProvider,
   type StubAiScriptStep,
@@ -56,7 +56,11 @@ const AUTHOR = "user-author"
 
 type Harness = ReturnType<typeof makeHarness>
 
-function toolCallStep(name: string, args: Record<string, unknown>, id = "call-1"): StubAiScriptStep {
+function toolCallStep(
+  name: string,
+  args: Record<string, unknown>,
+  id = "call-1",
+): StubAiScriptStep {
   return { toolCalls: [{ id, name, arguments: args }] }
 }
 
@@ -672,9 +676,11 @@ describe("ai-agents/permission inheritance", () => {
     await expectDenied(() =>
       harness.service.create(viewer, { name: "x", instructions: "y", tools: [] }),
     )
-    await expectDenied(() => harness.service.setStatus(viewer, harness.agent.id, {
-      status: "enabled",
-    }))
+    await expectDenied(() =>
+      harness.service.setStatus(viewer, harness.agent.id, {
+        status: "enabled",
+      }),
+    )
     await expectDenied(() => harness.service.runNow(viewer, harness.agent.id, {}))
   })
 
@@ -870,5 +876,111 @@ describe("ai-agents/cost and attribution", () => {
     expect(run?.status).toBe("failed")
     expect(String(run?.error)).toContain("upstream exploded")
     expect(run?.finishedAt).toBeInstanceOf(Date)
+  })
+})
+
+/* ============ 6. THE MODEL IS INSTALLATION CONFIGURATION ================ */
+
+describe("ai-agents/model visibility", () => {
+  const ownerCtx = () => makeServiceContext({ workspaceId: WS, actorId: AUTHOR, role: "owner" })
+  const sysAdminCtx = () => ({ ...ownerCtx(), systemRole: "system_admin" })
+
+  test("a workspace owner gets agents and runs with model and provider nulled", async () => {
+    const harness = makeHarness({
+      roles: { [OWNER]: "admin" },
+      agent: { model: "stub-echo-1" },
+      script: [{ text: "Done." }],
+    })
+    const runId = await runManually(harness)
+    await harness.service.executeRun(WS, runId)
+    const owner = ownerCtx()
+
+    const page = await harness.service.list(owner, {})
+    expect(page.data.map((agent) => agent.model)).toEqual([null])
+    const detail = await harness.service.get(owner, harness.agent.id)
+    expect(detail.agent.model).toBeNull()
+    expect(detail.runs.map((run) => [run.model, run.providerId])).toEqual([[null, null]])
+    const runs = await harness.service.listRuns(owner, {})
+    expect(runs.data.map((run) => run.model)).toEqual([null])
+    const run = await harness.service.getRun(owner, runId)
+    expect(run.model).toBeNull()
+    expect(run.providerId).toBeNull()
+    const enabled = await harness.service.setStatus(owner, harness.agent.id, { status: "enabled" })
+    expect(enabled.model).toBeNull()
+    const updated = await harness.service.update(owner, harness.agent.id, { name: "Renamed" })
+    expect(updated.model).toBeNull()
+    const queued = await harness.service.runNow(owner, harness.agent.id, {})
+    expect(queued.model ?? null).toBeNull()
+
+    // Only the responses are redacted: storage, audit and events keep it.
+    expect(harness.agents.get(harness.agent.id)?.model).toBe("stub-echo-1")
+    expect(harness.runs.get(runId)?.model).toBe("stub-echo-1")
+    const runAudit = harness.audits.find((audit) => audit.object === "ai_agent_run")
+    expect((runAudit?.after as { model?: string }).model).toBe("stub-echo-1")
+    const completed = harness.emitted.find((event) => event.event === AiEvents.AgentCompleted)
+    expect((completed?.after as { model?: string }).model).toBe("stub-echo-1")
+
+    const removed = await harness.service.remove(owner, harness.agent.id)
+    expect(removed.model).toBeNull()
+  })
+
+  test("a system admin sees the real model and provider", async () => {
+    const harness = makeHarness({
+      roles: { [OWNER]: "admin" },
+      agent: { model: "stub-echo-1" },
+      script: [{ text: "Done." }],
+    })
+    const runId = await runManually(harness)
+    await harness.service.executeRun(WS, runId)
+    const admin = sysAdminCtx()
+
+    const detail = await harness.service.get(admin, harness.agent.id)
+    expect(detail.agent.model).toBe("stub-echo-1")
+    expect(detail.runs[0]?.model).toBe("stub-echo-1")
+    expect((await harness.service.list(admin, {})).data[0]?.model).toBe("stub-echo-1")
+    const run = await harness.service.getRun(admin, runId)
+    expect(run.model).toBe("stub-echo-1")
+    expect(run.providerId).toBe("stub")
+  })
+
+  test("a non-system-admin cannot choose the model on create or update, and nothing is written", async () => {
+    const harness = makeHarness({ roles: { [OWNER]: "admin" } })
+    const owner = ownerCtx()
+    await expectDenied(() =>
+      harness.service.create(owner, {
+        name: "Pricey",
+        instructions: "do things",
+        tools: [],
+        model: "gpt-pricey",
+      }),
+    )
+    expect(harness.agents.size).toBe(1)
+    await expectDenied(() =>
+      harness.service.update(owner, harness.agent.id, { model: "gpt-pricey" }),
+    )
+    expect(harness.agents.get(harness.agent.id)?.model).toBeNull()
+    expect(harness.audits).toHaveLength(0)
+  })
+
+  test("omitting the model works for everyone; a system admin may choose one", async () => {
+    const harness = makeHarness({ roles: { [OWNER]: "admin" } })
+    const created = await harness.service.create(ownerCtx(), {
+      name: "Plain",
+      instructions: "do things",
+      tools: [],
+      model: null,
+    })
+    expect(created.name).toBe("Plain")
+    await harness.service.update(ownerCtx(), created.id, { name: "Still plain" })
+
+    const chosen = await harness.service.create(sysAdminCtx(), {
+      name: "Chosen",
+      instructions: "do things",
+      tools: [],
+      model: "stub-echo-2",
+    })
+    expect(chosen.model).toBe("stub-echo-2")
+    const changed = await harness.service.update(sysAdminCtx(), chosen.id, { model: "stub-echo-3" })
+    expect(changed.model).toBe("stub-echo-3")
   })
 })

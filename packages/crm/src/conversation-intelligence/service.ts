@@ -1,5 +1,6 @@
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { requirePermission } from "@yourcrm/permissions"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { requirePermission, requireSystemAdmin } from "@unsealed-crm/permissions"
+import { canSeeAiModel, withoutModel } from "../ai-assistant/service"
 import {
   CALL_TRANSCRIPT_OBJECT,
   CONVERSATION_ANALYSIS_OBJECT,
@@ -127,7 +128,7 @@ import type { AiActionRequestOutcome } from "../ai-governance/types"
  * ## BLOCKER — missing event constants
  *
  * Spec 37 §9 names `transcript.ready`, `insight.created` and
- * `action_item.created`. `@yourcrm/events` defines none of them, and this
+ * `action_item.created`. `@unsealed-crm/events` defines none of them, and this
  * agent may not edit that package (a missing constant is a blocker to
  * report, not to add). Completed analyses therefore emit the existing
  * `AiEvents.AgentCompleted` with `entityType: "conversation_analysis"` —
@@ -345,6 +346,37 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
     return { analysis, source }
   }
 
+  /*
+   * Which model and provider ran an analysis is installation configuration:
+   * only a system admin sees it (`canSeeAiModel`) or overrides it. These
+   * redact the PUBLIC return paths only — the stored row, the audit trail,
+   * the events and the queued worker path keep the real model.
+   */
+  function visibleAnalysis(
+    ctx: ConversationIntelligenceServiceContext,
+    analysis: ConversationAnalysisRecord,
+  ): ConversationAnalysisRecord {
+    return canSeeAiModel(ctx) ? analysis : withoutModel(analysis)
+  }
+
+  function visibleList(
+    ctx: ConversationIntelligenceServiceContext,
+    result: ConversationAnalysisListResult,
+  ): ConversationAnalysisListResult {
+    return canSeeAiModel(ctx)
+      ? result
+      : { ...result, data: result.data.map((row) => withoutModel(row)) }
+  }
+
+  /** Overriding the model is a system-admin act; omitting it is not. */
+  function assertMayChooseModel(
+    ctx: ConversationIntelligenceServiceContext,
+    model: string | null | undefined,
+  ): void {
+    if (model == null) return
+    requireSystemAdmin({ actorId: ctx.actorId, systemRole: ctx.systemRole ?? null })
+  }
+
   async function audit(
     ctx: ConversationIntelligenceServiceContext,
     action: string,
@@ -407,12 +439,12 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
       visibleBySubjectType.set(subjectType, new Set(readable))
     }
 
-    return {
+    return visibleList(ctx, {
       data: page.data.filter(
         (row) => visibleBySubjectType.get(subjectTypeOf(row))?.has(row.subjectId) ?? false,
       ),
       pagination: page.pagination,
-    }
+    })
   }
 
   async function getAnalysis(
@@ -422,7 +454,7 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
     requirePermission(conversationPermission(ctx, "read"))
     const { analysis, source } = await loadVisibleAnalysis(ctx, id)
     const bounded = boundConversationSource(source, maxSourceChars)
-    return { analysis, subject: describeSubject(source, bounded) }
+    return { analysis: visibleAnalysis(ctx, analysis), subject: describeSubject(source, bounded) }
   }
 
   /** Every analysis of one conversation, for the conversation's own view. */
@@ -435,7 +467,10 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
     // Full subject resolution, not just the object gate: this is a read of
     // one conversation's derived data.
     await loadSubject(ctx, subjectType, subjectId)
-    return deps.store.listAnalyses(ctx.workspaceId, { subjectType, subjectId }, [subjectType])
+    return visibleList(
+      ctx,
+      await deps.store.listAnalyses(ctx.workspaceId, { subjectType, subjectId }, [subjectType]),
+    )
   }
 
   async function listTranscripts(
@@ -456,9 +491,10 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
   /** Non-secret description of the configured provider and its limits. */
   function describeStatus(ctx: ConversationIntelligenceServiceContext) {
     requirePermission(conversationPermission(ctx, "read"))
+    const visible = canSeeAiModel(ctx)
     return {
-      providerId: deps.provider.id,
-      model: deps.provider.defaultModel,
+      providerId: visible ? deps.provider.id : null,
+      model: visible ? deps.provider.defaultModel : null,
       maxSourceChars,
       maxOutputTokens,
       analysisTypes: [...CONVERSATION_ANALYSIS_TYPE_NAMES],
@@ -655,13 +691,14 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
   ): Promise<ConversationAnalysisRecord[]> {
     requirePermission(conversationPermission(ctx, "read"))
     const input = requestConversationAnalysisSchema.parse(rawInput)
+    assertMayChooseModel(ctx, input.model)
     const types = input.types.slice(0, maxTypesPerRequest)
     const { source, bounded } = await prepare(ctx, input.subjectType, input.subjectId)
 
     const out: ConversationAnalysisRecord[] = []
     for (const analysisType of types) {
       const row = await createRow(ctx, source, bounded, analysisType)
-      out.push(await runOne(ctx, row, source, bounded, input.model ?? null))
+      out.push(visibleAnalysis(ctx, await runOne(ctx, row, source, bounded, input.model ?? null)))
     }
     return out
   }
@@ -679,6 +716,7 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
   ): Promise<ConversationAnalysisRecord[]> {
     requirePermission(conversationPermission(ctx, "read"))
     const input = requestConversationAnalysisSchema.parse(rawInput)
+    assertMayChooseModel(ctx, input.model)
     const queue = deps.queue
     if (!queue) throw new ConversationAnalysisQueueUnavailableError()
     const types = input.types.slice(0, maxTypesPerRequest)
@@ -700,7 +738,7 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
         ...conversationAnalysisAuditPayload(row),
         outcome: "queued",
       })
-      out.push(row)
+      out.push(visibleAnalysis(ctx, row))
     }
     return out
   }
@@ -866,7 +904,7 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
       policyMode: outcome.mode,
       applied: outcome.applied,
     })
-    return outcome
+    return canSeeAiModel(ctx) ? outcome : { ...outcome, request: withoutModel(outcome.request) }
   }
 
   /** The extracted items of one analysis, as data. Never a write. */

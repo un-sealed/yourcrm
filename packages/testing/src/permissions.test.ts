@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import { expectAllowed, expectDenied } from "./permissions"
 
 const denyCtx = { workspaceId: "ws_1", actorId: "u_1", role: "viewer", action: "delete" } as const

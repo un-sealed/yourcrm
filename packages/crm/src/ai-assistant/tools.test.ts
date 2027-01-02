@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext } from "@yourcrm/testing"
+import { expectDenied, makeServiceContext } from "@unsealed-crm/testing"
 import type {
   ReportExecutionRequest,
   ReportExecutionResult,

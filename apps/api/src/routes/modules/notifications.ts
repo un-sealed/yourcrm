@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   appNotificationSchema,
   createNotificationsService,
@@ -7,13 +7,18 @@ import {
   notificationPreferenceSchema,
   updateNotificationPreferencesSchema,
   type NotificationsService,
-} from "@yourcrm/crm/src/notifications"
-import { getDb, writeAudit, type NotificationPreference } from "@yourcrm/database"
-import { createNotificationPreferencesRepository } from "@yourcrm/database/src/repositories/notification-preferences-repository"
-import { createNotificationsRepository } from "@yourcrm/database/src/repositories/notifications-repository"
-import { getEventBus, NotificationEvents, type DomainEvent, type EventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/notifications"
+import { getDb, writeAudit, type NotificationPreference } from "@unsealed-crm/database"
+import { createNotificationPreferencesRepository } from "@unsealed-crm/database/src/repositories/notification-preferences-repository"
+import { createNotificationsRepository } from "@unsealed-crm/database/src/repositories/notifications-repository"
+import {
+  getEventBus,
+  NotificationEvents,
+  type DomainEvent,
+  type EventBus,
+} from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { upgradeWebSocket } from "hono/bun"
 import { Hono } from "hono"
 import type { Context } from "hono"
@@ -29,7 +34,7 @@ import { joinChannel, publishToChannel, workspaceChannel } from "../../realtime/
  * Thin HTTP layer only, mirroring `routes/modules/people.ts`: zod
  * validation at the boundary, session from the auth middleware, straight
  * into the domain service. Preference/quiet-hours suppression is enforced
- * inside `@yourcrm/crm/src/notifications` `create()` — this file never
+ * inside `@unsealed-crm/crm/src/notifications` `create()` — this file never
  * re-implements it.
  *
  * REALTIME: `GET /notifications/ws` upgrades to a WebSocket on the
@@ -113,6 +118,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

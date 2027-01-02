@@ -1,6 +1,6 @@
 import { fromWorkspaceLocalParts } from "../calendar"
 import type { ServiceContext } from "../index"
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   bookingAvailabilityQuerySchema,
   bookingLinkQuerySchema,
@@ -34,10 +34,10 @@ import type {
  *  2. does the work through the injected `BookingLinksStore` port;
  *  3. writes the audit row with before/after (mutations only).
  *
- * DOMAIN EVENTS (blocker — see the PR report): `@yourcrm/events` has no
+ * DOMAIN EVENTS (blocker — see the PR report): `@unsealed-crm/events` has no
  * booking event group (`BookingEvents`), unlike every sibling module
  * (`CrmEvents`, `CalendarEvents`, `FormEvents`, ...). Per the module's hard
- * rules, event constants must come from the `@yourcrm/events` package root
+ * rules, event constants must come from the `@unsealed-crm/events` package root
  * and string literals are not an acceptable workaround, so `booking.created`
  * / `booking.rescheduled` / `booking.cancelled` (spec section 9) are NOT
  * emitted here. Audit rows (which are free-form strings, not a shared enum)

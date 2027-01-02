@@ -16,7 +16,7 @@ process risk.
   `errorEnvelope("VALIDATION_ERROR", …)` on failure. List queries, create and
   update bodies all have schemas in the domain package.
 - **Error envelopes are uniform.** `{ error: { code, message, requestId, details? } }`
-  from `@yourcrm/validation`, with permission denials → 403, unknown ids →
+  from `@unsealed-crm/validation`, with permission denials → 403, unknown ids →
   404, validation → 400, unauthenticated → 401.
 - **Pagination is cursor-based** (`{ data, pagination: { nextCursor, limit } }`)
   and exposed through `paginatedEnvelopeSchema`.
@@ -29,7 +29,7 @@ process risk.
   request. This is what lets the registry and full-app tests mount every
   module without a live Postgres.
 - **The customer portal is a correctly-isolated second auth domain** — its own
-  cookie (`yourcrm_portal_session`), its own token table, 404-not-403 for
+  cookie (`unsealed_crm_portal_session`), its own token table, 404-not-403 for
   out-of-scope records, and it never constructs a member `Session`. See
   `apps/api/src/routes/modules/portal.ts` header.
 

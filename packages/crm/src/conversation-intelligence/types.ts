@@ -1,4 +1,4 @@
-import type { AiProvider } from "@yourcrm/ai"
+import type { AiProvider } from "@unsealed-crm/ai"
 import type { AiActionProposalPort } from "../ai-governance/types"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
@@ -8,7 +8,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
  *
  * ## The provider is the shared port, not a copy
  *
- * `@yourcrm/ai` IS a declared dependency of `packages/crm` on this branch,
+ * `@unsealed-crm/ai` IS a declared dependency of `packages/crm` on this branch,
  * so this module imports {@link AiProvider} directly instead of restating
  * it the way `../ai-assistant/types.ts` had to before the dependency
  * landed. There is one provider model in the product; this module adds no
@@ -53,7 +53,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Kinds of conversation this module can read. Mirrors
  * `CONVERSATION_SUBJECT_TYPE_VALUES` in
- * `@yourcrm/database/src/schema/conversation-intelligence` — deliberately
+ * `@unsealed-crm/database/src/schema/conversation-intelligence` — deliberately
  * re-declared rather than imported, because the domain layer must not
  * depend on the database package (`docs/architecture.md`). Named
  * `…_NAMES` so importing both packages in one file stays unambiguous.
@@ -227,7 +227,7 @@ export type CallTranscriptInsert = {
 }
 
 /**
- * Persistence port. `@yourcrm/crm` has no database dependency, so the
+ * Persistence port. `@unsealed-crm/crm` has no database dependency, so the
  * service talks to this shape; `apps/api` adapts
  * `conversation-intelligence-repository.ts` and the hermetic tests satisfy
  * it with in-memory fakes.
@@ -311,7 +311,10 @@ export type ConversationIntelligenceAuditInput = {
   source?: "user" | "automation" | "ai" | "integration" | "mcp"
 }
 
-export type ConversationIntelligenceServiceContext = ServiceContext
+export type ConversationIntelligenceServiceContext = ServiceContext & {
+  /** From the session. Only `system_admin` may see or choose the model. */
+  systemRole?: string | null
+}
 
 export type ConversationIntelligenceServiceDeps = {
   store: ConversationIntelligenceStore

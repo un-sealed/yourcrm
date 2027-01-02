@@ -5,8 +5,8 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * Calendar service ports (mirrors the people module pattern — see
  * `../people/types.ts` for the canonical explanation).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository (`calendar-repository.ts`) and
  * `writeAudit` to them. Any object with matching methods satisfies the
  * port — including the `createStore` fake in hermetic tests.

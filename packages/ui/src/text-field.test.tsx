@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { TextField } from "./text-field"
+import { TextField, passwordToggleLabel } from "./text-field"
 import { expand, html, only } from "./test-helpers"
 
 describe("ui/TextField", () => {
@@ -30,5 +30,17 @@ describe("ui/TextField", () => {
     const onChange = node.props["onChange"] as (event: { currentTarget: { value: string } }) => void
     onChange({ currentTarget: { value: "Acme" } })
     expect(received).toBe("Acme")
+  })
+
+  test("a password field renders the show/hide toggle component", () => {
+    // Stateful, so the static renderer stops at the component boundary
+    // instead of producing a bare <input>.
+    expect(only(expand(<TextField type="password" />)).type).toMatch(/^component:/)
+    expect(only(expand(<TextField type="text" />)).type).toBe("input")
+  })
+
+  test("the toggle names what pressing it will do", () => {
+    expect(passwordToggleLabel(false)).toBe("Show password")
+    expect(passwordToggleLabel(true)).toBe("Hide password")
   })
 })

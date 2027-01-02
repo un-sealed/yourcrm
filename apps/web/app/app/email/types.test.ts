@@ -30,13 +30,13 @@ describe("email/web/labels", () => {
 
   test("recipient lines only include the requested role", () => {
     const participants = [
-      participant("from", "sales@yourcrm.test"),
+      participant("from", "sales@unsealed.test"),
       participant("to", "ada@example.com"),
       participant("to", "bob@example.com"),
-      participant("cc", "cfo@yourcrm.test"),
+      participant("cc", "cfo@unsealed.test"),
     ]
     expect(emailRecipientsLine(participants, "to")).toBe("ada@example.com, bob@example.com")
-    expect(emailRecipientsLine(participants, "cc")).toBe("cfo@yourcrm.test")
+    expect(emailRecipientsLine(participants, "cc")).toBe("cfo@unsealed.test")
     expect(emailRecipientsLine(participants, "bcc")).toBe("")
   })
 

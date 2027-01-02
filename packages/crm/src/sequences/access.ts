@@ -3,7 +3,7 @@ import {
   requirePermission,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { SalesSequenceStepTypeValue } from "./schemas"
 
@@ -30,7 +30,7 @@ import type { SalesSequenceStepTypeValue } from "./schemas"
  * Turning a workflow on needs `run_automation` (spec 25 §8, admin-rank)
  * because a workflow writes to arbitrary records. A sequence does one
  * thing: it emails prospects on the owner's behalf. The honest gate is
- * therefore the one `@yourcrm/permissions` already defines for putting a
+ * therefore the one `@unsealed-crm/permissions` already defines for putting a
  * message on the wire — `send_external`, which a `member` has and a
  * `viewer` does not. Requiring admin instead would lock the module away
  * from the sales reps it exists for, and would not make it safer: every
@@ -39,7 +39,7 @@ import type { SalesSequenceStepTypeValue } from "./schemas"
  * Pausing only needs `update`: stopping a running sequence must never be
  * harder than starting it.
  *
- * Both layers use the shared foundation policy from `@yourcrm/permissions`.
+ * Both layers use the shared foundation policy from `@unsealed-crm/permissions`.
  * There is no second role model here.
  */
 
@@ -63,7 +63,7 @@ export function salesSequencePermission(
 /**
  * What each step type needs, in the shared permission vocabulary.
  *
- * `email` maps to `send_external` — the action `@yourcrm/permissions`
+ * `email` maps to `send_external` — the action `@unsealed-crm/permissions`
  * defines for exactly this — checked against the OWNER. A viewer-owned
  * sequence therefore cannot send, no matter who enrolled the person or
  * who activated it.

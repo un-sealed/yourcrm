@@ -53,11 +53,11 @@ export function createGenericWebhookIntegrationProvider(
     configSchema: genericWebhookConfigSchema,
     secretLabel: "Shared token",
     webhook: {
-      signatureHeader: "x-yourcrm-signature",
+      signatureHeader: "x-unsealed-crm-signature",
       algorithm: "sha256",
       encoding: "hex",
       signaturePrefix: "sha256=",
-      eventIdHeader: "x-yourcrm-event-id",
+      eventIdHeader: "x-unsealed-crm-event-id",
       extractEventId: (payload) => readStringField(payload, "id"),
       extractEventType: (payload) => readStringField(payload, "type"),
       handle: async (delivery): Promise<IntegrationWebhookHandlerResult> => {

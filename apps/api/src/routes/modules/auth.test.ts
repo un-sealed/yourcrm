@@ -5,7 +5,7 @@ import {
   LoginRateLimiter,
   type AuthStore,
   type LoginRateLimiters,
-} from "@yourcrm/auth"
+} from "@unsealed-crm/auth"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { auth } from "../../middleware/auth"
@@ -32,7 +32,7 @@ function testApp(store: AuthStore, limiters?: LoginRateLimiters) {
 async function seededStore(): Promise<AuthStore> {
   const passwordHash = await hashPassword("Password123!")
   return createMemoryAuthStore({
-    users: [{ id: "user_1", email: "owner@yourcrm.local", name: "Owner" }],
+    users: [{ id: "user_1", email: "owner@unsealed.local", name: "Owner" }],
     memberships: [{ userId: "user_1", workspaceId: "ws_1", role: "owner" }],
     passwordHashes: { user_1: passwordHash },
   })
@@ -53,7 +53,7 @@ function postJson(
 
 function sessionTokenFromCookie(res: Response): string {
   const raw = res.headers.get("set-cookie") ?? ""
-  const match = raw.match(/yourcrm_session=([^;]+)/)
+  const match = raw.match(/unsealed_crm_session=([^;]+)/)
   if (!match?.[1]) throw new Error(`no session cookie in Set-Cookie header: ${raw}`)
   return decodeURIComponent(match[1])
 }
@@ -69,7 +69,7 @@ describe("api/auth", () => {
     expect(res.status).toBe(201)
 
     const cookie = res.headers.get("set-cookie") ?? ""
-    expect(cookie).toContain("yourcrm_session=")
+    expect(cookie).toContain("unsealed_crm_session=")
     expect(cookie).toContain("HttpOnly")
     expect(cookie).toContain("SameSite=Lax")
     expect(cookie).toContain("Path=/")
@@ -87,7 +87,7 @@ describe("api/auth", () => {
     const app = testApp(await seededStore())
     const res = await postJson(app, "/api/v1/auth/signup", {
       name: "Duplicate",
-      email: "owner@yourcrm.local",
+      email: "owner@unsealed.local",
       password: "Password123!",
     })
     expect(res.status).toBe(409)
@@ -110,24 +110,24 @@ describe("api/auth", () => {
   test("login with correct credentials sets the cookie and returns the session", async () => {
     const app = testApp(await seededStore())
     const res = await postJson(app, "/api/v1/auth/login", {
-      email: "owner@yourcrm.local",
+      email: "owner@unsealed.local",
       password: "Password123!",
     })
     expect(res.status).toBe(200)
-    expect(res.headers.get("set-cookie")).toContain("yourcrm_session=")
+    expect(res.headers.get("set-cookie")).toContain("unsealed_crm_session=")
     const body = (await res.json()) as { data: { user: { email: string }; workspaceId: string } }
-    expect(body.data.user.email).toBe("owner@yourcrm.local")
+    expect(body.data.user.email).toBe("owner@unsealed.local")
     expect(body.data.workspaceId).toBe("ws_1")
   })
 
   test("login failures are generic whether the email is unknown or the password is wrong", async () => {
     const app = testApp(await seededStore())
     const unknownEmail = await postJson(app, "/api/v1/auth/login", {
-      email: "nope@yourcrm.local",
+      email: "nope@unsealed.local",
       password: "Password123!",
     })
     const wrongPassword = await postJson(app, "/api/v1/auth/login", {
-      email: "owner@yourcrm.local",
+      email: "owner@unsealed.local",
       password: "WrongPass123!",
     })
     expect(unknownEmail.status).toBe(401)
@@ -150,7 +150,7 @@ describe("api/auth", () => {
     const app = testApp(store, limiters)
     const attempt = () =>
       postJson(app, "/api/v1/auth/login", {
-        email: "owner@yourcrm.local",
+        email: "owner@unsealed.local",
         password: "WrongPass123!",
       })
     await attempt()
@@ -164,25 +164,25 @@ describe("api/auth", () => {
   test("logout revokes the session and clears the cookie; /me then 401", async () => {
     const app = testApp(await seededStore())
     const loginRes = await postJson(app, "/api/v1/auth/login", {
-      email: "owner@yourcrm.local",
+      email: "owner@unsealed.local",
       password: "Password123!",
     })
     const token = sessionTokenFromCookie(loginRes)
 
     const meBefore = await app.request("/api/v1/auth/me", {
-      headers: { cookie: `yourcrm_session=${token}` },
+      headers: { cookie: `unsealed_crm_session=${token}` },
     })
     expect(meBefore.status).toBe(200)
 
     const logoutRes = await app.request("/api/v1/auth/logout", {
       method: "POST",
-      headers: { cookie: `yourcrm_session=${token}` },
+      headers: { cookie: `unsealed_crm_session=${token}` },
     })
     expect(logoutRes.status).toBe(200)
     expect(logoutRes.headers.get("set-cookie")).toContain("Max-Age=0")
 
     const meAfter = await app.request("/api/v1/auth/me", {
-      headers: { cookie: `yourcrm_session=${token}` },
+      headers: { cookie: `unsealed_crm_session=${token}` },
     })
     expect(meAfter.status).toBe(401)
   })
@@ -204,15 +204,15 @@ describe("api/auth", () => {
   test("me with a valid session returns the current user", async () => {
     const app = testApp(await seededStore())
     const loginRes = await postJson(app, "/api/v1/auth/login", {
-      email: "owner@yourcrm.local",
+      email: "owner@unsealed.local",
       password: "Password123!",
     })
     const token = sessionTokenFromCookie(loginRes)
     const res = await app.request("/api/v1/auth/me", {
-      headers: { cookie: `yourcrm_session=${token}` },
+      headers: { cookie: `unsealed_crm_session=${token}` },
     })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { data: { user: { email: string } } }
-    expect(body.data.user.email).toBe("owner@yourcrm.local")
+    expect(body.data.user.email).toBe("owner@unsealed.local")
   })
 })

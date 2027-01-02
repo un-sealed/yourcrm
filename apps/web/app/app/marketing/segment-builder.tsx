@@ -8,7 +8,9 @@ import {
   TextField,
   emptyFilterTree,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
+import { FormSection } from "@/components/page"
+import { countConditions } from "@/lib/filter-count"
 import { MARKETING_SEGMENT_FILTER_FIELDS } from "./types"
 
 /** Editable shape of a segment definition (create and edit share it). */
@@ -43,7 +45,8 @@ export interface MarketingSegmentBuilderProps {
  * Segment audience builder: name/description plus the `FilterBuilder`
  * against the person field allowlist — a marketing segment IS a saved
  * filter over people, using the one shared filter-tree model (see
- * `types.ts`).
+ * `types.ts`). Renders two `FormSection`s; callers place it inside a
+ * `FormCard` (create and detail pages share it).
  */
 export function MarketingSegmentBuilder({
   value,
@@ -53,10 +56,11 @@ export function MarketingSegmentBuilder({
   previewing = false,
 }: MarketingSegmentBuilderProps) {
   const patch = (next: Partial<MarketingSegmentDraft>) => onChange({ ...value, ...next })
+  const conditions = countConditions(value.filter)
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+    <>
+      <FormSection title="Segment" description="A recognisable name for the people this targets.">
         <Field label="Segment name" htmlFor="segment-name" required>
           <TextField
             id="segment-name"
@@ -66,44 +70,57 @@ export function MarketingSegmentBuilder({
             required
           />
         </Field>
-      </div>
+        <Field label="Description" htmlFor="segment-description">
+          <TextArea
+            id="segment-description"
+            value={value.description}
+            onChange={(event) => patch({ description: event.currentTarget.value })}
+            placeholder="Who is this audience, and why?"
+          />
+        </Field>
+      </FormSection>
 
-      <Field label="Description" htmlFor="segment-description">
-        <TextArea
-          id="segment-description"
-          value={value.description}
-          onChange={(event) => patch({ description: event.currentTarget.value })}
-          placeholder="Who is this audience, and why?"
-        />
-      </Field>
-
-      <section aria-label="Audience filter" className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Audience</h2>
-          {onPreview ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={previewing}
-              onClick={onPreview}
-            >
-              {previewing ? "Counting…" : "Preview count"}
-            </Button>
-          ) : null}
+      <FormSection
+        title="Audience"
+        description="Conditions over people. Everyone who matches is in the segment."
+      >
+        <div role="group" aria-label="Audience filter" className="flex flex-col gap-4">
+          <FilterBuilder
+            value={value.filter}
+            onChange={(filter) => patch({ filter })}
+            fields={MARKETING_SEGMENT_FILTER_FIELDS}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface-2 p-4">
+            <div className="min-w-0">
+              {previewCount !== null ? (
+                <p className="text-sm text-ink-secondary">
+                  <span className="mr-1.5 text-[28px] font-light leading-none tracking-[-0.03em] text-ink-primary">
+                    {previewCount.toLocaleString()}
+                  </span>
+                  {previewCount === 1 ? "person matches" : "people match"} this filter right now.
+                </p>
+              ) : (
+                <p className="text-sm text-ink-muted">
+                  {conditions === 0
+                    ? "No conditions yet. Add one to narrow the audience."
+                    : `${conditions} ${conditions === 1 ? "condition" : "conditions"} set.`}
+                </p>
+              )}
+            </div>
+            {onPreview ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={previewing}
+                onClick={onPreview}
+              >
+                {previewing ? "Counting…" : "Preview count"}
+              </Button>
+            ) : null}
+          </div>
         </div>
-        <FilterBuilder
-          value={value.filter}
-          onChange={(filter) => patch({ filter })}
-          fields={MARKETING_SEGMENT_FILTER_FIELDS}
-        />
-        {previewCount !== null ? (
-          <p className="text-sm text-muted-foreground">
-            {previewCount} {previewCount === 1 ? "person matches" : "people match"} this filter
-            right now.
-          </p>
-        ) : null}
-      </section>
-    </div>
+      </FormSection>
+    </>
   )
 }

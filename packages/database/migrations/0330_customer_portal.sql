@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS portal_sessions (
   portal_identity_id UUID NOT NULL REFERENCES portal_identities (id) ON DELETE CASCADE,
   -- 'magic_link' = unexchanged, single-use challenge. 'session' = live cookie.
   kind VARCHAR(16) NOT NULL,
-  -- SHA-256 hex of the raw token (@yourcrm/auth hashSessionToken). The raw
+  -- SHA-256 hex of the raw token (@unsealed-crm/auth hashSessionToken). The raw
   -- token is NEVER stored and NEVER logged.
   token_hash VARCHAR(64) NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,

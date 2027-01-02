@@ -6,9 +6,9 @@ You own the cross-cutting tables that nearly every module spec's §6 Data Model
 references: tags, relationships, custom fields, saved views. If a module agent
 had to define these, eleven modules would define eleven versions.
 
-Specs: `docs/yourcrm-agent-spec-pack/03-data-model.md`,
-`docs/yourcrm-agent-spec-pack/33-custom-objects-fields.md`,
-`docs/yourcrm-agent-spec-pack/DATA-MODEL-CONTRACTS.md`
+Specs: `docs/unsealed-crm-agent-spec-pack/03-data-model.md`,
+`docs/unsealed-crm-agent-spec-pack/33-custom-objects-fields.md`,
+`docs/unsealed-crm-agent-spec-pack/DATA-MODEL-CONTRACTS.md`
 
 ## You own, exclusively
 

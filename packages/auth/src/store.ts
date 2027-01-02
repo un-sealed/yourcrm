@@ -2,9 +2,9 @@ import type { Session } from "./session"
 
 /**
  * Persistence port for the auth service. Structurally satisfied by the
- * drizzle implementation in `@yourcrm/database` (`schema/auth.ts`) via an
+ * drizzle implementation in `@unsealed-crm/database` (`schema/auth.ts`) via an
  * adapter in `apps/api`, and by `createMemoryAuthStore()` for hermetic
- * tests. `@yourcrm/auth` never imports `@yourcrm/database` (base packages
+ * tests. `@unsealed-crm/auth` never imports `@unsealed-crm/database` (base packages
  * must not depend on infra) — this interface is the seam.
  */
 
@@ -12,6 +12,8 @@ export type AuthUserRecord = {
   id: string
   email: string
   name: string | null
+  /** Installation-wide role (`system_admin`), independent of workspaces. */
+  systemRole?: string | null
 }
 
 export type AuthMembershipRecord = {

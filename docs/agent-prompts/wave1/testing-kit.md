@@ -24,7 +24,7 @@ change elsewhere, report it as a blocker.
 
 Model the package on an existing simple one (`packages/validation`) for its
 `package.json`, `tsconfig.json` and source-only layout. Name it
-`@yourcrm/testing`. Match the workspace conventions exactly: `main` pointing
+`@unsealed-crm/testing`. Match the workspace conventions exactly: `main` pointing
 at `./src/index.ts`, no build step.
 
 ## Build
@@ -34,10 +34,10 @@ at `./src/index.ts`, no build step.
    ```ts
    const session = makeSession({ role: "viewer" })
    ```
-   Import the real `Session` type from `@yourcrm/auth` and the real role
+   Import the real `Session` type from `@unsealed-crm/auth` and the real role
    values — never redeclare them, or the fixtures drift from production.
 2. **Service context** — `makeServiceContext()` returning the
-   `ServiceContext` exported by `@yourcrm/crm` (workspaceId, actorId, role,
+   `ServiceContext` exported by `@unsealed-crm/crm` (workspaceId, actorId, role,
    correlationId).
 3. **Permission assertions** — the highest-value thing you build:
    ```ts
@@ -45,13 +45,13 @@ at `./src/index.ts`, no build step.
    await expectAllowed(() => service.list(ctx))
    ```
    `expectDenied` must assert a `PermissionDeniedError` from
-   `@yourcrm/permissions` specifically — not merely that *something* threw.
+   `@unsealed-crm/permissions` specifically — not merely that _something_ threw.
    A test that passes on a typo is worse than no test.
 4. **Record factories** — a generic `makeBaseRecord()` covering the
    `BaseRecord` contract (id, workspaceId, timestamps, actors, deletedAt) so
    module agents extend it rather than restating it.
 5. **Event capture** — a helper wrapping the in-process `EventBus` from
-   `@yourcrm/events`:
+   `@unsealed-crm/events`:
    ```ts
    const events = captureEvents()
    ...
@@ -60,7 +60,7 @@ at `./src/index.ts`, no build step.
    Module agents must prove they emit domain events; make that one line.
 6. **API test client** — a thin helper for Hono apps: issues a request with
    an `x-request-id`, an optional authenticated session, and asserts the
-   shared envelope shape from `@yourcrm/validation` — `{ data, pagination }`
+   shared envelope shape from `@unsealed-crm/validation` — `{ data, pagination }`
    on success and `{ error: { code, message } }` on failure.
 7. **Deterministic time and ids** — `freezeTime()` and a seeded id generator,
    so snapshot-style assertions are stable.
@@ -70,7 +70,7 @@ at `./src/index.ts`, no build step.
 - **Hermetic. No live Postgres, Redis or S3** — `docs/conventions.md` requires
   it. Stub transports; if you need a database-shaped seam, make it an
   in-memory fake behind the repository interface.
-- `@yourcrm/testing` may import any package. Nothing imports it outside
+- `@unsealed-crm/testing` may import any package. Nothing imports it outside
   `devDependencies` usage in tests — it must never end up in a runtime path.
 - No new dependencies. `bun test` and `bun:test` are all you get.
 - Every helper needs its own test. A broken fixture silently breaks eleven

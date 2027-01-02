@@ -31,17 +31,17 @@ import type {
 /**
  * Customer portal domain service (spec 45-customer-portal, P0).
  *
- * HOW THIS DIFFERS FROM EVERY OTHER SERVICE IN `@yourcrm/crm`
+ * HOW THIS DIFFERS FROM EVERY OTHER SERVICE IN `@unsealed-crm/crm`
  * -----------------------------------------------------------
  * The people service — the reference every module copies — starts each
  * method with `requirePermission()` over the caller's workspace role. This
  * file does not, cannot and must not, and that is not a shortcut:
  *
  *   - There is no role. The caller is a customer, not a member. Feeding
- *     `@yourcrm/permissions` a synthesised `{ role: "viewer" }` would make a
+ *     `@unsealed-crm/permissions` a synthesised `{ role: "viewer" }` would make a
  *     stranger pass every `read` check in the system, because the foundation
  *     policy ranks roles and `viewer` outranks the `read` threshold.
- *   - So this module never imports `@yourcrm/permissions`, never takes a
+ *   - So this module never imports `@unsealed-crm/permissions`, never takes a
  *     `ServiceContext`, and its {@link PortalContext} has no `actorId` and no
  *     `role` — it is not assignable to `ServiceContext`, by construction.
  *     `no-member-surface.test.ts` fails the build if that stops being true.
@@ -73,7 +73,7 @@ import type {
  * EVENTS — BLOCKER, DELIBERATELY UNWIRED
  * --------------------------------------
  * Spec 45 §9 asks for `portal.login`, `portal.quote_accepted` and
- * `portal.ticket_created`. `@yourcrm/events` has no portal event group, and
+ * `portal.ticket_created`. `@unsealed-crm/events` has no portal event group, and
  * emitting a string literal would defeat the constant registry that keeps
  * event names reviewable. So this module emits NO domain events and has no
  * event port. Adding `PortalEvents` to `packages/events/src/envelope.ts` is
@@ -292,7 +292,7 @@ export function createPortalService(deps: PortalServiceDeps) {
    *
    * This looks ONLY in `portal_sessions`. A member session token presented
    * here hashes to something that is not in that table and resolves to null —
-   * and symmetrically, `@yourcrm/auth`'s resolver only looks in `sessions`,
+   * and symmetrically, `@unsealed-crm/auth`'s resolver only looks in `sessions`,
    * so a portal token cannot log anybody into the CRM. The two token spaces
    * never meet.
    */

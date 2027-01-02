@@ -22,6 +22,12 @@ export const workspaces = pgTable("workspaces", {
   /** Branding accent colour, `#rrggbb`. */
   brandColor: varchar("brand_color", { length: 16 }),
   supportEmail: varchar("support_email", { length: 320 }),
+  /**
+   * Who sees which records: `own` (members see only their own/assigned
+   * records — default) or `workspace` (members see all). Owners and admins
+   * always see everything. See 0430_record_visibility.sql.
+   */
+  recordVisibility: varchar("record_visibility", { length: 16 }).notNull().default("own"),
 })
 
 export type Workspace = typeof workspaces.$inferSelect
@@ -33,6 +39,12 @@ export const users = pgTable("users", {
   name: varchar("name", { length: 255 }),
   avatarUrl: text("avatar_url"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /**
+   * Installation-wide role, independent of any workspace membership.
+   * `system_admin` runs the software itself (AI provider, …); null for
+   * everyone else. Granted with `bun run system-admin:grant <email>`.
+   */
+  systemRole: varchar("system_role", { length: 32 }),
 })
 
 export type User = typeof users.$inferSelect

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
-import { createStubAiProvider } from "@yourcrm/crm/src/ai-assistant"
-import type { AiActionProposalPort } from "@yourcrm/crm/src/ai-governance"
+import type { Session } from "@unsealed-crm/auth"
+import { createStubAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
+import type { AiActionProposalPort } from "@unsealed-crm/crm/src/ai-governance"
 import {
   createConversationIntelligenceService,
   createConversationSource,
@@ -10,9 +10,9 @@ import {
   type ConversationAnalysisRecord,
   type ConversationIntelligenceService,
   type ConversationIntelligenceStore,
-} from "@yourcrm/crm/src/conversation-intelligence"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/conversation-intelligence"
+import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./conversation-intelligence"
@@ -183,11 +183,13 @@ describe("api/conversation-intelligence", () => {
   })
 
   test("status describes the cap and the analysable channels", async () => {
+    // A workspace owner is not a system admin: the model is hidden.
     const res = await api.get("/api/v1/conversation-intelligence/status")
     expect(res.status).toBe(200)
     expect(res.body).toMatchObject({
       data: {
-        providerId: "stub",
+        providerId: null,
+        model: null,
         maxSourceChars: 24_000,
         maxOutputTokens: 2_000,
         subjectTypes: ["email_thread"],
@@ -207,11 +209,68 @@ describe("api/conversation-intelligence", () => {
     expect(rows[0]).toMatchObject({
       analysisType: "summary",
       status: "succeeded",
-      providerId: "stub",
-      model: "stub-echo-1",
+      // A workspace owner is not a system admin: the model is hidden.
+      providerId: null,
+      model: null,
       truncated: false,
     })
     expect(rows[0]?.runId).toBeTruthy()
+  })
+
+  test("a system admin sees the model on status, analyses and the detail route", async () => {
+    session.current = { ...owner, user: { ...owner.user, systemRole: "system_admin" } }
+    const status = await api.get("/api/v1/conversation-intelligence/status")
+    expect(status.body).toMatchObject({ data: { providerId: "stub", model: "stub-echo-1" } })
+
+    const created = await api.post("/api/v1/conversation-intelligence/analyses", {
+      subjectType: "email_thread",
+      subjectId: THREAD,
+      types: ["summary"],
+    })
+    const row = (created.body as { data: Record<string, unknown>[] }).data[0]
+    expect(row).toMatchObject({ providerId: "stub", model: "stub-echo-1" })
+    const detail = await api.get(`/api/v1/conversation-intelligence/analyses/${String(row?.id)}`)
+    expect((detail.body as { data: { analysis: { model: string } } }).data.analysis.model).toBe(
+      "stub-echo-1",
+    )
+    const list = await api.get("/api/v1/conversation-intelligence/analyses")
+    expect((list.body as { data: { model: string }[] }).data[0]?.model).toBe("stub-echo-1")
+  })
+
+  test("a non-system-admin gets the model nulled on list and detail", async () => {
+    const created = await api.post("/api/v1/conversation-intelligence/analyses", {
+      subjectType: "email_thread",
+      subjectId: THREAD,
+      types: ["summary"],
+    })
+    const id = String((created.body as { data: { id: string }[] }).data[0]?.id)
+    const detail = await api.get(`/api/v1/conversation-intelligence/analyses/${id}`)
+    expect(
+      (detail.body as { data: { analysis: { model: unknown } } }).data.analysis.model,
+    ).toBeNull()
+    const list = await api.get("/api/v1/conversation-intelligence/analyses")
+    expect((list.body as { data: { model: unknown }[] }).data[0]?.model).toBeNull()
+  })
+
+  test("only a system admin may override the model (403 otherwise, nothing stored)", async () => {
+    const denied = await api.post("/api/v1/conversation-intelligence/analyses", {
+      subjectType: "email_thread",
+      subjectId: THREAD,
+      types: ["summary"],
+      model: "gpt-pricey",
+    })
+    expect(denied.status).toBe(403)
+    const list = await api.get("/api/v1/conversation-intelligence/analyses")
+    expect((list.body as { data: unknown[] }).data).toEqual([])
+
+    session.current = { ...owner, user: { ...owner.user, systemRole: "system_admin" } }
+    const allowed = await api.post("/api/v1/conversation-intelligence/analyses", {
+      subjectType: "email_thread",
+      subjectId: THREAD,
+      types: ["summary"],
+      model: "stub-echo-2",
+    })
+    expect(allowed.status).toBe(201)
   })
 
   test("queuing returns 202 and does not call the provider", async () => {

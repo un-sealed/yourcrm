@@ -105,7 +105,7 @@ export async function runImportJob(input: ImportJobPayload): Promise<ImportExecu
       return
     }
     const empty = Object.keys(parsed.mapping).some(
-      (source) => ((cells[indexOf.get(source) ?? -1] ?? "").trim()) === "",
+      (source) => (cells[indexOf.get(source) ?? -1] ?? "").trim() === "",
     )
     if (empty) {
       if (errors.length < 500) errors.push({ row: rowNumber, message: "empty mapped value" })

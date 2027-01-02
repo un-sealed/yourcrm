@@ -1,5 +1,5 @@
 {
-  "name": "@yourcrm/worker",
+  "name": "@unsealed-crm/worker",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,11 +13,11 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@yourcrm/config": "workspace:*",
-    "@yourcrm/crm": "workspace:*",
-    "@yourcrm/database": "workspace:*",
-    "@yourcrm/events": "workspace:*",
-    "@yourcrm/workflows": "workspace:*",
+    "@unsealed-crm/config": "workspace:*",
+    "@unsealed-crm/crm": "workspace:*",
+    "@unsealed-crm/database": "workspace:*",
+    "@unsealed-crm/events": "workspace:*",
+    "@unsealed-crm/workflows": "workspace:*",
     "bullmq": "^5.29.0",
     "ioredis": "^5.6.1",
     "zod": "^3.23.8"

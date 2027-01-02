@@ -1,10 +1,11 @@
 "use client"
 
 import { useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button, Field, Select, TextArea, TextField, toast } from "@yourcrm/ui"
+import { Button, Field, Select, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { Person } from "../types"
 
@@ -16,8 +17,16 @@ const CHANNEL_OPTIONS = [
   { value: "whatsapp", label: "WhatsApp" },
 ]
 
-/** Create-person form: required fields first, advanced fields collapsible. */
 export default function NewPersonPage() {
+  return (
+    <RequireWorkspaceAccess action="create" title="New person" eyebrow="People">
+      <NewPersonForm />
+    </RequireWorkspaceAccess>
+  )
+}
+
+/** Create-person form: required fields first, advanced fields collapsible. */
+function NewPersonForm() {
   const router = useRouter()
   const [firstName, setFirstName] = useState("")
   const [lastName, setLastName] = useState("")
@@ -68,65 +77,65 @@ export default function NewPersonPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">New person</h1>
-        <Link href="/app/people" className="text-sm text-muted-foreground hover:underline">
-          Back to people
-        </Link>
-      </div>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First name" htmlFor="first-name" required error={fieldError}>
-            <TextField
-              id="first-name"
-              value={firstName}
-              onChange={(e) => setFirstName(e.currentTarget.value)}
-              placeholder="Ada"
-              required
-              invalid={fieldError !== null && firstName.trim() === ""}
-            />
-          </Field>
-          <Field label="Last name" htmlFor="last-name">
-            <TextField
-              id="last-name"
-              value={lastName}
-              onChange={(e) => setLastName(e.currentTarget.value)}
-              placeholder="Lovelace"
-            />
-          </Field>
-        </div>
-        <Field label="Job title" htmlFor="title">
-          <TextField
-            id="title"
-            value={title}
-            onChange={(e) => setTitle(e.currentTarget.value)}
-            placeholder="Engineer"
-          />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Email" htmlFor="email">
-            <TextField
-              id="email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.currentTarget.value)}
-              placeholder="ada@example.com"
-            />
-          </Field>
-          <Field label="Phone" htmlFor="phone">
-            <TextField
-              id="phone"
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.currentTarget.value)}
-              placeholder="+1 555 0100"
-            />
-          </Field>
-        </div>
-        <details className="rounded-md border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-          <div className="mt-3 flex flex-col gap-4">
+    <FormPage>
+      <PageHeader
+        back={{ href: "/app/people", label: "People" }}
+        title="New person"
+        description="Add someone you sell to or work with. Only a first name is required."
+      />
+      <form onSubmit={submit}>
+        <FormCard>
+          <FormSection title="Identity" description="How this person shows up across Unsealed CRM.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="First name" htmlFor="first-name" required error={fieldError}>
+                <TextField
+                  id="first-name"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.currentTarget.value)}
+                  placeholder="Ada"
+                  required
+                  invalid={fieldError !== null && firstName.trim() === ""}
+                />
+              </Field>
+              <Field label="Last name" htmlFor="last-name">
+                <TextField
+                  id="last-name"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.currentTarget.value)}
+                  placeholder="Lovelace"
+                />
+              </Field>
+            </div>
+            <Field label="Job title" htmlFor="title">
+              <TextField
+                id="title"
+                value={title}
+                onChange={(e) => setTitle(e.currentTarget.value)}
+                placeholder="Engineer"
+              />
+            </Field>
+          </FormSection>
+          <FormSection title="Contact" description="The primary way to reach them.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Email" htmlFor="email">
+                <TextField
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.currentTarget.value)}
+                  placeholder="ada@example.com"
+                />
+              </Field>
+              <Field label="Phone" htmlFor="phone">
+                <TextField
+                  id="phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.currentTarget.value)}
+                  placeholder="+1 555 0100"
+                />
+              </Field>
+            </div>
             <Field label="Preferred channel" htmlFor="channel">
               <Select
                 id="channel"
@@ -135,6 +144,8 @@ export default function NewPersonPage() {
                 options={CHANNEL_OPTIONS}
               />
             </Field>
+          </FormSection>
+          <FormSection title="Notes" description="Anything worth remembering. Optional.">
             <Field label="Notes" htmlFor="notes">
               <TextArea
                 id="notes"
@@ -143,17 +154,17 @@ export default function NewPersonPage() {
                 placeholder="Context worth remembering…"
               />
             </Field>
-          </div>
-        </details>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => router.push("/app/people")}>
+          </FormSection>
+        </FormCard>
+        <FormActions>
+          <Button type="button" variant="ghost" onClick={() => router.push("/app/people")}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Create person"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </div>
+    </FormPage>
   )
 }

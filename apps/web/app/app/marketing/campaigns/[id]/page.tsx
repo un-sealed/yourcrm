@@ -1,21 +1,29 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams } from "next/navigation"
 import {
-  Badge,
   Button,
   ConfirmDialog,
   DatePicker,
   ErrorState,
   Field,
   RecordHeader,
-  Skeleton,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
+import { DeliveryBar, DetailPageSkeleton, MARKETING_ICONS } from "../../_components/marketing-ui"
 import { CAMPAIGN_STATUS_LABEL, CAMPAIGN_STATUS_TONE, type MarketingCampaign } from "../../types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 const EDITABLE_STATUSES = new Set(["draft", "scheduled"])
 
@@ -26,6 +34,8 @@ const EDITABLE_STATUSES = new Set(["draft", "scheduled"])
  * cannot be undone for people already emailed.
  */
 export default function MarketingCampaignDetailPage() {
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
   const params = useParams<{ id: string }>()
   const id = params.id
   const [campaign, setCampaign] = useState<MarketingCampaign | null>(null)
@@ -116,118 +126,190 @@ export default function MarketingCampaignDetailPage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading campaign">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-      </div>
-    )
+    return <DetailPageSkeleton label="Loading campaign" />
   }
 
   if (error !== null || campaign === null) {
     return (
-      <ErrorState message={error ?? "This campaign does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/marketing/campaigns" label="Campaigns" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This campaign does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
   const editable = EDITABLE_STATUSES.has(campaign.status)
+  const sentPct =
+    campaign.recipientCount > 0
+      ? Math.round((campaign.sentCount / campaign.recipientCount) * 100)
+      : 0
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link
-        href="/app/marketing/campaigns"
-        className="text-sm text-muted-foreground hover:underline"
-      >
-        ← Back to campaigns
-      </Link>
-      <RecordHeader
-        title={campaign.name}
-        subtitle={campaign.subject}
-        status={{
-          label: CAMPAIGN_STATUS_LABEL[campaign.status],
-          tone: CAMPAIGN_STATUS_TONE[campaign.status],
-        }}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/marketing/campaigns" label="Campaigns" className="mb-4" />
+
+      <RecordHero
+        name={campaign.name}
         actions={
           editable ? (
             <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={working}
-                onClick={() => setConfirmCancel(true)}
-              >
-                Cancel
-              </Button>
-              <Button size="sm" disabled={working} onClick={() => setConfirmSend(true)}>
-                Send now
-              </Button>
+              {access.can("send_external") ? (
+                <QuickAction
+                  label="Send now"
+                  icon={MARKETING_ICONS.send}
+                  onClick={() => {
+                    if (!working) setConfirmSend(true)
+                  }}
+                />
+              ) : null}
+              <span className="ml-auto" />
+              {canUpdate ? (
+                <QuickAction
+                  label="Cancel"
+                  icon={<path d="M18 6 6 18M6 6l12 12" />}
+                  tone="danger"
+                  onClick={() => {
+                    if (!working) setConfirmCancel(true)
+                  }}
+                />
+              ) : null}
             </>
-          ) : null
+          ) : undefined
+        }
+      >
+        <RecordHeader
+          title={campaign.name}
+          subtitle={campaign.subject}
+          status={{
+            label: CAMPAIGN_STATUS_LABEL[campaign.status],
+            tone: CAMPAIGN_STATUS_TONE[campaign.status],
+          }}
+        />
+      </RecordHero>
+
+      <DetailGrid
+        main={
+          <>
+            <section
+              aria-labelledby="delivery-title"
+              className="relative overflow-hidden rounded-card bg-night p-6 text-night-ink ring-1 ring-inset ring-night-border md:p-7"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-40 -left-16 h-80 w-[28rem] rounded-full bg-volt opacity-25 blur-3xl"
+              />
+              <div className="relative flex flex-wrap items-center justify-between gap-3">
+                <h2
+                  id="delivery-title"
+                  className="flex items-center gap-2 text-[14px] font-normal text-night-ink-muted"
+                >
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-volt" />
+                  Delivery
+                </h2>
+                <span className="rounded-pill border border-night-border bg-night-2 px-2.5 py-1 text-[11px] font-semibold tabular-nums tracking-wide text-night-ink">
+                  {sentPct}% sent
+                </span>
+              </div>
+              <dl className="relative mt-5 grid grid-cols-3 gap-4">
+                {[
+                  { label: "Recipients", value: campaign.recipientCount },
+                  { label: "Sent", value: campaign.sentCount },
+                  { label: "Failed", value: campaign.failedCount },
+                ].map((stat) => (
+                  <div key={stat.label}>
+                    <dt className="text-[13px] text-night-ink-muted">{stat.label}</dt>
+                    <dd className="mt-2 text-[34px] font-light leading-none tracking-[-0.03em] md:text-[44px]">
+                      {stat.value.toLocaleString()}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="relative mt-7">
+                <DeliveryBar
+                  tone="night"
+                  sent={campaign.sentCount}
+                  failed={campaign.failedCount}
+                  total={campaign.recipientCount}
+                  label="Share of recipients emailed"
+                />
+              </div>
+            </section>
+
+            <Card aria-labelledby="content-title">
+              <CardHeader id="content-title" title="Content" subtitle="Plain-text body" />
+              {campaign.bodyText ? (
+                <p className="max-w-[70ch] whitespace-pre-wrap rounded-[16px] bg-surface-2 p-5 text-[15px] leading-relaxed text-ink-primary">
+                  {campaign.bodyText}
+                </p>
+              ) : (
+                <p className="text-sm text-ink-muted">No plain-text body.</p>
+              )}
+            </Card>
+          </>
+        }
+        side={
+          <>
+            {editable && canUpdate ? (
+              <Card aria-labelledby="schedule-title">
+                <CardHeader
+                  id="schedule-title"
+                  title="Schedule"
+                  subtitle="Pick a time to send automatically."
+                />
+                <div className="flex flex-col gap-3">
+                  <Field label="Schedule a send time" htmlFor="campaign-schedule">
+                    <DatePicker
+                      id="campaign-schedule"
+                      value={scheduledAt}
+                      onChange={(event) => setScheduledAt(event.currentTarget.value)}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={working || scheduledAt === ""}
+                    onClick={() => void schedule()}
+                  >
+                    Save schedule
+                  </Button>
+                </div>
+              </Card>
+            ) : null}
+            <Card aria-labelledby="details-title">
+              <CardHeader id="details-title" title="Details" />
+              <PropertyList
+                items={[
+                  { label: "Status", value: CAMPAIGN_STATUS_LABEL[campaign.status] },
+                  {
+                    label: "Scheduled for",
+                    value:
+                      campaign.scheduledAt === null
+                        ? "Not scheduled"
+                        : new Date(campaign.scheduledAt).toLocaleString(),
+                  },
+                  {
+                    label: "Sent at",
+                    value:
+                      campaign.sentAt === null
+                        ? "Not sent"
+                        : new Date(campaign.sentAt).toLocaleString(),
+                  },
+                  { label: "Created", value: new Date(campaign.createdAt).toLocaleDateString() },
+                  {
+                    label: "Last updated",
+                    value: new Date(campaign.updatedAt).toLocaleDateString(),
+                  },
+                ]}
+              />
+            </Card>
+          </>
         }
       />
-
-      <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border border-border p-4">
-          <p className="text-xs text-muted-foreground">Recipients</p>
-          <p className="text-2xl font-semibold">{campaign.recipientCount}</p>
-        </div>
-        <div className="rounded-lg border border-border p-4">
-          <p className="text-xs text-muted-foreground">Sent</p>
-          <p className="text-2xl font-semibold">{campaign.sentCount}</p>
-        </div>
-        <div className="rounded-lg border border-border p-4">
-          <p className="text-xs text-muted-foreground">Failed</p>
-          <p className="text-2xl font-semibold">{campaign.failedCount}</p>
-        </div>
-      </section>
-
-      {editable ? (
-        <section aria-label="Schedule" className="flex flex-wrap items-end gap-2">
-          <Field label="Schedule a send time" htmlFor="campaign-schedule">
-            <DatePicker
-              id="campaign-schedule"
-              value={scheduledAt}
-              onChange={(event) => setScheduledAt(event.currentTarget.value)}
-            />
-          </Field>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={working || scheduledAt === ""}
-            onClick={() => void schedule()}
-          >
-            Save schedule
-          </Button>
-        </section>
-      ) : null}
-
-      <section aria-label="Content" className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold">Content</h2>
-        {campaign.bodyText ? (
-          <p className="whitespace-pre-wrap rounded-md border border-border p-3 text-sm">
-            {campaign.bodyText}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">No plain-text body.</p>
-        )}
-      </section>
-
-      <section aria-label="Details" className="grid gap-2 text-sm sm:grid-cols-2">
-        <div>
-          <span className="text-muted-foreground">Scheduled for </span>
-          <Badge tone="secondary">
-            {campaign.scheduledAt === null
-              ? "Not scheduled"
-              : new Date(campaign.scheduledAt).toLocaleString()}
-          </Badge>
-        </div>
-        <div>
-          <span className="text-muted-foreground">Sent at </span>
-          <Badge tone="secondary">
-            {campaign.sentAt === null ? "Not sent" : new Date(campaign.sentAt).toLocaleString()}
-          </Badge>
-        </div>
-      </section>
 
       <ConfirmDialog
         open={confirmSend}

@@ -6,7 +6,7 @@ import type { WebhookAttemptOutcome } from "./retry"
 /**
  * Outbound webhooks + public API keys — ports (spec 32-api-webhooks, P0).
  *
- * `@yourcrm/crm` has no database, no HTTP client and no queue, so the
+ * `@unsealed-crm/crm` has no database, no HTTP client and no queue, so the
  * service talks to the structural ports below and nothing else:
  *
  *   store        -> webhook_subscriptions   (api-webhooks-repository)

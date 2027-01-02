@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /** Recoverable error boundary for the marketing overview, with retry. */
 export default function MarketingError({
@@ -16,9 +17,13 @@ export default function MarketingError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading marketing."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading marketing."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

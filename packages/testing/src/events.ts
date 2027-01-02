@@ -1,4 +1,4 @@
-import { getEventBus, type DomainEvent, type EventBus } from "@yourcrm/events"
+import { getEventBus, type DomainEvent, type EventBus } from "@unsealed-crm/events"
 
 export type EventMatch = Partial<
   Pick<DomainEvent, "workspaceId" | "actorId" | "entityType" | "entityId" | "correlationId">

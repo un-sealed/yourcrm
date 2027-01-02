@@ -4,7 +4,7 @@ import {
   generateSessionToken,
   hashSessionToken,
   type LoginRateLimiters,
-} from "@yourcrm/auth"
+} from "@unsealed-crm/auth"
 import {
   createPortalService,
   portalInvoiceQuerySchema,
@@ -19,10 +19,10 @@ import {
   PortalUnauthorizedError,
   type PortalContext,
   type PortalService,
-} from "@yourcrm/crm/src/portal"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createPortalRepository } from "@yourcrm/database/src/repositories/portal-repository"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/portal"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createPortalRepository } from "@unsealed-crm/database/src/repositories/portal-repository"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { deleteCookie, getCookie, setCookie } from "hono/cookie"
@@ -42,7 +42,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *  - `requireSession()` NEVER appears in this file. That middleware resolves
  *    the member session and every other module's handler assumes it ran.
  *    A portal caller has no member session and must never acquire one.
- *  - The portal cookie has its own name (`yourcrm_portal_session`) and its
+ *  - The portal cookie has its own name (`unsealed_crm_portal_session`) and its
  *    own token space (`portal_sessions`). A member cookie presented here
  *    resolves to nothing, and a portal cookie presented to `/api/v1/people`
  *    resolves to nothing, because each resolver only reads its own table.
@@ -59,8 +59,8 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 export const basePath = "/portal"
 
-/** Distinct from `yourcrm_session` on purpose. See the header. */
-export const PORTAL_SESSION_COOKIE_NAME = "yourcrm_portal_session"
+/** Distinct from `unsealed_crm_session` on purpose. See the header. */
+export const PORTAL_SESSION_COOKIE_NAME = "unsealed_crm_portal_session"
 
 const portalIdentityEnvelopeSchema = z.object({
   data: z.object({
@@ -90,7 +90,7 @@ export type PortalRouteDeps = {
 /**
  * Dev delivery fallback.
  *
- * Mirrors `console-email-provider.ts`: a self-hoster with nothing but
+ * Mirrors `console-email-provider.ts`: a developer with nothing but
  * Postgres running must be able to complete a login. Outside development the
  * fallback refuses to print the link — it logs that no deliverer is wired and
  * the customer simply never receives one, which is the safe failure.
@@ -143,7 +143,7 @@ function defaultService(portalBaseUrl: string): PortalService {
       },
     },
     // The portal does not invent crypto: these are the same CSPRNG and the
-    // same SHA-256 the member session layer uses (`@yourcrm/auth/tokens`).
+    // same SHA-256 the member session layer uses (`@unsealed-crm/auth/tokens`).
     tokens: { generate: generateSessionToken, hash: hashSessionToken },
     billing: {
       listInvoices: (scope, query) => repository.listInvoices(db, scope, query),

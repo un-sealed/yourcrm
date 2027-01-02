@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   Badge,
@@ -19,8 +18,18 @@ import {
   TextField,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
 import {
   priorityTone,
   statusTone,
@@ -29,6 +38,7 @@ import {
   SUPPORT_TICKET_PRIORITY_OPTIONS,
   type SupportTicketDetail,
 } from "../types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 /**
  * Ticket detail: header with status-transition actions, tabbed overview
@@ -37,6 +47,8 @@ import {
  * Overview form) — see `packages/crm/src/support/service.ts` for why.
  */
 export default function TicketDetailPage() {
+  const access = useWorkspaceAccess()
+  const canUpdate = access.can("update")
   const params = useParams<{ id: string }>()
   const router = useRouter()
   const id = params.id
@@ -160,254 +172,324 @@ export default function TicketDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading ticket">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading ticket"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[220px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[360px] rounded-card" />
+          <Skeleton className="h-[360px] rounded-card" />
+        </div>
       </div>
     )
   }
 
   if (error !== null || ticket === null) {
     return (
-      <ErrorState message={error ?? "This ticket does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/tickets" label="Tickets" className="mb-4" />
+        <Card>
+          <ErrorState
+            message={error ?? "This ticket does not exist."}
+            onRetry={() => void load()}
+          />
+        </Card>
+      </div>
     )
   }
 
   const nextStatuses = SUPPORT_TICKET_NEXT_STATUSES[ticket.status] ?? []
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/tickets" className="text-sm text-muted-foreground hover:underline">
-        ← Back to tickets
-      </Link>
-      <RecordHeader
-        title={ticket.subject}
-        subtitle={`${ticket.channel} · priority ${ticket.priority}`}
-        status={{ label: ticket.status, tone: statusTone(ticket.status) }}
-        owner={undefined}
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/tickets" label="Tickets" className="mb-4" />
+
+      <RecordHero
+        name={ticket.subject}
         actions={
           <>
-            {nextStatuses.map((status) => (
-              <Button
-                key={status}
-                variant="outline"
-                size="sm"
-                onClick={() => void doTransition(status)}
-                disabled={transitioning}
-              >
-                {transitioning ? "Updating…" : `Mark ${status}`}
-              </Button>
-            ))}
-            <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </Button>
+            {canUpdate ? (
+              <QuickAction
+                label="Comment"
+                icon={PAGE_ICONS.chat}
+                onClick={() => setTab("comments")}
+              />
+            ) : null}
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
           </>
         }
-      />
+      >
+        <RecordHeader
+          title={ticket.subject}
+          subtitle={
+            <span className="capitalize">{`${ticket.channel} · priority ${ticket.priority}`}</span>
+          }
+          status={{ label: ticket.status, tone: statusTone(ticket.status) }}
+          owner={undefined}
+          actions={
+            canUpdate && nextStatuses.length > 0 ? (
+              <>
+                {nextStatuses.map((status) => (
+                  <Button
+                    key={status}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void doTransition(status)}
+                    disabled={transitioning}
+                  >
+                    {transitioning ? "Updating…" : `Mark ${status}`}
+                  </Button>
+                ))}
+              </>
+            ) : null
+          }
+        />
+      </RecordHero>
 
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Ticket sections"
-        items={[
-          {
-            value: "overview",
-            label: "Overview",
-            content: (
-              <div className="grid gap-6 py-4 lg:grid-cols-2">
-                <section aria-label="Ticket properties" className="flex flex-col gap-3">
-                  <h2 className="text-sm font-semibold">Properties</h2>
-                  <dl className="flex flex-col gap-2 text-sm">
-                    <div className="flex items-center gap-2">
-                      <dt className="w-32 shrink-0 text-muted-foreground">Priority</dt>
-                      <dd>
-                        <Badge tone={priorityTone(ticket.priority)}>{ticket.priority}</Badge>
-                      </dd>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <dt className="w-32 shrink-0 text-muted-foreground">Requester</dt>
-                      <dd>{ticket.requesterId}</dd>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <dt className="w-32 shrink-0 text-muted-foreground">Assignee</dt>
-                      <dd>
-                        {ticket.assigneeId ?? (
-                          <span className="text-muted-foreground">Unassigned</span>
-                        )}
-                      </dd>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <dt className="w-32 shrink-0 text-muted-foreground">First response due</dt>
-                      <dd>
-                        {ticket.firstResponseAt !== null
-                          ? `Responded ${new Date(ticket.firstResponseAt).toLocaleString()}`
-                          : ticket.firstResponseDueAt !== null
-                            ? new Date(ticket.firstResponseDueAt).toLocaleString()
-                            : "—"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <dt className="w-32 shrink-0 text-muted-foreground">Resolution due</dt>
-                      <dd>
-                        {ticket.resolvedAt !== null
-                          ? `Resolved ${new Date(ticket.resolvedAt).toLocaleString()}`
-                          : ticket.resolutionDueAt !== null
-                            ? new Date(ticket.resolutionDueAt).toLocaleString()
-                            : "—"}
-                      </dd>
-                    </div>
-                  </dl>
-                  {ticket.description ? (
-                    <div className="flex flex-col gap-1">
-                      <h3 className="text-sm font-semibold">Description</h3>
-                      <p className="whitespace-pre-wrap text-sm">{ticket.description}</p>
-                    </div>
-                  ) : null}
-                </section>
-                <section aria-label="Edit ticket">
-                  <h2 className="mb-3 text-sm font-semibold">Edit</h2>
-                  <form onSubmit={save} className="flex flex-col gap-3">
-                    <Field label="Subject" htmlFor="ticket-subject">
-                      <TextField
-                        id="ticket-subject"
-                        value={subject}
-                        onChange={(e) => setSubject(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <Field label="Description" htmlFor="ticket-description">
-                      <TextArea
-                        id="ticket-description"
-                        value={description}
-                        onChange={(e) => setDescription(e.currentTarget.value)}
-                      />
-                    </Field>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Priority" htmlFor="ticket-priority">
-                        <Select
-                          id="ticket-priority"
-                          value={priority}
-                          onChange={(e) => setPriority(e.currentTarget.value)}
-                          options={SUPPORT_TICKET_PRIORITY_OPTIONS}
-                        />
-                      </Field>
-                      <Field label="Channel" htmlFor="ticket-channel">
-                        <Select
-                          id="ticket-channel"
-                          value={channel}
-                          onChange={(e) => setChannel(e.currentTarget.value)}
-                          options={SUPPORT_TICKET_CHANNEL_OPTIONS}
-                        />
-                      </Field>
-                    </div>
-                    <Field label="Assignee (user id)" htmlFor="ticket-assignee">
-                      <TextField
-                        id="ticket-assignee"
-                        value={assigneeId}
-                        onChange={(e) => setAssigneeId(e.currentTarget.value)}
-                        placeholder="Unassigned"
-                      />
-                    </Field>
-                    <div>
-                      <Button type="submit" disabled={saving}>
-                        {saving ? "Saving…" : "Save changes"}
-                      </Button>
-                    </div>
-                  </form>
-                </section>
-              </div>
-            ),
-          },
-          {
-            value: "comments",
-            label: `Comments (${ticket.comments.length})`,
-            content: (
-              <div className="flex flex-col gap-4 py-4">
-                {ticket.comments.length === 0 ? (
-                  <EmptyState
-                    title="No comments yet"
-                    description="Reply to the requester or leave an internal note for the team."
-                  />
-                ) : (
-                  <Timeline
-                    items={ticket.comments.map((comment) => ({
-                      id: comment.id,
-                      actor: comment.isInternal ? "Internal note" : "Reply",
-                      timestamp: new Date(comment.createdAt).toLocaleString(),
-                      dateTime: comment.createdAt,
-                      body: (
-                        <div className="flex flex-col gap-1">
-                          {comment.isInternal ? (
-                            <Badge tone="warning" className="w-fit">
-                              Internal — staff only
-                            </Badge>
-                          ) : null}
-                          <p className="whitespace-pre-wrap">{comment.body}</p>
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Ticket sections"
+              items={[
+                {
+                  value: "overview",
+                  label: "Overview",
+                  content: (
+                    <section aria-label="Edit ticket" className="pt-1">
+                      <form onSubmit={save} className="flex flex-col gap-4">
+                        <Field label="Subject" htmlFor="ticket-subject">
+                          <TextField
+                            id="ticket-subject"
+                            value={subject}
+                            onChange={(e) => setSubject(e.currentTarget.value)}
+                          />
+                        </Field>
+                        <Field label="Description" htmlFor="ticket-description">
+                          <TextArea
+                            id="ticket-description"
+                            rows={6}
+                            value={description}
+                            onChange={(e) => setDescription(e.currentTarget.value)}
+                          />
+                        </Field>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field label="Priority" htmlFor="ticket-priority">
+                            <Select
+                              id="ticket-priority"
+                              value={priority}
+                              onChange={(e) => setPriority(e.currentTarget.value)}
+                              options={SUPPORT_TICKET_PRIORITY_OPTIONS}
+                            />
+                          </Field>
+                          <Field label="Channel" htmlFor="ticket-channel">
+                            <Select
+                              id="ticket-channel"
+                              value={channel}
+                              onChange={(e) => setChannel(e.currentTarget.value)}
+                              options={SUPPORT_TICKET_CHANNEL_OPTIONS}
+                            />
+                          </Field>
                         </div>
-                      ),
-                    }))}
-                  />
-                )}
-                <form
-                  onSubmit={postComment}
-                  className="flex flex-col gap-3 border-t border-border pt-4"
-                >
-                  <Field label="Add a comment" htmlFor="ticket-comment-body">
-                    <TextArea
-                      id="ticket-comment-body"
-                      value={commentBody}
-                      onChange={(e) => setCommentBody(e.currentTarget.value)}
-                      placeholder="Reply to the requester, or check Internal to leave a staff-only note…"
-                    />
-                  </Field>
-                  <label className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      id="ticket-comment-internal"
-                      checked={commentInternal}
-                      onChange={(e) => setCommentInternal(e.currentTarget.checked)}
-                    />
-                    Internal note (never visible to the requester)
-                  </label>
-                  <div>
-                    <Button type="submit" disabled={postingComment || commentBody.trim() === ""}>
-                      {postingComment
-                        ? "Posting…"
-                        : commentInternal
-                          ? "Add internal note"
-                          : "Send reply"}
-                    </Button>
-                  </div>
-                </form>
-              </div>
-            ),
-          },
-          {
-            value: "activity",
-            label: "Activity",
-            content: (
-              <div className="py-4">
-                <Timeline
-                  items={[
-                    {
-                      id: "created",
-                      actor: "System",
-                      timestamp: new Date(ticket.createdAt).toLocaleString(),
-                      dateTime: ticket.createdAt,
-                      body: "Ticket created.",
-                    },
-                    {
-                      id: "updated",
-                      actor: "System",
-                      timestamp: new Date(ticket.updatedAt).toLocaleString(),
-                      dateTime: ticket.updatedAt,
-                      body: "Ticket last updated.",
-                    },
-                  ]}
-                />
-              </div>
-            ),
-          },
-        ]}
+                        <Field label="Assignee (user id)" htmlFor="ticket-assignee">
+                          <TextField
+                            id="ticket-assignee"
+                            value={assigneeId}
+                            onChange={(e) => setAssigneeId(e.currentTarget.value)}
+                            placeholder="Unassigned"
+                          />
+                        </Field>
+                        <div>
+                          <Button
+                            type="submit"
+                            disabled={saving || !canUpdate}
+                            title={access.reason("update") ?? undefined}
+                          >
+                            {saving ? "Saving…" : "Save changes"}
+                          </Button>
+                        </div>
+                      </form>
+                    </section>
+                  ),
+                },
+                {
+                  value: "comments",
+                  label: `Comments (${ticket.comments.length})`,
+                  content: (
+                    <div className="flex flex-col gap-4 pt-2">
+                      {ticket.comments.length === 0 ? (
+                        <EmptyState
+                          title="No comments yet"
+                          description="Reply to the requester or leave an internal note for the team."
+                        />
+                      ) : (
+                        <Timeline
+                          items={ticket.comments.map((comment) => ({
+                            id: comment.id,
+                            actor: comment.isInternal ? "Internal note" : "Reply",
+                            timestamp: new Date(comment.createdAt).toLocaleString(),
+                            dateTime: comment.createdAt,
+                            body: (
+                              <div className="flex flex-col gap-1.5">
+                                {comment.isInternal ? (
+                                  <Badge tone="warning" className="w-fit">
+                                    Internal — staff only
+                                  </Badge>
+                                ) : null}
+                                <p className="whitespace-pre-wrap text-ink-primary">
+                                  {comment.body}
+                                </p>
+                              </div>
+                            ),
+                          }))}
+                        />
+                      )}
+                      {canUpdate ? (
+                        <form
+                          onSubmit={postComment}
+                          className="flex flex-col gap-3 rounded-[16px] bg-surface-2 p-4"
+                        >
+                          <Field label="Add a comment" htmlFor="ticket-comment-body">
+                            <TextArea
+                              id="ticket-comment-body"
+                              value={commentBody}
+                              onChange={(e) => setCommentBody(e.currentTarget.value)}
+                              placeholder="Reply to the requester, or check Internal to leave a staff-only note…"
+                            />
+                          </Field>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <label className="flex items-center gap-2 text-sm text-ink-secondary">
+                              <Checkbox
+                                id="ticket-comment-internal"
+                                checked={commentInternal}
+                                onChange={(e) => setCommentInternal(e.currentTarget.checked)}
+                              />
+                              Internal note (never visible to the requester)
+                            </label>
+                            <Button
+                              type="submit"
+                              disabled={postingComment || commentBody.trim() === ""}
+                            >
+                              {postingComment
+                                ? "Posting…"
+                                : commentInternal
+                                  ? "Add internal note"
+                                  : "Send reply"}
+                            </Button>
+                          </div>
+                        </form>
+                      ) : null}
+                    </div>
+                  ),
+                },
+                {
+                  value: "activity",
+                  label: "Activity",
+                  content: (
+                    <div className="pt-2">
+                      <Timeline
+                        items={[
+                          {
+                            id: "created",
+                            actor: "System",
+                            timestamp: new Date(ticket.createdAt).toLocaleString(),
+                            dateTime: ticket.createdAt,
+                            body: "Ticket created.",
+                          },
+                          {
+                            id: "updated",
+                            actor: "System",
+                            timestamp: new Date(ticket.updatedAt).toLocaleString(),
+                            dateTime: ticket.updatedAt,
+                            body: "Ticket last updated.",
+                          },
+                        ]}
+                      />
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <>
+            <Card aria-label="Ticket properties">
+              <CardHeader title="Properties" />
+              <PropertyList
+                items={[
+                  {
+                    label: "Status",
+                    value: <Badge tone={statusTone(ticket.status)}>{ticket.status}</Badge>,
+                  },
+                  {
+                    label: "Priority",
+                    value: <Badge tone={priorityTone(ticket.priority)}>{ticket.priority}</Badge>,
+                  },
+                  { label: "Channel", value: <span className="capitalize">{ticket.channel}</span> },
+                  {
+                    label: "Requester",
+                    value: <span className="break-all">{ticket.requesterId}</span>,
+                  },
+                  {
+                    label: "Assignee",
+                    value: ticket.assigneeId ?? (
+                      <span className="font-normal text-ink-muted">Unassigned</span>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
+            <Card aria-labelledby="ticket-sla-title">
+              <CardHeader id="ticket-sla-title" title="Service levels" />
+              <PropertyList
+                items={[
+                  {
+                    label: "First response due",
+                    value:
+                      ticket.firstResponseAt !== null
+                        ? `Responded ${new Date(ticket.firstResponseAt).toLocaleString()}`
+                        : ticket.firstResponseDueAt !== null
+                          ? new Date(ticket.firstResponseDueAt).toLocaleString()
+                          : null,
+                  },
+                  {
+                    label: "Resolution due",
+                    value:
+                      ticket.resolvedAt !== null
+                        ? `Resolved ${new Date(ticket.resolvedAt).toLocaleString()}`
+                        : ticket.resolutionDueAt !== null
+                          ? new Date(ticket.resolutionDueAt).toLocaleString()
+                          : null,
+                  },
+                  { label: "Created", value: new Date(ticket.createdAt).toLocaleDateString() },
+                  { label: "Last updated", value: new Date(ticket.updatedAt).toLocaleDateString() },
+                ]}
+              />
+            </Card>
+            {ticket.description ? (
+              <Card aria-labelledby="ticket-description-title">
+                <CardHeader id="ticket-description-title" title="Description" />
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-secondary">
+                  {ticket.description}
+                </p>
+              </Card>
+            ) : null}
+          </>
+        }
       />
 
       <ConfirmDialog

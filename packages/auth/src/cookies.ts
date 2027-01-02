@@ -5,7 +5,7 @@ import { SESSION_TTL_MS } from "./service"
  * adapters apply these values with their own cookie APIs).
  */
 
-export const SESSION_COOKIE_NAME = "yourcrm_session"
+export const SESSION_COOKIE_NAME = "unsealed_crm_session"
 
 export type SessionCookieOptions = {
   /** `Set-Cookie` Max-Age in seconds. Defaults to the session TTL. */

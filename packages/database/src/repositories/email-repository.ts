@@ -33,7 +33,7 @@ import { createBaseRepository } from "./base-repository"
  * shape (enum membership, address form, length) and nothing else.
  *
  * Bytes never land in Postgres: `email_attachments` keeps metadata and a
- * `storage_key` into `@yourcrm/storage`, like the `files` table.
+ * `storage_key` into `@unsealed-crm/storage`, like the `files` table.
  */
 
 export type CreateEmailThreadInput = {

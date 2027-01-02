@@ -1,11 +1,10 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
-import { loadEnv } from "@yourcrm/config"
-import { createOpenAiCompatibleAiProvider } from "@yourcrm/crm/src/ai-assistant"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { createOpenAiCompatibleAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
 import {
   createAiGovernanceService,
   type AiActionProposalPort,
-} from "@yourcrm/crm/src/ai-governance"
+} from "@unsealed-crm/crm/src/ai-governance"
 import {
   callTranscriptSchema,
   conversationAnalysisQuerySchema,
@@ -24,31 +23,36 @@ import {
   type ConversationIntelligenceService,
   type ConversationSubjectReading,
   type ConversationTurn,
-} from "@yourcrm/crm/src/conversation-intelligence"
-import { emailDisplayText } from "@yourcrm/crm/src/email"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/conversation-intelligence"
+import { emailDisplayText } from "@unsealed-crm/crm/src/email"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiGovernanceRepository,
   type CreateAiActionRequestInput,
   type CreateAiPolicyInput,
   type UpdateAiActionRequestInput,
   type UpdateAiPolicyInput,
-} from "@yourcrm/database/src/repositories/ai-governance-repository"
-import { createCallingRepository } from "@yourcrm/database/src/repositories/calling-repository"
+} from "@unsealed-crm/database/src/repositories/ai-governance-repository"
+import { createCallingRepository } from "@unsealed-crm/database/src/repositories/calling-repository"
 import {
   createConversationIntelligenceRepository,
   type CreateConversationAnalysisInput,
   type UpsertCallTranscriptInput,
-} from "@yourcrm/database/src/repositories/conversation-intelligence-repository"
-import { createEmailRepository } from "@yourcrm/database/src/repositories/email-repository"
-import { listMembershipsForUser } from "@yourcrm/database/src/schema/auth"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, type ServiceContext } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/conversation-intelligence-repository"
+import { createEmailRepository } from "@unsealed-crm/database/src/repositories/email-repository"
+import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
+import {
+  errorEnvelope,
+  paginatedEnvelopeSchema,
+  type ServiceContext,
+} from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { createAiServiceResolver, type AiRuntimeConfig } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -57,7 +61,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service. The guarantees
- * live in `@yourcrm/crm/src/conversation-intelligence` and are restated
+ * live in `@unsealed-crm/crm/src/conversation-intelligence` and are restated
  * there; this file is the COMPOSITION ROOT and its only interesting job
  * is deciding what the service is allowed to reach.
  *
@@ -127,7 +131,9 @@ export type ConversationIntelligenceRouteDeps = {
 class ConversationIntelligenceNotConfiguredError extends Error {
   readonly code = "AI_PROVIDER_NOT_CONFIGURED"
   constructor() {
-    super("the AI provider is not configured (set AI_API_KEY and AI_DEFAULT_MODEL)")
+    super(
+      "the AI provider is not configured (a system admin can add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL)",
+    )
     this.name = "ConversationIntelligenceNotConfiguredError"
   }
 }
@@ -135,7 +141,7 @@ class ConversationIntelligenceNotConfiguredError extends Error {
 /**
  * Queue binding.
  *
- * BLOCKER (a dependency change an agent may not make): `@yourcrm/api`
+ * BLOCKER (a dependency change an agent may not make): `@unsealed-crm/api`
  * does not declare `bullmq`, so this cannot push to
  * `getQueue(QueueNames.Ai)` yet. Exactly the same gap
  * `routes/modules/automation.ts` documents for workflow runs. Until the
@@ -403,14 +409,9 @@ class ConversationIntelligenceApplyNotBoundError extends Error {
   }
 }
 
-function defaultService(): ConversationIntelligenceService {
+function defaultService(config: AiRuntimeConfig): ConversationIntelligenceService {
   const db = getDb()
-  const env = loadEnv()
   const repository = createConversationIntelligenceRepository()
-
-  if (!env.AI_API_KEY || !env.AI_DEFAULT_MODEL) {
-    throw new ConversationIntelligenceNotConfiguredError()
-  }
 
   const store = {
     listAnalyses: (
@@ -458,12 +459,12 @@ function defaultService(): ConversationIntelligenceService {
     store,
     sources: createConversationSourceRegistry([emailThreadSource(), callSource(store)]),
     provider: createOpenAiCompatibleAiProvider({
-      baseUrl: env.AI_BASE_URL,
-      apiKey: env.AI_API_KEY,
-      model: env.AI_DEFAULT_MODEL,
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      model: config.model,
       // Required: gateways reject unrecognised clients. See the provider.
-      userAgent: env.AI_USER_AGENT,
-      timeoutMs: env.AI_REQUEST_TIMEOUT_MS,
+      userAgent: config.userAgent,
+      timeoutMs: config.timeoutMs,
     }),
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "ai" })
@@ -474,12 +475,15 @@ function defaultService(): ConversationIntelligenceService {
   })
 }
 
-function serviceContextOf(c: Context<AppEnv>): ServiceContext {
+function serviceContextOf(c: Context<AppEnv>): ServiceContext & { systemRole: string | null } {
   const session = c.get("session") as Session | null
   return {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
+    // Gates whether responses name the model, and who may override it; see `canSeeAiModel`.
+    systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,
   }
 }
@@ -539,12 +543,18 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
   const app = new Hono<AppEnv>()
   // Lazy default wiring: route construction must never touch the database
   // or read credentials — registry and full-app tests mount every module.
-  let cached: ConversationIntelligenceService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  // The endpoint is chosen by system admins (else the AI_* env), so the
+  // service is resolved per request and rebuilt only when it changes.
+  const resolve = createAiServiceResolver(
+    defaultService,
+    () => new ConversationIntelligenceNotConfiguredError(),
+  )
+  const service = (_c: Context<AppEnv>): Promise<ConversationIntelligenceService> =>
+    deps.service ? Promise.resolve(deps.service) : resolve()
 
-  app.get("/status", requireSession(), (c) => {
+  app.get("/status", requireSession(), async (c) => {
     try {
-      return c.json({ data: service().describeStatus(serviceContextOf(c)) })
+      return c.json({ data: (await service(c)).describeStatus(serviceContextOf(c)) })
     } catch (err) {
       return mapError(c, err)
     }
@@ -558,7 +568,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        return c.json(await service().listAnalyses(serviceContextOf(c), c.req.valid("query")))
+        return c.json(
+          await (await service(c)).listAnalyses(serviceContextOf(c), c.req.valid("query")),
+        )
       } catch (err) {
         return mapError(c, err)
       }
@@ -577,7 +589,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const rows = await service().analyzeConversation(serviceContextOf(c), c.req.valid("json"))
+        const rows = await (
+          await service(c)
+        ).analyzeConversation(serviceContextOf(c), c.req.valid("json"))
         return c.json({ data: rows }, 201)
       } catch (err) {
         return mapError(c, err)
@@ -594,10 +608,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const rows = await service().queueConversationAnalysis(
-          serviceContextOf(c),
-          c.req.valid("json"),
-        )
+        const rows = await (
+          await service(c)
+        ).queueConversationAnalysis(serviceContextOf(c), c.req.valid("json"))
         return c.json({ data: rows }, 202)
       } catch (err) {
         return mapError(c, err)
@@ -607,7 +620,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
 
   app.get("/analyses/:id", requireSession(), async (c) => {
     try {
-      return c.json({ data: await service().getAnalysis(serviceContextOf(c), c.req.param("id")) })
+      return c.json({
+        data: await (await service(c)).getAnalysis(serviceContextOf(c), c.req.param("id")),
+      })
     } catch (err) {
       return mapError(c, err)
     }
@@ -617,7 +632,7 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
   app.get("/analyses/:id/action-items", requireSession(), async (c) => {
     try {
       return c.json({
-        data: await service().listActionItems(serviceContextOf(c), c.req.param("id")),
+        data: await (await service(c)).listActionItems(serviceContextOf(c), c.req.param("id")),
       })
     } catch (err) {
       return mapError(c, err)
@@ -636,11 +651,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const outcome = await service().proposeConversationActionItem(
-          serviceContextOf(c),
-          c.req.param("id"),
-          c.req.valid("json"),
-        )
+        const outcome = await (
+          await service(c)
+        ).proposeConversationActionItem(serviceContextOf(c), c.req.param("id"), c.req.valid("json"))
         return c.json({ data: outcome }, 201)
       } catch (err) {
         return mapError(c, err)
@@ -658,11 +671,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
       const params = c.req.valid("param")
       try {
         return c.json(
-          await service().listAnalysesForSubject(
-            serviceContextOf(c),
-            params.subjectType,
-            params.subjectId,
-          ),
+          await (
+            await service(c)
+          ).listAnalysesForSubject(serviceContextOf(c), params.subjectType, params.subjectId),
         )
       } catch (err) {
         return mapError(c, err)
@@ -680,11 +691,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
       const params = c.req.valid("param")
       try {
         return c.json({
-          data: await service().listTranscripts(
-            serviceContextOf(c),
-            params.subjectType,
-            params.subjectId,
-          ),
+          data: await (
+            await service(c)
+          ).listTranscripts(serviceContextOf(c), params.subjectType, params.subjectId),
         })
       } catch (err) {
         return mapError(c, err)
@@ -705,10 +714,9 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     }),
     async (c) => {
       try {
-        const { transcript, created } = await service().ingestCallTranscript(
-          serviceContextOf(c),
-          c.req.valid("json"),
-        )
+        const { transcript, created } = await (
+          await service(c)
+        ).ingestCallTranscript(serviceContextOf(c), c.req.valid("json"))
         return c.json({ data: transcript }, created ? 201 : 200)
       } catch (err) {
         return mapError(c, err)

@@ -8,8 +8,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createDealsService, type DealsService, type DealRecord } from "./index"
 import type { DealAuditInput, DealListQuery } from "./types"
 
@@ -311,10 +311,28 @@ describe("deals/service", () => {
       await expectDenied(() => service.softDelete(ctx, dealId))
     })
 
-    test("viewer can still list and get (read is open)", async () => {
+    test("member can change their own deal but not someone else's (own-records visibility)", async () => {
+      const { ctx, service } = asRole("member")
+      const mine = await seed(service, ctx, "My deal")
+      await expectAllowed(() => service.update(ctx, mine.id, { amount: 70000 }))
+      await expect(service.update(ctx, dealId, { amount: 1 })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      })
+      await expect(service.markWon(ctx, dealId, {})).rejects.toMatchObject({ code: "NOT_FOUND" })
+    })
+
+    test("viewer reads every record when the workspace shares all records", async () => {
+      const { ctx, service } = asRole("viewer")
+      const shared = { ...ctx, recordVisibility: "workspace" as const }
+      await expectAllowed(() => service.list(shared, {}))
+      await expectAllowed(() => service.get(shared, dealId))
+    })
+
+    test("viewer cannot open someone else's record under own-records visibility", async () => {
       const { ctx, service } = asRole("viewer")
       await expectAllowed(() => service.list(ctx, {}))
-      await expectAllowed(() => service.get(ctx, dealId))
+      // Hidden records read as missing, so their existence never leaks.
+      await expect(service.get(ctx, dealId)).rejects.toMatchObject({ code: "NOT_FOUND" })
     })
   })
 })

@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createWorkflowAutomationService,
   createWorkflowSchema,
@@ -15,25 +15,25 @@ import {
   type WorkflowActionExecutorPort,
   type WorkflowAutomationService,
   type WorkflowRunJobRequest,
-} from "@yourcrm/crm/src/automation"
-import { createTasksService } from "@yourcrm/crm/src/tasks"
-import type { TasksService } from "@yourcrm/crm/src/tasks"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/automation"
+import { createTasksService } from "@unsealed-crm/crm/src/tasks"
+import type { TasksService } from "@unsealed-crm/crm/src/tasks"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAutomationRepository,
   describeWorkflowTargets,
   type CreateWorkflowInput,
   type UpdateWorkflowInput,
-} from "@yourcrm/database/src/repositories/automation-repository"
-import { createTasksRepository } from "@yourcrm/database/src/repositories/tasks-repository"
+} from "@unsealed-crm/database/src/repositories/automation-repository"
+import { createTasksRepository } from "@unsealed-crm/database/src/repositories/tasks-repository"
 import type {
   CreateTaskInput,
   UpdateTaskInput,
-} from "@yourcrm/database/src/repositories/tasks-repository"
-import { listMembershipsForUser } from "@yourcrm/database/src/schema/auth"
-import { createEvent, getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/tasks-repository"
+import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import { createEvent, getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -47,7 +47,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service. The interesting
  * parts — idempotency, permission inheritance and loop protection — all
- * live in `@yourcrm/crm/src/automation`; this file only BINDS them:
+ * live in `@unsealed-crm/crm/src/automation`; this file only BINDS them:
  *
  *   store            -> automation repository (migration 0190)
  *   audit            -> writeAudit
@@ -60,8 +60,8 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * INTEGRATION NOTES (both are dependency blockers an agent may not fix,
  * because they require editing `package.json`):
  *
- *  1. `@yourcrm/worker` cannot import `@yourcrm/crm`/`@yourcrm/database`,
- *     and `@yourcrm/api` cannot import `bullmq` or `@yourcrm/workflows`.
+ *  1. `@unsealed-crm/worker` cannot import `@unsealed-crm/crm`/`@unsealed-crm/database`,
+ *     and `@unsealed-crm/api` cannot import `bullmq` or `@unsealed-crm/workflows`.
  *     Until those deps are declared, `defaultQueue()` records the enqueue
  *     as a structured log line instead of pushing to BullMQ, and runs stay
  *     `queued`. Swapping in the real adapter is a four-line change in one
@@ -85,10 +85,10 @@ export type AutomationRouteDeps = {
 /**
  * Queue binding. The domain service only knows `WorkflowRunQueuePort`; the
  * canonical job name, payload schema and deterministic job id live in
- * `@yourcrm/workflows` (`workflowRunJobPayloadSchema`, `workflowRunJobId`).
+ * `@unsealed-crm/workflows` (`workflowRunJobPayloadSchema`, `workflowRunJobId`).
  *
- * Replace the body with, once `bullmq` + `@yourcrm/workflows` are declared
- * dependencies of `@yourcrm/api`:
+ * Replace the body with, once `bullmq` + `@unsealed-crm/workflows` are declared
+ * dependencies of `@unsealed-crm/api`:
  *
  * ```ts
  * await getQueue(QueueNames.Automation).add(WORKFLOW_RUN_JOB_NAME, request, {
@@ -316,6 +316,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

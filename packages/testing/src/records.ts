@@ -1,9 +1,9 @@
-import type { BaseRecord } from "@yourcrm/validation"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { nextId } from "./time"
 
 /**
  * Base-record fixture covering the shared `BaseRecord` contract from
- * `@yourcrm/validation` (id, workspaceId, timestamps, actors, deletedAt).
+ * `@unsealed-crm/validation` (id, workspaceId, timestamps, actors, deletedAt).
  * Module agents extend it instead of restating it:
  *
  * ```ts

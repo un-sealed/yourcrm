@@ -15,7 +15,7 @@ export const Skeleton = React.forwardRef<HTMLDivElement, SkeletonProps>(function
       ref={ref}
       aria-hidden="true"
       data-slot="skeleton"
-      className={cn("animate-pulse rounded-md bg-muted", className)}
+      className={cn("animate-pulse rounded-ctl bg-border/70", className)}
       {...props}
     />
   )

@@ -1,4 +1,4 @@
-import { requirePermission } from "@yourcrm/permissions"
+import { requirePermission } from "@unsealed-crm/permissions"
 import {
   createMarketingSegmentSchema,
   marketingSegmentQuerySchema,
@@ -34,11 +34,11 @@ function permissionOf(
 
 /**
  * Marketing segments domain service (spec 24-marketing, P0). A segment is a
- * NAMED FILTER TREE over people — the exact `@yourcrm/ui` FilterBuilder
+ * NAMED FILTER TREE over people — the exact `@unsealed-crm/ui` FilterBuilder
  * encoding, reused (not reinvented) via `reports`'s `person` object at the
  * repository layer.
  *
- * EVENTS BLOCKER: `@yourcrm/events` has no marketing/campaign/segment event
+ * EVENTS BLOCKER: `@unsealed-crm/events` has no marketing/campaign/segment event
  * group (`CrmEvents`, `CommunicationEvents`, ... — grep confirms none). Per
  * the hard rule "no string literals", this service does NOT fabricate one;
  * mutations are still audited via the injected `AuditWriter`. Adding

@@ -1,5 +1,11 @@
-export { devSession, requireWorkspace, roleInWorkspace, UnauthorizedError } from "./session"
-export type { Session, SessionMembership, SessionUser, WorkspaceRole } from "./session"
+export {
+  devSession,
+  isSystemAdmin,
+  requireWorkspace,
+  roleInWorkspace,
+  UnauthorizedError,
+} from "./session"
+export type { Session, SessionMembership, SessionUser, SystemRole, WorkspaceRole } from "./session"
 export { AuthError, AUTH_ERROR_CODES, type AuthErrorCode } from "./errors"
 export { hashPassword, verifyPassword } from "./password"
 export {

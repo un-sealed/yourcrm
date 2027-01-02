@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createWorkflowAutomationService,
   WORKFLOW_MAX_CASCADE_DEPTH,
@@ -10,12 +10,12 @@ import {
   type WorkflowRunListQuery,
   type WorkflowRunRecord,
   type WorkflowRunStepRecord,
-} from "@yourcrm/crm/src/automation"
+} from "@unsealed-crm/crm/src/automation"
 import {
   validateWorkflowActions,
   WorkflowDefinitionError,
-} from "@yourcrm/database/src/repositories/automation-repository"
-import { CrmEvents, createEvent } from "@yourcrm/events"
+} from "@unsealed-crm/database/src/repositories/automation-repository"
+import { CrmEvents, createEvent } from "@unsealed-crm/events"
 import {
   createApiClient,
   createStore,
@@ -23,8 +23,8 @@ import {
   makeServiceContext,
   makeSession,
   nextId,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./automation"
@@ -33,7 +33,7 @@ import { createRoutes } from "./automation"
  * Hermetic API test: the route factory takes a service, so this injects
  * the REAL domain service over an in-memory store that reproduces the two
  * UNIQUE indexes from migration 0190, plus the real definition validator
- * from `@yourcrm/database`. No Postgres, no Redis.
+ * from `@unsealed-crm/database`. No Postgres, no Redis.
  *
  * The queue fake drives the run inline, so an HTTP call all the way
  * through to an executed action is observable in one test — including the

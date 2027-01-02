@@ -33,6 +33,17 @@ test("campaign composer requires a name, subject and target segment", async ({ p
   await expect(page.getByLabel("Campaign name")).toBeVisible()
   await expect(page.getByLabel("Subject line")).toBeVisible()
   await expect(page.getByLabel("Target segment")).toBeVisible()
+  // The fields carry the native `required` attribute, so an empty submit is
+  // refused by the browser and the form's own handler never runs. Assert the
+  // refusal that actually happens rather than a message it pre-empts.
+  await page.getByRole("button", { name: "Create draft" }).click()
+  await expect(page.getByLabel("Campaign name")).toHaveJSProperty("validity.valid", false)
+  await expect(page).toHaveURL(/\/app\/marketing\/campaigns\/new/)
+
+  // Whitespace satisfies `required` but not the handler's trim(), which is
+  // the only way to reach the composer's own validation message.
+  await page.getByLabel("Campaign name").fill("   ")
+  await page.getByLabel("Subject line").fill("   ")
   await page.getByRole("button", { name: "Create draft" }).click()
   await expect(page.getByText("Name, subject and a target segment are required.")).toBeVisible()
 })

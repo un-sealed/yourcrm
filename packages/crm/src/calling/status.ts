@@ -2,8 +2,8 @@
  * Call-status transition guard (spec 17-calling, P0).
  *
  * `CallStatus` here is a STRUCTURAL MIRROR of the same union in
- * `packages/database/src/schema/calling.ts` — `@yourcrm/crm` has no database
- * dependency (see `AGENTS.md`), so services never import `@yourcrm/database`.
+ * `packages/database/src/schema/calling.ts` — `@unsealed-crm/crm` has no database
+ * dependency (see `AGENTS.md`), so services never import `@unsealed-crm/database`.
  * Keep the two lists in sync; a mismatch is caught immediately by the
  * repository/route layer's `isCallStatus()` validation at the boundary.
  *

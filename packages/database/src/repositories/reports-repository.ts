@@ -61,7 +61,7 @@ import { createBaseRepository, type BaseTable } from "./base-repository"
 
 /* ------------------------------ registry ------------------------------ */
 
-/** Same vocabulary as `FilterFieldType` in `@yourcrm/ui`'s FilterBuilder. */
+/** Same vocabulary as `FilterFieldType` in `@unsealed-crm/ui`'s FilterBuilder. */
 export type ReportFieldType = "text" | "number" | "date" | "boolean" | "select"
 
 export type ReportFieldDef = {
@@ -281,7 +281,7 @@ export function describeReportObjects(): {
 
 /* --------------------------- filter compiler --------------------------- */
 
-/** Operators of `@yourcrm/ui`'s FilterBuilder — the one filter model. */
+/** Operators of `@unsealed-crm/ui`'s FilterBuilder — the one filter model. */
 export const REPORT_FILTER_OPERATORS = [
   "eq",
   "neq",

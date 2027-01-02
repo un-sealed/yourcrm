@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# PostgreSQL restore for YourCRM: pg_restore a dump into a target database.
+# PostgreSQL restore for Unsealed CRM: pg_restore a dump into a target database.
 # Safe by default: refuses to touch the live database unless you say so twice.
 #
 # Usage (scratch verification — the recommended first step):
-#   ./restore-postgres.sh backups/postgres/yourcrm-20240101-000000.dump \
-#     postgres://yourcrm:yourcrm_dev@localhost:5442/yourcrm_restore_test
+#   ./restore-postgres.sh backups/postgres/unsealed-crm-20240101-000000.dump \
+#     postgres://unsealed_crm:unsealed_crm_dev@localhost:5442/unsealed_crm_restore_test
 #
 # Usage (live restore — destructive):
 #   RESTORE_LIVE=1 ./restore-postgres.sh <dump> "$DATABASE_URL"
@@ -29,7 +29,7 @@ fi
 
 if [[ "${DUMP}" == *.gpg ]]; then
   echo "decrypting ${DUMP}"
-  PLAIN="$(mktemp /tmp/yourcrm-restore-XXXXXX.dump)"
+  PLAIN="$(mktemp /tmp/unsealed-crm-restore-XXXXXX.dump)"
   trap 'rm -f "${PLAIN}"' EXIT
   gpg --batch --yes --decrypt --output "${PLAIN}" "${DUMP}"
   DUMP="${PLAIN}"
@@ -55,11 +55,11 @@ echo "pg_restore ${DUMP} -> ${DB_NAME}"
 # emitting `SET transaction_timeout` against an older server). The restore is
 # judged by verification below, not by the exit code alone.
 set +e
-pg_restore --clean --if-exists --no-owner --dbname="${TARGET}" "${DUMP}" 2>"/tmp/yourcrm-pg-restore-$$.log"
+pg_restore --clean --if-exists --no-owner --dbname="${TARGET}" "${DUMP}" 2>"/tmp/unsealed-crm-pg-restore-$$.log"
 RESTORE_STATUS=$?
 set -e
 if [ "${RESTORE_STATUS}" -ne 0 ]; then
-  echo "pg_restore reported issues (exit ${RESTORE_STATUS}); see /tmp/yourcrm-pg-restore-$$.log"
+  echo "pg_restore reported issues (exit ${RESTORE_STATUS}); see /tmp/unsealed-crm-pg-restore-$$.log"
 fi
 
 echo "verifying: every table in the dump exists in '${DB_NAME}'"

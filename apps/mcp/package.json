@@ -1,5 +1,5 @@
 {
-  "name": "@yourcrm/mcp",
+  "name": "@unsealed-crm/mcp",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -14,12 +14,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.0",
-    "@yourcrm/auth": "workspace:*",
-    "@yourcrm/config": "workspace:*",
-    "@yourcrm/crm": "workspace:*",
-    "@yourcrm/events": "workspace:*",
-    "@yourcrm/permissions": "workspace:*",
-    "@yourcrm/validation": "workspace:*",
+    "@unsealed-crm/auth": "workspace:*",
+    "@unsealed-crm/config": "workspace:*",
+    "@unsealed-crm/crm": "workspace:*",
+    "@unsealed-crm/events": "workspace:*",
+    "@unsealed-crm/permissions": "workspace:*",
+    "@unsealed-crm/validation": "workspace:*",
     "zod": "^3.23.8"
   },
   "devDependencies": {

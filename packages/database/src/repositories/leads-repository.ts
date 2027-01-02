@@ -1,7 +1,7 @@
 import { and, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { isLeadSource, isLeadStatus, leads, type Lead, type NewLead } from "../schema/leads"
-import { createBaseRepository } from "./base-repository"
+import { createBaseRepository, ownedBy } from "./base-repository"
 
 export type CreateLeadInput = {
   firstName: string
@@ -132,6 +132,16 @@ export function createLeadsRepository() {
   return {
     ...base,
 
+    /** Restore, but only a record `visibleTo` may see (null = no restriction). */
+    async restore(db: Database, workspaceId: string, id: string, visibleTo?: string | null) {
+      await base.restore(
+        db,
+        workspaceId,
+        id,
+        visibleTo ? ownedBy([leads.ownerId, leads.createdBy], visibleTo) : undefined,
+      )
+    },
+
     async create(
       db: Database,
       workspaceId: string,
@@ -156,12 +166,15 @@ export function createLeadsRepository() {
     async search(
       db: Database,
       opts: { workspaceId: string; limit?: number; cursor?: string; order?: "asc" | "desc" } & {
+        /** Record visibility: only rows this actor owns/created/is assigned. */
+        visibleTo?: string | null
         query?: string
         status?: string
         source?: string
       },
     ) {
       const conditions: SQL[] = []
+      if (opts.visibleTo) conditions.push(ownedBy([leads.ownerId, leads.createdBy], opts.visibleTo))
       if (opts.query) {
         const q = `%${opts.query.trim()}%`
         const textMatch = or(

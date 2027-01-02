@@ -5,8 +5,8 @@ import type { AuditWriter } from "../ports"
  * Knowledge Base service ports (spec 22-knowledge-base, P0), mirroring the
  * People reference shape.
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repositories
  * (`knowledge-base-repository.ts`) and `writeAudit` to them. Any object with
  * matching methods satisfies the port — including the fakes in hermetic

@@ -1,5 +1,6 @@
 "use client"
 
+import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   Badge,
@@ -15,8 +16,10 @@ import {
   Tabs,
   TextArea,
   TextField,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { Card, CardHeader, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
+import { CodeBlock, InsetHead, InsetTable, Notice, Td, Th, Tr } from "../settings/admin-kit"
 import {
   canReplay,
   deliveryStatusLabel,
@@ -67,7 +70,16 @@ function formatWhen(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString()
 }
 
+/** Owner/admin only — every endpoint behind this page requires `admin`. */
 export default function ApiWebhooksPage() {
+  return (
+    <RequireWorkspaceAccess action="admin" title="API & webhooks" eyebrow="Settings">
+      <ApiWebhooksContent />
+    </RequireWorkspaceAccess>
+  )
+}
+
+function ApiWebhooksContent() {
   const [tab, setTab] = useState<TabValue>("subscriptions")
   const [events, setEvents] = useState<SubscribableEvent[]>([])
   const [subscriptions, setSubscriptions] = useState<WebhookSubscription[]>([])
@@ -265,290 +277,325 @@ export default function ApiWebhooksPage() {
     }
   }
 
-  if (error !== null && !loading && subscriptions.length === 0 && keys.length === 0) {
-    return <ErrorState message={error} onRetry={() => void load()} />
+  const openNewKey = () => {
+    setFormError(null)
+    setKeyDraft({ name: "", role: "viewer" })
+  }
+  const openNewSubscription = () => {
+    setFormError(null)
+    setSubscriptionDraft({ name: "", targetUrl: "", description: "", eventNames: [] })
   }
 
-  const subscriptionsPanel = loading ? (
-    <div className="flex flex-col gap-3" aria-hidden="true">
-      {[0, 1, 2].map((key) => (
-        <Skeleton key={key} className="h-24 w-full" />
-      ))}
-    </div>
-  ) : subscriptions.length === 0 ? (
-    <EmptyState
-      title="No webhook subscriptions yet"
-      description="Point YourCRM at an HTTPS endpoint and it will POST a signed copy of every event you choose."
-      action={
-        <Button
-          type="button"
-          onClick={() => {
-            setFormError(null)
-            setSubscriptionDraft({ name: "", targetUrl: "", description: "", eventNames: [] })
-          }}
-        >
-          Add a subscription
-        </Button>
-      }
-    />
-  ) : (
-    <ul className="flex flex-col gap-3">
-      {subscriptions.map((subscription) => (
-        <li
-          key={subscription.id}
-          className="rounded-xl border border-border bg-card p-4 shadow-panel"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <h3 className="font-medium">{subscription.name}</h3>
-                <Badge tone={subscriptionStatusTone(subscription)}>
-                  {subscriptionStatusLabel(subscription)}
-                </Badge>
-              </div>
-              <p className="break-all text-xs text-muted-foreground">{subscription.targetUrl}</p>
-              <p className="text-xs text-muted-foreground">
-                Signing secret {subscription.secretHint ?? "—"} · last delivery{" "}
-                {formatWhen(subscription.lastDeliveryAt)}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busyId === subscription.id}
-                onClick={() => void setActive(subscription, !subscription.active)}
-              >
-                {subscription.active ? "Pause" : "Resume"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busyId === subscription.id}
-                onClick={() => void rotateSecret(subscription)}
-              >
-                Rotate secret
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                onClick={() => setDeleteTarget(subscription)}
-              >
-                Delete
-              </Button>
-            </div>
-          </div>
-          {subscription.disabledReason ? (
-            <p className="mt-2 text-xs text-destructive">{subscription.disabledReason}</p>
-          ) : null}
-          <ul className="mt-3 flex flex-wrap gap-1" aria-label="Subscribed events">
-            {subscription.eventNames.map((name) => (
-              <li key={name}>
-                <Badge tone="outline">{name}</Badge>
-              </li>
-            ))}
-          </ul>
-        </li>
-      ))}
-    </ul>
-  )
-
-  const deliveriesPanel = loading ? (
-    <div className="flex flex-col gap-2" aria-hidden="true">
-      {[0, 1, 2, 3].map((key) => (
-        <Skeleton key={key} className="h-14 w-full" />
-      ))}
-    </div>
-  ) : deliveries.length === 0 ? (
-    <EmptyState
-      title="No deliveries yet"
-      description="Deliveries appear here as soon as a subscribed event happens. Every attempt is logged with its status code and duration."
-    />
-  ) : (
-    <ul className="flex flex-col gap-2">
-      {deliveries.map((delivery) => {
-        const subscription = subscriptionsById.get(delivery.subscriptionId)
-        const open = expanded === delivery.id
-        return (
-          <li
-            key={delivery.id}
-            className="rounded-xl border border-border bg-card p-3 shadow-panel"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={deliveryStatusTone(delivery.status)}>
-                    {deliveryStatusLabel(delivery.status)}
-                  </Badge>
-                  <span className="text-sm font-medium">{delivery.eventName}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {subscription?.name ?? delivery.subscriptionId}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {delivery.attemptCount} of {delivery.maxAttempts} attempts ·{" "}
-                  {formatWhen(delivery.createdAt)}
-                  {delivery.replayOfId ? " · replay" : ""}
-                </p>
-              </div>
-              <div className="flex gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-expanded={open}
-                  onClick={() => setExpanded(open ? null : delivery.id)}
-                >
-                  {open ? "Hide attempts" : "Attempts"}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!canReplay(delivery) || busyId === delivery.id}
-                  title={
-                    canReplay(delivery)
-                      ? "Send this payload again as a new delivery"
-                      : "Still retrying — replay is available once it settles"
-                  }
-                  onClick={() => void replay(delivery)}
-                >
-                  Replay
-                </Button>
-              </div>
-            </div>
-            {delivery.deadLetterReason ? (
-              <p className="mt-2 text-xs text-destructive">{delivery.deadLetterReason}</p>
-            ) : null}
-            {open ? (
-              <ol className="mt-3 flex flex-col gap-1 border-t pt-2">
-                {(delivery.attempts ?? []).map((attempt) => (
-                  <li key={attempt.attempt} className="text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">{describeAttempt(attempt)}</span>
-                    {attempt.responseSnippet ? ` — ${attempt.responseSnippet}` : ""}
-                    {attempt.error && !attempt.responseSnippet ? ` — ${attempt.error}` : ""}
-                  </li>
-                ))}
-                {(delivery.attempts ?? []).length === 0 ? (
-                  <li className="text-xs text-muted-foreground">No attempts recorded yet.</li>
-                ) : null}
-              </ol>
-            ) : null}
-          </li>
-        )
-      })}
-    </ul>
-  )
-
-  const keysPanel = loading ? (
-    <div className="flex flex-col gap-2" aria-hidden="true">
-      {[0, 1].map((key) => (
-        <Skeleton key={key} className="h-16 w-full" />
-      ))}
-    </div>
-  ) : keys.length === 0 ? (
-    <EmptyState
-      title="No API keys yet"
-      description="An API key authenticates a script or service as this workspace, at a role you choose. It can never do more than that role allows."
-      action={
-        <Button
-          type="button"
-          onClick={() => {
-            setFormError(null)
-            setKeyDraft({ name: "", role: "viewer" })
-          }}
-        >
-          Create a key
-        </Button>
-      }
-    />
-  ) : (
-    <ul className="flex flex-col gap-2">
-      {keys.map((key) => (
-        <li
-          key={key.id}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 shadow-panel"
-        >
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium">{key.name}</span>
-              <Badge tone={key.revokedAt ? "secondary" : "info"}>
-                {key.revokedAt ? "Revoked" : key.role}
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              <code>
-                {key.keyPrefix}_…{key.lastFour}
-              </code>{" "}
-              · last used {formatWhen(key.lastUsedAt)}
-            </p>
-          </div>
+  const header = (
+    <PageHeader
+      eyebrow="Settings"
+      title="API & webhooks"
+      description="Send signed events to your own HTTPS endpoints, and issue API keys for scripts and services. Secrets are shown once at creation and stored hashed or encrypted — they can be replaced, never read back."
+      actions={
+        <>
           <Button
             type="button"
-            size="sm"
-            variant="destructive"
-            disabled={Boolean(key.revokedAt)}
-            onClick={() => setRevokeTarget(key)}
+            variant="outline"
+            size="lg"
+            onClick={() => void load()}
+            disabled={loading}
           >
-            Revoke
-          </Button>
-        </li>
-      ))}
-    </ul>
-  )
-
-  return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">API &amp; webhooks</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Send signed events to your own HTTPS endpoints, and issue API keys for scripts and
-            services. Secrets are shown once at creation and stored hashed or encrypted — they can
-            be replaced, never read back.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}>
             Refresh
           </Button>
           {tab === "keys" ? (
-            <Button
-              type="button"
-              onClick={() => {
-                setFormError(null)
-                setKeyDraft({ name: "", role: "viewer" })
-              }}
-            >
+            <Button type="button" size="lg" onClick={openNewKey}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
               New API key
             </Button>
           ) : (
-            <Button
-              type="button"
-              onClick={() => {
-                setFormError(null)
-                setSubscriptionDraft({ name: "", targetUrl: "", description: "", eventNames: [] })
-              }}
-            >
+            <Button type="button" size="lg" onClick={openNewSubscription}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
               New subscription
             </Button>
           )}
-        </div>
-      </header>
+        </>
+      }
+    />
+  )
 
-      {notice !== null ? (
-        <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          {notice}
-        </p>
-      ) : null}
-      {error !== null ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3">
+  if (error !== null && !loading && subscriptions.length === 0 && keys.length === 0) {
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        {header}
+        <Card>
           <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
+  }
+
+  const subscriptionsPanel = (
+    <Card aria-label="Webhook subscriptions">
+      <CardHeader
+        title="Webhook subscriptions"
+        subtitle="Endpoints that receive a signed POST for every event they subscribe to."
+      />
+      {loading ? (
+        <div className="flex flex-col gap-2" aria-hidden="true">
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-[104px] w-full rounded-[16px]" />
+          ))}
         </div>
-      ) : null}
+      ) : subscriptions.length === 0 ? (
+        <EmptyState
+          title="No webhook subscriptions yet"
+          description="Point Unsealed CRM at an HTTPS endpoint and it will POST a signed copy of every event you choose."
+          action={
+            <Button type="button" onClick={openNewSubscription}>
+              Add a subscription
+            </Button>
+          }
+        />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {subscriptions.map((subscription) => (
+            <li key={subscription.id} className="rounded-[16px] bg-surface-2 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-semibold text-ink-primary">{subscription.name}</h3>
+                    <Badge tone={subscriptionStatusTone(subscription)}>
+                      {subscriptionStatusLabel(subscription)}
+                    </Badge>
+                  </div>
+                  <p className="break-all font-mono text-xs text-ink-secondary">
+                    {subscription.targetUrl}
+                  </p>
+                  <p className="text-xs text-ink-muted">
+                    Signing secret {subscription.secretHint ?? "—"} · last delivery{" "}
+                    {formatWhen(subscription.lastDeliveryAt)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId === subscription.id}
+                    onClick={() => void setActive(subscription, !subscription.active)}
+                  >
+                    {subscription.active ? "Pause" : "Resume"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId === subscription.id}
+                    onClick={() => void rotateSecret(subscription)}
+                  >
+                    Rotate secret
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-bad hover:bg-bad-soft hover:text-bad"
+                    onClick={() => setDeleteTarget(subscription)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </div>
+              {subscription.disabledReason ? (
+                <p className="mt-2 text-xs text-bad">{subscription.disabledReason}</p>
+              ) : null}
+              <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Subscribed events">
+                {subscription.eventNames.map((name) => (
+                  <li key={name}>
+                    <Badge tone="outline" className="normal-case">
+                      {name}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+
+  const deliveriesPanel = (
+    <Card aria-label="Webhook deliveries">
+      <CardHeader
+        title="Deliveries"
+        subtitle="Every attempt is logged with its status code and duration."
+      />
+      {loading ? (
+        <div className="flex flex-col gap-2" aria-hidden="true">
+          {[0, 1, 2, 3].map((key) => (
+            <Skeleton key={key} className="h-[68px] w-full rounded-[16px]" />
+          ))}
+        </div>
+      ) : deliveries.length === 0 ? (
+        <EmptyState
+          title="No deliveries yet"
+          description="Deliveries appear here as soon as a subscribed event happens. Every attempt is logged with its status code and duration."
+        />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {deliveries.map((delivery) => {
+            const subscription = subscriptionsById.get(delivery.subscriptionId)
+            const open = expanded === delivery.id
+            return (
+              <li key={delivery.id} className="rounded-[16px] bg-surface-2 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={deliveryStatusTone(delivery.status)}>
+                        {deliveryStatusLabel(delivery.status)}
+                      </Badge>
+                      <span className="font-mono text-[13px] font-semibold text-ink-primary">
+                        {delivery.eventName}
+                      </span>
+                      <span className="text-xs text-ink-muted">
+                        {subscription?.name ?? delivery.subscriptionId}
+                      </span>
+                    </div>
+                    <p className="text-xs text-ink-muted">
+                      <span className="tabular-nums">
+                        {delivery.attemptCount} of {delivery.maxAttempts}
+                      </span>{" "}
+                      attempts · {formatWhen(delivery.createdAt)}
+                      {delivery.replayOfId ? " · replay" : ""}
+                    </p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-expanded={open}
+                      onClick={() => setExpanded(open ? null : delivery.id)}
+                    >
+                      {open ? "Hide attempts" : "Attempts"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!canReplay(delivery) || busyId === delivery.id}
+                      title={
+                        canReplay(delivery)
+                          ? "Send this payload again as a new delivery"
+                          : "Still retrying — replay is available once it settles"
+                      }
+                      onClick={() => void replay(delivery)}
+                    >
+                      Replay
+                    </Button>
+                  </div>
+                </div>
+                {delivery.deadLetterReason ? (
+                  <p className="mt-2 text-xs text-bad">{delivery.deadLetterReason}</p>
+                ) : null}
+                {open ? (
+                  <ol className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3">
+                    {(delivery.attempts ?? []).map((attempt) => (
+                      <li key={attempt.attempt} className="text-xs text-ink-muted">
+                        <span className="font-semibold tabular-nums text-ink-primary">
+                          {describeAttempt(attempt)}
+                        </span>
+                        {attempt.responseSnippet ? ` — ${attempt.responseSnippet}` : ""}
+                        {attempt.error && !attempt.responseSnippet ? ` — ${attempt.error}` : ""}
+                      </li>
+                    ))}
+                    {(delivery.attempts ?? []).length === 0 ? (
+                      <li className="text-xs text-ink-muted">No attempts recorded yet.</li>
+                    ) : null}
+                  </ol>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Card>
+  )
+
+  const keysPanel = (
+    <Card aria-label="API keys">
+      <CardHeader
+        title="API keys"
+        subtitle="Each key acts as this workspace at the role you chose — never more."
+      />
+      {loading ? (
+        <div className="flex flex-col gap-2" aria-hidden="true">
+          <Skeleton className="h-11 w-full rounded-[14px]" />
+          {[0, 1].map((key) => (
+            <Skeleton key={key} className="h-[52px] w-full rounded-ctl" />
+          ))}
+        </div>
+      ) : keys.length === 0 ? (
+        <EmptyState
+          title="No API keys yet"
+          description="An API key authenticates a script or service as this workspace, at a role you choose. It can never do more than that role allows."
+          action={
+            <Button type="button" onClick={openNewKey}>
+              Create a key
+            </Button>
+          }
+        />
+      ) : (
+        <InsetTable caption="API keys">
+          <InsetHead>
+            <Th>Name</Th>
+            <Th>Key</Th>
+            <Th>Role</Th>
+            <Th>Last used</Th>
+            <Th align="right">Actions</Th>
+          </InsetHead>
+          <tbody>
+            {keys.map((key) => (
+              <Tr key={key.id}>
+                <Td className="font-semibold text-ink-primary">{key.name}</Td>
+                <Td>
+                  <code className="rounded-ctl bg-surface-2 px-2 py-1 font-mono text-xs text-ink-secondary">
+                    {key.keyPrefix}_…{key.lastFour}
+                  </code>
+                </Td>
+                <Td>
+                  <Badge tone={key.revokedAt ? "secondary" : "info"}>
+                    {key.revokedAt ? "Revoked" : key.role}
+                  </Badge>
+                </Td>
+                <Td className="tabular-nums text-ink-secondary">{formatWhen(key.lastUsedAt)}</Td>
+                <Td align="right">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-bad hover:bg-bad-soft hover:text-bad"
+                    disabled={Boolean(key.revokedAt)}
+                    onClick={() => setRevokeTarget(key)}
+                  >
+                    Revoke
+                  </Button>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </InsetTable>
+      )}
+    </Card>
+  )
+
+  return (
+    <div className="mx-auto flex max-w-[1440px] flex-col gap-4">
+      <div className="flex flex-col gap-3">
+        {header}
+        {notice !== null ? <Notice tone="success">{notice}</Notice> : null}
+        {error !== null ? (
+          <Card>
+            <ErrorState message={error} onRetry={() => void load()} />
+          </Card>
+        ) : null}
+      </div>
 
       <Tabs
         ariaLabel="API and webhooks"
@@ -580,9 +627,7 @@ export default function ApiWebhooksPage() {
       >
         {reveal ? (
           <div className="flex flex-col gap-3">
-            <code className="block break-all rounded-md border bg-muted/40 p-3 text-xs">
-              {reveal.value}
-            </code>
+            <CodeBlock className="whitespace-pre-wrap break-all">{reveal.value}</CodeBlock>
             <div className="flex justify-end">
               <Button type="button" onClick={() => setReveal(null)}>
                 I have copied it
@@ -629,7 +674,7 @@ export default function ApiWebhooksPage() {
                 id="hook-url"
                 type="url"
                 inputMode="url"
-                placeholder="https://example.com/webhooks/yourcrm"
+                placeholder="https://example.com/webhooks/unsealed-crm"
                 value={subscriptionDraft.targetUrl}
                 required
                 onChange={(event) =>
@@ -654,17 +699,20 @@ export default function ApiWebhooksPage() {
               />
             </Field>
             <fieldset className="flex flex-col gap-2">
-              <legend className="text-sm font-medium">
+              <legend className="text-[13px] font-semibold text-ink-primary">
                 Events ({subscriptionDraft.eventNames.length} selected)
               </legend>
-              <div className="max-h-56 overflow-y-auto rounded-md border p-2">
+              <div className="max-h-56 overflow-y-auto rounded-[16px] bg-surface-2 p-3">
                 {eventGroups.map((group) => (
-                  <div key={group.domain} className="mb-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <div key={group.domain} className="mb-3 last:mb-0">
+                    <p className="mb-1 text-[12px] font-semibold capitalize text-ink-muted">
                       {group.domain}
                     </p>
                     {group.names.map((name) => (
-                      <label key={name} className="flex items-center gap-2 py-0.5 text-sm">
+                      <label
+                        key={name}
+                        className="flex items-center gap-2 py-1 font-mono text-[13px] text-ink-primary"
+                      >
                         <Checkbox
                           checked={subscriptionDraft.eventNames.includes(name)}
                           onChange={() =>
@@ -681,15 +729,11 @@ export default function ApiWebhooksPage() {
                 ))}
               </div>
             </fieldset>
-            {formError !== null ? (
-              <p role="alert" className="text-sm font-medium text-destructive">
-                {formError}
-              </p>
-            ) : null}
+            {formError !== null ? <Notice tone="error">{formError}</Notice> : null}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={submitting}
                 onClick={() => setSubscriptionDraft(null)}
               >
@@ -745,15 +789,11 @@ export default function ApiWebhooksPage() {
                 onChange={(event) => setKeyDraft({ ...keyDraft, role: event.currentTarget.value })}
               />
             </Field>
-            {formError !== null ? (
-              <p role="alert" className="text-sm font-medium text-destructive">
-                {formError}
-              </p>
-            ) : null}
+            {formError !== null ? <Notice tone="error">{formError}</Notice> : null}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={submitting}
                 onClick={() => setKeyDraft(null)}
               >

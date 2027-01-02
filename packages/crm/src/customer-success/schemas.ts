@@ -1,4 +1,4 @@
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 
 /**
@@ -6,7 +6,7 @@ import { z } from "zod"
  * API routes reuse them at the HTTP boundary via `@hono/zod-validator`.
  *
  * Enum literals are restated here rather than imported from
- * `@yourcrm/database` — `@yourcrm/crm` has no database dependency, and
+ * `@unsealed-crm/database` — `@unsealed-crm/crm` has no database dependency, and
  * every reference module (people, tasks) does the same thing.
  */
 

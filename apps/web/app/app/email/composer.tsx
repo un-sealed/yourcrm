@@ -1,8 +1,9 @@
 "use client"
 
 import { useState } from "react"
-import { Button, Field, TextArea, TextField, toast } from "@yourcrm/ui"
+import { Button, Field, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
+import { FormActions, FormCard, FormSection, Icon } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import { parseEmailRecipients, type EmailMessageDetailResponse } from "./types"
 
@@ -16,7 +17,19 @@ export type EmailComposerProps = {
   submitLabel?: string
   onSent?: (sent: EmailMessageDetailResponse) => void
   onCancel?: () => void
+  /**
+   * `page` — the full create form (FormCard sections + sticky actions).
+   * `reply` — compact, docked at the bottom of a thread card.
+   */
+  variant?: "page" | "reply"
 }
+
+const SEND_ICON = (
+  <>
+    <path d="M22 2 11 13" />
+    <path d="m22 2-7 20-4-9-9-4z" />
+  </>
+)
 
 /**
  * Compose + send. Recipients first, then subject, then the body; advanced
@@ -34,6 +47,7 @@ export function EmailComposer({
   submitLabel = "Send",
   onSent,
   onCancel,
+  variant = "page",
 }: EmailComposerProps) {
   const [to, setTo] = useState(defaultTo)
   const [cc, setCc] = useState("")
@@ -102,39 +116,47 @@ export function EmailComposer({
     }
   }
 
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-4" aria-label="Compose email">
-      <Field label="To" htmlFor="email-to" required error={error} hint="Comma separated">
-        <TextField
-          id="email-to"
-          value={to}
-          onChange={(e) => setTo(e.currentTarget.value)}
-          placeholder="ada@example.com"
-          autoComplete="off"
-          required
-        />
-      </Field>
-      <Field label="Subject" htmlFor="email-subject">
-        <TextField
-          id="email-subject"
-          value={subject}
-          onChange={(e) => setSubject(e.currentTarget.value)}
-          placeholder="Q3 budget"
-        />
-      </Field>
-      <Field label="Message" htmlFor="email-body" required>
-        <TextArea
-          id="email-body"
-          value={body}
-          onChange={(e) => setBody(e.currentTarget.value)}
-          placeholder="Write your message…"
-          rows={10}
-          required
-        />
-      </Field>
-      <details className="rounded-md border border-border p-3">
-        <summary className="cursor-pointer text-sm font-medium">Cc, Bcc and record links</summary>
-        <div className="mt-3 flex flex-col gap-4">
+  const toField = (
+    <Field label="To" htmlFor="email-to" required error={error} hint="Comma separated">
+      <TextField
+        id="email-to"
+        value={to}
+        onChange={(e) => setTo(e.currentTarget.value)}
+        placeholder="ada@example.com"
+        autoComplete="off"
+        required
+      />
+    </Field>
+  )
+  const subjectField = (
+    <Field label="Subject" htmlFor="email-subject">
+      <TextField
+        id="email-subject"
+        value={subject}
+        onChange={(e) => setSubject(e.currentTarget.value)}
+        placeholder="Q3 budget"
+      />
+    </Field>
+  )
+  const bodyField = (
+    <Field label="Message" htmlFor="email-body" required>
+      <TextArea
+        id="email-body"
+        value={body}
+        onChange={(e) => setBody(e.currentTarget.value)}
+        placeholder="Write your message…"
+        rows={variant === "reply" ? 5 : 10}
+        required
+      />
+    </Field>
+  )
+  const advanced = (
+    <details className="group rounded-[16px] bg-surface-2 p-4">
+      <summary className="cursor-pointer text-sm font-semibold text-ink-primary marker:text-ink-muted">
+        Cc, Bcc and record links
+      </summary>
+      <div className="mt-4 flex flex-col gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Cc" htmlFor="email-cc">
             <TextField
               id="email-cc"
@@ -151,36 +173,84 @@ export function EmailComposer({
               autoComplete="off"
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Link to person" htmlFor="email-person">
-              <TextField
-                id="email-person"
-                value={personId}
-                onChange={(e) => setPersonId(e.currentTarget.value)}
-                placeholder="Person id"
-              />
-            </Field>
-            <Field label="Link to deal" htmlFor="email-deal">
-              <TextField
-                id="email-deal"
-                value={dealId}
-                onChange={(e) => setDealId(e.currentTarget.value)}
-                placeholder="Deal id"
-              />
-            </Field>
-          </div>
         </div>
-      </details>
-      <div className="flex flex-wrap justify-end gap-2">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Link to person" htmlFor="email-person">
+            <TextField
+              id="email-person"
+              value={personId}
+              onChange={(e) => setPersonId(e.currentTarget.value)}
+              placeholder="Person id"
+            />
+          </Field>
+          <Field label="Link to deal" htmlFor="email-deal">
+            <TextField
+              id="email-deal"
+              value={dealId}
+              onChange={(e) => setDealId(e.currentTarget.value)}
+              placeholder="Deal id"
+            />
+          </Field>
+        </div>
+      </div>
+    </details>
+  )
+  const submitButton = (
+    <Button type="submit" disabled={sending}>
+      <Icon className="h-4 w-4">{SEND_ICON}</Icon>
+      {sending ? "Sending…" : submitLabel}
+    </Button>
+  )
+
+  if (variant === "reply") {
+    return (
+      <form onSubmit={submit} className="flex flex-col gap-4" aria-label="Compose email">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {toField}
+          {subjectField}
+        </div>
+        {bodyField}
+        {advanced}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onCancel ? (
+            <Button type="button" variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+          ) : null}
+          {submitButton}
+        </div>
+      </form>
+    )
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Compose email">
+      <FormCard>
+        <FormSection title="Recipients" description="Who receives it, and what it is about.">
+          {toField}
+          {subjectField}
+        </FormSection>
+        <FormSection
+          title="Message"
+          description="Sent as plain text. Replies thread automatically."
+        >
+          {bodyField}
+        </FormSection>
+        <FormSection
+          title="Copies and links"
+          description="Optional. Copy others in, or file the thread on a record."
+        >
+          {advanced}
+        </FormSection>
+      </FormCard>
+      <FormActions>
         {onCancel ? (
-          <Button type="button" variant="outline" onClick={onCancel}>
+          <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
         ) : null}
-        <Button type="submit" disabled={sending}>
-          {sending ? "Sending…" : submitLabel}
-        </Button>
-      </div>
+        {submitButton}
+      </FormActions>
     </form>
   )
 }

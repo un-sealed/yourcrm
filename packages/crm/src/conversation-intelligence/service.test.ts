@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { createStore, expectDenied, makeBaseRecord, makeServiceContext } from "@yourcrm/testing"
-import type { BaseRecord, ServiceContext } from "@yourcrm/validation"
+import {
+  createStore,
+  expectDenied,
+  makeBaseRecord,
+  makeServiceContext,
+} from "@unsealed-crm/testing"
+import type { BaseRecord, ServiceContext } from "@unsealed-crm/validation"
 import {
   createStubAiProvider,
   type StubAiScriptStep,
@@ -47,7 +52,7 @@ import type {
  * else here exists to make those four believable.
  *
  * Note what the stub provider proves on its own: it satisfies
- * `AiProvider` from `@yourcrm/ai` by structure, which is why this module
+ * `AiProvider` from `@unsealed-crm/ai` by structure, which is why this module
  * could import the real port instead of mirroring it.
  */
 
@@ -258,6 +263,11 @@ function makeHarness(options: HarnessOptions = {}): Harness {
 
 function ctxFor(actorId: string, role = "member"): ServiceContext {
   return makeServiceContext({ workspaceId: WORKSPACE, actorId, role })
+}
+
+/** A system admin: the only caller who may see or choose the model. */
+function adminCtxFor(actorId: string, role = "member"): ServiceContext & { systemRole: string } {
+  return { ...ctxFor(actorId, role), systemRole: "system_admin" }
 }
 
 const ANALYSE_SUMMARY = {
@@ -550,7 +560,11 @@ describe("conversation-intelligence/service", () => {
         turns: ENORMOUS,
       })
       h.readers.add("u_owner")
-      const [analysis] = await h.service.analyzeConversation(ctxFor("u_owner"), ANALYSE_SUMMARY)
+      // A system admin, so the response names the model it records.
+      const [analysis] = await h.service.analyzeConversation(
+        adminCtxFor("u_owner"),
+        ANALYSE_SUMMARY,
+      )
       expect(analysis).toMatchObject({
         promptTokens: 5_912,
         completionTokens: 44,
@@ -894,7 +908,7 @@ describe("conversation-intelligence/service", () => {
 
   describe("status", () => {
     test("the status endpoint describes the limits without leaking a secret", () => {
-      const status = harness.service.describeStatus(ctxFor("u_owner"))
+      const status = harness.service.describeStatus(adminCtxFor("u_owner"))
       expect(status).toEqual({
         providerId: "stub",
         model: "stub-echo-1",
@@ -908,6 +922,13 @@ describe("conversation-intelligence/service", () => {
       expect(JSON.stringify(status)).not.toContain("apiKey")
     })
 
+    test("the status hides the model and provider from a non-system-admin", () => {
+      const status = harness.service.describeStatus(ctxFor("u_owner", "owner"))
+      expect(status.model).toBeNull()
+      expect(status.providerId).toBeNull()
+      expect(status.maxSourceChars).toBe(CONVERSATION_ANALYSIS_MAX_SOURCE_CHARS)
+    })
+
     test("every analysis of one conversation is listable from the conversation", async () => {
       const owner = ctxFor("u_owner")
       await harness.service.analyzeConversation(owner, ANALYSE_SUMMARY)
@@ -916,6 +937,69 @@ describe("conversation-intelligence/service", () => {
       await expect(
         harness.service.listAnalysesForSubject(ctxFor("u_outsider"), "email_thread", THREAD),
       ).rejects.toMatchObject({ code: "NOT_FOUND" })
+    })
+  })
+  /* ------------------------------------------------------------------ */
+  /* The model is installation configuration: system admins only         */
+  /* ------------------------------------------------------------------ */
+
+  describe("model visibility", () => {
+    test("a workspace owner gets every analysis with model and provider nulled", async () => {
+      const owner = ctxFor("u_owner", "owner")
+      const [analysis] = await harness.service.analyzeConversation(owner, ANALYSE_SUMMARY)
+      expect(analysis?.model).toBeNull()
+      expect(analysis?.providerId).toBeNull()
+
+      const id = String(analysis?.id)
+      const detail = await harness.service.getAnalysis(owner, id)
+      expect(detail.analysis.model).toBeNull()
+      expect(detail.analysis.providerId).toBeNull()
+      const page = await harness.service.listAnalyses(owner, {})
+      expect(page.data.map((row) => row.model)).toEqual([null])
+      const forSubject = await harness.service.listAnalysesForSubject(owner, "email_thread", THREAD)
+      expect(forSubject.data.map((row) => row.providerId)).toEqual([null])
+
+      // Only the response is redacted: the row and the audit trail keep it.
+      const [stored] = harness.analyses.list(WORKSPACE)
+      expect(stored?.model).toBe("stub-echo-1")
+      const entry = harness.audits.find((row) => row.action === "analyze")
+      expect((entry?.after as Record<string, unknown>).model).toBe("stub-echo-1")
+    })
+
+    test("a system admin sees the real model and provider", async () => {
+      harness.readers.add("u_admin")
+      const admin = adminCtxFor("u_admin")
+      const [analysis] = await harness.service.analyzeConversation(admin, ANALYSE_SUMMARY)
+      expect(analysis).toMatchObject({ providerId: "stub", model: "stub-echo-1" })
+      const detail = await harness.service.getAnalysis(admin, String(analysis?.id))
+      expect(detail.analysis.model).toBe("stub-echo-1")
+      const page = await harness.service.listAnalyses(admin, {})
+      expect(page.data.map((row) => row.model)).toEqual(["stub-echo-1"])
+    })
+
+    test("a non-system-admin cannot override the model, and nothing runs", async () => {
+      const owner = ctxFor("u_owner", "owner")
+      await expectDenied(() =>
+        harness.service.analyzeConversation(owner, { ...ANALYSE_SUMMARY, model: "gpt-pricey" }),
+      )
+      await expectDenied(() =>
+        harness.service.queueConversationAnalysis(owner, {
+          ...ANALYSE_SUMMARY,
+          model: "gpt-pricey",
+        }),
+      )
+      expect(harness.provider.calls.length).toBe(0)
+      expect(harness.analyses.list(WORKSPACE)).toEqual([])
+      expect(harness.jobs).toEqual([])
+    })
+
+    test("a system admin may override the model", async () => {
+      harness.readers.add("u_admin")
+      await harness.service.analyzeConversation(adminCtxFor("u_admin"), {
+        ...ANALYSE_SUMMARY,
+        model: "stub-echo-2",
+      })
+      expect(harness.provider.calls[0]?.options?.model).toBe("stub-echo-2")
     })
   })
 })

@@ -1,6 +1,6 @@
 # Observability
 
-Application-level observability for YourCRM. The code (health/readiness/metrics
+Application-level observability for Unsealed CRM. The code (health/readiness/metrics
 routes) lives in `apps/api/src/routes/health.ts`; this directory holds the
 operator-side config that consumes it.
 
@@ -8,7 +8,7 @@ operator-side config that consumes it.
 
 | File                     | Purpose                                                     |
 | ------------------------ | ----------------------------------------------------------- |
-| `prometheus.yml`         | Scrape-job example for a self-hosted Prometheus.            |
+| `prometheus.yml`         | Scrape-job example for our Prometheus.                      |
 | `rules.yml`              | Alert-rule examples (error rate, latency, dependency down). |
 | `grafana-dashboard.json` | Minimal dashboard (traffic, errors, latency, dependencies). |
 

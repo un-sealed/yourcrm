@@ -1,11 +1,11 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createEmailService,
   type EmailOutboundConnectionRecord,
   type EmailService,
   type EmailTransportPort,
-} from "@yourcrm/crm/src/email"
+} from "@unsealed-crm/crm/src/email"
 import {
   createSalesSequenceSchema,
   createSalesSequenceService,
@@ -24,34 +24,34 @@ import {
   type SalesSequenceService,
   type SalesSequenceStepExecutorPort,
   type SalesSequenceStepJobRequest,
-} from "@yourcrm/crm/src/sequences"
-import { createTasksService, type TasksService } from "@yourcrm/crm/src/tasks"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/sequences"
+import { createTasksService, type TasksService } from "@unsealed-crm/crm/src/tasks"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createEmailRepository,
   type CreateEmailMessageInput,
   type CreateEmailThreadInput,
   type UpdateEmailMessageInput,
   type UpdateEmailThreadInput,
-} from "@yourcrm/database/src/repositories/email-repository"
-import { createIntegrationsRepository } from "@yourcrm/database/src/repositories/integrations-repository"
-import { createPeopleRepository } from "@yourcrm/database/src/repositories/people-repository"
+} from "@unsealed-crm/database/src/repositories/email-repository"
+import { createIntegrationsRepository } from "@unsealed-crm/database/src/repositories/integrations-repository"
+import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/people-repository"
 import {
   createSalesSequencesRepository,
   type CreateSalesSequenceInput,
   type UpdateSalesSequenceInput,
-} from "@yourcrm/database/src/repositories/sequences-repository"
+} from "@unsealed-crm/database/src/repositories/sequences-repository"
 import {
   createTasksRepository,
   type CreateTaskInput,
   type UpdateTaskInput,
-} from "@yourcrm/database/src/repositories/tasks-repository"
-import { listMembershipsForUser } from "@yourcrm/database/src/schema/auth"
-import { getEventBus } from "@yourcrm/events"
-import { getIntegrationProviderRegistry } from "@yourcrm/integrations"
-import type { IntegrationProvider } from "@yourcrm/integrations"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/tasks-repository"
+import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import { getEventBus } from "@unsealed-crm/events"
+import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
+import type { IntegrationProvider } from "@unsealed-crm/integrations"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -65,7 +65,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service. The interesting
  * parts — exit conditions, step idempotency, permission inheritance — all
- * live in `@yourcrm/crm/src/sequences`; this file only BINDS them:
+ * live in `@unsealed-crm/crm/src/sequences`; this file only BINDS them:
  *
  *   store            -> sequences repository (migration 0270)
  *   audit            -> writeAudit
@@ -83,7 +83,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * INTEGRATION NOTES (both are dependency blockers an agent may not fix,
  * because they require editing `package.json` or another module's file):
  *
- *  1. `@yourcrm/api` cannot import `bullmq`, so `defaultQueue()` records
+ *  1. `@unsealed-crm/api` cannot import `bullmq`, so `defaultQueue()` records
  *     the enqueue as a structured log line instead of pushing to BullMQ,
  *     and enrollments sit at their current step. `apps/worker` already
  *     registers the handler (`sequence.step`); swapping in the real
@@ -114,7 +114,7 @@ const setStatusSchema = z.object({ status: salesSequenceStatusSchema })
  * deterministic job id) lives in `apps/worker/src/jobs/sequences.ts`.
  *
  * Replace the body with, once `bullmq` is a declared dependency of
- * `@yourcrm/api`:
+ * `@unsealed-crm/api`:
  *
  * ```ts
  * await getQueue(QueueNames.Communications).add(SEQUENCE_STEP_JOB_NAME, request, {
@@ -453,6 +453,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

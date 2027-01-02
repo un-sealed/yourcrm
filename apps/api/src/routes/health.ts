@@ -3,8 +3,8 @@ import { createMiddleware } from "hono/factory"
 import type { AppEnv } from "../hono-env"
 import { sql } from "drizzle-orm"
 import { Redis } from "ioredis"
-import { getDb } from "@yourcrm/database"
-import { StorageService, storageConfigFromEnv } from "@yourcrm/storage"
+import { getDb } from "@unsealed-crm/database"
+import { StorageService, storageConfigFromEnv } from "@unsealed-crm/storage"
 import { getEnv } from "../env"
 
 export type CheckResult = { ok: boolean; latencyMs?: number; error?: string; note?: string }
@@ -16,10 +16,10 @@ const READY_TIMEOUT_MS = 2000
 
 /** Queue names mirror `QueueNames` in apps/worker/src/queues.ts (source of truth). */
 const KNOWN_QUEUES = [
-  "yourcrm-default",
-  "yourcrm-communications",
-  "yourcrm-automation",
-  "yourcrm-ai",
+  "unsealed-crm-default",
+  "unsealed-crm-communications",
+  "unsealed-crm-automation",
+  "unsealed-crm-ai",
 ] as const
 
 // ---------------------------------------------------------------------------
@@ -47,7 +47,7 @@ function toCheckResult(error: unknown): CheckResult {
   return { ok: false, error: message.includes("timeout") ? "timeout" : "unreachable" }
 }
 
-/** Database check goes through the shared @yourcrm/database client — never a raw connection. */
+/** Database check goes through the shared @unsealed-crm/database client — never a raw connection. */
 async function checkDatabase(url: string): Promise<CheckResult> {
   const start = Date.now()
   try {
@@ -80,7 +80,7 @@ async function checkStorage(): Promise<CheckResult> {
     const svc = new StorageService(storageConfigFromEnv(env))
     // NOTE: StorageService.healthcheck() presigns without network I/O, so this
     // proves configuration/credentials are valid, not a live bucket round-trip.
-    // A HeadBucket round-trip belongs in @yourcrm/storage (see runbook gap note).
+    // A HeadBucket round-trip belongs in @unsealed-crm/storage (see runbook gap note).
     await withTimeout("storage", READY_TIMEOUT_MS, () => svc.healthcheck())
     return { ok: true, latencyMs: Date.now() - start }
   } catch (error) {
@@ -159,8 +159,8 @@ function escapeLabel(value: string): string {
 export function renderMetrics(): string {
   const lines: string[] = []
 
-  lines.push("# HELP yourcrm_http_requests_total Total HTTP requests by route and status.")
-  lines.push("# TYPE yourcrm_http_requests_total counter")
+  lines.push("# HELP unsealed_crm_http_requests_total Total HTTP requests by route and status.")
+  lines.push("# TYPE unsealed_crm_http_requests_total counter")
   for (const [key, count] of [...requestCounts.entries()].sort()) {
     const sep1 = key.indexOf(" ")
     const sep2 = key.lastIndexOf(" ")
@@ -168,12 +168,12 @@ export function renderMetrics(): string {
     const route = key.slice(sep1 + 1, sep2)
     const status = key.slice(sep2 + 1)
     lines.push(
-      `yourcrm_http_requests_total{method="${escapeLabel(method)}",route="${escapeLabel(route)}",status="${status}"} ${count}`,
+      `unsealed_crm_http_requests_total{method="${escapeLabel(method)}",route="${escapeLabel(route)}",status="${status}"} ${count}`,
     )
   }
 
-  lines.push("# HELP yourcrm_http_request_duration_ms HTTP request duration in milliseconds.")
-  lines.push("# TYPE yourcrm_http_request_duration_ms histogram")
+  lines.push("# HELP unsealed_crm_http_request_duration_ms HTTP request duration in milliseconds.")
+  lines.push("# TYPE unsealed_crm_http_request_duration_ms histogram")
   for (const [key, samples] of [...requestDurations.entries()].sort()) {
     const sep1 = key.indexOf(" ")
     const sep2 = key.lastIndexOf(" ")
@@ -187,55 +187,59 @@ export function renderMetrics(): string {
       while (cumulative < sorted.length && (sorted[cumulative] ?? Infinity) <= bucket) {
         cumulative += 1
       }
-      lines.push(`yourcrm_http_request_duration_ms_bucket{${labels},le="${bucket}"} ${cumulative}`)
+      lines.push(
+        `unsealed_crm_http_request_duration_ms_bucket{${labels},le="${bucket}"} ${cumulative}`,
+      )
     }
-    lines.push(`yourcrm_http_request_duration_ms_bucket{${labels},le="+Inf"} ${sorted.length}`)
+    lines.push(`unsealed_crm_http_request_duration_ms_bucket{${labels},le="+Inf"} ${sorted.length}`)
     const sum = sorted.reduce((acc, v) => acc + v, 0)
-    lines.push(`yourcrm_http_request_duration_ms_sum{${labels}} ${sum}`)
-    lines.push(`yourcrm_http_request_duration_ms_count{${labels}} ${sorted.length}`)
+    lines.push(`unsealed_crm_http_request_duration_ms_sum{${labels}} ${sum}`)
+    lines.push(`unsealed_crm_http_request_duration_ms_count{${labels}} ${sorted.length}`)
   }
 
   lines.push(
-    "# HELP yourcrm_dependency_up Last readiness result per dependency (1 = ok, 0 = down).",
+    "# HELP unsealed_crm_dependency_up Last readiness result per dependency (1 = ok, 0 = down).",
   )
-  lines.push("# TYPE yourcrm_dependency_up gauge")
+  lines.push("# TYPE unsealed_crm_dependency_up gauge")
   for (const [name, value] of [...depGauges.entries()].sort()) {
     if (name.endsWith("_up")) {
-      lines.push(`yourcrm_dependency_up{name="${escapeLabel(name.slice(0, -3))}"} ${value}`)
+      lines.push(`unsealed_crm_dependency_up{name="${escapeLabel(name.slice(0, -3))}"} ${value}`)
     }
   }
-  lines.push("# HELP yourcrm_dependency_latency_ms Last readiness latency per dependency.")
-  lines.push("# TYPE yourcrm_dependency_latency_ms gauge")
+  lines.push("# HELP unsealed_crm_dependency_latency_ms Last readiness latency per dependency.")
+  lines.push("# TYPE unsealed_crm_dependency_latency_ms gauge")
   for (const [name, value] of [...depGauges.entries()].sort()) {
     if (name.endsWith("_latency_ms")) {
       lines.push(
-        `yourcrm_dependency_latency_ms{name="${escapeLabel(name.slice(0, -"_latency_ms".length))}"} ${value}`,
+        `unsealed_crm_dependency_latency_ms{name="${escapeLabel(name.slice(0, -"_latency_ms".length))}"} ${value}`,
       )
     }
   }
 
-  lines.push("# HELP yourcrm_queue_depth Best-effort BullMQ waiting+active jobs per queue.")
-  lines.push("# TYPE yourcrm_queue_depth gauge")
+  lines.push("# HELP unsealed_crm_queue_depth Best-effort BullMQ waiting+active jobs per queue.")
+  lines.push("# TYPE unsealed_crm_queue_depth gauge")
   for (const [queue, depth] of [...queueGauges.entries()].sort()) {
-    lines.push(`yourcrm_queue_depth{queue="${escapeLabel(queue)}"} ${depth}`)
+    lines.push(`unsealed_crm_queue_depth{queue="${escapeLabel(queue)}"} ${depth}`)
   }
 
-  lines.push("# HELP yourcrm_process_uptime_seconds Seconds since the API process started.")
-  lines.push("# TYPE yourcrm_process_uptime_seconds gauge")
-  lines.push(`yourcrm_process_uptime_seconds ${Math.floor((Date.now() - PROCESS_START) / 1000)}`)
+  lines.push("# HELP unsealed_crm_process_uptime_seconds Seconds since the API process started.")
+  lines.push("# TYPE unsealed_crm_process_uptime_seconds gauge")
+  lines.push(
+    `unsealed_crm_process_uptime_seconds ${Math.floor((Date.now() - PROCESS_START) / 1000)}`,
+  )
 
-  lines.push("# HELP yourcrm_process_memory_bytes Resident/set memory of the API process.")
-  lines.push("# TYPE yourcrm_process_memory_bytes gauge")
+  lines.push("# HELP unsealed_crm_process_memory_bytes Resident/set memory of the API process.")
+  lines.push("# TYPE unsealed_crm_process_memory_bytes gauge")
   const mem = process.memoryUsage()
   for (const [kind, bytes] of Object.entries(mem)) {
-    lines.push(`yourcrm_process_memory_bytes{kind="${kind}"} ${bytes}`)
+    lines.push(`unsealed_crm_process_memory_bytes{kind="${kind}"} ${bytes}`)
   }
 
   lines.push(
-    "# HELP yourcrm_db_pool_max_connections Configured postgres pool size (see database client).",
+    "# HELP unsealed_crm_db_pool_max_connections Configured postgres pool size (see database client).",
   )
-  lines.push("# TYPE yourcrm_db_pool_max_connections gauge")
-  lines.push("yourcrm_db_pool_max_connections 10")
+  lines.push("# TYPE unsealed_crm_db_pool_max_connections gauge")
+  lines.push("unsealed_crm_db_pool_max_connections 10")
 
   return `${lines.join("\n")}\n`
 }

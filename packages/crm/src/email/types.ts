@@ -5,7 +5,7 @@ import type { EmailThreadLookupPort } from "./threading"
 /**
  * Email module ports (spec 14-email, P0).
  *
- * `@yourcrm/crm` has no database dependency, so the service talks to the
+ * `@unsealed-crm/crm` has no database dependency, so the service talks to the
  * structural stores below; `apps/api/src/routes/modules/email.ts` adapts
  * `packages/database/src/repositories/email-repository.ts` to them and the
  * hermetic tests satisfy them with in-memory fakes. Same pattern as the

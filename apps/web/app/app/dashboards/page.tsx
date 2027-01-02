@@ -14,8 +14,19 @@ import {
   Skeleton,
   TextField,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  Card,
+  CardHeader,
+  Icon,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import type { Dashboard, DashboardsListResponse } from "./types"
 
 function dashboardColumns(): DataTableColumn<Dashboard>[] {
@@ -27,16 +38,22 @@ function dashboardColumns(): DataTableColumn<Dashboard>[] {
       accessor: (row) => (
         <Link
           href={`/app/dashboards/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.name}
+          <Monogram name={row.name} size="sm" />
+          <span className="group-hover:underline">{row.name}</span>
         </Link>
       ),
     },
     {
       id: "description",
       header: "Description",
-      accessor: (row) => row.description ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.description !== null ? (
+          <span className="text-ink-secondary">{row.description}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
   ]
 }
@@ -44,6 +61,10 @@ function dashboardColumns(): DataTableColumn<Dashboard>[] {
 /** Dashboards list: mirrors the pipelines list (inline create, no status field). */
 export default function DashboardsListPage() {
   const router = useRouter()
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canUpdate = access.can("update")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<Dashboard[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -136,56 +157,80 @@ export default function DashboardsListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Dashboards</h1>
-        <Button type="button" onClick={() => setShowCreate((v) => !v)}>
-          New dashboard
-        </Button>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Insights"
+        title="Dashboards"
+        description="Boards of metric, table and chart widgets your team builds and shares."
+        actions={
+          canCreate ? (
+            <Button type="button" size="lg" onClick={() => setShowCreate((v) => !v)}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+              New dashboard
+            </Button>
+          ) : undefined
+        }
+      />
 
-      {showCreate ? (
-        <form
-          onSubmit={createDashboard}
-          className="flex flex-wrap items-end gap-2 rounded-md border border-border p-3"
-        >
-          <Field label="Dashboard name" htmlFor="new-dashboard-name" error={createError}>
-            <TextField
-              id="new-dashboard-name"
-              value={createName}
-              onChange={(e) => setCreateName(e.currentTarget.value)}
-              placeholder="Sales Overview"
-            />
-          </Field>
-          <Button type="submit" disabled={creating}>
-            {creating ? "Creating…" : "Create dashboard"}
-          </Button>
-        </form>
+      {showCreate && canCreate ? (
+        <Card className="mb-4" aria-labelledby="new-dashboard-title">
+          <CardHeader
+            id="new-dashboard-title"
+            title="New dashboard"
+            subtitle="Name it now; add widgets on the next screen."
+          />
+          <form onSubmit={createDashboard} className="flex flex-wrap items-end gap-3">
+            <Field
+              label="Dashboard name"
+              htmlFor="new-dashboard-name"
+              error={createError}
+              className="min-w-[240px] flex-1 sm:max-w-md"
+            >
+              <TextField
+                id="new-dashboard-name"
+                value={createName}
+                onChange={(e) => setCreateName(e.currentTarget.value)}
+                placeholder="Sales Overview"
+              />
+            </Field>
+            <Button type="submit" disabled={creating}>
+              {creating ? "Creating…" : "Create dashboard"}
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>
+              Cancel
+            </Button>
+          </form>
+        </Card>
       ) : null}
 
-      <TextField
-        value={search}
-        onChange={(e) => {
-          setSearch(e.currentTarget.value)
-          setCursor(null)
-        }}
-        placeholder="Search dashboards…"
-        aria-label="Search dashboards"
-        className="max-w-md"
+      <ListToolbar
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search dashboards…"
+            label="Search dashboards"
+          />
+        }
       />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
-          onRowCommit={(rowId, patch) => void inlineCommit(rowId, patch)}
+          onRowCommit={canUpdate ? (rowId, patch) => void inlineCommit(rowId, patch) : undefined}
           pagination={{ cursor, ...pagination }}
           onPageChange={(next) => setCursor(next)}
           empty={
@@ -193,9 +238,12 @@ export default function DashboardsListPage() {
               title="No dashboards yet"
               description="Create a dashboard, then add metric, table, bar or line widgets to visualize your data."
               action={
-                <Button type="button" onClick={() => setShowCreate(true)}>
-                  New dashboard
-                </Button>
+                canCreate ? (
+                  <Button type="button" onClick={() => setShowCreate(true)}>
+                    <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+                    New dashboard
+                  </Button>
+                ) : undefined
               }
             />
           }
@@ -208,16 +256,18 @@ export default function DashboardsListPage() {
         </div>
       ) : null}
 
-      <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
-        <Button
-          type="button"
-          variant="destructive"
-          size="sm"
-          onClick={() => setConfirmBulkDelete(true)}
-        >
-          Delete
-        </Button>
-      </BulkBar>
+      {canDelete ? (
+        <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => setConfirmBulkDelete(true)}
+          >
+            Delete
+          </Button>
+        </BulkBar>
+      ) : null}
 
       <ConfirmDialog
         open={confirmBulkDelete}

@@ -88,7 +88,7 @@ export function parseEmailReferenceChain(
 }
 
 /**
- * Reply/forward prefixes, in the languages a self-hosted CRM realistically
+ * Reply/forward prefixes, in the languages a CRM inbox realistically
  * meets. `\[\d+\]` covers Outlook's "Re[2]:" counter form.
  */
 const SUBJECT_PREFIX_RE =

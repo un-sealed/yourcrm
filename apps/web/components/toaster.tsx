@@ -1,5 +1,6 @@
 "use client"
 
+import { CloseGlyph } from "@unsealed-crm/ui"
 import { useUiStore } from "@/lib/store"
 
 /** Global toast system (foundation). Domain agents call pushToast on mutation. */
@@ -19,7 +20,7 @@ export function Toaster() {
               className="text-muted-foreground"
               aria-label="Dismiss"
             >
-              ✕
+              <CloseGlyph />
             </button>
           </div>
         </div>

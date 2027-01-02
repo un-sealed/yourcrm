@@ -1,4 +1,4 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Settings API shapes and presentation helpers (specs 40 + 41, P0).
@@ -40,6 +40,8 @@ export type WorkspaceSettings = {
   logoUrl: string | null
   brandColor: string | null
   supportEmail: string | null
+  /** Who sees which records: `own` (members see their own) or `workspace`. */
+  recordVisibility: "own" | "workspace"
   updatedAt: string
 }
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import type { Session } from "@yourcrm/auth"
+import type { Session } from "@unsealed-crm/auth"
 import {
   createAiAgentService,
   createAiAgentToolRegistry,
@@ -8,10 +8,10 @@ import {
   type AiAgentRunJobRequest,
   type AiAgentService,
   type AiAgentStore,
-} from "@yourcrm/crm/src/ai-agents"
-import { createAiCrmTools, createStubAiProvider } from "@yourcrm/crm/src/ai-assistant"
-import type { AiActionProposalPort } from "@yourcrm/crm/src/ai-governance"
-import { createApiClient, makeSession, nextId, resetIdCounter } from "@yourcrm/testing"
+} from "@unsealed-crm/crm/src/ai-agents"
+import { createAiCrmTools, createStubAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
+import type { AiActionProposalPort } from "@unsealed-crm/crm/src/ai-governance"
+import { createApiClient, makeSession, nextId, resetIdCounter } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes, openApiPaths } from "./ai-agents"
@@ -319,5 +319,71 @@ describe("api/ai-agents", () => {
     }
     // Approving lives in the governance module, where a human does it.
     expect(paths.some((path) => path.endsWith("/run"))).toBe(true)
+  })
+  /* The model is installation configuration: only a system admin sees or sets it. */
+
+  const asSystemAdmin = (base: Session): Session => ({
+    ...base,
+    user: { ...base.user, systemRole: "system_admin" },
+  })
+
+  test("a workspace admin gets the model nulled; a system admin gets the real one", async () => {
+    session.current = asSystemAdmin(admin)
+    const created = await client().post("/api/v1/ai/agents", {
+      ...DEFINITION,
+      model: "stub-echo-2",
+    })
+    expect(created.status).toBe(201)
+    const id = (created.expectSuccess().data as { id: string; model: string }).id
+    expect((created.expectSuccess().data as { model: string }).model).toBe("stub-echo-2")
+    await client().post(`/api/v1/ai/agents/${id}/run`, { input: "Go" })
+    // The worker would record the model it ran on; simulate that.
+    for (const run of fake.runs.values()) {
+      Object.assign(run, { model: "stub-echo-2", providerId: "stub" })
+    }
+
+    const sysDetail = await client().get(`/api/v1/ai/agents/${id}`)
+    const sysData = sysDetail.expectSuccess().data as { model: string; runs: { model: string }[] }
+    expect(sysData.model).toBe("stub-echo-2")
+    expect(sysData.runs[0]?.model).toBe("stub-echo-2")
+
+    session.current = admin
+    const detail = await client().get(`/api/v1/ai/agents/${id}`)
+    const data = detail.expectSuccess().data as {
+      model: unknown
+      runs: { model: unknown; providerId: unknown }[]
+    }
+    expect(data.model).toBeNull()
+    expect(data.runs[0]?.model).toBeNull()
+    expect(data.runs[0]?.providerId).toBeNull()
+    const list = await client().get("/api/v1/ai/agents")
+    expect((list.expectSuccess().data as { model: unknown }[])[0]?.model).toBeNull()
+    const runs = await client().get("/api/v1/ai/agents/runs")
+    const runRows = runs.expectSuccess().data as { id: string; model: unknown }[]
+    expect(runRows[0]?.model).toBeNull()
+    const one = await client().get(`/api/v1/ai/agents/runs/${String(runRows[0]?.id)}`)
+    expect((one.expectSuccess().data as { model: unknown }).model).toBeNull()
+    // Storage keeps it.
+    expect(fake.agents.get(id)?.model).toBe("stub-echo-2")
+  })
+
+  test("a non-system-admin setting the model is a 403 and nothing is written", async () => {
+    session.current = admin
+    const denied = await client().post("/api/v1/ai/agents", { ...DEFINITION, model: "gpt-pricey" })
+    expect(denied.status).toBe(403)
+    denied.expectError("FORBIDDEN")
+    expect(fake.agents.size).toBe(0)
+
+    const agent = await createAgent()
+    const patch = await client().patch(`/api/v1/ai/agents/${agent.id}`, { model: "gpt-pricey" })
+    expect(patch.status).toBe(403)
+    expect(fake.agents.get(agent.id)?.model ?? null).toBeNull()
+
+    // Omitting the model (or sending null) keeps working for everyone.
+    const renamed = await client().patch(`/api/v1/ai/agents/${agent.id}`, {
+      name: "Renamed",
+      model: null,
+    })
+    expect(renamed.status).toBe(200)
   })
 })

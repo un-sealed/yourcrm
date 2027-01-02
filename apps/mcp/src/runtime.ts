@@ -1,8 +1,8 @@
-import type { AiReportQueryPort } from "@yourcrm/crm/src/ai-assistant"
-import type { AiActionProposalPort } from "@yourcrm/crm/src/ai-governance"
-import type { AuditWriter } from "@yourcrm/crm/src/ports"
-import type { SearchHitListResult } from "@yourcrm/crm/src/search"
-import type { ServiceContext } from "@yourcrm/validation"
+import type { AiReportQueryPort } from "@unsealed-crm/crm/src/ai-assistant"
+import type { AiActionProposalPort } from "@unsealed-crm/crm/src/ai-governance"
+import type { AuditWriter } from "@unsealed-crm/crm/src/ports"
+import type { SearchHitListResult } from "@unsealed-crm/crm/src/search"
+import type { ServiceContext } from "@unsealed-crm/validation"
 
 /**
  * The CRM surface the MCP toolset is allowed to reach (spec 39-mcp, P0).
@@ -17,7 +17,7 @@ import type { ServiceContext } from "@yourcrm/validation"
  * is satisfied by a real domain service:
  *
  *  - {@link McpReportsPort} — the reports query engine, handed to the
- *    ASSISTANT'S OWN tool set (`@yourcrm/crm/src/ai-assistant`). MCP read
+ *    ASSISTANT'S OWN tool set (`@unsealed-crm/crm/src/ai-assistant`). MCP read
  *    tools do not define a second query path; they call the very tools the
  *    Ask-Your-CRM assistant calls, which compile an allowlisted, row-scoped
  *    report definition. There is no code path from an MCP argument to SQL.
@@ -61,7 +61,7 @@ export type McpAuditInput = {
 
 /**
  * The reports query engine, exactly as the assistant's tools want it.
- * `ReportsStore` from `@yourcrm/crm/src/reports` satisfies it unchanged.
+ * `ReportsStore` from `@unsealed-crm/crm/src/reports` satisfies it unchanged.
  */
 export type McpReportsPort = AiReportQueryPort
 

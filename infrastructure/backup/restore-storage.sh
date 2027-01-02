@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Object-storage restore for YourCRM: mirror a local backup back into a bucket.
+# Object-storage restore for Unsealed CRM: mirror a local backup back into a bucket.
 # Defaults to a scratch bucket so a restore is always verifiable before it is
 # trusted; overwriting the live bucket requires RESTORE_LIVE=1.
 #
 # Usage (scratch verification):
-#   ./restore-storage.sh ./backups/storage/yourcrm yourcrm_restore_test
+#   ./restore-storage.sh ./backups/storage/unsealed-crm unsealed_crm_restore_test
 #
 # Usage (live restore — destructive):
-#   RESTORE_LIVE=1 ./restore-storage.sh ./backups/storage/yourcrm yourcrm
+#   RESTORE_LIVE=1 ./restore-storage.sh ./backups/storage/unsealed-crm unsealed-crm
 #
 # Args:
 #   $1  Local backup directory (a previous backup-storage.sh output)

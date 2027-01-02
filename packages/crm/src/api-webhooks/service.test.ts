@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { createEvent, CrmEvents, EventBus, type DomainEvent } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { makeServiceContext } from "@yourcrm/testing"
+import { createEvent, CrmEvents, EventBus, type DomainEvent } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { makeServiceContext } from "@unsealed-crm/testing"
 import {
   createApiWebhooksService,
   subscribeWebhookDispatcher,
@@ -29,7 +29,7 @@ import type {
  */
 
 const WORKSPACE = "ws_hooks"
-const TARGET = "https://hooks.example.com/yourcrm"
+const TARGET = "https://hooks.example.com/unsealed-crm"
 
 type Harness = ReturnType<typeof makeHarness>
 
@@ -388,7 +388,7 @@ describe("api-webhooks/subscriptions", () => {
     ).rejects.toThrow()
   })
 
-  test("an unknown event name is rejected; the catalogue is @yourcrm/events", async () => {
+  test("an unknown event name is rejected; the catalogue is @unsealed-crm/events", async () => {
     await expect(seedSubscription(h, { eventNames: ["person.exploded"] })).rejects.toThrow()
     await expect(
       seedSubscription(h, { eventNames: [WebhookEvents.DeliveryFailed] }),
@@ -729,7 +729,7 @@ describe("api-webhooks/api-keys", () => {
   })
 
   test("A KEY CANNOT EXCEED ITS CREATOR (spec 32 §8)", async () => {
-    // The ceiling is derived from `@yourcrm/permissions`, not from a second
+    // The ceiling is derived from `@unsealed-crm/permissions`, not from a second
     // rank table here — see `roleExceedsCeiling`. Under today's policy
     // `owner` and `admin` allow exactly the same actions, so an admin
     // minting an "owner" key escalates nothing and is allowed; the check

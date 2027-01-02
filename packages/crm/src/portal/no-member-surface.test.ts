@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, test } from "bun:test"
-import type { ServiceContext } from "@yourcrm/validation"
+import type { ServiceContext } from "@unsealed-crm/validation"
 import { portalScopeFor } from "./service"
 import type { PortalContext } from "./types"
 
@@ -13,7 +13,7 @@ import type { PortalContext } from "./types"
  *
  *  1. The module calls `requirePermission()` with a synthesised role. Guarded
  *     by the source-text assertions below: this module does not import
- *     `@yourcrm/permissions` at all, so there is nothing to call.
+ *     `@unsealed-crm/permissions` at all, so there is nothing to call.
  *  2. A `PortalContext` is quietly passed where a `ServiceContext` is
  *     expected. Guarded by the compiler: the assignment below is a
  *     `@ts-expect-error`, so if `PortalContext` ever grows an `actorId` and a
@@ -39,7 +39,9 @@ describe("crm/portal: no member surface", () => {
   test("the module never imports the member permission policy", async () => {
     for (const file of MODULE_FILES) {
       const source = code(await sourceOf(file))
-      expect(source, `${file} imports @yourcrm/permissions`).not.toContain("@yourcrm/permissions")
+      expect(source, `${file} imports @unsealed-crm/permissions`).not.toContain(
+        "@unsealed-crm/permissions",
+      )
       expect(source, `${file} calls requirePermission`).not.toContain("requirePermission")
       expect(source, `${file} calls checkPermission`).not.toContain("checkPermission")
     }
@@ -48,7 +50,7 @@ describe("crm/portal: no member surface", () => {
   test("the module never imports member auth or touches memberships", async () => {
     for (const file of MODULE_FILES) {
       const source = code(await sourceOf(file))
-      expect(source, `${file} imports @yourcrm/auth`).not.toContain("@yourcrm/auth")
+      expect(source, `${file} imports @unsealed-crm/auth`).not.toContain("@unsealed-crm/auth")
       expect(source, `${file} references roleInWorkspace`).not.toContain("roleInWorkspace")
       expect(source, `${file} references memberships`).not.toContain("memberships")
       expect(source, `${file} references devSession`).not.toContain("devSession")

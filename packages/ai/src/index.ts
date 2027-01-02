@@ -1,5 +1,5 @@
 /**
- * `@yourcrm/ai` — the AI service boundary.
+ * `@unsealed-crm/ai` — the AI service boundary.
  *
  * WHAT THIS PACKAGE IS
  * --------------------
@@ -25,7 +25,7 @@
  * therefore live in `packages/crm/src/ai-assistant/providers/`, written
  * against a byte-identical structural mirror of {@link AiProvider}. See the
  * header of `./provider.ts` for the mechanical move once
- * `"@yourcrm/ai": "workspace:*"` is added to `apps/api` and `packages/crm`.
+ * `"@unsealed-crm/ai": "workspace:*"` is added to `apps/api` and `packages/crm`.
  */
 
 export { AI_PROVIDER_ERROR_CODES, AiProviderError, emptyAiUsage, sumAiUsage } from "./provider"

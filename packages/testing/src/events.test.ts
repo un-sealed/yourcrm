@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createEvent, EventBus } from "@yourcrm/events"
+import { createEvent, EventBus } from "@unsealed-crm/events"
 import { captureEvents } from "./events"
 
 describe("testing/events", () => {

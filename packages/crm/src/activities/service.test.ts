@@ -8,8 +8,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   makeSession,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import { createActivitiesService, type ActivitiesService, type ActivityRecord } from "./index"
 import type { ActivityAuditInput, ActivityListQuery, ActivityTimelineQuery } from "./types"
 
@@ -282,10 +282,18 @@ describe("activities/service", () => {
       await expectDenied(() => service.softDelete(ctx, activityId))
     })
 
-    test("viewer can still list, timeline and get (read is open)", async () => {
+    test("viewer reads every record when the workspace shares all records", async () => {
+      const { ctx, service } = asRole("viewer")
+      const shared = { ...ctx, recordVisibility: "workspace" as const }
+      await expectAllowed(() => service.list(shared, {}))
+      await expectAllowed(() => service.get(shared, activityId))
+    })
+
+    test("viewer cannot open someone else's record under own-records visibility", async () => {
       const { ctx, service } = asRole("viewer")
       await expectAllowed(() => service.list(ctx, {}))
-      await expectAllowed(() => service.get(ctx, activityId))
+      // Hidden records read as missing, so their existence never leaks.
+      await expect(service.get(ctx, activityId)).rejects.toMatchObject({ code: "NOT_FOUND" })
     })
   })
 })

@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { BackLink, Card } from "@/components/page"
 
 /** Recoverable error boundary for a WhatsApp conversation thread, with retry. */
 export default function WhatsAppThreadError({
@@ -16,9 +17,14 @@ export default function WhatsAppThreadError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading this conversation."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/whatsapp" label="WhatsApp" className="mb-4" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading this conversation."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

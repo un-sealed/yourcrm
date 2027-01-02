@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@yourcrm/validation"
+import { paginationQuerySchema } from "@unsealed-crm/validation"
 
 /**
  * Email zod schemas (spec 14-email, P0). Services validate inputs with
@@ -28,7 +28,7 @@ export type EmailAddressInput = z.infer<typeof emailAddressInputSchema>
 
 /**
  * Attachment METADATA. `storageKey` points at an object already uploaded
- * through `@yourcrm/storage` — there is deliberately no field to POST bytes
+ * through `@unsealed-crm/storage` — there is deliberately no field to POST bytes
  * or base64 through this API.
  */
 export const emailAttachmentInputSchema = z.object({

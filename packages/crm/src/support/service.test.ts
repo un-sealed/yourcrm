@@ -9,8 +9,8 @@ import {
   makeServiceContext,
   makeSession,
   type FrozenTime,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import {
   createSupportTicketService,
   type SupportTicketService,

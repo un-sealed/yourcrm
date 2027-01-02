@@ -3,21 +3,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import {
+  BulkBar,
   Button,
   ConfirmDialog,
   DataTable,
   EmptyState,
   ErrorState,
   Skeleton,
-  TextField,
-  buttonVariants,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import {
+  ActionLink,
+  Card,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import type { MarketingSegment, MarketingSegmentsListResponse } from "../types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 /** Saved segments list: search, delete, empty/error states. */
 export default function MarketingSegmentsListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
+  const canDelete = access.can("delete")
   const [rows, setRows] = useState<MarketingSegment[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -63,16 +75,22 @@ export default function MarketingSegmentsListPage() {
         accessor: (row) => (
           <Link
             href={`/app/marketing/segments/${row.id}`}
-            className="font-medium text-primary hover:underline"
+            className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
           >
-            {row.name}
+            <Monogram name={row.name} size="sm" />
+            <span className="group-hover:underline">{row.name}</span>
           </Link>
         ),
       },
       {
         id: "description",
         header: "Description",
-        accessor: (row) => row.description ?? <span className="text-muted-foreground">—</span>,
+        accessor: (row) =>
+          row.description !== null ? (
+            <span className="text-ink-secondary">{row.description}</span>
+          ) : (
+            <span className="text-ink-muted">—</span>
+          ),
       },
       {
         id: "members",
@@ -80,9 +98,11 @@ export default function MarketingSegmentsListPage() {
         align: "right",
         accessor: (row) =>
           row.memberCount === null ? (
-            <span className="text-muted-foreground">Not evaluated</span>
+            <span className="text-ink-muted">Not evaluated</span>
           ) : (
-            row.memberCount
+            <span className="font-semibold tabular-nums text-ink-primary">
+              {row.memberCount.toLocaleString()}
+            </span>
           ),
       },
     ],
@@ -106,34 +126,46 @@ export default function MarketingSegmentsListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Segments</h1>
-        <Link href="/app/marketing/segments/new" className={buttonVariants()}>
-          New segment
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        back={{ href: "/app/marketing", label: "Marketing" }}
+        eyebrow="Engage"
+        title="Segments"
+        description="Saved audiences — filters over people that campaigns can target."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/marketing/segments/new" icon={PAGE_ICONS.plus}>
+              New segment
+            </ActionLink>
+          ) : null
+        }
+      />
 
-      <TextField
-        value={search}
-        onChange={(event) => {
-          setSearch(event.currentTarget.value)
-          setCursor(null)
-        }}
-        placeholder="Search segments…"
-        aria-label="Search segments"
-        className="max-w-md"
+      <ListToolbar
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search segments…"
+            label="Search segments"
+          />
+        }
       />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
           columns={columns}
           getRowId={(row) => row.id}
           ariaLabel="Marketing segments"
-          selectable
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           loading={loading}
@@ -144,9 +176,11 @@ export default function MarketingSegmentsListPage() {
               title="No segments yet"
               description="Build a segment — a saved filter over people — to target a campaign."
               action={
-                <Link href="/app/marketing/segments/new" className={buttonVariants()}>
-                  New segment
-                </Link>
+                canCreate ? (
+                  <ActionLink href="/app/marketing/segments/new" icon={PAGE_ICONS.plus}>
+                    New segment
+                  </ActionLink>
+                ) : null
               }
             />
           }
@@ -154,15 +188,14 @@ export default function MarketingSegmentsListPage() {
       )}
 
       {loading && rows.length === 0 && error === null ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
+        <div className="mt-2 flex flex-col gap-2" aria-hidden="true">
+          <Skeleton className="h-12 w-full rounded-[16px]" />
+          <Skeleton className="h-12 w-full rounded-[16px]" />
         </div>
       ) : null}
 
-      {selectedIds.length > 0 ? (
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">{selectedIds.length} selected</span>
+      {canDelete ? (
+        <BulkBar selectedCount={selectedIds.length} onClear={() => setSelectedIds([])}>
           <Button
             type="button"
             variant="destructive"
@@ -171,10 +204,7 @@ export default function MarketingSegmentsListPage() {
           >
             Delete
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-            Clear
-          </Button>
-        </div>
+        </BulkBar>
       ) : null}
 
       <ConfirmDialog

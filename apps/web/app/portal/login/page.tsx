@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
-import { Button, TextField } from "@yourcrm/ui"
+import { Button, Field, TextField } from "@unsealed-crm/ui"
 import {
   magicLinkFeedback,
   requestPortalMagicLink,
@@ -39,16 +39,17 @@ export default function PortalLoginPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Sign in to your portal</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <h1 className="text-[26px] font-light leading-tight tracking-[-0.03em] text-ink-primary">
+          Sign in to your portal
+        </h1>
+        <p className="mt-1.5 text-sm text-ink-secondary">
           Enter the email address your account manager uses. We will send you a single-use link — no
           password needed.
         </p>
       </div>
 
-      <form className="flex flex-col gap-3" onSubmit={onSubmit} noValidate={false}>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="portal-email">
-          Email
+      <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate={false}>
+        <Field label="Email" htmlFor="portal-email">
           <TextField
             id="portal-email"
             name="email"
@@ -59,14 +60,23 @@ export default function PortalLoginPage() {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
-        </label>
-        <Button type="submit" disabled={pending || email.trim() === ""}>
+        </Field>
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={pending || email.trim() === ""}
+        >
           {pending ? "Sending…" : "Email me a sign-in link"}
         </Button>
       </form>
 
       {message ? (
-        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+        <p
+          role="status"
+          aria-live="polite"
+          className="rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-secondary"
+        >
           {message}
         </p>
       ) : null}

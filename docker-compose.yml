@@ -1,28 +1,28 @@
-name: yourcrm-local
+name: unsealed-crm-local
 
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: yourcrm-postgres
+    container_name: unsealed-crm-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: yourcrm
-      POSTGRES_PASSWORD: yourcrm_dev
-      POSTGRES_DB: yourcrm
+      POSTGRES_USER: unsealed_crm
+      POSTGRES_PASSWORD: unsealed_crm_dev
+      POSTGRES_DB: unsealed_crm
     ports:
       # Host 5442 avoids clashing with other local Postgres instances.
       - "5442:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U yourcrm -d yourcrm"]
+      test: ["CMD-SHELL", "pg_isready -U unsealed_crm -d unsealed_crm"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: yourcrm-redis
+    container_name: unsealed-crm-redis
     restart: unless-stopped
     ports:
       - "6379:6379"
@@ -36,7 +36,7 @@ services:
 
   minio:
     image: quay.io/minio/minio:latest
-    container_name: yourcrm-minio
+    container_name: unsealed-crm-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -53,10 +53,10 @@ services:
       timeout: 5s
       retries: 3
 
-  # Creates the `yourcrm` bucket on first start. Runs once per `up`.
+  # Creates the `unsealed-crm` bucket on first start. Runs once per `up`.
   minio-init:
     image: quay.io/minio/mc:latest
-    container_name: yourcrm-minio-init
+    container_name: unsealed-crm-minio-init
     depends_on:
       minio:
         condition: service_started
@@ -64,8 +64,8 @@ services:
       /bin/sh -c "
       sleep 3;
       mc alias set local http://minio:9000 minioadmin minioadmin;
-      mc mb --ignore-existing local/yourcrm;
-      mc anonymous set download local/yourcrm || true;
+      mc mb --ignore-existing local/unsealed-crm;
+      mc anonymous set download local/unsealed-crm || true;
       echo 'MinIO bucket ready';
       "
 

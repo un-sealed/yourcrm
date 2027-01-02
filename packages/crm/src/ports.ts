@@ -1,5 +1,5 @@
 /**
- * Cross-module service ports for `@yourcrm/crm`.
+ * Cross-module service ports for `@unsealed-crm/crm`.
  *
  * WHY THIS FILE EXISTS
  * --------------------
@@ -15,8 +15,8 @@
  * module-specific (stores, records, queries, and each module's own
  * `<Module>AuditInput`) stays in that module's `types.ts`.
  *
- * These stay structural on purpose: `@yourcrm/crm` has no database dependency,
- * so services never import `@yourcrm/database`. The API layer adapts the
+ * These stay structural on purpose: `@unsealed-crm/crm` has no database dependency,
+ * so services never import `@unsealed-crm/database`. The API layer adapts the
  * drizzle repositories and `writeAudit` to these shapes, and the hermetic test
  * fakes satisfy them the same way.
  */
@@ -41,7 +41,7 @@ export type AuditWriter<TInput> = (input: TInput) => Promise<unknown>
  * Domain-event sink port.
  *
  * Structurally identical in all twelve modules, so it takes no type parameter.
- * Mirrors the `@yourcrm/events` bus without importing it, keeping the service
+ * Mirrors the `@unsealed-crm/events` bus without importing it, keeping the service
  * layer injectable and test-fakeable.
  */
 export type EventEmitter = {
@@ -56,3 +56,11 @@ export type EventEmitter = {
     correlationId?: string
   }): Promise<void>
 }
+
+/**
+ * Record visibility handed to a store's list: `visibleTo` = the actor whose
+ * own/assigned records may be returned, or null/absent for no restriction.
+ * Computed by the service from the session (`visibleToActor`), never from
+ * client input.
+ */
+export type RecordVisibilityFilter = { visibleTo?: string | null }

@@ -34,7 +34,9 @@ test("requesting a link says the same thing for an unknown address", async ({ pa
 
 test("a spent or invented magic link fails closed", async ({ page }) => {
   await page.goto("/portal/verify?token=not-a-real-token-0123456789")
-  await expect(page.getByRole("alert")).toContainText(/no longer works/i)
+  // `.first()`: Next.js appends its own empty role="alert" route announcer
+  // to the body, so an unscoped alert role matches two elements.
+  await expect(page.getByRole("alert").first()).toContainText(/no longer works/i)
   await expect(page.getByRole("link", { name: /Request a new link/i })).toBeVisible()
 })
 

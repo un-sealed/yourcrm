@@ -78,6 +78,8 @@ export type SearchQueryOptions = {
   actorId?: string | null
   /** True for workspace admins: `private` rows stay visible regardless of owner. */
   includePrivate?: boolean
+  /** Workspace record visibility: only documents this actor owns (null = all). */
+  visibleTo?: string | null
 }
 
 /** Trimmed, non-empty title (max {@link SEARCH_TITLE_MAX_LENGTH}). */
@@ -332,6 +334,7 @@ export function createSearchRepository() {
           : eq(searchIndex.visibility, "workspace")
         if (visible) conditions.push(visible)
       }
+      if (opts.visibleTo) conditions.push(eq(searchIndex.ownerId, opts.visibleTo))
 
       const rows = await db
         .select({ ...documentColumns, rank })

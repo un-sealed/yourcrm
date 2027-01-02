@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createAiGovernanceService,
   describeAiPolicyModes,
@@ -19,27 +19,27 @@ import {
   updateAiPolicySchema,
   type AiActionApplierPort,
   type AiGovernanceService,
-} from "@yourcrm/crm/src/ai-governance"
-import { createPeopleService } from "@yourcrm/crm/src/people"
-import type { PeopleService } from "@yourcrm/crm/src/people"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/ai-governance"
+import { createPeopleService } from "@unsealed-crm/crm/src/people"
+import type { PeopleService } from "@unsealed-crm/crm/src/people"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiGovernanceRepository,
   type CreateAiActionRequestInput,
   type CreateAiPolicyInput,
   type UpdateAiActionRequestInput,
   type UpdateAiPolicyInput,
-} from "@yourcrm/database/src/repositories/ai-governance-repository"
-import { createPeopleRepository } from "@yourcrm/database/src/repositories/people-repository"
+} from "@unsealed-crm/database/src/repositories/ai-governance-repository"
+import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/people-repository"
 import type {
   CreatePersonInput,
   UpdatePersonInput,
-} from "@yourcrm/database/src/repositories/people-repository"
-import { listMembershipsForUser } from "@yourcrm/database/src/schema/auth"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
-import type { ServiceContext } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/people-repository"
+import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import type { ServiceContext } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -54,7 +54,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * auth middleware, then straight into the domain service. The properties
  * that matter — no privilege escalation, no self-approval, exactly-once
  * apply, full attribution, no bypass — all live in
- * `@yourcrm/crm/src/ai-governance`; this file only BINDS them:
+ * `@unsealed-crm/crm/src/ai-governance`; this file only BINDS them:
  *
  *   store            -> the AI governance repository (migration 0350)
  *   audit            -> writeAudit, `source: "ai"`
@@ -331,6 +331,9 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
+    // Gates whether responses name the model; see `canSeeAiModel`.
+    systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,
     // A session is a person. An `agent` context can only ever come from
     // in-process AI code calling the service directly — never over HTTP,

@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   appInstallationSchema,
   appScopeGrantSchema,
@@ -9,12 +9,12 @@ import {
   marketplaceAppSchema,
   registerAppSchema,
   type MarketplaceService,
-} from "@yourcrm/crm/src/marketplace"
-import { getDb, writeAudit } from "@yourcrm/database"
-import { createMarketplaceRepository } from "@yourcrm/database/src/repositories/marketplace-repository"
-import { getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/marketplace"
+import { getDb, writeAudit } from "@unsealed-crm/database"
+import { createMarketplaceRepository } from "@unsealed-crm/database/src/repositories/marketplace-repository"
+import { getEventBus } from "@unsealed-crm/events"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -31,7 +31,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * and the install/uninstall lifecycle are `admin`-level in the domain
  * service, so a member gets 403 even though the route itself has no
  * role check of its own — permissions are enforced server-side in
- * `@yourcrm/crm/src/marketplace`, never in this HTTP layer (UI hiding is
+ * `@unsealed-crm/crm/src/marketplace`, never in this HTTP layer (UI hiding is
  * not a security boundary).
  */
 
@@ -115,6 +115,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

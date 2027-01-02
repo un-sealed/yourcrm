@@ -8,7 +8,7 @@ import { signIntegrationWebhookBody } from "../integrations/webhook-signature"
  * already implements inbound, so it calls that module's
  * `signIntegrationWebhookBody()` rather than reaching for `createHmac`
  * again. One HMAC implementation, one place to audit, and a subscriber can
- * verify a YourCRM delivery with exactly the code YourCRM uses to verify
+ * verify an Unsealed CRM delivery with exactly the code Unsealed CRM uses to verify
  * a provider's.
  *
  * WHAT IS SIGNED — `${timestamp}.${body}`, not the body alone. Signing the
@@ -22,16 +22,16 @@ import { signIntegrationWebhookBody } from "../integrations/webhook-signature"
  * concepts.)
  */
 
-export const WEBHOOK_SIGNATURE_HEADER = "x-yourcrm-signature"
-export const WEBHOOK_TIMESTAMP_HEADER = "x-yourcrm-timestamp"
-export const WEBHOOK_EVENT_HEADER = "x-yourcrm-event"
-export const WEBHOOK_EVENT_ID_HEADER = "x-yourcrm-event-id"
-export const WEBHOOK_DELIVERY_HEADER = "x-yourcrm-delivery"
-export const WEBHOOK_ATTEMPT_HEADER = "x-yourcrm-attempt"
+export const WEBHOOK_SIGNATURE_HEADER = "x-unsealed-crm-signature"
+export const WEBHOOK_TIMESTAMP_HEADER = "x-unsealed-crm-timestamp"
+export const WEBHOOK_EVENT_HEADER = "x-unsealed-crm-event"
+export const WEBHOOK_EVENT_ID_HEADER = "x-unsealed-crm-event-id"
+export const WEBHOOK_DELIVERY_HEADER = "x-unsealed-crm-delivery"
+export const WEBHOOK_ATTEMPT_HEADER = "x-unsealed-crm-attempt"
 
 export const WEBHOOK_SIGNATURE_PREFIX = "sha256="
 
-export const WEBHOOK_USER_AGENT = "YourCRM-Webhooks/1"
+export const WEBHOOK_USER_AGENT = "UnsealedCRM-Webhooks/1"
 
 /** Bytes of entropy in a generated signing secret. */
 export const WEBHOOK_SECRET_BYTES = 32
@@ -56,7 +56,7 @@ export type WebhookSignatureInput = {
   secret: string
   /** EXACT body bytes that will be sent. */
   body: string
-  /** Unix seconds. Travels in `x-yourcrm-timestamp` and is signed. */
+  /** Unix seconds. Travels in `x-unsealed-crm-timestamp` and is signed. */
   timestamp: number
 }
 

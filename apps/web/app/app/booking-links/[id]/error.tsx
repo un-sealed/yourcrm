@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { BackLink, Card } from "@/components/page"
 
 /** Recoverable error boundary for the booking link detail page, with retry. */
 export default function BookingLinkDetailError({
@@ -16,9 +17,14 @@ export default function BookingLinkDetailError({
   }, [error])
 
   return (
-    <ErrorState
-      message={error.message || "Something went wrong loading this booking link."}
-      onRetry={reset}
-    />
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/booking-links" label="Booking links" className="mb-4" />
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading this booking link."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

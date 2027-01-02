@@ -1,5 +1,5 @@
-import { devSession, roleInWorkspace, type Session, type WorkspaceRole } from "@yourcrm/auth"
-import type { ServiceContext } from "@yourcrm/validation"
+import { devSession, roleInWorkspace, type Session, type WorkspaceRole } from "@unsealed-crm/auth"
+import type { ServiceContext } from "@unsealed-crm/validation"
 
 /**
  * MCP authentication (spec 39-mcp §8, `AGENTS.md`: "AI/MCP actions inherit
@@ -9,7 +9,7 @@ import type { ServiceContext } from "@yourcrm/validation"
  *
  * There is no "MCP identity" in this product and there must never be one.
  * A tool call is resolved to a real `Session` — the same contract
- * `@yourcrm/auth` hands the HTTP layer — and every downstream permission
+ * `@unsealed-crm/auth` hands the HTTP layer — and every downstream permission
  * decision is made from that session's workspace and role. An MCP client
  * that has not been authenticated therefore reaches exactly nothing:
  * {@link requireMcpSession} refuses before any tool name is even looked
@@ -28,7 +28,7 @@ import type { ServiceContext } from "@yourcrm/validation"
  *
  * `McpSession` is the CALLER — the resolved session plus the per-connection
  * metadata the audit trail needs. It is not a second session model: the
- * `session` field is `@yourcrm/auth`'s `Session`, unchanged.
+ * `session` field is `@unsealed-crm/auth`'s `Session`, unchanged.
  */
 
 /** The caller of a tool, as the toolset sees it. */
@@ -98,7 +98,7 @@ export function mcpServiceContext(caller: McpSession, session: Session): Service
 }
 
 /**
- * Dev/test caller, mirroring `devSession()` in `@yourcrm/auth`. Used by the
+ * Dev/test caller, mirroring `devSession()` in `@unsealed-crm/auth`. Used by the
  * stdio entrypoint outside production so the server is drivable by a real
  * MCP client before the token store is wired — never in production, where
  * the default resolver returns an anonymous caller (see `index.ts`).

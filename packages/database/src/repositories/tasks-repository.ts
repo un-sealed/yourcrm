@@ -1,7 +1,7 @@
 import { and, eq, gte, ilike, isNull, lte, lt, ne, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { isTaskPriority, isTaskStatus, tasks, type NewTask, type Task } from "../schema/tasks"
-import { createBaseRepository } from "./base-repository"
+import { createBaseRepository, ownedBy } from "./base-repository"
 
 export type CreateTaskInput = {
   title: string
@@ -97,6 +97,18 @@ export function createTasksRepository() {
   return {
     ...base,
 
+    /** Restore, but only a record `visibleTo` may see (null = no restriction). */
+    async restore(db: Database, workspaceId: string, id: string, visibleTo?: string | null) {
+      await base.restore(
+        db,
+        workspaceId,
+        id,
+        visibleTo
+          ? ownedBy([tasks.ownerId, tasks.assigneeId, tasks.createdBy], visibleTo)
+          : undefined,
+      )
+    },
+
     async create(
       db: Database,
       workspaceId: string,
@@ -121,6 +133,8 @@ export function createTasksRepository() {
     async search(
       db: Database,
       opts: { workspaceId: string; limit?: number; cursor?: string; order?: "asc" | "desc" } & {
+        /** Record visibility: only rows this actor owns/created/is assigned. */
+        visibleTo?: string | null
         query?: string
         status?: string
         priority?: string
@@ -131,6 +145,8 @@ export function createTasksRepository() {
       },
     ) {
       const conditions: SQL[] = []
+      if (opts.visibleTo)
+        conditions.push(ownedBy([tasks.ownerId, tasks.assigneeId, tasks.createdBy], opts.visibleTo))
       if (opts.query) {
         const q = `%${opts.query.trim()}%`
         const textMatch = or(ilike(tasks.title, q), ilike(tasks.description, q))

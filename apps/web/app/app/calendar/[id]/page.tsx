@@ -1,11 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import {
   Badge,
-  Button,
   ConfirmDialog,
   ErrorState,
   RecordHeader,
@@ -13,16 +11,30 @@ import {
   Tabs,
   Timeline,
   toast,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   eventFormValuesFromDetail,
   EventForm,
   toSubmitPayload,
   type EventFormValues,
 } from "../event-form"
-import { formatEventDateTime } from "../local-time"
+import {
+  BackLink,
+  Card,
+  CardHeader,
+  DetailGrid,
+  Monogram,
+  PAGE_ICONS,
+  PropertyList,
+  QuickAction,
+  RecordHero,
+} from "@/components/page"
+import { formatEventDateTime, localCalendarDateKey } from "../local-time"
 import type { CalendarEventDetail, CalendarEventDetailResponse } from "../types"
+
+const AGENDA_ICON = <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
 
 /** Calendar event detail: header, tabbed overview/edit/activity, delete/restore. */
 export default function CalendarEventDetailPage() {
@@ -38,6 +50,7 @@ export default function CalendarEventDetailPage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const access = useWorkspaceAccess()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -89,128 +102,216 @@ export default function CalendarEventDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading event">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <div
+        className="mx-auto flex max-w-[1440px] flex-col gap-4"
+        aria-busy="true"
+        aria-label="Loading event"
+      >
+        <Skeleton className="h-8 w-28 rounded-pill" />
+        <Skeleton className="h-[200px] w-full rounded-card" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-[420px] rounded-card" />
+          <Skeleton className="h-[320px] rounded-card" />
+        </div>
       </div>
     )
   }
 
   if (error !== null || event === null || values === null) {
     return (
-      <ErrorState message={error ?? "This event does not exist."} onRetry={() => void load()} />
+      <div className="mx-auto max-w-[1440px]">
+        <BackLink href="/app/calendar" label="Calendar" className="mb-4" />
+        <Card>
+          <ErrorState message={error ?? "This event does not exist."} onRetry={() => void load()} />
+        </Card>
+      </div>
     )
   }
 
-  return (
-    <div className="flex flex-col gap-6">
-      <Link href="/app/calendar" className="text-sm text-muted-foreground hover:underline">
-        ← Back to calendar
-      </Link>
-      <RecordHeader
-        title={event.title}
-        subtitle={`${formatEventDateTime(event.startAt, workspaceTimezone)} – ${formatEventDateTime(
-          event.endAt,
-          workspaceTimezone,
-        )} (${workspaceTimezone})`}
-        status={{
-          label: event.status,
-          tone: event.status === "confirmed" ? "success" : "secondary",
-        }}
-        actions={
-          <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>
-            Delete
-          </Button>
-        }
-      />
+  const dayKey = localCalendarDateKey(event.startAt, workspaceTimezone)
 
-      <Tabs
-        value={tab}
-        onValueChange={setTab}
-        ariaLabel="Event sections"
-        items={[
-          {
-            value: "overview",
-            label: "Overview",
-            content: (
-              <div className="grid gap-6 py-4 lg:grid-cols-2">
-                <section aria-label="Event details" className="flex flex-col gap-3">
-                  <h2 className="text-sm font-semibold">Details</h2>
-                  <dl className="flex flex-col gap-2 text-sm">
-                    <div className="flex items-center gap-2">
-                      <dt className="w-24 shrink-0 text-muted-foreground">Location</dt>
-                      <dd>{event.location ?? "—"}</dd>
+  return (
+    <div className="mx-auto max-w-[1440px]">
+      <BackLink href="/app/calendar" label="Calendar" className="mb-4" />
+
+      <RecordHero
+        name={event.title}
+        actions={
+          <>
+            <QuickAction
+              label="Agenda"
+              icon={AGENDA_ICON}
+              href={`/app/calendar/agenda?date=${dayKey}`}
+            />
+            <span className="ml-auto" />
+            {access.can("delete") ? (
+              <QuickAction
+                label="Delete"
+                icon={PAGE_ICONS.trash}
+                tone="danger"
+                onClick={() => setConfirmDelete(true)}
+              />
+            ) : null}
+          </>
+        }
+      >
+        <RecordHeader
+          title={event.title}
+          subtitle={`${formatEventDateTime(event.startAt, workspaceTimezone)} – ${formatEventDateTime(
+            event.endAt,
+            workspaceTimezone,
+          )} (${workspaceTimezone})`}
+          status={{
+            label: event.status,
+            tone: event.status === "confirmed" ? "success" : "secondary",
+          }}
+        />
+      </RecordHero>
+
+      <DetailGrid
+        main={
+          <Card>
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              ariaLabel="Event sections"
+              items={[
+                {
+                  value: "overview",
+                  label: "Overview",
+                  content: (
+                    <section aria-label="Edit event" className="pt-1">
+                      <EventForm
+                        values={values}
+                        onChange={setValues}
+                        onSubmit={() => void save()}
+                        onCancel={() =>
+                          setValues(eventFormValuesFromDetail(event, workspaceTimezone))
+                        }
+                        submitting={saving}
+                        submitLabel="Save changes"
+                        error={saveError}
+                        disabledReason={
+                          access.can("update")
+                            ? null
+                            : (access.reason("update") ?? "Checking your access…")
+                        }
+                      />
+                    </section>
+                  ),
+                },
+                {
+                  value: "activity",
+                  label: "Activity",
+                  content: (
+                    <div className="pt-2">
+                      <Timeline
+                        items={[
+                          {
+                            id: "created",
+                            actor: "System",
+                            timestamp: formatEventDateTime(event.createdAt, workspaceTimezone),
+                            dateTime: event.createdAt,
+                            body: "Event created.",
+                          },
+                          {
+                            id: "updated",
+                            actor: "System",
+                            timestamp: formatEventDateTime(event.updatedAt, workspaceTimezone),
+                            dateTime: event.updatedAt,
+                            body: "Event last updated.",
+                          },
+                        ]}
+                      />
                     </div>
-                    <div className="flex items-center gap-2">
-                      <dt className="w-24 shrink-0 text-muted-foreground">All-day</dt>
-                      <dd>{event.allDay ? "Yes" : "No"}</dd>
-                    </div>
-                  </dl>
-                  {event.description ? (
-                    <div className="flex flex-col gap-1">
-                      <h3 className="text-sm font-semibold">Description</h3>
-                      <p className="whitespace-pre-wrap text-sm">{event.description}</p>
-                    </div>
-                  ) : null}
-                  <div className="flex flex-col gap-1">
-                    <h3 className="text-sm font-semibold">Attendees</h3>
-                    {event.attendees.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No attendees.</p>
-                    ) : (
-                      <ul className="flex flex-col gap-1 text-sm">
-                        {event.attendees.map((a) => (
-                          <li key={a.id} className="flex items-center gap-2">
-                            <span>{a.userId ? `User ${a.userId}` : a.email}</span>
-                            <Badge tone="secondary">{a.responseStatus}</Badge>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </section>
-                <section aria-label="Edit event">
-                  <h2 className="mb-3 text-sm font-semibold">Edit</h2>
-                  <EventForm
-                    values={values}
-                    onChange={setValues}
-                    onSubmit={() => void save()}
-                    onCancel={() => setValues(eventFormValuesFromDetail(event, workspaceTimezone))}
-                    submitting={saving}
-                    submitLabel="Save changes"
-                    error={saveError}
-                  />
-                </section>
-              </div>
-            ),
-          },
-          {
-            value: "activity",
-            label: "Activity",
-            content: (
-              <div className="py-4">
-                <Timeline
-                  items={[
-                    {
-                      id: "created",
-                      actor: "System",
-                      timestamp: formatEventDateTime(event.createdAt, workspaceTimezone),
-                      dateTime: event.createdAt,
-                      body: "Event created.",
-                    },
-                    {
-                      id: "updated",
-                      actor: "System",
-                      timestamp: formatEventDateTime(event.updatedAt, workspaceTimezone),
-                      dateTime: event.updatedAt,
-                      body: "Event last updated.",
-                    },
-                  ]}
-                />
-              </div>
-            ),
-          },
-        ]}
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        }
+        side={
+          <>
+            <Card aria-label="Event details">
+              <CardHeader title="Details" />
+              <PropertyList
+                items={[
+                  {
+                    label: "Starts",
+                    value: (
+                      <span className="tabular-nums">
+                        {formatEventDateTime(event.startAt, workspaceTimezone)}
+                      </span>
+                    ),
+                  },
+                  {
+                    label: "Ends",
+                    value: (
+                      <span className="tabular-nums">
+                        {formatEventDateTime(event.endAt, workspaceTimezone)}
+                      </span>
+                    ),
+                  },
+                  { label: "All-day", value: event.allDay ? "Yes" : "No" },
+                  { label: "Location", value: event.location },
+                  { label: "Timezone", value: workspaceTimezone },
+                ]}
+              />
+              {event.description ? (
+                <div className="mt-4 rounded-[16px] bg-surface-2 p-4">
+                  <h3 className="text-[13px] font-semibold text-ink-muted">Description</h3>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-ink-primary">
+                    {event.description}
+                  </p>
+                </div>
+              ) : null}
+            </Card>
+            <Card aria-labelledby="event-attendees-title">
+              <CardHeader
+                id="event-attendees-title"
+                title="Attendees"
+                action={
+                  event.attendees.length > 0 ? (
+                    <span className="rounded-pill bg-surface-2 px-2.5 py-1 text-[12px] font-semibold tabular-nums text-ink-secondary">
+                      {event.attendees.length}
+                    </span>
+                  ) : undefined
+                }
+              />
+              {event.attendees.length === 0 ? (
+                <p className="text-sm text-ink-muted">No attendees.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {event.attendees.map((a) => {
+                    const label = a.userId ? `User ${a.userId}` : (a.email ?? "")
+                    return (
+                      <li
+                        key={a.id}
+                        className="flex items-center gap-3 rounded-[16px] bg-surface-2 p-3"
+                      >
+                        <Monogram name={a.name ?? label} size="sm" />
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-primary">
+                          {label}
+                        </span>
+                        <Badge
+                          tone={
+                            a.responseStatus === "accepted"
+                              ? "success"
+                              : a.responseStatus === "declined"
+                                ? "destructive"
+                                : "secondary"
+                          }
+                        >
+                          {a.responseStatus}
+                        </Badge>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Card>
+          </>
+        }
       />
 
       <ConfirmDialog

@@ -1,6 +1,6 @@
 import { createMiddleware } from "hono/factory"
-import type { Session, WorkspaceRole } from "@yourcrm/auth"
-import type { ResolvedPublicApiKey } from "@yourcrm/crm/src/api-webhooks"
+import type { Session, WorkspaceRole } from "@unsealed-crm/auth"
+import type { ResolvedPublicApiKey } from "@unsealed-crm/crm/src/api-webhooks"
 import type { AppEnv } from "../hono-env"
 
 /**

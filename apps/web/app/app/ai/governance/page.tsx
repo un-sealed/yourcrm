@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   Badge,
   Button,
@@ -11,8 +11,12 @@ import {
   Select,
   Skeleton,
   TextArea,
-} from "@yourcrm/ui"
+  cn,
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import type { PermissionAction } from "@/lib/workspace-access"
+import { Card, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import {
   aiDiffRows,
   canDecide,
@@ -48,12 +52,30 @@ const STATUS_OPTIONS = [
   { value: "", label: "Everything" },
 ]
 
+const ACTION_ICONS: Record<string, React.ReactNode> = {
+  create: PAGE_ICONS.plus,
+  update: PAGE_ICONS.edit,
+  delete: PAGE_ICONS.trash,
+  send_external: PAGE_ICONS.mail,
+}
+
+/**
+ * What a person needs to do each proposed action by hand — mirrors
+ * `AI_ACTION_PERMISSIONS` in the ai-governance module. Approving or undoing
+ * needs it; rejecting only needs queue access.
+ */
+const ACTION_PERMISSIONS: Record<string, PermissionAction> = {
+  create: "create",
+  update: "update",
+  delete: "delete",
+  send_external: "send_external",
+}
+
 type PendingDecision = { request: AiActionRequest; decision: "approve" | "reject" | "revert" }
 
 export default function AiGovernancePage() {
   const [rows, setRows] = useState<AiActionRequest[]>([])
   const [status, setStatus] = useState("pending")
-  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -71,11 +93,6 @@ export default function AiGovernancePage() {
         `/api/v1/ai/governance/requests?${qs.toString()}`,
       )
       setRows(res.data)
-      setSelectedId((current) =>
-        current !== null && res.data.some((r) => r.id === current)
-          ? current
-          : (res.data[0]?.id ?? null),
-      )
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load the AI approval queue.")
     } finally {
@@ -86,11 +103,6 @@ export default function AiGovernancePage() {
   useEffect(() => {
     void load()
   }, [load])
-
-  const selected = useMemo(
-    () => rows.find((row) => row.id === selectedId) ?? null,
-    [rows, selectedId],
-  )
 
   const openDecision = (request: AiActionRequest, kind: PendingDecision["decision"]) => {
     setReason("")
@@ -127,83 +139,79 @@ export default function AiGovernancePage() {
     }
   }
 
-  if (error !== null) {
-    return <ErrorState message={error} onRetry={() => void load()} />
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">AI approvals</h1>
-          <p className="text-sm text-muted-foreground">
-            Nothing an AI proposes touches a record until a person approves it here.
-          </p>
-        </div>
+  const header = (
+    <PageHeader
+      eyebrow="Automate & AI"
+      title="AI approvals"
+      count={loading || error !== null ? null : rows.length}
+      description="Nothing an AI proposes touches a record until a person approves it here."
+      actions={
         <Select
-          className="max-w-[16rem]"
+          className="h-11 w-[15rem] rounded-pill"
           aria-label="Filter by status"
           value={status}
           onChange={(e) => {
-            setSelectedId(null)
             setStatus(e.target.value)
           }}
           options={STATUS_OPTIONS}
         />
-      </header>
+      }
+    />
+  )
+
+  if (error !== null) {
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        {header}
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mx-auto max-w-[1440px]">
+      {header}
 
       {actionError !== null && decision === null ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className="mb-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+        >
           {actionError}
         </p>
       ) : null}
 
       {loading ? (
-        <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading AI approvals">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
+        <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading AI approvals">
+          <Skeleton className="h-[260px] w-full rounded-card" />
+          <Skeleton className="h-[260px] w-full rounded-card" />
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState
-          title="Nothing is waiting for you"
-          description={
-            status === "pending"
-              ? "When an AI agent proposes a change, it appears here with a diff before anything happens."
-              : "No AI actions match that filter."
-          }
-        />
+        <Card>
+          <EmptyState
+            icon={
+              <Icon className="h-6 w-6">
+                <path d="M20 6 9 17l-5-5" />
+              </Icon>
+            }
+            title="Nothing is waiting for you"
+            description={
+              status === "pending"
+                ? "When an AI agent proposes a change, it appears here with a diff before anything happens."
+                : "No AI actions match that filter."
+            }
+          />
+        </Card>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-          <ul className="flex flex-col gap-2" aria-label="Proposed AI actions">
-            {rows.map((row) => (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(row.id)}
-                  aria-current={row.id === selectedId}
-                  className={`w-full rounded-md border p-3 text-left text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    row.id === selectedId ? "border-primary bg-muted/40" : "border-border"
-                  }`}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="font-medium">{describeAiRequest(row)}</span>
-                    <Badge tone={AI_STATUS_TONES[row.status] ?? "secondary"}>{row.status}</Badge>
-                  </span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    {describeAiProposer(row)} · {formatAiTimestamp(row.createdAt)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-
-          {selected === null ? (
-            <EmptyState title="Pick a proposal" description="Select one to see what it changes." />
-          ) : (
-            <AiRequestDetail request={selected} working={working} onDecide={openDecision} />
-          )}
-        </div>
+        <ul className="flex flex-col gap-4" aria-label="Proposed AI actions">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <AiRequestCard request={row} working={working} onDecide={openDecision} />
+            </li>
+          ))}
+        </ul>
       )}
 
       <Dialog
@@ -247,7 +255,10 @@ export default function AiGovernancePage() {
             />
           </Field>
           {actionError !== null ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p
+              role="alert"
+              className="rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+            >
               {actionError}
             </p>
           ) : null}
@@ -273,7 +284,8 @@ export default function AiGovernancePage() {
   )
 }
 
-function AiRequestDetail({
+/** One proposed AI action: what it is, why, exactly what changes, and the decision. */
+function AiRequestCard({
   request,
   working,
   onDecide,
@@ -283,14 +295,47 @@ function AiRequestDetail({
   onDecide: (request: AiActionRequest, decision: "approve" | "reject" | "revert") => void
 }) {
   const rows = aiDiffRows(request.before, request.after)
+  const titleId = `ai-request-${request.id}`
+  const access = useWorkspaceAccess()
+  // The server refuses an approver (or undoer) who could not make the change
+  // by hand; unknown action types are left to the server to judge.
+  const needed = ACTION_PERMISSIONS[request.action]
+  const mayActByHand = access.ready && (needed === undefined || access.can(needed))
+  const decidable = canDecide(request)
+  const revertable = canRevert(request) && mayActByHand
+  const facts = [
+    { label: "Proposed", value: formatAiTimestamp(request.createdAt) },
+    { label: "Policy", value: request.policyMode },
+    ...(request.expiresAt === null
+      ? []
+      : [{ label: "Expires", value: formatAiTimestamp(request.expiresAt) }]),
+    ...(request.appliedAt === null
+      ? []
+      : [{ label: "Applied", value: formatAiTimestamp(request.appliedAt) }]),
+  ]
+
   return (
-    <section className="flex flex-col gap-4 rounded-md border border-border p-4">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-semibold">
+    <Card as="article" aria-labelledby={titleId} className="flex flex-col gap-5">
+      <header className="flex flex-wrap items-start gap-4">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
+            decidable ? "bg-volt text-volt-ink" : "bg-surface-2 text-ink-primary",
+          )}
+        >
+          <Icon className="h-[18px] w-[18px]">
+            {ACTION_ICONS[request.action] ?? PAGE_ICONS.edit}
+          </Icon>
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
             {AI_ACTION_LABELS[request.action] ?? request.action} {request.objectType}
+          </p>
+          <h2 id={titleId} className="mt-1 break-words text-[17px] font-semibold text-ink-primary">
+            {describeAiRequest(request)}
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="mt-0.5 text-[13px] text-ink-muted">
             {describeAiProposer(request)}
             {request.runId === null ? "" : ` · run ${request.runId}`}
             {request.recordId === null ? "" : ` · record ${request.recordId}`}
@@ -300,108 +345,124 @@ function AiRequestDetail({
       </header>
 
       {request.rationale === null ? null : (
-        <p className="rounded-md bg-muted/40 p-3 text-sm">
-          <span className="font-medium">Why: </span>
+        <p className="rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-secondary">
+          <span className="font-semibold text-ink-primary">Why: </span>
           {request.rationale}
         </p>
       )}
 
       <div>
-        <h3 className="mb-2 text-sm font-medium">What would change</h3>
+        <h3 className="mb-2.5 text-[13px] font-semibold text-ink-primary">What would change</h3>
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-muted">
             This proposal records no field-level diff.
           </p>
         ) : (
-          <table className="w-full text-sm">
-            <caption className="sr-only">Proposed changes, field by field</caption>
-            <thead>
-              <tr className="text-left text-xs uppercase text-muted-foreground">
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Field
-                </th>
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Now
-                </th>
-                <th scope="col" className="py-1 font-medium">
-                  Proposed
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.field} className="border-t border-border align-top">
-                  <th scope="row" className="py-2 pr-2 text-left font-normal">
-                    {row.field}
+          <div className="overflow-x-auto rounded-[16px] ring-1 ring-inset ring-border">
+            <table className="w-full min-w-[28rem] text-sm">
+              <caption className="sr-only">Proposed changes, field by field</caption>
+              <thead>
+                <tr className="bg-surface-2 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                  <th scope="col" className="w-[28%] px-4 py-2.5 font-semibold">
+                    Field
                   </th>
-                  <td className="py-2 pr-2 text-muted-foreground line-through decoration-muted-foreground/50">
-                    {row.before}
-                  </td>
-                  <td className="py-2">
-                    {row.changed ? (
-                      <span className="font-medium">{row.after}</span>
-                    ) : (
-                      <span className="text-muted-foreground">{row.after}</span>
-                    )}
-                    {row.changed ? <span className="sr-only"> (changed)</span> : null}
-                  </td>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">
+                    Now
+                  </th>
+                  <td aria-hidden="true" className="w-8" />
+                  <th scope="col" className="px-4 py-2.5 font-semibold">
+                    Proposed
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.field} className="border-t border-border align-top">
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-ink-secondary">
+                      {row.field}
+                    </th>
+                    <td
+                      className={cn(
+                        "break-words px-4 py-3 text-ink-muted",
+                        row.changed && "line-through decoration-ink-muted/60",
+                      )}
+                    >
+                      {row.before}
+                    </td>
+                    <td aria-hidden="true" className="py-3 text-center text-ink-muted">
+                      →
+                    </td>
+                    <td className="break-words px-4 py-3">
+                      {row.changed ? (
+                        <span className="rounded-[8px] bg-volt px-1.5 py-0.5 font-semibold text-volt-ink">
+                          {row.after}
+                        </span>
+                      ) : (
+                        <span className="text-ink-muted">{row.after}</span>
+                      )}
+                      {row.changed ? <span className="sr-only"> (changed)</span> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 text-sm">
-        <dt className="text-muted-foreground">Proposed</dt>
-        <dd>{formatAiTimestamp(request.createdAt)}</dd>
-        <dt className="text-muted-foreground">Policy</dt>
-        <dd>{request.policyMode}</dd>
-        {request.expiresAt === null ? null : (
-          <>
-            <dt className="text-muted-foreground">Expires</dt>
-            <dd>{formatAiTimestamp(request.expiresAt)}</dd>
-          </>
-        )}
-        {request.appliedAt === null ? null : (
-          <>
-            <dt className="text-muted-foreground">Applied</dt>
-            <dd>{formatAiTimestamp(request.appliedAt)}</dd>
-          </>
-        )}
+      <dl className="flex flex-wrap gap-x-8 gap-y-3">
+        {facts.map((fact) => (
+          <div key={fact.label} className="min-w-0">
+            <dt className="text-[12px] text-ink-muted">{fact.label}</dt>
+            <dd className="mt-0.5 text-sm font-medium text-ink-primary">{fact.value}</dd>
+          </div>
+        ))}
       </dl>
 
       {request.applyError === null ? null : (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
+        >
           The change could not be applied: {request.applyError}
         </p>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        {canDecide(request) ? (
-          <>
-            <Button disabled={working} onClick={() => onDecide(request, "approve")}>
-              Approve and apply
-            </Button>
+      {decidable || revertable ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+          {decidable ? (
+            <>
+              {mayActByHand ? (
+                <Button size="lg" disabled={working} onClick={() => onDecide(request, "approve")}>
+                  <Icon className="h-4 w-4">
+                    <path d="M20 6 9 17l-5-5" />
+                  </Icon>
+                  Approve and apply
+                </Button>
+              ) : null}
+              <Button
+                size="lg"
+                variant="outline"
+                disabled={working}
+                onClick={() => onDecide(request, "reject")}
+              >
+                Reject
+              </Button>
+            </>
+          ) : null}
+          {revertable ? (
             <Button
+              size="lg"
               variant="outline"
               disabled={working}
-              onClick={() => onDecide(request, "reject")}
+              onClick={() => onDecide(request, "revert")}
+              className="text-bad hover:bg-bad-soft"
             >
-              Reject
+              Undo this change
             </Button>
-          </>
-        ) : null}
-        {canRevert(request) ? (
-          <Button
-            variant="destructive"
-            disabled={working}
-            onClick={() => onDecide(request, "revert")}
-          >
-            Undo this change
-          </Button>
-        ) : null}
-      </div>
-    </section>
+          ) : null}
+        </div>
+      ) : null}
+    </Card>
   )
 }

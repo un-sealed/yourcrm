@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# YourCRM — Docker build context exclusions.
+# Unsealed CRM — Docker build context exclusions.
 # Keeps `node_modules`, build output, local data and secrets out of the
 # image build context so `docker build` ships kilobytes, not hundreds of MB.
 # ---------------------------------------------------------------------------

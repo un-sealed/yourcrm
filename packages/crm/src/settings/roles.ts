@@ -3,7 +3,7 @@
  *
  * THIS IS THE SECURITY CORE OF THE MODULE.
  *
- * `@yourcrm/permissions` answers "may this actor administer the workspace at
+ * `@unsealed-crm/permissions` answers "may this actor administer the workspace at
  * all?" (role rank vs. required rank). It cannot answer the questions member
  * management actually turns on, because those depend on the *target* row and
  * on the rest of the workspace:
@@ -34,7 +34,7 @@ export function isWorkspaceMemberRoleName(value: unknown): value is WorkspaceMem
 
 /**
  * Rank ladder. Deliberately the same ordering as `ROLE_RANK` in
- * `@yourcrm/permissions/policy.ts` — this module compares two roles to each
+ * `@unsealed-crm/permissions/policy.ts` — this module compares two roles to each
  * other, which that package does not expose; it does not redefine who may do
  * what.
  */

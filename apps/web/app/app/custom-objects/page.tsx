@@ -10,13 +10,22 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  Skeleton,
   TextArea,
   TextField,
   buttonVariants,
   type DataTableColumn,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useWorkspaceAccess } from "@/lib/use-me"
+import {
+  Card,
+  Icon,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import type { CustomObjectListResponse, CustomObjectSummary } from "./types"
 
 /** Mirrors the server-side slug rule so the form can explain it up front. */
@@ -31,7 +40,9 @@ function slugify(name: string): string {
     .replace(/-{2,}/g, "-")
 }
 
-function objectColumns(): DataTableColumn<CustomObjectSummary>[] {
+function objectColumns(
+  onDelete: ((row: CustomObjectSummary) => void) | null,
+): DataTableColumn<CustomObjectSummary>[] {
   return [
     {
       id: "name",
@@ -39,22 +50,61 @@ function objectColumns(): DataTableColumn<CustomObjectSummary>[] {
       accessor: (row) => (
         <Link
           href={`/app/custom-objects/${row.slug}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.name}
+          <Monogram name={row.name} size="sm" />
+          <span className="group-hover:underline">{row.name}</span>
         </Link>
       ),
     },
-    { id: "plural", header: "Plural", accessor: (row) => row.pluralName },
+    {
+      id: "plural",
+      header: "Plural",
+      accessor: (row) => <span className="text-ink-secondary">{row.pluralName}</span>,
+    },
     {
       id: "slug",
       header: "API slug",
-      accessor: (row) => <code className="text-xs text-muted-foreground">{row.slug}</code>,
+      accessor: (row) => (
+        <code className="rounded-pill bg-surface-2 px-2.5 py-1 font-mono text-[12px] text-ink-secondary">
+          {row.slug}
+        </code>
+      ),
     },
     {
       id: "description",
       header: "Description",
-      accessor: (row) => row.description ?? <span className="text-muted-foreground">—</span>,
+      accessor: (row) =>
+        row.description !== null && row.description !== "" ? (
+          <span className="line-clamp-1 text-ink-secondary">{row.description}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
+    },
+    {
+      id: "actions",
+      header: <span className="sr-only">Actions</span>,
+      accessor: (row) => (
+        <div className="flex items-center justify-end gap-1.5">
+          <Link
+            href={`/app/custom-objects/${row.slug}`}
+            className={buttonVariants({ variant: "secondary", size: "sm" })}
+          >
+            Manage {row.pluralName}
+          </Link>
+          {onDelete !== null ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-bad hover:bg-bad-soft hover:text-bad"
+              onClick={() => onDelete(row)}
+            >
+              Delete
+            </Button>
+          ) : null}
+        </div>
+      ),
     },
   ]
 }
@@ -65,6 +115,9 @@ function objectColumns(): DataTableColumn<CustomObjectSummary>[] {
  * otherwise — a denied create surfaces the API's own message.
  */
 export default function CustomObjectsPage() {
+  const access = useWorkspaceAccess()
+  // Object definitions (create/edit/delete) are schema changes: admin only.
+  const canManageSchema = access.can("admin")
   const [rows, setRows] = useState<CustomObjectSummary[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -110,7 +163,10 @@ export default function CustomObjectsPage() {
     void load()
   }, [load])
 
-  const columns = useMemo(() => objectColumns(), [])
+  const columns = useMemo(
+    () => objectColumns(canManageSchema ? setPendingDelete : null),
+    [canManageSchema],
+  )
   const effectiveSlug = slugTouched ? slug : slugify(name)
 
   const submit = async (e: React.FormEvent) => {
@@ -164,32 +220,39 @@ export default function CustomObjectsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">Custom objects</h1>
-          <p className="text-sm text-muted-foreground">
-            Define your own object types and fields. No migration, no deploy.
-          </p>
-        </div>
-        <Button type="button" onClick={() => setCreating(true)}>
-          New object
-        </Button>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Settings"
+        title="Custom objects"
+        description="Define your own object types and fields. No migration, no deploy."
+        actions={
+          canManageSchema ? (
+            <Button type="button" size="lg" onClick={() => setCreating(true)}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+              New object
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <TextField
-        value={search}
-        onChange={(e) => {
-          setSearch(e.currentTarget.value)
-          setCursor(null)
-        }}
-        placeholder="Search objects…"
-        aria-label="Search custom objects"
-        className="max-w-md"
+      <ListToolbar
+        search={
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value)
+              setCursor(null)
+            }}
+            placeholder="Search objects…"
+            label="Search custom objects"
+          />
+        }
       />
 
       {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
+        <Card>
+          <ErrorState message={error} onRetry={() => void load()} />
+        </Card>
       ) : (
         <DataTable
           rows={rows}
@@ -204,42 +267,20 @@ export default function CustomObjectsPage() {
               title="No custom objects yet"
               description="Create one to model something the built-in objects do not cover."
               action={
-                <Button type="button" onClick={() => setCreating(true)}>
-                  New object
-                </Button>
+                canManageSchema ? (
+                  <Button type="button" onClick={() => setCreating(true)}>
+                    <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+                    New object
+                  </Button>
+                ) : undefined
               }
             />
           }
         />
       )}
 
-      {loading && rows.length === 0 && error === null ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      ) : null}
-
-      {rows.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {rows.map((row) => (
-            <div key={row.id} className="flex items-center gap-2 rounded-md border px-3 py-2">
-              <Link
-                href={`/app/custom-objects/${row.slug}`}
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
-              >
-                Manage {row.pluralName}
-              </Link>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setPendingDelete(row)}>
-                Delete
-              </Button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
       <Dialog
-        open={creating}
+        open={creating && canManageSchema}
         onOpenChange={setCreating}
         title="New custom object"
         description="The API slug is permanent: it identifies the object in URLs and in its field definitions."
@@ -285,8 +326,8 @@ export default function CustomObjectsPage() {
               placeholder="What this object is for."
             />
           </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setCreating(false)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setCreating(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>

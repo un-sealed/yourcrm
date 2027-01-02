@@ -1,4 +1,4 @@
-import type { BadgeTone, FilterFieldDef, FilterTree } from "@yourcrm/ui"
+import type { BadgeTone, FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
 
 /** Marketing segment as returned by `GET /api/v1/marketing/segments` (envelope `data` item). */
 export type MarketingSegment = {

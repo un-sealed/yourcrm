@@ -1,14 +1,14 @@
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createOverviewService,
   overviewSchema,
   type OverviewService,
   type OverviewStore,
-} from "@yourcrm/crm/src/overview"
-import { getDb, type Database } from "@yourcrm/database"
-import { createOverviewRepository } from "@yourcrm/database/src/repositories/overview-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope } from "@yourcrm/validation"
+} from "@unsealed-crm/crm/src/overview"
+import { getDb, type Database } from "@unsealed-crm/database"
+import { createOverviewRepository } from "@unsealed-crm/database/src/repositories/overview-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -37,7 +37,8 @@ export type OverviewRouteDeps = {
 function defaultStore(db: Database): OverviewStore {
   const repository = createOverviewRepository()
   return {
-    getOverview: (workspaceId, now) => repository.getOverview(db, workspaceId, now),
+    getOverview: (workspaceId, now, visibleTo) =>
+      repository.getOverview(db, workspaceId, now, visibleTo),
   }
 }
 
@@ -52,6 +53,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }

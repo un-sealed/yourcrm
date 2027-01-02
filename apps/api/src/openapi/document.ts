@@ -17,7 +17,7 @@ export function buildOpenApiDocument() {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "YourCRM API", version: "0.1.0" },
+    info: { title: "Unsealed CRM API", version: "0.1.0" },
     servers: [{ url: "/api/v1" }],
     paths,
   }

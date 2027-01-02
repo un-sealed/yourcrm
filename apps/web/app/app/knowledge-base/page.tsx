@@ -13,15 +13,25 @@ import {
   Select,
   Skeleton,
   TextField,
-  buttonVariants,
   decodeFilterTree,
   emptyFilterTree,
   encodeFilterTree,
   toast,
   type DataTableColumn,
   type FilterTree,
-} from "@yourcrm/ui"
+} from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { countConditions } from "@/lib/filter-count"
+import {
+  ActionLink,
+  Card,
+  CardHeader,
+  ListToolbar,
+  Monogram,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
 import { treeToKbArticleParams } from "./filters"
 import {
   KB_ARTICLE_FILTER_FIELDS,
@@ -29,6 +39,7 @@ import {
   type KbArticleListResponse,
   type KbCategory,
 } from "./types"
+import { useWorkspaceAccess } from "@/lib/use-me"
 
 const STATUS_TONE: Record<string, "secondary" | "success" | "outline"> = {
   draft: "secondary",
@@ -37,7 +48,7 @@ const STATUS_TONE: Record<string, "secondary" | "success" | "outline"> = {
 }
 
 function articleColumns(categories: KbCategory[]): DataTableColumn<KbArticle>[] {
-  const categoryName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? "—"
+  const categoryName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? null
   return [
     {
       id: "title",
@@ -46,16 +57,24 @@ function articleColumns(categories: KbCategory[]): DataTableColumn<KbArticle>[] 
       accessor: (row) => (
         <Link
           href={`/app/knowledge-base/${row.id}`}
-          className="font-medium text-primary hover:underline"
+          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
         >
-          {row.title}
+          <Monogram name={row.title} size="sm" />
+          <span className="group-hover:underline">{row.title}</span>
         </Link>
       ),
     },
     {
       id: "category",
       header: "Category",
-      accessor: (row) => categoryName(row.categoryId),
+      accessor: (row) => {
+        const name = categoryName(row.categoryId)
+        return name !== null ? (
+          <span className="text-ink-secondary">{name}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        )
+      },
     },
     {
       id: "status",
@@ -65,12 +84,16 @@ function articleColumns(categories: KbCategory[]): DataTableColumn<KbArticle>[] 
     {
       id: "views",
       header: "Views",
-      accessor: (row) => row.viewCount,
+      accessor: (row) => (
+        <span className="tabular-nums text-ink-secondary">{row.viewCount.toLocaleString()}</span>
+      ),
     },
   ]
 }
 
 export default function KnowledgeBaseListPage() {
+  const access = useWorkspaceAccess()
+  const canCreate = access.can("create")
   const [rows, setRows] = useState<KbArticle[]>([])
   const [categories, setCategories] = useState<KbCategory[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
@@ -184,27 +207,38 @@ export default function KnowledgeBaseListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Knowledge Base</h1>
-        <Link href="/app/knowledge-base/new" className={buttonVariants()}>
-          New article
-        </Link>
-      </div>
+    <div className="mx-auto max-w-[1440px]">
+      <PageHeader
+        eyebrow="Service"
+        title="Knowledge Base"
+        description="Help articles your customers and team can find answers in."
+        actions={
+          canCreate ? (
+            <ActionLink href="/app/knowledge-base/new" icon={PAGE_ICONS.plus}>
+              New article
+            </ActionLink>
+          ) : null
+        }
+      />
 
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-end gap-2">
-          <TextField
+      <ListToolbar
+        activeFilters={countConditions(tree)}
+        search={
+          <SearchInput
             value={search}
-            onChange={(e) => {
-              setSearch(e.currentTarget.value)
+            onChange={(value) => {
+              setSearch(value)
               setCursor(null)
             }}
             placeholder="Search articles…"
-            aria-label="Search articles"
-            className="max-w-md"
+            label="Search articles"
           />
-          <Field label="Category" htmlFor="kb-category-filter" className="w-48">
+        }
+        extra={
+          <div className="flex items-center">
+            <label htmlFor="kb-category-filter" className="sr-only">
+              Category
+            </label>
             <Select
               id="kb-category-filter"
               value={categoryId}
@@ -216,62 +250,96 @@ export default function KnowledgeBaseListPage() {
                 { value: "", label: "All categories" },
                 ...categories.map((c) => ({ value: c.id, label: c.name })),
               ]}
+              className="h-11 w-48 rounded-pill border-transparent bg-surface-2 pl-4"
             />
-          </Field>
-          <form onSubmit={createCategory} className="flex items-end gap-2">
-            <Field label="New category" htmlFor="kb-new-category">
-              <TextField
-                id="kb-new-category"
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.currentTarget.value)}
-                placeholder="Guides"
-                className="w-40"
-              />
-            </Field>
-            <Button type="submit" variant="outline" size="sm" disabled={creatingCategory}>
-              Add
-            </Button>
-          </form>
-        </div>
-        <FilterBuilder
-          value={tree}
-          onChange={(next) => {
-            setTree(next)
-            setCursor(null)
-          }}
-          fields={KB_ARTICLE_FILTER_FIELDS}
-        />
-      </div>
+          </div>
+        }
+        filters={
+          <FilterBuilder
+            value={tree}
+            onChange={(next) => {
+              setTree(next)
+              setCursor(null)
+            }}
+            fields={KB_ARTICLE_FILTER_FIELDS}
+          />
+        }
+      />
 
-      {error !== null ? (
-        <ErrorState message={error} onRetry={() => void load()} />
-      ) : (
-        <DataTable
-          rows={rows}
-          columns={columns}
-          getRowId={(row) => row.id}
-          loading={loading}
-          pagination={{ cursor, ...pagination }}
-          onPageChange={(next) => setCursor(next)}
-          empty={
-            <EmptyState
-              title="No articles yet"
-              description="Write your first article to start building the knowledge base."
-              action={
-                <Link href="/app/knowledge-base/new" className={buttonVariants()}>
-                  New article
-                </Link>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          {error !== null ? (
+            <Card>
+              <ErrorState message={error} onRetry={() => void load()} />
+            </Card>
+          ) : (
+            <DataTable
+              rows={rows}
+              columns={columns}
+              getRowId={(row) => row.id}
+              loading={loading}
+              pagination={{ cursor, ...pagination }}
+              onPageChange={(next) => setCursor(next)}
+              empty={
+                <EmptyState
+                  title="No articles yet"
+                  description="Write your first article to start building the knowledge base."
+                  action={
+                    canCreate ? (
+                      <ActionLink href="/app/knowledge-base/new" icon={PAGE_ICONS.plus}>
+                        New article
+                      </ActionLink>
+                    ) : null
+                  }
+                />
               }
             />
-          }
-        />
-      )}
-      {loading && rows.length === 0 && !error ? (
-        <div className="flex flex-col gap-2" aria-hidden="true">
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-full" />
+          )}
+          {loading && rows.length === 0 && !error ? (
+            <div className="mt-4 flex flex-col gap-2" aria-hidden="true">
+              <Skeleton className="h-[60px] w-full rounded-[16px]" />
+              <Skeleton className="h-[60px] w-full rounded-[16px]" />
+            </div>
+          ) : null}
         </div>
-      ) : null}
+
+        <Card aria-labelledby="kb-categories-title">
+          <CardHeader
+            id="kb-categories-title"
+            title="Categories"
+            subtitle="Group articles so readers can browse by topic."
+          />
+          {categories.length === 0 ? (
+            <p className="mb-4 text-sm text-ink-muted">No categories yet.</p>
+          ) : (
+            <ul className="mb-4 flex flex-wrap gap-2">
+              {categories.map((c) => (
+                <li
+                  key={c.id}
+                  className="rounded-pill bg-surface-2 px-3 py-1.5 text-[13px] font-semibold text-ink-secondary"
+                >
+                  {c.name}
+                </li>
+              ))}
+            </ul>
+          )}
+          {canCreate ? (
+            <form onSubmit={createCategory} className="flex items-end gap-2">
+              <Field label="New category" htmlFor="kb-new-category" className="min-w-0 flex-1">
+                <TextField
+                  id="kb-new-category"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.currentTarget.value)}
+                  placeholder="Guides"
+                />
+              </Field>
+              <Button type="submit" variant="outline" disabled={creatingCategory}>
+                Add
+              </Button>
+            </form>
+          ) : null}
+        </Card>
+      </div>
     </div>
   )
 }

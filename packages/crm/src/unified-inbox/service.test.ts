@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext, makeSession } from "@yourcrm/testing"
+import { expectDenied, makeServiceContext, makeSession } from "@unsealed-crm/testing"
 import { createUnifiedInboxService, InboxItemNotFoundError, readWatermark } from "./service"
 import type {
   InboxAuditInput,

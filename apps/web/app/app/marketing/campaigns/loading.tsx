@@ -1,19 +1,6 @@
-import { Skeleton } from "@yourcrm/ui"
+import { ListPageSkeleton } from "../_components/marketing-ui"
 
-/** Loading skeleton for the campaigns list: preserves the table layout. */
+/** Loading skeleton for the campaigns list: header, toolbar and table card. */
 export default function MarketingCampaignsLoading() {
-  return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading campaigns">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-7 w-32" />
-        <Skeleton className="h-9 w-32" />
-      </div>
-      <Skeleton className="h-9 w-full max-w-md" />
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-10 w-full" />
-      </div>
-    </div>
-  )
+  return <ListPageSkeleton label="Loading campaigns" />
 }

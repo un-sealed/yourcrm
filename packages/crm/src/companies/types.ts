@@ -1,11 +1,12 @@
+import type { RecordVisibilityFilter } from "../ports"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Companies service ports (mirrors the people module pattern).
  *
- * `@yourcrm/crm` has no database dependency, so the service never imports
- * `@yourcrm/database`. It depends on these structural ports instead; the API
+ * `@unsealed-crm/crm` has no database dependency, so the service never imports
+ * `@unsealed-crm/database`. It depends on these structural ports instead; the API
  * layer adapts the drizzle repository (`companies-repository.ts`) and
  * `writeAudit` to them. Any object with matching methods satisfies the
  * port — including the `createStore` fake in hermetic tests.
@@ -43,7 +44,10 @@ export type CompanyListResult = {
 }
 
 export type CompaniesStore = {
-  list(workspaceId: string, query: CompanyListQuery): Promise<CompanyListResult>
+  list(
+    workspaceId: string,
+    query: CompanyListQuery & RecordVisibilityFilter,
+  ): Promise<CompanyListResult>
   findById(workspaceId: string, id: string): Promise<CompanyRecord | null>
   findWithAddresses(
     workspaceId: string,
@@ -62,7 +66,7 @@ export type CompaniesStore = {
     actorId?: string,
   ): Promise<CompanyRecord | null>
   softDelete(workspaceId: string, id: string, actorId?: string): Promise<void>
-  restore(workspaceId: string, id: string): Promise<void>
+  restore(workspaceId: string, id: string, visibleTo?: string | null): Promise<void>
 }
 
 /** Structural mirror of `WriteAuditInput` (no database import here). */

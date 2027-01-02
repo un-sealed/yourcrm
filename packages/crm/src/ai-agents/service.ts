@@ -1,7 +1,11 @@
-import { sumAiUsage, type AiMessage, type AiToolCall, type AiUsage } from "@yourcrm/ai"
-import { AiEvents, createEvent, getEventBus } from "@yourcrm/events"
-import { PermissionDeniedError, requirePermission } from "@yourcrm/permissions"
-import { computeAiCostMicros } from "../ai-assistant/service"
+import { sumAiUsage, type AiMessage, type AiToolCall, type AiUsage } from "@unsealed-crm/ai"
+import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import {
+  PermissionDeniedError,
+  requirePermission,
+  requireSystemAdmin,
+} from "@unsealed-crm/permissions"
+import { canSeeAiModel, computeAiCostMicros, withoutModel } from "../ai-assistant/service"
 import { redactIntegrationSecrets } from "../integrations/service"
 import {
   assertAiAgentActorResolved,
@@ -233,7 +237,7 @@ export function buildAiAgentSystemPrompt(input: {
   canPropose: boolean
 }): string {
   const lines = [
-    `You are "${input.name}", an automated agent working inside YourCRM on behalf of one user.`,
+    `You are "${input.name}", an automated agent working inside Unsealed CRM on behalf of one user.`,
     `Today is ${input.now.toISOString().slice(0, 10)} (UTC). Resolve relative dates against it and pass absolute ISO-8601 dates to tools.`,
     input.toolNames.length === 0
       ? "You have no tools available: answer from the task description alone."
@@ -293,6 +297,26 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
 
   /* ------------------------------ authoring ------------------------------ */
 
+  /*
+   * Which model powers an agent is installation configuration: only a
+   * system admin sees it (`canSeeAiModel`) or chooses it. These helpers
+   * redact the PUBLIC return paths only — the executor, the stored run,
+   * the audit trail and `ai.agent.completed` all keep the real model.
+   */
+  function visibleAgent(ctx: AiAgentServiceContext, agent: AiAgent): AiAgent {
+    return canSeeAiModel(ctx) ? agent : withoutModel(agent)
+  }
+
+  function visibleRun(ctx: AiAgentServiceContext, run: AiAgentRun): AiAgentRun {
+    return canSeeAiModel(ctx) ? run : withoutModel(run)
+  }
+
+  /** Setting a non-null model is a system-admin act; omitting it is not. */
+  function assertMayChooseModel(ctx: AiAgentServiceContext, model: string | null | undefined) {
+    if (model == null) return
+    requireSystemAdmin({ actorId: ctx.actorId, systemRole: ctx.systemRole ?? null })
+  }
+
   /** Every tool a definition names must exist, or the definition is a lie. */
   function assertKnownTools(names: readonly string[]): readonly string[] {
     const available = deps.tools.names()
@@ -301,25 +325,29 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
     return names
   }
 
-  async function list(
-    ctx: AiAgentServiceContext,
-    rawQuery: unknown,
-  ): Promise<AiAgentListResult> {
+  async function list(ctx: AiAgentServiceContext, rawQuery: unknown): Promise<AiAgentListResult> {
     requirePermission(aiAgentPermission(ctx, "read"))
     const query = aiAgentQuerySchema.parse(rawQuery ?? {})
-    return deps.store.list(ctx.workspaceId, query)
+    const result = await deps.store.list(ctx.workspaceId, query)
+    return canSeeAiModel(ctx)
+      ? result
+      : { ...result, data: result.data.map((agent) => withoutModel(agent)) }
   }
 
   async function get(ctx: AiAgentServiceContext, id: string): Promise<AiAgentWithRuns> {
     requirePermission(aiAgentPermission(ctx, "read"))
     const agent = await loadAgent(ctx.workspaceId, id)
     const runs = await deps.store.listRuns(ctx.workspaceId, { agentId: id, limit: 20 })
-    return { agent, runs: runs.data }
+    return {
+      agent: visibleAgent(ctx, agent),
+      runs: runs.data.map((run) => visibleRun(ctx, run)),
+    }
   }
 
   async function create(ctx: AiAgentServiceContext, rawInput: unknown): Promise<AiAgent> {
     requirePermission(aiAgentPermission(ctx, "create"))
     const input = createAiAgentSchema.parse(rawInput)
+    assertMayChooseModel(ctx, input.model)
     assertKnownTools(input.tools)
     const ownerId =
       input.ownerId == null || input.ownerId === ctx.actorId
@@ -352,7 +380,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
       ctx.actorId,
     )
     await writeAgentAudit(ctx, "create", agent, { after: agent })
-    return agent
+    return visibleAgent(ctx, agent)
   }
 
   async function update(
@@ -362,6 +390,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
   ): Promise<AiAgent> {
     requirePermission(aiAgentPermission(ctx, "update"))
     const patch = updateAiAgentSchema.parse(rawPatch)
+    assertMayChooseModel(ctx, patch.model)
     const before = await loadAgent(ctx.workspaceId, id)
     if (patch.tools !== undefined) assertKnownTools(patch.tools)
     const ownerId =
@@ -407,7 +436,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
     )
     if (!after) throw new AiAgentNotFoundError(id)
     await writeAgentAudit(ctx, "update", after, { before, after })
-    return after
+    return visibleAgent(ctx, after)
   }
 
   /**
@@ -437,7 +466,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
       before: { status: before.status },
       after: { status: after.status },
     })
-    return after
+    return visibleAgent(ctx, after)
   }
 
   async function remove(ctx: AiAgentServiceContext, id: string): Promise<AiAgent> {
@@ -445,7 +474,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
     const before = await loadAgent(ctx.workspaceId, id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
     await writeAgentAudit(ctx, "delete", before, { before })
-    return before
+    return visibleAgent(ctx, before)
   }
 
   async function listRuns(
@@ -454,14 +483,17 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
   ): Promise<AiAgentRunListResult> {
     requirePermission(aiAgentPermission(ctx, "read", AI_AGENT_RUN_OBJECT))
     const query = aiAgentRunQuerySchema.parse(rawQuery ?? {})
-    return deps.store.listRuns(ctx.workspaceId, query)
+    const result = await deps.store.listRuns(ctx.workspaceId, query)
+    return canSeeAiModel(ctx)
+      ? result
+      : { ...result, data: result.data.map((run) => withoutModel(run)) }
   }
 
   async function getRun(ctx: AiAgentServiceContext, id: string): Promise<AiAgentRun> {
     requirePermission(aiAgentPermission(ctx, "read", AI_AGENT_RUN_OBJECT))
     const run = await deps.store.findRunById(ctx.workspaceId, id)
     if (!run) throw new AiAgentRunNotFoundError(id)
-    return run
+    return visibleRun(ctx, run)
   }
 
   async function loadAgent(workspaceId: string, id: string): Promise<AiAgent> {
@@ -636,9 +668,9 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
         error: `could not queue the run: ${errorMessageOf(err)}`,
         finishedAt: now(),
       })
-      return failed ?? run
+      return visibleRun(ctx, failed ?? run)
     }
-    return run
+    return visibleRun(ctx, run)
   }
 
   /* ------------------------------ execution ------------------------------- */

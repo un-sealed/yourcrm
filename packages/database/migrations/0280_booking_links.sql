@@ -5,7 +5,7 @@
 --
 -- SCOPE (P0): a single owner per link, no payment collection, no
 -- round-robin/team links, no Google/Microsoft calendar sync, no SMS
--- reminders — see docs/yourcrm-agent-spec-pack/48-booking-links.md.
+-- reminders — see docs/unsealed-crm-agent-spec-pack/48-booking-links.md.
 --
 -- owner_id is a PLAIN uuid column with an index and NO foreign key: users is
 -- a foundation table owned by another module wave and this migration must

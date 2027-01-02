@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ErrorState } from "@yourcrm/ui"
+import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
 
 /** Recoverable error boundary for the files list, with retry. */
 export default function FilesError({
@@ -16,6 +17,13 @@ export default function FilesError({
   }, [error])
 
   return (
-    <ErrorState message={error.message || "Something went wrong loading files."} onRetry={reset} />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <ErrorState
+          message={error.message || "Something went wrong loading files."}
+          onRetry={reset}
+        />
+      </Card>
+    </div>
   )
 }

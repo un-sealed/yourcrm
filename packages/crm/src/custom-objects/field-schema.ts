@@ -54,7 +54,7 @@ export type CustomObjectFieldOption = string | { value: string; label?: string |
 /**
  * The shape the engine needs from a field definition. Structural on
  * purpose: a drizzle `CustomFieldDefinition` row satisfies it, and so does
- * a plain literal in a test — `@yourcrm/crm` never imports the database.
+ * a plain literal in a test — `@unsealed-crm/crm` never imports the database.
  */
 export type CustomObjectFieldDefinitionLike = {
   key: string

@@ -1,9 +1,9 @@
-import type { BadgeTone } from "@yourcrm/ui"
+import type { BadgeTone } from "@unsealed-crm/ui"
 
 /**
  * Wire types for `/app/api-webhooks`.
  *
- * Mirrors the API DTOs in `@yourcrm/crm/src/api-webhooks/schemas.ts`. Note
+ * Mirrors the API DTOs in `@unsealed-crm/crm/src/api-webhooks/schemas.ts`. Note
  * what is NOT here: no field anywhere in this file can hold a signing
  * secret or a raw API key, EXCEPT the two once-only creation responses
  * (`WebhookSubscriptionCreated`, `PublicApiKeyCreated`). The page shows

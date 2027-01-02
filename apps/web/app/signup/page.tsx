@@ -10,8 +10,9 @@
 import { useState, type FormEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Button } from "@yourcrm/ui"
+import { Button, Field, TextField } from "@unsealed-crm/ui"
 import { getClientEnv } from "@/lib/env"
+import { AuthError, AuthShell } from "../login/auth-shell"
 
 export default function SignupPage() {
   const router = useRouter()
@@ -54,27 +55,40 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center p-8">
-      <h1 className="text-2xl font-semibold">Create your workspace</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        One account, unlimited pipelines. Free to self-host.
+    <AuthShell
+      headline={
+        <>
+          Your pipeline,
+          <br />
+          <span className="font-semibold">on your terms.</span>
+        </>
+      }
+      points={[
+        "One account, unlimited pipelines",
+        "Bring your team — invite them in a click",
+        "Fully hosted — no servers to manage",
+      ]}
+    >
+      <h1 className="text-[28px] font-light leading-tight tracking-[-0.03em] text-ink-primary">
+        Create your workspace
+      </h1>
+      <p className="mt-1.5 text-sm text-ink-secondary">
+        One account, unlimited pipelines. Hosted and secured for you.
       </p>
-      <form className="mt-6 flex flex-col gap-3" onSubmit={onSubmit}>
-        <label className="flex flex-col gap-1 text-sm">
-          Name
-          <input
-            className="rounded-md border bg-transparent px-3 py-2 text-sm"
+      <form className="mt-7 flex flex-col gap-4" onSubmit={onSubmit}>
+        <Field label="Name" htmlFor="signup-name">
+          <TextField
+            id="signup-name"
             placeholder="Ada Lovelace"
             autoComplete="name"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Work email
-          <input
-            className="rounded-md border bg-transparent px-3 py-2 text-sm"
+        </Field>
+        <Field label="Work email" htmlFor="signup-email">
+          <TextField
+            id="signup-email"
             placeholder="you@company.com"
             type="email"
             autoComplete="email"
@@ -82,11 +96,10 @@ export default function SignupPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Password
-          <input
-            className="rounded-md border bg-transparent px-3 py-2 text-sm"
+        </Field>
+        <Field label="Password" htmlFor="signup-password">
+          <TextField
+            id="signup-password"
             placeholder="At least 8 characters"
             type="password"
             autoComplete="new-password"
@@ -95,22 +108,21 @@ export default function SignupPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-        </label>
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-        <Button type="submit" disabled={pending}>
+        </Field>
+        {error ? <AuthError>{error}</AuthError> : null}
+        <Button type="submit" size="lg" className="mt-1 w-full" disabled={pending}>
           {pending ? "Creating workspace…" : "Create workspace"}
         </Button>
       </form>
-      <p className="mt-4 text-sm text-muted-foreground">
+      <p className="mt-6 border-t border-border pt-5 text-center text-sm text-ink-secondary">
         Have an account?{" "}
-        <Link href="/login" className="underline">
+        <Link
+          href="/login"
+          className="font-semibold text-ink-primary underline-offset-4 hover:underline"
+        >
           Log in
         </Link>
       </p>
-    </div>
+    </AuthShell>
   )
 }

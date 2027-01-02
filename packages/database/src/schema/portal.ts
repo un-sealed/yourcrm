@@ -17,7 +17,7 @@ import { baseColumns, workspaceColumn } from "./base"
  * READ THIS BEFORE TOUCHING ANY OF THE THREE TABLES.
  * --------------------------------------------------
  * Every other module in this schema is read by a *workspace member* whose
- * role is checked by `@yourcrm/permissions`. These three tables exist so the
+ * role is checked by `@unsealed-crm/permissions`. These three tables exist so the
  * CRM can be read by somebody who is not a member and has no role at all — a
  * customer. That means:
  *

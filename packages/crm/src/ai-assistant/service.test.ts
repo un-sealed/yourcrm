@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { PermissionDeniedError } from "@yourcrm/permissions"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import {
   captureEvents,
   createStore,
@@ -7,8 +7,8 @@ import {
   makeBaseRecord,
   makeServiceContext,
   resetIdCounter,
-} from "@yourcrm/testing"
-import type { BaseRecord } from "@yourcrm/validation"
+} from "@unsealed-crm/testing"
+import type { BaseRecord } from "@unsealed-crm/validation"
 import type {
   ReportExecutionRequest,
   ReportExecutionResult,
@@ -17,7 +17,12 @@ import type {
 } from "../reports/types"
 import { createStubAiProvider, type StubAiScriptStep } from "./providers/stub-ai-provider"
 import { createAiCrmTools, createAiToolRegistry } from "./tools"
-import { computeAiCostMicros, createAiAssistantService, deriveAiConversationTitle } from "./service"
+import {
+  buildAiSystemPrompt,
+  computeAiCostMicros,
+  createAiAssistantService,
+  deriveAiConversationTitle,
+} from "./service"
 import type {
   AiAssistantStore,
   AiAuditInput,
@@ -191,8 +196,11 @@ function makeService(options: {
   return { service, provider, audit, engine, ...fake }
 }
 
-function ctxFor(actorId: string, role: string) {
-  return makeServiceContext({ workspaceId: WORKSPACE, actorId, role, correlationId: "corr_1" })
+function ctxFor(actorId: string, role: string, systemRole: string | null = "system_admin") {
+  return {
+    ...makeServiceContext({ workspaceId: WORKSPACE, actorId, role, correlationId: "corr_1" }),
+    systemRole,
+  }
 }
 
 beforeEach(() => {
@@ -502,6 +510,31 @@ describe("ai-assistant/helpers", () => {
         usage,
       ),
     ).toBe(600_000)
+  })
+
+  test("only system admins are told which model and provider answer", async () => {
+    const { service, audit } = makeService({})
+    const ctx = ctxFor(ADMIN, "admin", null)
+
+    expect(service.describeProvider(ctx)).toMatchObject({ providerId: null, model: null })
+
+    const asked = await service.ask(ctx, { message: "hello" })
+    expect(asked.assistantMessage.model).toBeNull()
+    expect(asked.assistantMessage.providerId).toBeNull()
+    expect(asked.run.model).toBeNull()
+    expect(asked.run.providerId).toBeNull()
+
+    const detail = await service.getConversation(ctx, asked.conversation.id)
+    const listed = await service.listConversations(ctx, {})
+    expect(JSON.stringify([asked, detail, listed])).not.toContain("stub-echo-1")
+    // The audit trail still records the model for admins to review.
+    expect(JSON.stringify(audit)).toContain("stub-echo-1")
+  })
+
+  test("the system prompt introduces Wax and keeps the model private", () => {
+    const prompt = buildAiSystemPrompt({ now: new Date(), toolNames: [] })
+    expect(prompt).toContain("You are Wax")
+    expect(prompt).toContain("can't share details about the underlying model")
   })
 
   test("describeProvider exposes the model and tools, never a credential", () => {

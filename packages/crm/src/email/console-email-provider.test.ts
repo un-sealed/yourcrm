@@ -18,11 +18,11 @@ const TOKEN = "dev-token-1234567890"
 
 function makeSendInput(overrides: Partial<EmailTransportSendInput> = {}): EmailTransportSendInput {
   return {
-    messageId: "out-1@yourcrm.test",
+    messageId: "out-1@unsealed.test",
     inReplyTo: null,
     referenceIds: [],
     subject: "Hello",
-    from: { address: "sales@yourcrm.test", name: "Sales" },
+    from: { address: "sales@unsealed.test", name: "Sales" },
     to: [{ address: "ada@example.com", name: null }],
     cc: [],
     bcc: [],
@@ -59,7 +59,7 @@ function inboundPayload(overrides: Record<string, unknown> = {}) {
       messageId: "<in-1@example.com>",
       subject: "Hello back",
       from: { address: "ada@example.com", name: "Ada" },
-      to: [{ address: "sales@yourcrm.test" }],
+      to: [{ address: "sales@unsealed.test" }],
       bodyText: "Thanks!",
       ...overrides,
     },
@@ -80,7 +80,7 @@ describe("email/console-provider/contract", () => {
   test("the webhook spec declares WHERE the signature is, and verifies nothing itself", () => {
     const provider = createConsoleEmailProvider({ log: false })
     const spec = provider.webhook
-    expect(spec?.signatureHeader).toBe("x-yourcrm-signature")
+    expect(spec?.signatureHeader).toBe("x-unsealed-crm-signature")
     expect(spec?.algorithm).toBe("sha256")
     expect(spec?.signaturePrefix).toBe("sha256=")
     // The framework owns verification; this provider exposes no verifier.
@@ -120,7 +120,7 @@ describe("email/console-provider/contract", () => {
 
   test("connect verifies the token shape without any network call", async () => {
     const provider = createConsoleEmailProvider({ log: false })
-    const config = { fromAddress: "sales@yourcrm.test" }
+    const config = { fromAddress: "sales@unsealed.test" }
     const result = await provider.connect({
       workspaceId: WS,
       connectionId: CONNECTION,
@@ -128,7 +128,7 @@ describe("email/console-provider/contract", () => {
       config,
       secret: TOKEN,
     })
-    expect(result.externalAccountId).toBe("sales@yourcrm.test")
+    expect(result.externalAccountId).toBe("sales@unsealed.test")
     await expect(
       provider.connect({
         workspaceId: WS,
@@ -149,8 +149,8 @@ describe("email/console-provider/contract", () => {
 
   test("the config schema requires a from address", () => {
     expect(() => consoleEmailConfigSchema.parse({})).toThrow()
-    expect(consoleEmailConfigSchema.parse({ fromAddress: "Sales@YourCRM.test" }).fromAddress).toBe(
-      "sales@yourcrm.test",
+    expect(consoleEmailConfigSchema.parse({ fromAddress: "Sales@Unsealed.test" }).fromAddress).toBe(
+      "sales@unsealed.test",
     )
   })
 })

@@ -77,7 +77,8 @@ export function normalizeInvoiceNumber(value: string): string {
 export function normalizeCurrency(value: string | null | undefined): string {
   if (value === null || value === undefined || value.trim() === "") return "USD"
   const trimmed = value.trim().toUpperCase()
-  if (!/^[A-Z]{3}$/.test(trimmed)) throw new Error("invoices.create: currency must be a 3-letter code")
+  if (!/^[A-Z]{3}$/.test(trimmed))
+    throw new Error("invoices.create: currency must be a 3-letter code")
   return trimmed
 }
 
@@ -92,7 +93,8 @@ function normalizeDate(value: string | null | undefined, field: string): string 
 
 function normalizeLineItem(item: CreateLineItemInput, position: number) {
   const description = item.description.trim().replace(/\s+/g, " ")
-  if (description.length === 0) throw new Error("invoices.create: line item description must not be empty")
+  if (description.length === 0)
+    throw new Error("invoices.create: line item description must not be empty")
   const quantity = item.quantity ?? 1
   if (!Number.isInteger(quantity) || quantity < 1) {
     throw new Error("invoices.create: line item quantity must be a positive integer")
@@ -217,7 +219,11 @@ export function createInvoicesRepository() {
         .update(invoices)
         .set({ ...toInvoiceValues(workspaceId, input, actorId), updatedAt: new Date() })
         .where(
-          and(eq(invoices.id, id), eq(invoices.workspaceId, workspaceId), isNull(invoices.deletedAt)),
+          and(
+            eq(invoices.id, id),
+            eq(invoices.workspaceId, workspaceId),
+            isNull(invoices.deletedAt),
+          ),
         )
         .returning()
       return rows[0] ?? null
@@ -273,7 +279,9 @@ export function createInvoicesRepository() {
       }
       const method = input.method ?? "other"
       if (!isPaymentMethod(method)) {
-        throw new Error("invoices.recordPayment: method must be one of cash, card, bank_transfer, upi, other")
+        throw new Error(
+          "invoices.recordPayment: method must be one of cash, card, bank_transfer, upi, other",
+        )
       }
       const rows = await db
         .insert(payments)

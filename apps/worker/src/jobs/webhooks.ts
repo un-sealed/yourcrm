@@ -7,7 +7,7 @@ import { z } from "zod"
  * subscriptions match, whether the target is still allowed by the SSRF
  * policy, how the body is signed, whether a failure is transient or
  * permanent, when to dead-letter — lives in
- * `@yourcrm/crm/src/api-webhooks`. The API's dispatcher records a delivery
+ * `@unsealed-crm/crm/src/api-webhooks`. The API's dispatcher records a delivery
  * row and enqueues it; this handler makes the HTTPS POST happen on a
  * worker instead of inside the request that created the record.
  *
@@ -15,11 +15,11 @@ import { z } from "zod"
  * restated here rather than imported: this file is the process boundary,
  * and spec 01 requires a job to be a pure function of ITS OWN validated
  * input. The canonical contract is `WebhookDeliveryJobRequest` in
- * `@yourcrm/crm/src/api-webhooks/types.ts`; keep the two in step.
+ * `@unsealed-crm/crm/src/api-webhooks/types.ts`; keep the two in step.
  *
  * WHY THE SENDER IS INJECTED
  * --------------------------
- * `@yourcrm/worker` declares `@yourcrm/crm` but not `@yourcrm/database`,
+ * `@unsealed-crm/worker` declares `@unsealed-crm/crm` but not `@unsealed-crm/database`,
  * and agents may not edit `package.json`, so this file cannot construct
  * the domain service itself. It takes a `WebhookSenderPort` that the
  * worker bootstrap registers once:

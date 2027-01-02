@@ -1,6 +1,6 @@
 import type { Context } from "hono"
 import type { AppEnv } from "../hono-env"
-import { errorEnvelope } from "@yourcrm/validation"
+import { errorEnvelope } from "@unsealed-crm/validation"
 
 /** Centralized error shape. All errors leave the API in this envelope. */
 export function notFound(c: Context<AppEnv>) {

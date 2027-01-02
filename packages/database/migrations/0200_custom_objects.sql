@@ -7,7 +7,7 @@
 -- user input: runtime DDL is an injection surface, it cannot be reviewed,
 -- versioned or rolled back like a migration, and it explodes the catalog
 -- per tenant. Validation happens in application code against the field
--- definitions instead (buildCustomObjectRecordSchema in @yourcrm/crm).
+-- definitions instead (buildCustomObjectRecordSchema in @unsealed-crm/crm).
 --
 -- FIELDS: extends 0003_shared_tables, does not replace it. Fields of a
 -- custom object are ordinary custom_field_definitions rows whose

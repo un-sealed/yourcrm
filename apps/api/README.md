@@ -1,7 +1,7 @@
-# `@yourcrm/api` — Hono HTTP layer (thin)
+# `@unsealed-crm/api` — Hono HTTP layer (thin)
 
 Layering (enforced): route -> middleware -> validation -> permission check
--> domain service (`@yourcrm/crm`) -> repository -> PostgreSQL. No business
+-> domain service (`@unsealed-crm/crm`) -> repository -> PostgreSQL. No business
 logic in handlers.
 
 - `src/index.ts` — Bun.serve bootstrap, env validated at startup.

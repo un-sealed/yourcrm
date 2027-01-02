@@ -4,14 +4,14 @@ import type { AuditWriter, EventEmitter } from "../ports"
 /**
  * Marketing / Campaigns module ports (spec 24-marketing, P0).
  *
- * `@yourcrm/crm` has no database dependency, so the service talks to these
+ * `@unsealed-crm/crm` has no database dependency, so the service talks to these
  * structural ports instead; `apps/api/src/routes/modules/marketing.ts`
  * adapts `packages/database/src/repositories/marketing-repository.ts` and
  * `writeAudit` to them, and hermetic tests satisfy them with in-memory
  * fakes. Same pattern as the `people` reference module.
  *
  * FILTER MODEL: `MarketingFilterTree` is a segment's audience definition —
- * the exact `@yourcrm/ui` FilterBuilder encoding, restated here exactly
+ * the exact `@unsealed-crm/ui` FilterBuilder encoding, restated here exactly
  * like `packages/crm/src/reports/types.ts` restates `ReportFilterTree` and
  * `packages/database/src/schema/marketing.ts` restates it again for
  * persistence. There is exactly ONE filter model in the product; a
@@ -22,7 +22,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * SENDING: this module never imports BullMQ or an email transport. Sending
  * one recipient's email is `MarketingCampaignSenderPort.send()`, bound in
  * the worker composition root to the existing
- * `@yourcrm/crm/src/email` service's `sendMessage()` (which itself owns the
+ * `@unsealed-crm/crm/src/email` service's `sendMessage()` (which itself owns the
  * provider port) — see `apps/worker/src/jobs/campaigns.ts`.
  */
 
@@ -217,7 +217,7 @@ export type MarketingCampaignSenderPort = {
    * Send one recipient's email. Implemented in the worker composition root:
    * resolves the person's address via the people repository, builds the
    * unsubscribe link from the recipient's consent token, and sends through
-   * the existing `@yourcrm/crm/src/email` service's `sendMessage()` — this
+   * the existing `@unsealed-crm/crm/src/email` service's `sendMessage()` — this
    * module never talks to a transport or provider directly.
    */
   send(input: {

@@ -2,7 +2,7 @@ import {
   checkPermission,
   type PermissionAction,
   type PermissionContext,
-} from "@yourcrm/permissions"
+} from "@unsealed-crm/permissions"
 import type { CsAccountRowScope, CustomerSuccessServiceContext } from "./types"
 
 /**
@@ -10,7 +10,7 @@ import type { CsAccountRowScope, CustomerSuccessServiceContext } from "./types"
  * graded on: "a member must not see health for accounts they cannot read."
  *
  * Mirrors `reports/access.ts` (the assigned reference for permission-
- * filtered aggregation): a role-rank gate from `@yourcrm/permissions` for
+ * filtered aggregation): a role-rank gate from `@unsealed-crm/permissions` for
  * "is CS usable at all", plus a row-level scope the service derives from
  * the caller and threads into every store call that could otherwise return
  * another CSM's accounts.

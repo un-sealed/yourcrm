@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react"
 import { useTheme } from "next-themes"
-import { cn } from "@yourcrm/ui"
+import { cn } from "@unsealed-crm/ui"
 
-/** Theme toggle for the topbar (spec §2, right cluster). Uses next-themes. */
+/** Theme toggle — a white circle in the topbar cluster (spec §2). Uses next-themes. */
 export function ThemeToggle({ className }: { className?: string }) {
   const { resolvedTheme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
@@ -23,8 +23,8 @@ export function ThemeToggle({ className }: { className?: string }) {
       aria-pressed={dark}
       title={dark ? "Switch to light mode" : "Switch to dark mode"}
       className={cn(
-        "flex h-8 w-8 items-center justify-center rounded-ctl text-ink-secondary",
-        "transition-colors hover:bg-surface-2 hover:text-ink-primary",
+        "flex h-11 w-11 items-center justify-center rounded-full bg-surface-1 text-ink-primary shadow-card",
+        "transition-colors hover:bg-surface-2",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong",
         className,
       )}

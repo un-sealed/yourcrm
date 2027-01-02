@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@yourcrm/auth"
+import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createMarketingCampaignSchema,
   createMarketingCampaignsService,
@@ -18,16 +18,16 @@ import {
   type MarketingCampaignsService,
   type MarketingConsentService,
   type MarketingSegmentsService,
-} from "@yourcrm/crm/src/marketing"
-import { getDb, writeAudit } from "@yourcrm/database"
+} from "@unsealed-crm/crm/src/marketing"
+import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createMarketingCampaignsRepository,
   createMarketingConsentRepository,
   createMarketingRecipientsRepository,
   createMarketingSegmentsRepository,
-} from "@yourcrm/database/src/repositories/marketing-repository"
-import { PermissionDeniedError } from "@yourcrm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@yourcrm/validation"
+} from "@unsealed-crm/database/src/repositories/marketing-repository"
+import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -40,13 +40,13 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  *
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service
- * (`@yourcrm/crm/src/marketing`). No business logic here — consent
+ * (`@unsealed-crm/crm/src/marketing`). No business logic here — consent
  * exclusion and claim-before-send idempotency live in the repository
- * (`@yourcrm/database/src/repositories/marketing-repository.ts`); this file
+ * (`@unsealed-crm/database/src/repositories/marketing-repository.ts`); this file
  * only binds it.
  *
  * SENDING / BULLMQ BLOCKER (same shape as `automation.ts`'s documented
- * one — not a new blocker, the same pre-existing gap): `@yourcrm/api` does
+ * one — not a new blocker, the same pre-existing gap): `@unsealed-crm/api` does
  * not declare `bullmq` as a dependency (see `apps/api/package.json`), and
  * agents may not edit `package.json`. `defaultQueue()` below therefore
  * records the enqueue as a structured log line instead of pushing to
@@ -57,7 +57,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * `apps/worker/src/jobs/campaigns.ts`). Swapping in the real adapter here
  * is a four-line change: `getQueue(QueueNames.Communications).add(...)`.
  *
- * EVENTS: no `MarketingEvents` group exists in `@yourcrm/events` yet (see
+ * EVENTS: no `MarketingEvents` group exists in `@unsealed-crm/events` yet (see
  * the domain service docs) — mutations are audited via `writeAudit` but do
  * not emit domain events.
  */
@@ -243,6 +243,7 @@ function serviceContextOf(c: Context<AppEnv>) {
     workspaceId: session?.workspaceId ?? "",
     actorId: session?.user.id ?? "",
     role: session ? roleInWorkspace(session) : "viewer",
+    recordVisibility: session?.recordVisibility,
     correlationId: c.get("requestId") as string | undefined,
   }
 }
