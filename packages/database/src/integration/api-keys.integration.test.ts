@@ -68,13 +68,14 @@ describe.skipIf(!TEST_DATABASE_URL)("API keys (integration)", () => {
   })
 
   test("the audit log names people who left, and nobody who was never a member", async () => {
-    const [left, nameless, stranger, other] = Array.from({ length: 4 }, () => randomUUID())
-    await admin`INSERT INTO workspaces (id, name, slug) VALUES (${other!}, 'B', ${other!})`
+    const [left, nameless] = [randomUUID(), randomUUID()]
+    const [stranger, other] = [randomUUID(), randomUUID()]
+    await admin`INSERT INTO workspaces (id, name, slug) VALUES (${other}, 'B', ${other})`
     await admin`INSERT INTO users (id, email, name) VALUES
-      (${left!}, 'left@example.com', 'Grace'), (${nameless!}, 'nameless@example.com', NULL),
-      (${stranger!}, 'stranger@example.com', 'Eve')`
+      (${left}, 'left@example.com', 'Grace'), (${nameless}, 'nameless@example.com', NULL),
+      (${stranger}, 'stranger@example.com', 'Eve')`
     await admin`INSERT INTO memberships (workspace_id, user_id, deleted_at) VALUES
-      (${WS}, ${left!}, now()), (${WS}, ${nameless!}, NULL), (${other!}, ${stranger!}, NULL)`
+      (${WS}, ${left}, now()), (${WS}, ${nameless}, NULL), (${other}, ${stranger}, NULL)`
     for (const actorId of [left, nameless, stranger]) {
       await writeAudit(db, { workspaceId: WS, actorId, action: "named", object: "person" })
     }
