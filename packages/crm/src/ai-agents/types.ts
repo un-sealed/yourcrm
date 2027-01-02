@@ -1,6 +1,7 @@
 import type { AiProvider, AiToolDefinition } from "@unsealed-crm/ai"
 import type { RecordVisibility } from "@unsealed-crm/permissions"
 import type { AiFailureLog } from "../ai-assistant/failures"
+import type { AiWorkGuard } from "../ai-assistant/lease"
 import type { AiModelPricingTable, AiToolExecution } from "../ai-assistant/types"
 import type { AiSpendGuard } from "../ai-usage/types"
 import type { ServiceContext } from "../index"
@@ -206,17 +207,10 @@ export type AiAgentStore = {
   updateRun(
     workspaceId: string,
     id: string,
-    when: AiAgentRunGuard,
+    when: AiWorkGuard,
     patch: AiAgentRunPatch,
   ): Promise<AiAgentRun | null>
 }
-
-/**
- *  - `queued`: nobody has started it;
- *  - `running`: somebody works on it (the caller, in practice);
- *  - `abandoned`: running, but its lease passed, so that process is gone.
- */
-export type AiAgentRunGuard = "queued" | "running" | "abandoned"
 
 export type AiAgentRunPatch = Record<string, unknown> & {
   /** Hold the run for this long from now, by the database clock. */

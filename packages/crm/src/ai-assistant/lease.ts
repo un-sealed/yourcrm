@@ -10,6 +10,15 @@
  * for, and an agent's proposals may already be waiting for approval.
  */
 
+/**
+ * The state a stored row must be in for a change to apply. Starting, renewing,
+ * finishing and recovering work are all one conditional UPDATE:
+ *  - `queued`: nobody has started it;
+ *  - `running`: somebody works on it (the caller, in practice);
+ *  - `abandoned`: running, but its lease passed, so that process is gone.
+ */
+export type AiWorkGuard = "queued" | "running" | "abandoned"
+
 /** How long a silent process is still believed to be alive. */
 export const AI_LEASE_SECONDS = 120
 
@@ -52,6 +61,6 @@ export async function withAiLease<T>(
 
 /** Is queued work too old to start? */
 export function isStaleAiWork(createdAt: unknown, now: Date): boolean {
-  const created = createdAt instanceof Date ? createdAt.getTime() : NaN
-  return now.getTime() - created > AI_QUEUE_MAX_AGE_MS
+  const created = createdAt instanceof Date ? createdAt : new Date(String(createdAt))
+  return now.getTime() - created.getTime() > AI_QUEUE_MAX_AGE_MS
 }

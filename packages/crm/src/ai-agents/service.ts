@@ -23,7 +23,12 @@ import {
   requireAiProvider,
   type AiFailure,
 } from "../ai-assistant/failures"
-import { AI_LEASE_SECONDS, isStaleAiWork, withAiLease } from "../ai-assistant/lease"
+import {
+  AI_LEASE_SECONDS,
+  isStaleAiWork,
+  withAiLease,
+  type AiWorkGuard,
+} from "../ai-assistant/lease"
 import { canSeeAiModel, computeAiCostMicros, withoutModel } from "../ai-assistant/service"
 import { AI_UNTRUSTED_DATA_RULE } from "../ai-assistant/untrusted"
 import {
@@ -1171,7 +1176,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
    */
   async function closeRun(
     run: AiAgentRun,
-    when: "queued" | "running" | "abandoned",
+    when: AiWorkGuard,
     ending: RunEnding,
     work?: RunWork,
   ): Promise<AiAgentRunOutcome> {

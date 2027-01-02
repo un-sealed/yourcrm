@@ -12,6 +12,7 @@ export type { AiAssistantService } from "./service"
 export { describeAiFailure, describeAiToolFailure, requireAiProvider } from "./failures"
 export type { AiFailure, AiFailureLog, AiFailureLogEntry, AiToolFailure } from "./failures"
 export { AI_LEASE_SECONDS, AI_QUEUE_MAX_AGE_MS, isStaleAiWork, withAiLease } from "./lease"
+export type { AiWorkGuard } from "./lease"
 export { AI_UNTRUSTED_DATA_RULE } from "./untrusted"
 export {
   AI_CONVERSATION_OBJECT,

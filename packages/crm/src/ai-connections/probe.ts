@@ -1,3 +1,4 @@
+import { AiProviderError } from "@unsealed-crm/ai"
 import { createOpenAiCompatibleAiProvider } from "../ai-assistant/providers/openai-compatible-ai-provider"
 import type { AiEndpointProbe, AiModelInfo } from "./types"
 
@@ -151,7 +152,9 @@ export function createOpenAiCompatibleProbe(options: ProbeOptions): AiEndpointPr
         )
         return { model: result.model, latencyMs: result.latencyMs, reply: result.text.slice(0, 80) }
       } catch (err) {
-        throw new Error(friendlyProbeError((err as Error).message, apiKey))
+        // Only system admins test connections, and they need the real reason.
+        const said = err instanceof AiProviderError ? err.detail : null
+        throw new Error(friendlyProbeError(said ?? (err as Error).message, apiKey))
       }
     },
   }

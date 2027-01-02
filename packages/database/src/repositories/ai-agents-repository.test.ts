@@ -101,6 +101,7 @@ function makeRun(overrides: Partial<AiAgentRun> = {}): AiAgentRun {
     error: null,
     correlationId: null,
     startedAt: null,
+    leaseExpiresAt: null,
     finishedAt: null,
     ...overrides,
   }
