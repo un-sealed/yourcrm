@@ -452,6 +452,21 @@ describe("integrations/webhook ingestion", () => {
     harness.events.expectEmitted(IntegrationEvents.WebhookReceived)
   })
 
+  test("characters the database refuses do not stop a delivery", async () => {
+    const rawBody = '{"id":"evt_nul","type":"lead.created","note":"a\\u0000b \\ud83d"}'
+    const result = await harness.service.ingestWebhook({
+      connectionId,
+      headers: signedDelivery(rawBody),
+      rawBody,
+    })
+    expect(result.status).toBe("processed")
+    expect(harness.webhookRows[0]?.payload).toEqual({
+      id: "evt_nul",
+      type: "lead.created",
+      note: "ab \uFFFD",
+    })
+  })
+
   test("a bad signature is rejected with UNAUTHORIZED and nothing is recorded", async () => {
     const rawBody = JSON.stringify({ id: "evt_2", type: "lead.created" })
     await expect(

@@ -11,6 +11,7 @@ import {
   updateIntegrationConnectionSchema,
 } from "./schemas"
 import type { IntegrationProviderSummaryDto } from "./schemas"
+import { toStorable } from "./storable"
 import { IntegrationSignatureError, requireIntegrationWebhookAuthentic } from "./webhook-signature"
 import type {
   IntegrationConnectHookInput,
@@ -828,7 +829,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       now: now(),
     })
 
-    const payload = safeJsonParse(request.rawBody)
+    const payload = toStorable(safeJsonParse(request.rawBody))
     const providerEventId =
       spec.extractEventId?.(payload, request.headers) ??
       headerValue(request.headers, spec.scheme === "svix" ? "svix-id" : spec.eventIdHeader) ??

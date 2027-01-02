@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { CommunicationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
-import { integrationChannelReason, redactIntegrationSecrets } from "../integrations"
+import { integrationChannelReason, redactIntegrationSecrets, toStorable } from "../integrations"
 import { EmailEvents } from "./event-names"
 import {
   emailExtraHeaders,
@@ -788,7 +788,7 @@ export function createEmailService(deps: EmailServiceDeps) {
    * up. A hit returns the existing row and emits nothing.
    */
   async function receiveInboundEmail(rawInput: unknown): Promise<EmailInboundResult> {
-    const input = inboundEmailMessageSchema.parse(rawInput)
+    const input = inboundEmailMessageSchema.parse(toStorable(rawInput))
     const workspaceId = input.workspaceId
     const messageId = normalizeEmailMessageId(input.messageId)
 

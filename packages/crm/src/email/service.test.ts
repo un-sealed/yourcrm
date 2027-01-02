@@ -1019,6 +1019,17 @@ describe("email/service/inbound", () => {
     }
   })
 
+  test("characters the database refuses do not stop an email", async () => {
+    const result = await service.receiveInboundEmail({
+      ...inboundInput(fixture.ctx.workspaceId),
+      subject: "Offer\u0000 42 \ud83d",
+      bodyText: "Hi\u0000 there",
+    })
+    const stored = fixture.backing.messages.get(result.messageId, fixture.ctx.workspaceId)
+    expect(stored?.subject).toBe("Offer 42 \uFFFD")
+    expect(stored?.bodyText).toBe("Hi there")
+  })
+
   test("re-delivering the same Message-ID is idempotent", async () => {
     const events = captureEvents()
     try {

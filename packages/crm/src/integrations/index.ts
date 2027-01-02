@@ -31,6 +31,8 @@ export type {
   IntegrationChannelStatus,
 } from "./channels"
 
+export { toStorable } from "./storable"
+
 export { IntegrationEvents } from "./event-names"
 export type { IntegrationEventName } from "./event-names"
 
