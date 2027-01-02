@@ -20,12 +20,14 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { Card, CardHeader, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import { CodeBlock, InsetHead, InsetTable, Notice, Td, Th, Tr } from "../settings/admin-kit"
+import { ConnectAssistant } from "./connect-assistant"
 import {
   canReplay,
   deliveryStatusLabel,
   deliveryStatusTone,
   describeAttempt,
   groupEventsByDomain,
+  keyUseLabel,
   subscriptionStatusLabel,
   subscriptionStatusTone,
   toggleEventName,
@@ -54,7 +56,7 @@ import {
 
 const BASE = "/api/v1/api-webhooks"
 
-type TabValue = "subscriptions" | "deliveries" | "keys"
+type TabValue = "subscriptions" | "deliveries" | "keys" | "assistants"
 
 type Reveal = { title: string; value: string; note: string }
 
@@ -102,6 +104,8 @@ function ApiWebhooksContent() {
     eventNames: string[]
   } | null>(null)
   const [keyDraft, setKeyDraft] = useState<{ name: string; role: string } | null>(null)
+  /** Kept here because it cannot be shown again once the tab is gone. */
+  const [assistantKey, setAssistantKey] = useState<PublicApiKeyCreated | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<WebhookSubscription | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<PublicApiKey | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -290,7 +294,7 @@ function ApiWebhooksContent() {
     <PageHeader
       eyebrow="Settings"
       title="API & webhooks"
-      description="Send signed events to your own HTTPS endpoints, and issue API keys for scripts and services. Secrets are shown once at creation and stored hashed or encrypted — they can be replaced, never read back."
+      description="Send signed events to your own HTTPS endpoints, issue API keys for scripts and services, and connect AI assistants. Secrets are shown once at creation and stored hashed or encrypted — they can be replaced, never read back."
       actions={
         <>
           <Button
@@ -307,7 +311,7 @@ function ApiWebhooksContent() {
               <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
               New API key
             </Button>
-          ) : (
+          ) : tab === "assistants" ? null : (
             <Button type="button" size="lg" onClick={openNewSubscription}>
               <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
               New subscription
@@ -547,6 +551,7 @@ function ApiWebhooksContent() {
             <Th>Name</Th>
             <Th>Key</Th>
             <Th>Role</Th>
+            <Th>Works for</Th>
             <Th>Last used</Th>
             <Th align="right">Actions</Th>
           </InsetHead>
@@ -564,6 +569,7 @@ function ApiWebhooksContent() {
                     {key.revokedAt ? "Revoked" : key.role}
                   </Badge>
                 </Td>
+                <Td className="text-ink-secondary">{keyUseLabel(key)}</Td>
                 <Td className="tabular-nums text-ink-secondary">{formatWhen(key.lastUsedAt)}</Td>
                 <Td align="right">
                   <Button
@@ -613,6 +619,19 @@ function ApiWebhooksContent() {
             content: deliveriesPanel,
           },
           { value: "keys", label: `API keys (${keys.length})`, content: keysPanel },
+          {
+            value: "assistants",
+            label: "AI assistants",
+            content: (
+              <ConnectAssistant
+                created={assistantKey}
+                onCreated={(created) => {
+                  setAssistantKey(created)
+                  if (created) setKeys((current) => [created.apiKey, ...current])
+                }}
+              />
+            ),
+          },
         ]}
       />
 
@@ -826,7 +845,7 @@ function ApiWebhooksContent() {
           if (!open) setRevokeTarget(null)
         }}
         title={`Revoke ${revokeTarget?.name ?? ""}?`}
-        description="Any script still using this key starts failing straight away. This cannot be undone — issue a new key instead."
+        description="Any script or assistant still using this key stops working straight away. This cannot be undone — issue a new key instead."
         confirmLabel="Revoke"
         danger
         loading={submitting}
