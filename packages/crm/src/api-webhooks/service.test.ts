@@ -277,6 +277,7 @@ function makeHarness(
           role: row.role,
           scope: row.scope,
           createdBy: (row.createdBy as string | null) ?? null,
+          creatorConfirmed: true,
           expiresAt,
         }
       },
