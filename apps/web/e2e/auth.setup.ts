@@ -25,7 +25,7 @@ setup("sign in as the demo owner", async ({ page }) => {
   ])
   expect(
     answer.status(),
-    `Login as ${EMAIL} was refused. Seed the database (\`bun run db:seed\`) or set E2E_EMAIL.`,
+    `Login as ${EMAIL} was refused. Seed the database (\`bun run db:seed\`) or set E2E_EMAIL and E2E_PASSWORD.`,
   ).toBe(200)
 
   await page.waitForURL("**/app/dashboard")

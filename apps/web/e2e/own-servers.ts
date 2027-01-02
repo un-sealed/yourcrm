@@ -22,7 +22,10 @@ export async function freePort(): Promise<number> {
 
 export type Running = { url: string; stop: () => Promise<void> }
 
-/** `next start` on the existing build, with `env` on top of the current environment. */
+/**
+ * `next start` on the existing build, with `env` on top of the current environment. Rejects with
+ * what the server had to say when it stops instead of starting.
+ */
 export async function startWeb(env: Record<string, string>): Promise<Running> {
   if (!existsSync(join(APP_DIR, ".next", "BUILD_ID"))) {
     throw new Error("This spec starts the built web app. Run `bun run build` first.")
@@ -33,8 +36,17 @@ export async function startWeb(env: Record<string, string>): Promise<Running> {
   const server = spawn(
     join(APP_DIR, "node_modules", ".bin", "next"),
     ["start", "--port", String(port)],
-    { cwd: APP_DIR, detached: true, stdio: "ignore", env: { ...process.env, ...env } },
+    {
+      cwd: APP_DIR,
+      detached: true,
+      stdio: ["ignore", "ignore", "pipe"],
+      env: { ...process.env, ...env },
+    },
   )
+  let errors = ""
+  server.stderr.on("data", (chunk: Buffer) => {
+    errors = (errors + chunk.toString()).slice(-4000)
+  })
   const stop = async () => {
     if (server.exitCode !== null || server.pid === undefined) return
     const ended = new Promise((resolve) => server.once("exit", resolve))
@@ -43,12 +55,15 @@ export async function startWeb(env: Record<string, string>): Promise<Running> {
   }
 
   for (let attempt = 0; attempt < 80; attempt++) {
+    if (server.exitCode !== null) {
+      throw new Error(`The web app stopped with code ${server.exitCode}: ${errors}`)
+    }
     const up = await fetch(`${url}/health`).catch(() => null)
     if (up?.ok) return { url, stop }
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
   await stop()
-  throw new Error(`The web app did not start on ${url}.`)
+  throw new Error(`The web app did not start on ${url}: ${errors}`)
 }
 
 /** Answers like the API does for one signed-in owner; every list is empty. */

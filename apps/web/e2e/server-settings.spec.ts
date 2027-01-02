@@ -76,3 +76,11 @@ test("addresses are read when the server starts, not when it is built", async ({
     await api.stop()
   }
 })
+
+test("a setting that cannot work stops the server and names it", async () => {
+  await expect(
+    startWeb({ API_URL: "api.example.test", TRUSTED_PROXY_HOPS: "one" }),
+  ).rejects.toThrow(
+    /stopped with code 1: .*API_URL must be a full http\(s\) address.*TRUSTED_PROXY_HOPS/s,
+  )
+})

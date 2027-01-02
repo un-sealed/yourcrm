@@ -29,7 +29,11 @@ const schema = z.object({
     .default("true")
     .transform((value) => value === "true"),
   /** How many reverse proxies stand in front of THIS server (see `client-address.ts`). */
-  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+  TRUSTED_PROXY_HOPS: z
+    .string()
+    .regex(/^\d{1,2}$/, "must be a whole number, 0 or more")
+    .default("0")
+    .transform(Number),
 })
 
 export type WebSettings = z.infer<typeof schema>
