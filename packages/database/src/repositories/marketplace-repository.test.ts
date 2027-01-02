@@ -6,6 +6,9 @@ import { createMarketplaceRepository } from "./marketplace-repository"
 
 const MIGRATION = new URL("../../migrations/0380_marketplace.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every query builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -123,7 +126,7 @@ describe("marketplace/repository", () => {
   test("createGrants returns the inserted rows", async () => {
     const repo = createMarketplaceRepository()
     const rows = [{ id: "grant-1", object: "person", action: "read" }]
-    const result = await repo.createGrants(mockDb([rows]), WS, INSTALLATION_ID, [
+    const result = await repo.createGrants(mockDb([PARENT, rows]), WS, INSTALLATION_ID, [
       { object: "person", action: "read" },
     ])
     expect(result).toBe(rows as never)

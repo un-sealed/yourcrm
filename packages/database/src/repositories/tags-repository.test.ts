@@ -8,6 +8,9 @@ import { createTagsRepository, normalizeTagName, validateTagColor } from "./tags
 const WS = "11111111-1111-4111-8111-111111111111"
 const MIGRATION = new URL("../../migrations/0003_shared_tables.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every query builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -139,7 +142,13 @@ describe("tags/repository", () => {
   test("attach inserts when no link exists", async () => {
     const repo = createTagsRepository()
     const link = makeTaggable({ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" })
-    const result = await repo.attach(mockDb([[], [link]]), WS, "tag-1", "person", "record-1")
+    const result = await repo.attach(
+      mockDb([[], PARENT, [link]]),
+      WS,
+      "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "person",
+      "record-1",
+    )
     expect(result).toEqual(link)
   })
 

@@ -310,7 +310,7 @@ export function createPortalService(deps: PortalServiceDeps) {
     // Identity revoked/expired since the session was issued: session is dead.
     if (!identity) return null
     const grants = await deps.identities.listActiveGrants(identity.workspaceId, identity.id)
-    await deps.sessions.touchSession(session.id)
+    await deps.sessions.touchSession(session.workspaceId, session.id)
     return {
       workspaceId: identity.workspaceId,
       identityId: identity.id,

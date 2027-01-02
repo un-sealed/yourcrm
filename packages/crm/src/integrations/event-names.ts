@@ -1,15 +1,12 @@
 /**
  * Integration domain event names.
  *
- * BLOCKER (integrator): `@unsealed-crm/events` has no integration group. Every
- * other domain's constants live in `packages/events/src/envelope.ts`
- * (`CrmEvents`, `CommunicationEvents`, …) and the house rule is "event
- * constants from `@unsealed-crm/events`, never string literals; missing constant
- * => blocker". `packages/events` is not this agent's to edit and another
- * agent may be in that file this wave, so the constants are declared here,
- * ONCE, and imported everywhere in this module — no literals anywhere.
+ * `@unsealed-crm/events` has no integration group yet. Every other domain's
+ * constants live in `packages/events/src/envelope.ts` (`CrmEvents`,
+ * `CommunicationEvents`, …), so these are declared here ONCE and imported
+ * everywhere in this module — no literals anywhere.
  *
- * Resolution: move this object verbatim into `packages/events/src/envelope.ts`
+ * To resolve it, move this object verbatim into `packages/events/src/envelope.ts`
  * as `IntegrationEvents`, add it to the barrel, then reduce this file to
  *
  * ```ts

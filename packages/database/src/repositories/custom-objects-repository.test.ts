@@ -24,6 +24,9 @@ const RECORD_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 const MIGRATION = new URL("../../migrations/0200_custom_objects.sql", import.meta.url)
 const SHARED_MIGRATION = new URL("../../migrations/0003_shared_tables.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -222,7 +225,7 @@ describe("custom-objects/repository", () => {
   test("createRecord stores the validated payload", async () => {
     const repo = createCustomObjectsRepository()
     const row = makeRecord()
-    const created = await repo.createRecord(mockDb([[row]]), WS, {
+    const created = await repo.createRecord(mockDb([PARENT, [row]]), WS, {
       objectId: OBJECT_ID,
       displayName: "Acme",
       fieldValues: { title: "Acme" },

@@ -329,7 +329,7 @@ export function createPipelinesRepository() {
           updatedAt: new Date(),
           ...(actorId === undefined ? {} : { updatedBy: actorId }),
         })
-        .where(eq(pipelineStages.id, stageId))
+        .where(and(eq(pipelineStages.id, stageId), eq(pipelineStages.workspaceId, workspaceId)))
         .returning()
       return rows[0] ?? null
     },
@@ -386,7 +386,7 @@ export function createPipelinesRepository() {
             updatedAt: new Date(),
             ...(actorId === undefined ? {} : { updatedBy: actorId }),
           })
-          .where(eq(pipelineStages.id, id as string))
+          .where(and(eq(pipelineStages.id, id), eq(pipelineStages.workspaceId, workspaceId)))
       }
       return listStages(db, workspaceId, pipelineId)
     },

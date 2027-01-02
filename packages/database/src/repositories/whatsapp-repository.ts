@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm"
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   isWhatsAppConversationStatus,
@@ -17,7 +17,8 @@ import {
   type WhatsAppMessageStatus,
   type WhatsAppTemplateRow,
 } from "../schema/whatsapp"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /* -------------------------------------------------------------------------
  * Phone normalisation
@@ -389,19 +390,22 @@ export function createWhatsAppRepository() {
       opts: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
     ) {
       const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
-      const ordering =
-        opts.order === "desc" ? desc(whatsappMessages.createdAt) : asc(whatsappMessages.createdAt)
+      const inConversation = and(
+        eq(whatsappMessages.conversationId, conversationId),
+        eq(whatsappMessages.workspaceId, workspaceId),
+      )
+      const page = keyset({
+        by: [whatsappMessages.createdAt],
+        id: whatsappMessages.id,
+        order: opts.order ?? "asc",
+        cursor: opts.cursor,
+        within: inConversation,
+      })
       const rows = await db
         .select()
         .from(whatsappMessages)
-        .where(
-          and(
-            eq(whatsappMessages.conversationId, conversationId),
-            eq(whatsappMessages.workspaceId, workspaceId),
-            isNull(whatsappMessages.deletedAt),
-          ),
-        )
-        .orderBy(ordering)
+        .where(and(inConversation, isNull(whatsappMessages.deletedAt), page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows
@@ -457,26 +461,32 @@ export function createWhatsAppRepository() {
       input: CreateWhatsAppMessageInput,
       actorId?: string,
     ): Promise<WhatsAppMessageRow> {
-      const rows = await db
-        .insert(whatsappMessages)
-        .values({
-          workspaceId,
-          conversationId: input.conversationId,
-          direction: assertMessageDirection(input.direction),
-          kind: assertMessageKind(input.kind ?? "text"),
-          body: input.body ?? null,
-          templateId: input.templateId ?? null,
-          templateVariables: input.templateVariables ?? null,
-          mediaStorageKey: input.mediaStorageKey ?? null,
-          mediaContentType: input.mediaContentType ?? null,
-          mediaFileName: input.mediaFileName ?? null,
-          mediaSizeBytes: input.mediaSizeBytes ?? null,
-          providerMessageId: input.providerMessageId ?? null,
-          status: assertMessageStatus(input.status ?? "queued"),
-          statusUpdatedAt: input.occurredAt ?? new Date(),
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        } satisfies NewWhatsAppMessageRow)
-        .returning()
+      const values = {
+        workspaceId,
+        conversationId: input.conversationId,
+        direction: assertMessageDirection(input.direction),
+        kind: assertMessageKind(input.kind ?? "text"),
+        body: input.body ?? null,
+        templateId: input.templateId ?? null,
+        templateVariables: input.templateVariables ?? null,
+        mediaStorageKey: input.mediaStorageKey ?? null,
+        mediaContentType: input.mediaContentType ?? null,
+        mediaFileName: input.mediaFileName ?? null,
+        mediaSizeBytes: input.mediaSizeBytes ?? null,
+        providerMessageId: input.providerMessageId ?? null,
+        status: assertMessageStatus(input.status ?? "queued"),
+        statusUpdatedAt: input.occurredAt ?? new Date(),
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      } satisfies NewWhatsAppMessageRow
+      await assertSameWorkspace(
+        db,
+        whatsappConversations,
+        workspaceId,
+        input.conversationId,
+        "conversation",
+      )
+      await assertSameWorkspace(db, whatsappTemplates, workspaceId, input.templateId, "template")
+      const rows = await db.insert(whatsappMessages).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("whatsapp.createMessage: insert returned no rows")
       return row

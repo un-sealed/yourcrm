@@ -1,5 +1,4 @@
-import { and, eq, gte, ilike, isNull, lte, or, type SQL } from "drizzle-orm"
-import postgres from "postgres"
+import { and, eq, gte, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { workspaces } from "../schema/core"
 import {
@@ -15,7 +14,8 @@ import {
   type NewBookingAvailabilityRule,
   type NewBookingLink,
 } from "../schema/booking-links"
-import { createBaseRepository } from "./base-repository"
+import { isUniqueViolation } from "../postgres-errors"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Booking Links repository (spec 48-booking-links, P0) — mirrors the
@@ -30,11 +30,6 @@ export class BookingSlotTakenError extends Error {
     super(`booking.create: the slot starting at ${startsAt.toISOString()} was just taken`)
     this.name = "BookingSlotTakenError"
   }
-}
-
-/** Postgres SQLSTATE 23505 = unique_violation. */
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof postgres.PostgresError && err.code === "23505"
 }
 
 export type CreateBookingLinkInput = {
@@ -300,7 +295,9 @@ export function createBookingLinksRepository() {
         .from(bookingLinks)
         .where(
           and(
-            eq(bookingLinks.slug, slug.trim().toLowerCase()),
+            // The unique index is on lower(slug); comparing the plain column
+            // would read the whole table on every public page view.
+            eq(sql`lower(${bookingLinks.slug})`, slug.trim().toLowerCase()),
             eq(bookingLinks.status, "active"),
             isNull(bookingLinks.deletedAt),
           ),
@@ -314,6 +311,7 @@ export function createBookingLinksRepository() {
         .where(
           and(
             eq(bookingAvailabilityRules.bookingLinkId, bookingLink.id),
+            eq(bookingAvailabilityRules.workspaceId, bookingLink.workspaceId),
             isNull(bookingAvailabilityRules.deletedAt),
           ),
         )
@@ -328,6 +326,7 @@ export function createBookingLinksRepository() {
       rules: AvailabilityRuleInput[],
       actorId?: string,
     ): Promise<BookingAvailabilityRule[]> {
+      await assertSameWorkspace(db, bookingLinks, workspaceId, bookingLinkId, "booking link")
       await db
         .delete(bookingAvailabilityRules)
         .where(
@@ -374,6 +373,7 @@ export function createBookingLinksRepository() {
     /** Busy intervals (start/end only — no invitee PII) for a link in a UTC range. */
     async listActiveBookingsInRange(
       db: Database,
+      workspaceId: string,
       bookingLinkId: string,
       fromUtc: Date,
       toUtc: Date,
@@ -383,6 +383,7 @@ export function createBookingLinksRepository() {
         .from(bookings)
         .where(
           and(
+            eq(bookings.workspaceId, workspaceId),
             eq(bookings.bookingLinkId, bookingLinkId),
             eq(bookings.status, "confirmed"),
             isNull(bookings.deletedAt),
@@ -422,6 +423,7 @@ export function createBookingLinksRepository() {
         status: "confirmed",
         notes: input.notes?.trim() || null,
       }
+      await assertSameWorkspace(db, bookingLinks, workspaceId, bookingLinkId, "booking link")
       try {
         const rows = await db.insert(bookings).values(values).returning()
         const row = rows[0]

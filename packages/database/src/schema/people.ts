@@ -6,8 +6,8 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  * People module tables (spec 06-people, P0).
  *
  * - `people`: one row per contact. `company_id` is a PLAIN uuid column with
- *   an index and NO foreign key — the companies table does not exist yet and
- *   is created by a later module agent (same rule as taggables.record_id).
+ *   an index and NO foreign key: companies belong to another module (same
+ *   rule as taggables.record_id).
  * - `person_emails` / `person_phones`: multiple contact methods per person,
  *   exactly one primary each (enforced by the repository, not DDL, so bulk
  *   imports can land before choosing a primary).
@@ -45,6 +45,16 @@ export const people = pgTable(
   },
   (t) => [
     index("people_workspace_idx").on(t.workspaceId),
+    index("people_created_idx").on(t.workspaceId, t.createdAt, t.id).where(isNull(t.deletedAt)),
+    index("people_search_idx")
+      .using(
+        "gin",
+        t.firstName.op("gin_trgm_ops"),
+        t.lastName.op("gin_trgm_ops"),
+        t.title.op("gin_trgm_ops"),
+      )
+      .with({ gin_pending_list_limit: 512 })
+      .where(isNull(t.deletedAt)),
     index("people_company_idx").on(t.companyId),
     index("people_status_idx").on(t.workspaceId, t.status),
     index("people_name_idx").on(

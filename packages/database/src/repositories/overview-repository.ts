@@ -349,7 +349,16 @@ export function createOverviewRepository() {
         updatedAt: deals.updatedAt,
       })
       .from(deals)
-      .leftJoin(companies, and(eq(companies.id, deals.companyId), isNull(companies.deletedAt)))
+      .leftJoin(
+        companies,
+        and(
+          eq(companies.id, deals.companyId),
+          // Nothing checks deals.company_id when it is written: without this an
+          // id from another workspace would show that company's name here.
+          eq(companies.workspaceId, workspaceId),
+          isNull(companies.deletedAt),
+        ),
+      )
       .where(
         and(eq(deals.workspaceId, workspaceId), visibleDeals(visibleTo), isNull(deals.deletedAt)),
       )

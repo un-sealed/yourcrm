@@ -142,13 +142,14 @@ export type WebhookSubscriptionStore = {
    * signer, inside `executeDelivery` — and takes no session, because the
    * worker has none. Never expose it through a route.
    */
-  readSecret(subscriptionId: string): Promise<string | null>
+  readSecret(workspaceId: string, subscriptionId: string): Promise<string | null>
   softDelete(workspaceId: string, id: string, actorId?: string): Promise<void>
   /**
    * Record a terminal delivery outcome against the subscription's health
    * counters and return the new consecutive-failure count.
    */
   recordOutcome(
+    workspaceId: string,
     subscriptionId: string,
     outcome: { at: Date; status: string; failed: boolean },
   ): Promise<{ consecutiveFailures: number }>
@@ -181,7 +182,7 @@ export type WebhookDeliveryStore = {
   list(workspaceId: string, query: WebhookDeliveryListQuery): Promise<WebhookDeliveryListResult>
   findById(workspaceId: string, id: string): Promise<WebhookDeliveryRecord | null>
   /** Worker path: resolve a queued delivery with no session in hand. */
-  findForDelivery(deliveryId: string): Promise<WebhookDeliveryRecord | null>
+  findForDelivery(workspaceId: string, deliveryId: string): Promise<WebhookDeliveryRecord | null>
   /**
    * Insert unless `(subscriptionId, eventId)` already exists, in which case
    * return the existing row with `created: false`. This is the idempotency
@@ -197,9 +198,10 @@ export type WebhookDeliveryStore = {
    * atomically. Returns null when the row is already terminal or already
    * claimed — that null is what makes a duplicated job a no-op.
    */
-  claim(deliveryId: string, at: Date): Promise<WebhookDeliveryRecord | null>
+  claim(workspaceId: string, deliveryId: string, at: Date): Promise<WebhookDeliveryRecord | null>
   /** Append the attempt and apply the retry decision. */
   recordAttempt(
+    workspaceId: string,
     deliveryId: string,
     input: {
       attempt: WebhookDeliveryAttempt
@@ -248,7 +250,7 @@ export type PublicApiKeyStore = {
    * and expired keys alike, so a caller learns nothing from the difference.
    */
   findByRawKey(rawKey: string, now: Date): Promise<ResolvedPublicApiKey | null>
-  touchLastUsed(id: string, at: Date): Promise<void>
+  touchLastUsed(workspaceId: string, id: string, at: Date): Promise<void>
   revoke(workspaceId: string, id: string, actorId?: string): Promise<PublicApiKeyRecord | null>
 }
 

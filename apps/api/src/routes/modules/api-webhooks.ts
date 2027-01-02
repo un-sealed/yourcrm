@@ -130,21 +130,23 @@ function defaultService(): ApiWebhooksService {
         repository.updateSubscription(db, workspaceId, id, patch, actorId),
       rotateSecret: (workspaceId, id, secret, actorId) =>
         repository.rotateSubscriptionSecret(db, workspaceId, id, secret, actorId),
-      readSecret: (subscriptionId) => repository.readSubscriptionSecret(db, subscriptionId),
+      readSecret: (workspaceId, subscriptionId) =>
+        repository.readSubscriptionSecret(db, workspaceId, subscriptionId),
       softDelete: async (workspaceId, id, actorId) => {
         await repository.softDeleteSubscription(db, workspaceId, id, actorId)
       },
-      recordOutcome: (subscriptionId, outcome) =>
-        repository.recordSubscriptionOutcome(db, subscriptionId, outcome),
+      recordOutcome: (workspaceId, subscriptionId, outcome) =>
+        repository.recordSubscriptionOutcome(db, workspaceId, subscriptionId, outcome),
     },
     deliveries: {
       list: (workspaceId, query) => repository.listDeliveries(db, { workspaceId, ...query }),
       findById: (workspaceId, id) => repository.findDeliveryById(db, workspaceId, id),
-      findForDelivery: (id) => repository.findDeliveryForWorker(db, id),
+      findForDelivery: (workspaceId, id) => repository.findDeliveryForWorker(db, workspaceId, id),
       createIfAbsent: (workspaceId, input) =>
         repository.createDeliveryIfAbsent(db, workspaceId, input),
-      claim: (id, at) => repository.claimDelivery(db, id, at),
-      recordAttempt: (id, input) => repository.recordDeliveryAttempt(db, id, input),
+      claim: (workspaceId, id, at) => repository.claimDelivery(db, workspaceId, id, at),
+      recordAttempt: (workspaceId, id, input) =>
+        repository.recordDeliveryAttempt(db, workspaceId, id, input),
     },
     apiKeys: {
       list: (workspaceId, query) => repository.listApiKeys(db, { workspaceId, ...query }),
@@ -152,7 +154,8 @@ function defaultService(): ApiWebhooksService {
       create: (workspaceId, input, actorId) =>
         repository.createApiKey(db, workspaceId, input, actorId),
       findByRawKey: (rawKey, at) => repository.findApiKeyByRawKey(db, rawKey, at),
-      touchLastUsed: (id, at) => repository.touchApiKeyLastUsed(db, id, at),
+      touchLastUsed: (workspaceId, id, at) =>
+        repository.touchApiKeyLastUsed(db, workspaceId, id, at),
       revoke: (workspaceId, id, actorId) => repository.revokeApiKey(db, workspaceId, id, actorId),
     },
     queue: defaultQueue(),

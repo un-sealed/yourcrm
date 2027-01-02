@@ -126,6 +126,7 @@ export const integrationCredentials = pgTable(
   },
   (t) => [
     index("integration_credentials_workspace_idx").on(t.workspaceId),
+    index("integration_credentials_connection_idx").on(t.connectionId),
     uniqueIndex("integration_credentials_slot_uidx")
       .on(t.connectionId, t.kind)
       .where(isNull(t.deletedAt)),

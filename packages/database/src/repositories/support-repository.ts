@@ -10,7 +10,7 @@ import {
   type SupportTicketCommentRow,
   type SupportTicketRow,
 } from "../schema/support"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 export type CreateSupportTicketInput = {
   subject: string
@@ -243,18 +243,17 @@ export function createSupportTicketRepository() {
       input: CreateSupportTicketCommentInput,
       actorId: string,
     ): Promise<SupportTicketCommentRow> {
-      const rows = await db
-        .insert(ticketComments)
-        .values({
-          workspaceId,
-          ticketId,
-          authorId: actorId,
-          body: normalizeCommentBody(input.body),
-          isInternal: input.isInternal ?? false,
-          createdBy: actorId,
-          updatedBy: actorId,
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        ticketId,
+        authorId: actorId,
+        body: normalizeCommentBody(input.body),
+        isInternal: input.isInternal ?? false,
+        createdBy: actorId,
+        updatedBy: actorId,
+      }
+      await assertSameWorkspace(db, tickets, workspaceId, ticketId, "ticket")
+      const rows = await db.insert(ticketComments).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("ticketComments.create: insert returned no rows")
       return row

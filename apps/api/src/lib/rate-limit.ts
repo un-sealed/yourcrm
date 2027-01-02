@@ -30,6 +30,11 @@ export const RATE_LIMITS = {
   portalLinkEmail: { maxAttempts: 5, windowMs: 10 * MINUTE },
   formSubmit: { maxAttempts: 30, windowMs: 10 * MINUTE },
   booking: { maxAttempts: 20, windowMs: 10 * MINUTE },
+  /**
+   * Each of these logs in at a server the caller names, from our address.
+   * Without a limit a free workspace could guess mail passwords through us.
+   */
+  connectionCheck: { maxAttempts: 30, windowMs: 10 * MINUTE },
   clientErrorIp: { maxAttempts: 30, windowMs: MINUTE },
   /**
    * All callers together, so a flood cannot fill the log. Far fewer go on to

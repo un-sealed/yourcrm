@@ -1,4 +1,4 @@
-import { isNull, sql } from "drizzle-orm"
+import { isNotNull, isNull, sql } from "drizzle-orm"
 import {
   index,
   integer,
@@ -77,6 +77,7 @@ export const kbArticles = pgTable(
     index("kb_articles_workspace_idx").on(t.workspaceId),
     index("kb_articles_status_idx").on(t.workspaceId, t.status),
     index("kb_articles_category_idx").on(t.workspaceId, t.categoryId),
+    index("kb_articles_category_ref_idx").on(t.categoryId).where(isNotNull(t.categoryId)),
     index("kb_articles_author_idx").on(t.workspaceId, t.authorId),
     uniqueIndex("kb_articles_slug_uidx").on(t.workspaceId, t.slug).where(isNull(t.deletedAt)),
     index("kb_articles_title_idx").on(t.workspaceId, sql`lower(${t.title})`),

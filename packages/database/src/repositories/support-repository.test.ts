@@ -12,6 +12,9 @@ const WS = "11111111-1111-4111-8111-111111111111"
 const TICKET_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const MIGRATION = new URL("../../migrations/0250_support.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every query builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -211,7 +214,7 @@ describe("support/repository", () => {
       deletedAt: null,
     }
     const result = await repo.addComment(
-      mockDb([[comment]]),
+      mockDb([PARENT, [comment]]),
       WS,
       TICKET_ID,
       { body: "Hello" },

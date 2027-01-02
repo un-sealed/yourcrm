@@ -1,16 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm"
-import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
 import { baseColumns } from "./base"
 import { memberships, users, workspaces } from "./core"
 
 /**
  * Wave-1 auth persistence (spec 04-authentication, email+password only).
- *
- * NOTE (wave-1 integration): this file is not yet re-exported from
- * `schema/index.ts` (owned by the shared-tables agent this wave). Until the
- * integrator wires the barrel, server code imports it via the subpath
- * `@unsealed-crm/database/src/schema/auth`.
  *
  * Layering: this is the ONLY place auth SQL lives. `@unsealed-crm/auth` defines
  * the service logic against structurally-compatible record shapes and never
@@ -35,20 +30,28 @@ export type NewCredential = typeof credentials.$inferInsert
  * Server-side session. `tokenHash` is SHA-256(raw token); the raw token is
  * never stored. Expiry/revocation are enforced here, not by the cookie.
  */
-export const sessions = pgTable("sessions", {
-  ...baseColumns,
-  userId: uuid("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  workspaceId: uuid("workspace_id")
-    .notNull()
-    .references(() => workspaces.id, { onDelete: "cascade" }),
-  tokenHash: text("token_hash").notNull().unique(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
-  userAgent: text("user_agent"),
-  revokedAt: timestamp("revoked_at", { withTimezone: true }),
-})
+export const sessions = pgTable(
+  "sessions",
+  {
+    ...baseColumns,
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique("sessions_token_hash_key"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
+    userAgent: text("user_agent"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("sessions_user_idx").on(t.userId),
+    index("sessions_workspace_idx").on(t.workspaceId),
+    index("sessions_expires_idx").on(t.expiresAt),
+  ],
+)
 
 export type AuthSessionRow = typeof sessions.$inferSelect
 export type NewAuthSessionRow = typeof sessions.$inferInsert

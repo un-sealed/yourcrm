@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createMemoryAuthStore, hashPassword, loginUser, type AuthStore } from "@unsealed-crm/auth"
+import { ReferenceNotFoundError } from "@unsealed-crm/database"
 import { initObservability } from "@unsealed-crm/observability"
 import { websocket, upgradeWebSocket } from "hono/bun"
 import { createApp, type AppDeps } from "./app"
@@ -300,6 +301,19 @@ describe("api: when the database does not answer", () => {
     expect((await app.request("/broken")).status).toBe(503)
     expect((await app.request("/bug")).status).toBe(500)
   })
+
+  test("a query that ran into the time limit is 'try again', not a bug", async () => {
+    const app = createApp()
+    const reason = Object.assign(new Error("canceling statement due to statement timeout"), {
+      code: "57014",
+    })
+    app.get("/slow", () => {
+      throw new Error("Failed query: select 1", { cause: reason })
+    })
+    const res = await app.request("/slow")
+    expect(res.status).toBe(503)
+    expect((await errorOf(res)).code).toBe("SERVICE_UNAVAILABLE")
+  })
 })
 
 describe("api: values the database cannot take", () => {
@@ -332,6 +346,22 @@ describe("api: values the database cannot take", () => {
     const { status, code, levels } = await answerTo(sqlState)
     expect({ status, code }).toEqual({ status: 400, code: "BAD_REQUEST" })
     expect(levels).toMatchObject([{ level: "warn", msg: "value_refused", code: sqlState }])
+  })
+
+  test("so is a reference to a record of another workspace", async () => {
+    const lines: string[] = []
+    initObservability({ service: "api-test", write: (line) => void lines.push(line) })
+    const app = createApp()
+    app.post("/messages", () => {
+      throw new ReferenceNotFoundError("conversation")
+    })
+    const res = await app.request("/messages", { method: "POST" })
+    expect(res.status).toBe(404)
+    expect(await errorOf(res)).toMatchObject({
+      code: "NOT_FOUND",
+      message: "conversation not found",
+    })
+    expect(lines.filter((line) => line.includes("unhandled_error"))).toEqual([])
   })
 
   test("a query that is wrong by itself still is one", async () => {

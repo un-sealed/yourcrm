@@ -26,6 +26,9 @@ const RUN_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 const STEP_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const MIGRATION = new URL("../../migrations/0190_automation.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every query builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -253,7 +256,7 @@ describe("automation/idempotent-writes", () => {
   test("createRun reports a fresh insert", async () => {
     const repo = createAutomationRepository()
     const row = makeRun()
-    const result = await repo.createRun(mockDb([[row]]), WS, {
+    const result = await repo.createRun(mockDb([PARENT, [row]]), WS, {
       workflowId: WORKFLOW_ID,
       triggerEventId: "evt_1",
       triggerEvent: "person.created",
@@ -266,7 +269,7 @@ describe("automation/idempotent-writes", () => {
     const row = makeRun()
     // step 0: insert ... ON CONFLICT DO NOTHING -> [] (conflict)
     // step 1: select the winner -> [row]
-    const result = await repo.createRun(mockDb([[], [row]]), WS, {
+    const result = await repo.createRun(mockDb([PARENT, [], [row]]), WS, {
       workflowId: WORKFLOW_ID,
       triggerEventId: "evt_1",
       triggerEvent: "person.created",
@@ -290,7 +293,7 @@ describe("automation/idempotent-writes", () => {
     const repo = createAutomationRepository()
     const step = makeStep()
     await expect(
-      repo.claimRunStep(mockDb([[step]]), WS, {
+      repo.claimRunStep(mockDb([PARENT, [step]]), WS, {
         runId: RUN_ID,
         stepIndex: 0,
         actionType: "create_task",
@@ -299,7 +302,7 @@ describe("automation/idempotent-writes", () => {
 
     const done = makeStep({ status: "succeeded" })
     await expect(
-      repo.claimRunStep(mockDb([[], [done]]), WS, {
+      repo.claimRunStep(mockDb([PARENT, [], [done]]), WS, {
         runId: RUN_ID,
         stepIndex: 0,
         actionType: "create_task",
@@ -317,7 +320,7 @@ describe("automation/idempotent-writes", () => {
   test("a conflict with no surviving row is an error, never a silent skip", async () => {
     const repo = createAutomationRepository()
     await expect(
-      repo.createRun(mockDb([[], []]), WS, {
+      repo.createRun(mockDb([PARENT, [], []]), WS, {
         workflowId: WORKFLOW_ID,
         triggerEventId: "evt_1",
         triggerEvent: "person.created",

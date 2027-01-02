@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm"
+import { isNull, sql } from "drizzle-orm"
 import { index, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core"
 import { baseColumns, ownerColumn, workspaceColumn } from "./base"
 
@@ -60,6 +60,13 @@ export const activities = pgTable(
   },
   (t) => [
     index("activities_workspace_idx").on(t.workspaceId),
+    index("activities_created_idx").on(t.workspaceId, t.createdAt, t.id).where(isNull(t.deletedAt)),
+    index("activities_owner_idx").on(t.ownerId).where(isNull(t.deletedAt)),
+    index("activities_creator_idx").on(t.createdBy).where(isNull(t.deletedAt)),
+    index("activities_search_idx")
+      .using("gin", t.title.op("gin_trgm_ops"), t.body.op("gin_trgm_ops"))
+      .with({ gin_pending_list_limit: 512 })
+      .where(isNull(t.deletedAt)),
     index("activities_type_idx").on(t.workspaceId, t.type),
     index("activities_status_idx").on(t.workspaceId, t.status),
     index("activities_subject_idx").on(t.subjectType, t.subjectId),

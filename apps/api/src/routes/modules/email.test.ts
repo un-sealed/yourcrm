@@ -410,7 +410,7 @@ describe("api/email", () => {
     expect(provider?.category).toBe("email")
     expect(registry.byCapability("email.send").map((p) => p.id)).toContain("console-email")
     expect(registry.byCapability("email.receive").map((p) => p.id)).toContain("console-email")
-    expect(provider?.webhook?.signatureHeader).toBe("x-unsealed-crm-signature")
+    expect(provider?.webhook).toMatchObject({ signatureHeader: "x-unsealed-crm-signature" })
     // API-key only in P0 — no OAuth anywhere.
     expect(provider?.authKind).toBe("api_key")
   })

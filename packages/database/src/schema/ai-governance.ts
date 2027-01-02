@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm"
+import { isNotNull, isNull } from "drizzle-orm"
 import {
   boolean,
   index,
@@ -200,6 +200,7 @@ export const aiActionRequests = pgTable(
     index("ai_action_requests_status_idx").on(t.workspaceId, t.status, t.createdAt),
     index("ai_action_requests_target_idx").on(t.workspaceId, t.objectType, t.recordId),
     index("ai_action_requests_run_idx").on(t.workspaceId, t.runId),
+    index("ai_action_requests_policy_idx").on(t.policyId).where(isNotNull(t.policyId)),
     index("ai_action_requests_actor_idx").on(t.workspaceId, t.actorId),
   ],
 )

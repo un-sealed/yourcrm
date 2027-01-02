@@ -13,7 +13,7 @@ import {
   type WebhookDeliveryStatusValue,
   type WebhookSubscriptionRow,
 } from "../schema/api-webhooks"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import {
   getIntegrationCipher,
   maskIntegrationSecret,
@@ -317,12 +317,12 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       return rows[0] ?? null
     },
 
-    /**
-     * THE only path to a plaintext signing secret. One caller: the delivery
-     * signer. It takes no workspace because the worker has no session — the
-     * delivery row it came from already established the scope.
-     */
-    async readSubscriptionSecret(db: Database, subscriptionId: string): Promise<string | null> {
+    /** THE only path to a plaintext signing secret. One caller: the delivery signer. */
+    async readSubscriptionSecret(
+      db: Database,
+      workspaceId: string,
+      subscriptionId: string,
+    ): Promise<string | null> {
       const rows = await db
         .select({
           algorithm: webhookSubscriptions.secretAlgorithm,
@@ -333,7 +333,11 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
         })
         .from(webhookSubscriptions)
         .where(
-          and(eq(webhookSubscriptions.id, subscriptionId), isNull(webhookSubscriptions.deletedAt)),
+          and(
+            eq(webhookSubscriptions.id, subscriptionId),
+            eq(webhookSubscriptions.workspaceId, workspaceId),
+            isNull(webhookSubscriptions.deletedAt),
+          ),
         )
         .limit(1)
       const row = rows[0]
@@ -363,6 +367,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
      */
     async recordSubscriptionOutcome(
       db: Database,
+      workspaceId: string,
       subscriptionId: string,
       outcome: { at: Date; status: string; failed: boolean },
     ): Promise<{ consecutiveFailures: number }> {
@@ -376,7 +381,12 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           lastDeliveryStatus: outcome.status,
           updatedAt: outcome.at,
         })
-        .where(eq(webhookSubscriptions.id, subscriptionId))
+        .where(
+          and(
+            eq(webhookSubscriptions.id, subscriptionId),
+            eq(webhookSubscriptions.workspaceId, workspaceId),
+          ),
+        )
         .returning({ consecutiveFailures: webhookSubscriptions.consecutiveFailures })
       return { consecutiveFailures: rows[0]?.consecutiveFailures ?? 0 }
     },
@@ -414,12 +424,16 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       return (row as WebhookDeliveryRow | null) ?? null
     },
 
-    /** Worker path: resolve a queued delivery with no session in hand. */
-    async findDeliveryForWorker(db: Database, id: string): Promise<WebhookDeliveryRow | null> {
+    /** Worker path: resolve a queued delivery, also one that was deleted meanwhile. */
+    async findDeliveryForWorker(
+      db: Database,
+      workspaceId: string,
+      id: string,
+    ): Promise<WebhookDeliveryRow | null> {
       const rows = await db
         .select()
         .from(webhookDeliveries)
-        .where(eq(webhookDeliveries.id, id))
+        .where(and(eq(webhookDeliveries.id, id), eq(webhookDeliveries.workspaceId, workspaceId)))
         .limit(1)
       return rows[0] ?? null
     },
@@ -437,6 +451,20 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       workspaceId: string,
       input: CreateWebhookDeliveryInput,
     ): Promise<{ delivery: WebhookDeliveryRow; created: boolean }> {
+      await assertSameWorkspace(
+        db,
+        webhookSubscriptions,
+        workspaceId,
+        input.subscriptionId,
+        "webhook subscription",
+      )
+      await assertSameWorkspace(
+        db,
+        webhookDeliveries,
+        workspaceId,
+        input.replayOfId,
+        "webhook delivery",
+      )
       const inserted = await db
         .insert(webhookDeliveries)
         .values({
@@ -461,6 +489,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
         .from(webhookDeliveries)
         .where(
           and(
+            eq(webhookDeliveries.workspaceId, workspaceId),
             eq(webhookDeliveries.subscriptionId, input.subscriptionId),
             eq(webhookDeliveries.eventId, input.eventId),
           ),
@@ -480,7 +509,12 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
      * gets null and does nothing. This is what makes a retried BullMQ job
      * safe, not a convention the handler has to remember.
      */
-    async claimDelivery(db: Database, id: string, at: Date): Promise<WebhookDeliveryRow | null> {
+    async claimDelivery(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      at: Date,
+    ): Promise<WebhookDeliveryRow | null> {
       const rows = await db
         .update(webhookDeliveries)
         .set({
@@ -491,6 +525,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
         .where(
           and(
             eq(webhookDeliveries.id, id),
+            eq(webhookDeliveries.workspaceId, workspaceId),
             inArray(webhookDeliveries.status, ["pending", "failed"]),
             sql`${webhookDeliveries.attemptCount} < ${webhookDeliveries.maxAttempts}`,
           ),
@@ -501,6 +536,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
 
     async recordDeliveryAttempt(
       db: Database,
+      workspaceId: string,
       id: string,
       input: RecordWebhookAttemptInput,
     ): Promise<WebhookDeliveryRow | null> {
@@ -519,7 +555,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           deadLetterReason: input.deadLetterReason,
           updatedAt: input.at,
         })
-        .where(eq(webhookDeliveries.id, id))
+        .where(and(eq(webhookDeliveries.id, id), eq(webhookDeliveries.workspaceId, workspaceId)))
         .returning()
       return rows[0] ?? null
     },
@@ -609,8 +645,16 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       return rows[0] ?? null
     },
 
-    async touchApiKeyLastUsed(db: Database, id: string, at: Date): Promise<void> {
-      await db.update(publicApiKeys).set({ lastUsedAt: at }).where(eq(publicApiKeys.id, id))
+    async touchApiKeyLastUsed(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      at: Date,
+    ): Promise<void> {
+      await db
+        .update(publicApiKeys)
+        .set({ lastUsedAt: at })
+        .where(and(eq(publicApiKeys.id, id), eq(publicApiKeys.workspaceId, workspaceId)))
     },
 
     async revokeApiKey(

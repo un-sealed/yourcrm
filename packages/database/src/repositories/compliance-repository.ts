@@ -104,7 +104,8 @@ export function createAuditLogReader() {
       opts: AuditLogFilter = {},
     ): Promise<SettingsPage<AuditEventReadRow>> {
       const limit = clampSettingsLimit(opts.limit)
-      const conditions: SQL[] = [eq(auditEvents.workspaceId, workspaceId)]
+      const inWorkspace = eq(auditEvents.workspaceId, workspaceId)
+      const conditions: (SQL | undefined)[] = [inWorkspace]
       if (opts.action) conditions.push(eq(auditEvents.action, opts.action))
       if (opts.object) conditions.push(eq(auditEvents.object, opts.object))
       if (opts.actorId) conditions.push(eq(auditEvents.actorId, opts.actorId))
@@ -119,7 +120,9 @@ export function createAuditLogReader() {
       }
       const cursor = decodeSettingsCursor(opts.cursor)
       if (cursor) {
-        conditions.push(settingsKeysetCondition(auditEvents.createdAt, auditEvents.id, cursor))
+        conditions.push(
+          settingsKeysetCondition(auditEvents.createdAt, auditEvents.id, cursor, inWorkspace),
+        )
       }
       const rows = await db
         .select()
@@ -211,16 +214,16 @@ export function createDataRequestRepository() {
       opts: SettingsListOptions & { kind?: string; status?: string; subjectId?: string } = {},
     ): Promise<SettingsPage<DataRequestReadRow>> {
       const limit = clampSettingsLimit(opts.limit)
-      const conditions: SQL[] = [
-        eq(dataRequests.workspaceId, workspaceId),
-        isNull(dataRequests.deletedAt),
-      ]
+      const inWorkspace = eq(dataRequests.workspaceId, workspaceId)
+      const conditions: (SQL | undefined)[] = [inWorkspace, isNull(dataRequests.deletedAt)]
       if (opts.kind) conditions.push(eq(dataRequests.kind, opts.kind))
       if (opts.status) conditions.push(eq(dataRequests.status, opts.status))
       if (opts.subjectId) conditions.push(eq(dataRequests.subjectId, opts.subjectId))
       const cursor = decodeSettingsCursor(opts.cursor)
       if (cursor) {
-        conditions.push(settingsKeysetCondition(dataRequests.createdAt, dataRequests.id, cursor))
+        conditions.push(
+          settingsKeysetCondition(dataRequests.createdAt, dataRequests.id, cursor, inWorkspace),
+        )
       }
       const rows = await db
         .select()

@@ -1,10 +1,12 @@
-import { and, asc, desc, eq, isNull, or, type SQL } from "drizzle-orm"
-import type { PgColumn, PgTableWithColumns } from "drizzle-orm/pg-core"
+import { and, eq, isNull, or, type SQL } from "drizzle-orm"
+import type { PgColumn, PgTable, PgTableWithColumns } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
+import { isUuid, keyset } from "./keyset"
 
 export type ListOptions = {
   workspaceId: string
   limit?: number
+  /** `nextCursor` of the previous page. */
   cursor?: string
   order?: "asc" | "desc"
   /** Extra AND conditions (filters) supplied by the domain service. */
@@ -41,6 +43,55 @@ export function ownedBy(columns: PgColumn[], actorId: string): SQL {
   return combined
 }
 
+/** An id in the input names no live record of the workspace. The API answers 404. */
+export class ReferenceNotFoundError extends Error {
+  readonly code = "NOT_FOUND"
+  constructor(what: string) {
+    super(`${what} not found`)
+    this.name = "ReferenceNotFoundError"
+  }
+}
+
+/**
+ * Check an id before it is stored as a reference. A foreign key only proves
+ * that the row exists somewhere: it must be a live row of the same workspace.
+ */
+export async function assertReference(
+  db: Database,
+  table: BaseTable,
+  workspaceId: string,
+  id: string | null | undefined,
+  what: string,
+): Promise<void> {
+  if (id === null || id === undefined) return
+  const row = isUuid(id) ? await createBaseRepository(table).findById(db, workspaceId, id) : null
+  if (!row) throw new ReferenceNotFoundError(what)
+}
+
+/**
+ * Check the parent of a row before the row is added to it. Like
+ * `assertReference`, but a deleted parent will do: an AI answer or a webhook
+ * may still arrive for something that was deleted a moment ago. Whether a
+ * deleted parent takes new rows is up to the service.
+ */
+export async function assertSameWorkspace(
+  db: Database,
+  table: PgTable & { id: PgColumn; workspaceId: PgColumn },
+  workspaceId: string,
+  id: string | null | undefined,
+  what: string,
+): Promise<void> {
+  if (id === null || id === undefined) return
+  const rows = isUuid(id)
+    ? await db
+        .select({ id: table.id })
+        .from(table as PgTable)
+        .where(and(eq(table.id, id), eq(table.workspaceId, workspaceId)))
+        .limit(1)
+    : []
+  if (rows.length === 0) throw new ReferenceNotFoundError(what)
+}
+
 /**
  * Workspace-scoped repository with soft-delete filtering, cursor pagination
  * and audit-ready CRUD. Domain repositories wrap this for concrete tables.
@@ -51,17 +102,19 @@ export function createBaseRepository(table: BaseTable) {
 
     async list(db: Database, opts: ListOptions) {
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const ordering = opts.order === "asc" ? asc(table.createdAt) : desc(table.createdAt)
-      const conditions: SQL[] = [
-        eq(table.workspaceId, opts.workspaceId),
-        isNull(table.deletedAt),
-        ...(opts.where ?? []),
-      ]
+      const inWorkspace = eq(table.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [table.createdAt],
+        id: table.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
       const rows = await db
         .select()
         .from(table)
-        .where(and(...conditions))
-        .orderBy(ordering)
+        .where(and(inWorkspace, isNull(table.deletedAt), page.after, ...(opts.where ?? [])))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

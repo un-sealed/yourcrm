@@ -8,19 +8,39 @@
 
 export {
   createEmailService,
+  EmailAttachmentsUnavailableError,
   EmailConnectionUnavailableError,
   EmailMessageNotFoundError,
   EmailSendFailedError,
   EmailSenderAddressMissingError,
+  EmailSenderNotAllowedError,
   EmailThreadNotFoundError,
   EmailTransportUnavailableError,
 } from "./service"
-export type { EmailInboundResult, EmailService } from "./service"
+export type { EmailDeliveryResult, EmailInboundResult, EmailService } from "./service"
+export type { EmailSendOptions } from "./outgoing"
+export { EMAIL_OUTCOME_UNKNOWN, EmailTransportError } from "./transport-error"
+export { EmailEvents } from "./event-names"
+export type { EmailEventName } from "./event-names"
+
+export {
+  createEmailProviders,
+  createResendEmailProvider,
+  createSmtpEmailProvider,
+  RESEND_EMAIL_PROVIDER_ID,
+  SMTP_EMAIL_PROVIDER_ID,
+} from "./providers"
+export type {
+  EmailProvidersOptions,
+  ResendEmailProviderOptions,
+  SmtpEmailProviderOptions,
+} from "./providers"
 
 export {
   emailAddressInputSchema,
   emailAttachmentInputSchema,
   emailAttachmentSchema,
+  emailDeliveryUpdateSchema,
   emailMessageSchema,
   emailParticipantSchema,
   emailThreadQuerySchema,
@@ -34,6 +54,7 @@ export type {
   EmailAddressInput,
   EmailAttachmentDto,
   EmailAttachmentInput,
+  EmailDeliveryUpdateInput,
   EmailMessageDto,
   EmailParticipantDto,
   EmailThreadDto,
@@ -46,6 +67,7 @@ export type {
 export {
   emailAncestorIds,
   emailParticipantKey,
+  emailReplyReferences,
   normalizeEmailAddress,
   normalizeEmailMessageId,
   normalizeEmailSubject,
@@ -91,6 +113,8 @@ export type {
   EmailMessageStore,
   EmailOutboundConnectionRecord,
   EmailParticipantRecord,
+  EmailProvider,
+  EmailProviderHandlers,
   EmailSecretReader,
   EmailServiceContext,
   EmailServiceDeps,
@@ -100,6 +124,7 @@ export type {
   EmailThreadRecord,
   EmailThreadStore,
   EmailTransportAddress,
+  EmailTransportAttachment,
   EmailTransportCatalogPort,
   EmailTransportContext,
   EmailTransportPort,

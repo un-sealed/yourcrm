@@ -1,21 +1,28 @@
 import { isNull, sql } from "drizzle-orm"
-import { boolean, index, pgTable, text, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core"
+import {
+  boolean,
+  index,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+  varchar,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core"
 import { baseColumns, ownerColumn, workspaceColumn } from "./base"
 
 /**
  * Companies module tables (spec 07-companies, P0).
  *
- * - `companies`: one row per account. `parent_company_id` is a plain uuid
- *   self-column with an index and NO foreign key (same rule as
- *   `people.company_id`): the hierarchy is validated in the repository
- *   (parent must exist, a company cannot be its own parent), keeping the
- *   migration additive and free of self-referential DDL ordering issues.
+ * - `companies`: one row per account. `parent_company_id` references this
+ *   table with ON DELETE SET NULL (added in 0440_production_hardening). The
+ *   key only proves that the parent exists; the repository checks the rest
+ *   (same workspace, not deleted, not its own parent).
  * - `company_addresses`: multiple locations per company, exactly one primary
  *   each (enforced by the repository, not DDL, so bulk imports can land
  *   before choosing a primary).
  * - Cross-module reference: `people.company_id` points here as a plain uuid
- *   column with NO foreign key (owned by the people module); the matching
- *   foreign keys across modules are added in a later integration pass.
+ *   column with no foreign key, like every reference between modules.
  */
 
 export const COMPANY_STATUSES = ["active", "archived"] as const
@@ -39,12 +46,22 @@ export const companies = pgTable(
     size: varchar("size", { length: 64 }),
     status: varchar("status", { length: 32 }).notNull().default("active"),
     description: text("description"),
-    // Plain uuid self-column (no FK): hierarchy validated in the repository.
-    // `people.company_id` points here the same way from the people module.
-    parentCompanyId: uuid("parent_company_id"),
+    parentCompanyId: uuid("parent_company_id").references((): AnyPgColumn => companies.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [
     index("companies_workspace_idx").on(t.workspaceId),
+    index("companies_created_idx").on(t.workspaceId, t.createdAt, t.id).where(isNull(t.deletedAt)),
+    index("companies_search_idx")
+      .using(
+        "gin",
+        t.name.op("gin_trgm_ops"),
+        t.domain.op("gin_trgm_ops"),
+        t.industry.op("gin_trgm_ops"),
+      )
+      .with({ gin_pending_list_limit: 512 })
+      .where(isNull(t.deletedAt)),
     index("companies_parent_idx").on(t.parentCompanyId),
     index("companies_status_idx").on(t.workspaceId, t.status),
     index("companies_industry_idx").on(t.workspaceId, t.industry),

@@ -1,5 +1,6 @@
 import { isNull } from "drizzle-orm"
 import {
+  bigint,
   date,
   index,
   integer,
@@ -63,7 +64,7 @@ export const quotes = pgTable(
     // Discount: "none" | "percent" (discountValue is bps) | "fixed"
     // (discountValue is cents), applied to the line-item subtotal.
     discountType: varchar("discount_type", { length: 16 }).notNull().default("none"),
-    discountValue: integer("discount_value").notNull().default(0),
+    discountValue: bigint("discount_value", { mode: "number" }).notNull().default(0),
     // Tax rate in basis points (10000 = 100%), applied after the discount.
     taxRateBps: integer("tax_rate_bps").notNull().default(0),
     terms: text("terms"),
@@ -97,7 +98,7 @@ export const quoteLineItems = pgTable(
     productId: uuid("product_id"),
     description: text("description").notNull(),
     quantity: integer("quantity").notNull().default(1),
-    unitAmountCents: integer("unit_amount_cents").notNull().default(0),
+    unitAmountCents: bigint("unit_amount_cents", { mode: "number" }).notNull().default(0),
     position: integer("position").notNull().default(0),
   },
   (t) => [
