@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { generateSessionToken, hashSessionToken, type LoginRateLimiters } from "@unsealed-crm/auth"
 import {
   createPortalService,
@@ -217,7 +217,7 @@ function validationHook(message: string) {
         errorEnvelope(
           "VALIDATION_ERROR",
           message,
-          c.req.header("x-request-id") ?? undefined,
+          c.get("requestId"),
           result.error && validationDetails(result.error),
         ),
         400,

@@ -3,6 +3,7 @@ import {
   canReplay,
   deliveryStatusLabel,
   deliveryStatusTone,
+  describeApiKey,
   describeAttempt,
   groupEventsByDomain,
   keyUseLabel,
@@ -82,6 +83,18 @@ describe("web/api-webhooks/presentation", () => {
         error: "ECONNRESET",
       }),
     ).toContain("no response")
+    // Our worker died. "no response" would blame the customer's server.
+    expect(
+      describeAttempt({
+        attempt: 1,
+        at: "2026-01-01T00:00:00Z",
+        outcome: "interrupted",
+        statusCode: null,
+        durationMs: 0,
+        responseSnippet: null,
+        error: "Our server stopped before an answer was recorded.",
+      }),
+    ).toBe("Attempt 1 · interrupted")
   })
 
   test("replay is offered only once a delivery has stopped retrying itself", () => {
@@ -105,5 +118,26 @@ describe("web/api-webhooks/presentation", () => {
   test("a key says whether it only works for AI assistants", () => {
     expect(keyUseLabel({ scope: "mcp" })).toBe("AI assistants only")
     expect(keyUseLabel({ scope: "api" })).toBe("API")
+  })
+})
+
+describe("api-webhooks/api keys", () => {
+  const key = { role: "admin", effectiveRole: "admin", state: "active" as const }
+
+  test("a working key shows its role, and why that is less than it was made for", () => {
+    expect(describeApiKey(key)).toMatchObject({ label: "admin", reason: null })
+    const demoted = describeApiKey({ ...key, effectiveRole: "viewer" })
+    expect(demoted.label).toBe("viewer")
+    expect(demoted.reason).toContain("Created as admin")
+  })
+
+  test("a key that stopped working says why", () => {
+    expect(describeApiKey({ ...key, state: "creator_left" })).toMatchObject({
+      label: "Not working",
+      tone: "warning",
+      reason: "The person who created it is no longer an active member.",
+    })
+    expect(describeApiKey({ ...key, state: "expired" }).label).toBe("Expired")
+    expect(describeApiKey({ ...key, state: "revoked" }).label).toBe("Revoked")
   })
 })

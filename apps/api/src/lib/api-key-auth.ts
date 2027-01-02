@@ -1,10 +1,12 @@
 import { createMiddleware } from "hono/factory"
-import type { RateLimiter, Session, WorkspaceRole } from "@unsealed-crm/auth"
+import { isWorkspaceRole, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   looksLikePublicApiKey,
+  publicApiKeyHint,
   roleExceedsCeiling,
   type ResolvedPublicApiKey,
 } from "@unsealed-crm/crm/src/api-webhooks"
+import { withAuditApiKey } from "@unsealed-crm/database"
 import { captureException } from "@unsealed-crm/observability"
 import { errorEnvelope } from "@unsealed-crm/validation"
 import type { AppEnv } from "../hono-env"
@@ -60,17 +62,6 @@ export function limitToCreator(
   }
 }
 
-const WORKSPACE_ROLES: readonly WorkspaceRole[] = ["owner", "admin", "member", "viewer"]
-
-/**
- * Narrow the stored role string. An unrecognised value degrades to
- * `viewer` rather than throwing: a row that somehow holds a bad role must
- * fail closed (least privilege), not fail open and not 500 the request.
- */
-function toWorkspaceRole(role: string): WorkspaceRole {
-  return WORKSPACE_ROLES.includes(role as WorkspaceRole) ? (role as WorkspaceRole) : "viewer"
-}
-
 /**
  * Build the session a key acts as.
  *
@@ -79,12 +70,14 @@ function toWorkspaceRole(role: string): WorkspaceRole {
  * key's own id, also a uuid, stands in when there is no such person;
  * `limitToCreator()` refuses those keys before they get here.
  *
- * NOTE: audit rows store only that id, so a change made with a key reads as
- * if its maker had made it. `via` is what an audit writer would need to
- * tell the two apart.
+ * Audit rows name that person, and next to them the key: whoever lets a key
+ * in runs the request inside `nameKeyInAudit()`.
+ *
+ * A role we do not know gives no membership, as for a person, and the key is
+ * refused everything.
  */
 export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
-  const role = toWorkspaceRole(key.role)
+  const { role } = key
   const actorId = key.createdBy ?? key.id
   return {
     user: {
@@ -92,7 +85,7 @@ export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
       email: `${key.id}@api-key.invalid`,
       name: `API key: ${key.name}`,
     },
-    memberships: [{ workspaceId: key.workspaceId, role }],
+    memberships: isWorkspaceRole(role) ? [{ workspaceId: key.workspaceId, role }] : [],
     workspaceId: key.workspaceId,
     via: "api_key",
     ...(key.expiresAt === null ? {} : { expiresAt: key.expiresAt.toISOString() }),
@@ -141,6 +134,11 @@ export async function checkApiKey(
   }
 }
 
+/** Whatever `work` writes to the audit log names the key it was done with. */
+export function nameKeyInAudit<T>(key: ResolvedPublicApiKey, work: () => T): T {
+  return withAuditApiKey({ id: key.id, name: key.name, hint: publicApiKeyHint(key) }, work)
+}
+
 /**
  * Middleware: authenticate `Authorization: Bearer <api key>` when no
  * session is present yet. A refused key leaves the request without a
@@ -159,19 +157,18 @@ export function publicApiKeyAuth(deps: PublicApiKeyAuthDeps) {
     const check = await checkApiKey(token, deps, c.get("requestId"))
     if (check.outcome === "limited") return tooManyRequests(c, check.retryAfterMs)
     if (check.outcome === "unavailable") return serviceUnavailable(c)
-    if (check.outcome === "accepted") {
-      if (check.key.scope !== "api") {
-        return c.json(
-          errorEnvelope(
-            "API_KEY_NOT_ALLOWED",
-            "This key only works for AI assistants. Create a key for the API instead.",
-            c.get("requestId"),
-          ),
-          403,
-        )
-      }
-      c.set("session", check.session)
+    if (check.outcome === "refused") return next()
+    if (check.key.scope !== "api") {
+      return c.json(
+        errorEnvelope(
+          "API_KEY_NOT_ALLOWED",
+          "This key only works for AI assistants. Create a key for the API instead.",
+          c.get("requestId"),
+        ),
+        403,
+      )
     }
-    await next()
+    c.set("session", check.session)
+    await nameKeyInAudit(check.key, next)
   })
 }

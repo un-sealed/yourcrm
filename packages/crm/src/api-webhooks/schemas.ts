@@ -193,7 +193,7 @@ export type WebhookSubscriptionCreatedDto = z.infer<typeof webhookSubscriptionCr
 export const webhookDeliveryAttemptSchema = z.object({
   attempt: z.number().int().positive(),
   at: z.string(),
-  outcome: z.enum(["succeeded", "transient", "permanent"]),
+  outcome: z.enum(["succeeded", "transient", "permanent", "interrupted"]),
   statusCode: z.number().int().nullable(),
   durationMs: z.number().int().nonnegative(),
   responseSnippet: z.string().nullable(),
@@ -236,6 +236,10 @@ export const publicApiKeySchema = z.object({
   expiresAt: z.unknown(),
   lastUsedAt: z.unknown(),
   revokedAt: z.unknown(),
+  /** Whether it works right now. `creator_left`: whoever made it is no longer an active member. */
+  state: z.enum(["active", "revoked", "expired", "creator_left"]),
+  /** What it may do right now: never more than the person who made it. */
+  effectiveRole: z.string(),
   createdAt: z.unknown(),
   updatedAt: z.unknown(),
 })

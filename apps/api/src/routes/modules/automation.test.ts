@@ -131,6 +131,7 @@ function makeFakeService(options: { roles: Record<string, string> }) {
         workflowId: String(input.workflowId),
         status: String(input.status ?? "queued"),
         depth: Number(input.depth ?? 0),
+        attempts: 0,
       }
       runs.set(run.id, run)
       runByEvent.set(key, run.id)
@@ -147,9 +148,16 @@ function makeFakeService(options: { roles: Record<string, string> }) {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit), pagination: { nextCursor: null, limit } }
     },
-    updateRun: async (workspaceId, id, patch) => {
+    claimRun: async (workspaceId, id) => {
       const run = runs.get(id)
-      if (!run || run.workspaceId !== workspaceId) return null
+      if (!run || run.workspaceId !== workspaceId || run.status !== "queued") return null
+      const next = { ...run, status: "running", attempts: run.attempts + 1 }
+      runs.set(id, next)
+      return next
+    },
+    updateRun: async (workspaceId, id, attempt, patch) => {
+      const run = runs.get(id)
+      if (!run || run.workspaceId !== workspaceId || run.attempts !== attempt) return null
       const next = { ...run, ...patch, status: String(patch.status ?? run.status) }
       runs.set(id, next)
       return next
@@ -221,6 +229,7 @@ function makeFakeService(options: { roles: Record<string, string> }) {
     },
     executor,
     resolveActorRole: async (_workspaceId, actorId) => options.roles[actorId] ?? null,
+    resolveRecordVisibility: async () => "workspace",
   })
   executeRun = service.executeRun
 
@@ -360,7 +369,7 @@ describe("api/automation", () => {
     session.current = makeSession({ role: "viewer", workspaceId: ctx.workspaceId })
     const res = await client().post("/api/v1/automation", DEFINITION)
     expect(res.status).toBe(403)
-    expect(res.expectError("FORBIDDEN").error.message).toContain("create")
+    expect(res.expectError("FORBIDDEN").error.message).toContain("Viewers cannot do this")
   })
 
   test("a member cannot enable a workflow but can disable one", async () => {
@@ -469,7 +478,7 @@ describe("api/automation", () => {
     expect(viewerOwned.performed).toHaveLength(0)
     const run = [...viewerOwned.runs.values()][0]
     expect(run?.status).toBe("failed")
-    expect(String(run?.error)).toContain("cannot 'create'")
+    expect(String(run?.error)).toContain("Viewers cannot do this.")
 
     const api = createApiClient({ app: makeTestApp(session, viewerOwned.service) })
     const detail = await api.get(`/api/v1/automation/runs/${run?.id}`)

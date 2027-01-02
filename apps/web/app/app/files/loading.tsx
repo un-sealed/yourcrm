@@ -1,6 +1,6 @@
 import { Skeleton } from "@unsealed-crm/ui"
 
-/** Loading skeleton for the files workspace: header, upload card, toolbar and file grid. */
+/** Loading skeleton for the files workspace: header, the card for adding files, toolbar and grid. */
 export default function FilesLoading() {
   return (
     <div className="mx-auto max-w-[1440px]" aria-busy="true" aria-label="Loading files">

@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import type { Session } from "@unsealed-crm/auth"
 import {
   aiUsageListQuerySchema,
@@ -6,11 +6,12 @@ import {
   type AiUsageService,
 } from "@unsealed-crm/crm/src/ai-usage"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createDefaultAiUsageService } from "../../lib/ai-usage"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -45,13 +46,6 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   throw err
 }
 
-function invalid(c: Context, message: string, details: unknown) {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", message, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
-}
-
 export function createRoutes(deps: SystemAiUsageRouteDeps = {}) {
   const app = new Hono<AppEnv>()
   // Lazy: route construction must never touch the database.
@@ -61,11 +55,7 @@ export function createRoutes(deps: SystemAiUsageRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", aiUsageListQuerySchema, (result, c) => {
-      if (!result.success) {
-        return invalid(c, "Invalid query parameters", validationDetails(result.error))
-      }
-    }),
+    zValidator("query", aiUsageListQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         return c.json(await service().listWorkspaces(serviceContextOf(c), c.req.valid("query")))
@@ -78,11 +68,7 @@ export function createRoutes(deps: SystemAiUsageRouteDeps = {}) {
   app.put(
     "/:workspaceId",
     requireSession(),
-    zValidator("json", setAiWorkspaceLimitSchema, (result, c) => {
-      if (!result.success) {
-        return invalid(c, "Invalid request body", validationDetails(result.error))
-      }
-    }),
+    zValidator("json", setAiWorkspaceLimitSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const usage = await service().setWorkspaceLimit(

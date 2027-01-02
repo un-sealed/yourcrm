@@ -40,6 +40,12 @@ export const RATE_LIMITS = {
    * Without a limit a free workspace could guess mail passwords through us.
    */
   connectionCheck: { maxAttempts: 30, windowMs: 10 * MINUTE },
+  /**
+   * Links that store one file each, per person. A file counts before anybody
+   * has seen it, so this also limits what a script can leave behind. Generous
+   * enough to drop a whole folder on a record.
+   */
+  fileUpload: { maxAttempts: 300, windowMs: 10 * MINUTE },
   clientErrorIp: { maxAttempts: 30, windowMs: MINUTE },
   /**
    * All callers together, so a flood cannot fill the log. Far fewer go on to

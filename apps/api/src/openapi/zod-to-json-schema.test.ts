@@ -117,3 +117,45 @@ describe("openapi/zod-to-json-schema", () => {
     expect(JSON.stringify(buildOpenApiDocument())).not.toContain("$ref")
   })
 })
+
+describe("parameters in /openapi.json", () => {
+  type Parameter = { name: string; in: string; required: boolean; schema: object }
+  const document = buildOpenApiDocument()
+  const parametersOf = (path: string, method = "get") =>
+    (document.paths[path]?.[method] as { parameters?: Parameter[] } | undefined)?.parameters ?? []
+
+  test("a list says what its query string may hold", () => {
+    const parameters = parametersOf("/api/v1/people")
+    expect(parameters.map(({ name }) => name)).toContain("cursor")
+    expect(parameters.find(({ name }) => name === "limit")).toMatchObject({
+      in: "query",
+      required: false,
+      schema: { type: "integer", minimum: 1 },
+    })
+  })
+
+  test("so do most lists, without anybody writing it down", () => {
+    const lists = Object.keys(document.paths).filter((path) => !path.includes("{"))
+    const described = lists.filter((path) =>
+      parametersOf(path).some(({ name }) => name === "limit"),
+    )
+    expect(described.length).toBeGreaterThan(30)
+  })
+
+  test("every name in a path is declared, as OpenAPI demands", () => {
+    for (const [path, operations] of Object.entries(document.paths)) {
+      const names = [...path.matchAll(/\{(\w+)\}/g)].map(([, name]) => name)
+      for (const method of Object.keys(operations)) {
+        const declared = parametersOf(path, method).filter((parameter) => parameter.in === "path")
+        expect(declared.map(({ name }) => name) as unknown[]).toEqual(names)
+      }
+    }
+  })
+
+  test("a path is the address itself, so the server adds nothing to it", () => {
+    expect(document.servers).toEqual([{ url: "/" }])
+    expect(
+      Object.keys(document.paths).filter((path) => !/^\/(api\/v1\/|health$)/.test(path)),
+    ).toEqual([])
+  })
+})

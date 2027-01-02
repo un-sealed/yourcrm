@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   aiConversationQuerySchema,
@@ -32,8 +32,11 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import {
+  createAiServiceResolver,
+  type AiRuntime,
+} from "@unsealed-crm/runtime/src/services/ai-runtime"
 import { aiErrorResponse } from "../../lib/ai-errors"
-import { createAiServiceResolver, type AiRuntime } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -90,7 +93,7 @@ export type AiRouteDeps = {
 /**
  * Composition root for the assistant.
  *
- * Provider, spend guard and failure log come from `lib/ai-runtime`. The tool
+ * Provider, spend guard and failure log come from `packages/runtime`. The tool
  * set is handed the *reports* repository — the assistant answers questions
  * through the same allowlisted, row-scoped query engine the reports module
  * uses, never through SQL of its own.
@@ -182,10 +185,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 
 /** Shared 400 body for the zValidator hooks (hook contexts are generic). */
 function invalidBody(c: Context, message: string, details: unknown) {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", message, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", message, c.get("requestId"), details), 400)
 }
 
 export function createRoutes(deps: AiRouteDeps = {}) {

@@ -1,9 +1,6 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
-  createConsoleEmailProvider,
-  createEmailProviders,
-  createEmailService,
   emailAttachmentSchema,
   emailMessageSchema,
   emailParticipantSchema,
@@ -11,35 +8,17 @@ import {
   emailThreadSchema,
   sendEmailMessageSchema,
   updateEmailThreadSchema,
-  type EmailAuditInput,
   type EmailMessageDetail,
-  type EmailProviderHandlers,
   type EmailService,
-  type EmailTransportPort,
 } from "@unsealed-crm/crm/src/email"
-import { pickIntegrationConnection } from "@unsealed-crm/crm/src/integrations"
-import { getDb, writeAudit } from "@unsealed-crm/database"
-import {
-  createEmailRepository,
-  type CreateEmailMessageInput,
-  type CreateEmailThreadInput,
-  type UpdateEmailMessageInput,
-  type UpdateEmailThreadInput,
-} from "@unsealed-crm/database/src/repositories/email-repository"
-import { createIntegrationsRepository } from "@unsealed-crm/database/src/repositories/integrations-repository"
-import { getEventBus } from "@unsealed-crm/events"
-import {
-  defineIntegrationProvider,
-  getIntegrationProviderRegistry,
-} from "@unsealed-crm/integrations"
-import type { IntegrationProvider } from "@unsealed-crm/integrations"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { getEmailService, registerEmailProviders } from "@unsealed-crm/runtime/src/services/email"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
-import { getEnv } from "../../env"
 import type { AppEnv } from "../../hono-env"
+import { storageUnavailable } from "../../lib/storage"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -79,175 +58,8 @@ export type EmailRouteDeps = {
   service?: EmailService
 }
 
-/** A registered provider that can also put mail on the wire. */
-function emailTransportOf(provider: IntegrationProvider | null): EmailTransportPort | null {
-  return provider && "sendEmail" in provider
-    ? (provider as IntegrationProvider & EmailTransportPort)
-    : null
-}
-
-export type DefaultEmailServiceOptions = {
-  /** Who the audit log names when a call does not say so itself. Default: `user`. */
-  auditSource?: EmailAuditInput["source"]
-}
-
-/**
- * The email service over the real database, the connected providers and the
- * event bus.
- *
- * Every module of this app that sends email for a workspace takes it from
- * here. A copy of this wiring would sooner or later choose another mailbox,
- * thread differently or miss the delivery news.
- *
- * Nothing is opened before the first call, so a route module may create one
- * without touching the database at import time.
- */
-export function createDefaultEmailService(options: DefaultEmailServiceOptions = {}): EmailService {
-  const db = getDb()
-  const repository = createEmailRepository()
-  const integrations = createIntegrationsRepository()
-  const registry = getIntegrationProviderRegistry()
-
-  return createEmailService({
-    // A Message-ID must be unique in the whole world, and the name of this
-    // installation is what makes it so.
-    messageIdDomain: new URL(getEnv().APP_URL).hostname,
-    threads: {
-      list: (workspaceId, query) =>
-        repository.searchThreads(db, {
-          workspaceId,
-          limit: query.limit,
-          cursor: query.cursor,
-          order: query.order,
-          query: query.query,
-          status: query.status,
-          personId: query.personId,
-          companyId: query.companyId,
-          dealId: query.dealId,
-        }),
-      findById: (workspaceId, id) => repository.findThreadById(db, workspaceId, id),
-      findWithMessages: (workspaceId, id) => repository.findThreadWithMessages(db, workspaceId, id),
-      create: (workspaceId, input, actorId) =>
-        repository.createThread(
-          db,
-          workspaceId,
-          input as unknown as CreateEmailThreadInput,
-          actorId,
-        ),
-      update: (workspaceId, id, patch, actorId) =>
-        repository.updateThread(
-          db,
-          workspaceId,
-          id,
-          patch as unknown as UpdateEmailThreadInput,
-          actorId,
-        ),
-      refreshCounters: (workspaceId, threadId, lastMessageAt) =>
-        repository.refreshThreadCounters(db, workspaceId, threadId, lastMessageAt),
-      softDelete: async (workspaceId, id, actorId) => {
-        await repository.softDelete(db, workspaceId, id, actorId)
-      },
-      findThreadIdsByMessageIds: (workspaceId, messageIds) =>
-        repository.findThreadIdsByMessageIds(db, workspaceId, messageIds),
-      findThreadByMatch: (workspaceId, match) =>
-        repository.findThreadByMatch(db, workspaceId, match),
-    },
-    messages: {
-      // All or nothing: an email stored without its recipients would look
-      // like one that was written to nobody, and a retry would not repair it.
-      create: (workspaceId, input, actorId) =>
-        db.transaction((tx) =>
-          repository.createMessage(
-            tx,
-            workspaceId,
-            input as unknown as CreateEmailMessageInput,
-            actorId,
-          ),
-        ),
-      update: (workspaceId, id, patch, actorId, onlyIfStatus) =>
-        repository.updateMessage(
-          db,
-          workspaceId,
-          id,
-          patch as unknown as UpdateEmailMessageInput,
-          actorId,
-          onlyIfStatus,
-        ),
-      findById: (workspaceId, id) => repository.findMessageById(db, workspaceId, id),
-      findByMessageId: (workspaceId, messageId) =>
-        repository.findMessageByMessageId(db, workspaceId, messageId),
-      findWithDetail: (workspaceId, id) => repository.findMessageWithDetail(db, workspaceId, id),
-    },
-    connections: {
-      // When nobody names a connection it is the oldest one: connecting a
-      // second account must not silently change whom everybody writes as.
-      findSendable: async (workspaceId, connectionId) => {
-        const senders = new Map(
-          registry.byCapability("email.send").map((provider) => [provider.id, provider]),
-        )
-        const candidates = connectionId
-          ? [await integrations.findConnectionById(db, workspaceId, connectionId)]
-          : (
-              await integrations.listConnections(db, {
-                workspaceId,
-                status: "connected",
-                order: "asc",
-                limit: 200,
-              })
-            ).data
-        const used = pickIntegrationConnection(
-          candidates.filter((row) => row !== null),
-          senders,
-        )
-        return used ? { id: used.id, providerId: used.providerId, config: used.config } : null
-      },
-    },
-    secrets: {
-      // The ONE path from sealed storage to plaintext. The service hands the
-      // value straight to the provider adapter and never stores it.
-      readApiKey: (workspaceId, connectionId) =>
-        integrations.readCredentialSecret(db, workspaceId, connectionId, "api_key"),
-    },
-    transports: { get: (providerId) => emailTransportOf(registry.get(providerId)) },
-    audit: async (input) => {
-      await writeAudit(db, { ...input, source: input.source ?? options.auditSource ?? "user" })
-    },
-    events: getEventBus(),
-  })
-}
-
-/** One service for the routes below and for the webhooks of every email provider. */
-let moduleService: EmailService | null = null
-const resolveModuleService = (): EmailService => (moduleService ??= createDefaultEmailService())
-
-/**
- * Make email connectable: put its providers into the connector registry,
- * which the integrations catalogue, the webhook endpoint and the service
- * above all read.
- *
- * It runs at import time and is the only module-scope statement in this file.
- * Building a provider is pure; the service behind its webhook handlers (and
- * therefore `getDb()`) resolves on the first delivery.
- */
-function registerEmailProviders(): void {
-  const registry = getIntegrationProviderRegistry()
-  const handlers: EmailProviderHandlers = {
-    onInboundEmail: (input) => resolveModuleService().receiveInboundEmail(input),
-    onDeliveryUpdate: (input) => resolveModuleService().recordDelivery(input),
-  }
-  const providers = [
-    ...createEmailProviders({ handlers }),
-    // Simulated, so the registry leaves it out in production.
-    createConsoleEmailProvider({ onInboundEmail: handlers.onInboundEmail }),
-  ]
-  for (const provider of providers) {
-    // Idempotent: a known id means the module graph was evaluated twice (hot
-    // reload, a test importing this file alongside another), which is not
-    // worth crashing module load over.
-    if (!registry.has(provider.id)) registry.register(defineIntegrationProvider(provider))
-  }
-}
-
+// The integrations catalogue and the webhook endpoint read the registry, so the
+// email providers have to be in it as soon as the routes exist.
 registerEmailProviders()
 
 /**
@@ -272,8 +84,10 @@ function serviceContextOf(c: Context<AppEnv>) {
   }
 }
 
-const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 422 | 500 | 502> = {
+const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 410 | 422 | 500 | 502> = {
   NOT_FOUND: 404,
+  /** An attachment whose file is gone from the storage. */
+  FILE_CONTENT_MISSING: 410,
   VALIDATION_ERROR: 400,
   EMAIL_CONNECTION_UNAVAILABLE: 422,
   EMAIL_SEND_FAILED: 502,
@@ -290,6 +104,8 @@ function mapError(c: Context<AppEnv>, err: unknown) {
       400,
     )
   }
+  const unavailable = storageUnavailable(c, err)
+  if (unavailable) return unavailable
   if (err instanceof Error) {
     const code = (err as { code?: string }).code
     const status = code ? STATUS_BY_CODE[code] : undefined
@@ -305,10 +121,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 
 /** Shared zValidator failure hook. */
 function invalidBody(c: Context, details: unknown, what = "Invalid request body") {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", what, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", what, c.get("requestId"), details), 400)
 }
 
 export function createRoutes(deps: EmailRouteDeps = {}) {
@@ -316,7 +129,7 @@ export function createRoutes(deps: EmailRouteDeps = {}) {
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
   let cached: EmailService | null = deps.service ?? null
-  const service = () => (cached ??= resolveModuleService())
+  const service = () => (cached ??= getEmailService())
 
   app.get(
     "/threads",

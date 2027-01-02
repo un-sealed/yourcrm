@@ -44,7 +44,7 @@ const STRANGER: Tenant = { workspaceId: randomUUID(), recordId: randomUUID(), te
 /** A workspace without any rows: what an answer looks like when nothing was found. Also an app nobody installed. */
 const NOBODY = randomUUID()
 
-type Argument = string | number | object | ((workspaceId: string) => unknown)
+type Argument = string | number | boolean | object | ((workspaceId: string) => unknown)
 
 const { recordId: id, text } = VICTIM
 const now = new Date()
@@ -80,8 +80,13 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
     input: { subscriptionId: id, eventId: id, eventName: text, body: text, maxAttempts: 1 },
   },
   "ApiWebhooks.createSubscription": { input: { eventNames: ["person.created"], secret: "new-a" } },
+  "ApiWebhooks.claimDelivery": { attempt: 1 },
   "ApiWebhooks.recordDeliveryAttempt": {
-    input: { attempt: { statusCode: 200 }, status: "succeeded", at: now },
+    input: {
+      status: "succeeded",
+      attempt: { attempt: 1, statusCode: 200, durationMs: 1 },
+      at: now,
+    },
   },
   "ApiWebhooks.recordSubscriptionOutcome": {
     outcome: { at: now, status: "succeeded", failed: false },
@@ -89,11 +94,13 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "Automation.attachTagByName": { target: { entityType: "person", entityId: NOBODY } },
   "Automation.claimRunStep": { input: { runId: id, stepIndex: 1, actionType: text } },
   "Automation.create": { input: { actions: [{ type: "add_tag" }] } },
+  "Automation.updateRun": { attempt: 1 },
   "Automation.updateTargetField": {
     target: { entityType: "person", entityId: id },
     field: "title",
   },
-  "BookingLinks.listActiveBookingsInRange": {
+  "BookingLinks.listBusyIntervals": {
+    link: { id, ownerId: id },
     fromUtc: new Date("2000-01-01"),
     toUtc: new Date("2100-01-01"),
   },
@@ -117,9 +124,20 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "Dashboards.updateWidget": { input: { type: "metric" } },
   "DataRequest.create": { input: { kind: "export" } },
   "DataRequest.markStatus": { status: "fulfilled" },
+  "Email.attachFile": { file: { fileId: id, mimeType: text, sizeBytes: 7 } },
   "Email.findThreadByMatch": { match: { normalizedSubject: text, participantKey: text } },
   "Email.findThreadIdsByMessageIds": { messageIds: [text] },
+  "EventOutbox.add": { input: { eventId: "new-a", event: {} } },
   "Integrations.deleteCredential": { kind: "api_key" },
+  "Files.findUpload": { actorId: id },
+  "Files.confirmUpload": { draftUntil: now },
+  "Files.giveUp": { discardAfter: now },
+  "Files.extendUpload": { discardAfter: now },
+  "Files.reserveUpload": {
+    input: { sizeBytes: 1 },
+    options: { limitBytes: 1_000_000, discardAfter: now },
+  },
+  "Files.setDeleted": { deleted: true },
   "Integrations.markWebhookEvent": { status: "processed" },
   "Integrations.putCredential": { input: { connectionId: id, kind: "api_key", secret: text } },
   "Integrations.readCredentialSecret": { kind: "api_key" },
@@ -171,6 +189,16 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
 
 /** What is done to the victim's rows first, so that there is something left to do. */
 const FIRST: Readonly<Record<string, string>> = {
+  "ApiWebhooks.recordDeliveryAttempt":
+    "UPDATE webhook_deliveries SET status = 'delivering', attempt_count = 1",
+  "Automation.updateRun": "UPDATE workflow_runs SET status = 'running', attempts = 1",
+  "Email.attachFile": "UPDATE email_attachments SET file_id = NULL",
+  "Files.confirmUpload": "UPDATE files SET status = 'pending'",
+  "Files.giveUp": "UPDATE files SET status = 'pending'",
+  "Files.findUpload": `UPDATE files SET created_by = '${id}'`,
+  "Files.purge": "UPDATE files SET deleted_at = now()",
+  "Files.extendUpload": "UPDATE files SET status = 'pending'",
+  "Files.usedBytes": "UPDATE files SET size_bytes = 7",
   "MarketingRecipients.prepareRecipients": "DELETE FROM campaign_recipients",
 }
 

@@ -1,16 +1,5 @@
-import { useSyncExternalStore } from "react"
 import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query"
-
-const never = () => () => {}
-
-/** False while React attaches itself to the server's HTML, true from then on. */
-export function useHydrated(): boolean {
-  return useSyncExternalStore(
-    never,
-    () => true,
-    () => false,
-  )
-}
+import { useHydrated } from "./use-hydrated"
 
 export type SharedQuery<T> = {
   /** Undefined until there is an answer. */

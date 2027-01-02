@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import {
   boolean,
   date,
@@ -87,7 +88,9 @@ export const csAccounts = pgTable(
     index("cs_accounts_lifecycle_idx").on(t.workspaceId, t.lifecycleStage),
     index("cs_accounts_renewal_date_idx").on(t.workspaceId, t.renewalDate),
     // One CS account per company per workspace (live rows only).
-    uniqueIndex("cs_accounts_workspace_company_uidx").on(t.workspaceId, t.companyId),
+    uniqueIndex("cs_accounts_workspace_company_uidx")
+      .on(t.workspaceId, t.companyId)
+      .where(sql`deleted_at IS NULL`),
   ],
 )
 

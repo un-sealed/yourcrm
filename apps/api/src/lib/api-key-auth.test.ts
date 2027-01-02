@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { ResolvedPublicApiKey } from "@unsealed-crm/crm/src/api-webhooks"
+import { writeAudit, type AuditDb } from "@unsealed-crm/database"
 import { Hono } from "hono"
 import type { AppEnv } from "../hono-env"
 import { limitToCreator, publicApiKeyAuth } from "./api-key-auth"
@@ -11,6 +12,8 @@ const storedKey = (overrides: Partial<ResolvedPublicApiKey> = {}): ResolvedPubli
   workspaceId: "ws_1",
   name: "CI",
   role: "admin",
+  keyPrefix: "ucrm_sk",
+  lastFour: "kkkk",
   scope: "api",
   createdBy: "user_1",
   expiresAt: null,
@@ -62,6 +65,28 @@ describe("api/lib/api-key-auth: a key never outranks the person who made it", ()
 })
 
 describe("api/lib/api-key-auth: the session a key acts as", () => {
+  test("the audit log names the key for everything the request changes", async () => {
+    const rows: Record<string, unknown>[] = []
+    const db = {
+      insert: () => ({
+        values: (row: Record<string, unknown>) => ({ returning: async () => void rows.push(row) }),
+      }),
+    } as unknown as AuditDb
+    const app = new Hono<AppEnv>()
+    app.use("*", publicApiKeyAuth({ resolve: async (raw) => (raw === RAW ? storedKey() : null) }))
+    app.post("/people", async (c) => {
+      const actorId = c.get("session")?.user.id
+      await writeAudit(db, { workspaceId: "ws_1", actorId, action: "create", object: "person" })
+      return c.body(null, 204)
+    })
+    await app.request("/people", { method: "POST", headers: { authorization: `Bearer ${RAW}` } })
+    await app.request("/people", { method: "POST" })
+    expect(rows.map((row) => [row.actorId, row.apiKeyId, row.apiKeyName, row.apiKeyHint])).toEqual([
+      ["user_1", "key_1", "CI", "ucrm_sk_…kkkk"],
+      [null, null, null, null],
+    ])
+  })
+
   test.each(["own", "workspace"] as const)(
     "carries the workspace's record visibility (%s)",
     async (rule) => {

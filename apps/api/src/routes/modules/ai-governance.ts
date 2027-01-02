@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createAiGovernanceService,
@@ -44,7 +44,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { logAiFailure } from "../../lib/ai-runtime"
+import { logAiFailure } from "@unsealed-crm/runtime/src/services/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -379,7 +379,7 @@ function invalidBody(c: Context, result: { error: z.core.$ZodError }) {
     errorEnvelope(
       "VALIDATION_ERROR",
       "Invalid request body",
-      c.req.header("x-request-id") ?? undefined,
+      c.get("requestId"),
       validationDetails(result.error),
     ),
     400,
@@ -391,7 +391,7 @@ function invalidQuery(c: Context, result: { error: z.core.$ZodError }) {
     errorEnvelope(
       "VALIDATION_ERROR",
       "Invalid query parameters",
-      c.req.header("x-request-id") ?? undefined,
+      c.get("requestId"),
       validationDetails(result.error),
     ),
     400,

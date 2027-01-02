@@ -64,11 +64,12 @@ function slotTakenError(): Error {
 }
 
 /** Hermetic BookingLinksStore port: plain maps, no cross-module DB access. */
-function makeBookingLinksStore() {
+function makeBookingLinksStore(calendar: CalendarService) {
   const links = new Map<string, StoredLink>()
   const rulesByLink = new Map<string, BookingAvailabilityRuleRecord[]>()
   const bookings = new Map<string, StoredBooking>()
   const confirmedKeys = new Set<string>()
+  const formerMembers = new Set<string>()
   let workspaceTimezone = "UTC"
 
   const asLink = (row: StoredLink) =>
@@ -100,6 +101,8 @@ function makeBookingLinksStore() {
       if (!row) return null
       return { bookingLink: asLink(row), rules: rulesByLink.get(row.id) ?? [] }
     },
+    findActiveMembers: async (_workspaceId, userIds) =>
+      new Set(userIds.filter((id) => !formerMembers.has(id))),
     create: async (workspaceId, input, actorId) => {
       const base = makeBaseRecord({ workspaceId })
       const record: StoredLink = {
@@ -162,16 +165,27 @@ function makeBookingLinksStore() {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit).map(asBooking), pagination: { nextCursor: null, limit } }
     },
-    listActiveBookingsInRange: async (workspaceId, bookingLinkId, fromUtc, toUtc) => {
+    listBusyIntervals: async (workspaceId, link, fromUtc, toUtc) => {
       const out: BookingBusyInterval[] = []
       for (const b of bookings.values()) {
         if (b.workspaceId !== workspaceId) continue
-        if (b.bookingLinkId !== bookingLinkId || b.status !== "confirmed" || b.deletedAt) continue
+        if (b.bookingLinkId !== link.id || b.status !== "confirmed" || b.deletedAt) continue
         const s = new Date(b.startsAt)
         const e = new Date(b.endsAt)
-        if (e.getTime() >= fromUtc.getTime() && s.getTime() <= toUtc.getTime()) {
-          out.push({ startAt: s, endAt: e })
+        if (e.getTime() > fromUtc.getTime() && s.getTime() < toUtc.getTime()) {
+          out.push({ startAt: s, endAt: e, sameLink: true })
         }
+      }
+      const owner = { workspaceId, actorId: link.ownerId, role: "owner" as const }
+      const events = await calendar.list(owner, {
+        from: fromUtc.toISOString(),
+        to: toUtc.toISOString(),
+        status: "confirmed",
+        limit: 200,
+      })
+      for (const event of events.data) {
+        if (event.ownerId !== link.ownerId) continue
+        out.push({ startAt: new Date(String(event.startAt)), endAt: new Date(String(event.endAt)) })
       }
       return out
     },
@@ -207,7 +221,7 @@ function makeBookingLinksStore() {
     },
     cancelBooking: async (workspaceId, id, reason) => {
       const row = bookings.get(id)
-      if (!row || row.workspaceId !== workspaceId) return null
+      if (!row || row.workspaceId !== workspaceId || row.status === "cancelled") return null
       confirmedKeys.delete(`${row.bookingLinkId}|${row.startsAt}`)
       const next: StoredBooking = {
         ...row,
@@ -231,6 +245,7 @@ function makeBookingLinksStore() {
     setWorkspaceTimezone: (tz: string) => {
       workspaceTimezone = tz
     },
+    removeMember: (userId: string) => void formerMembers.add(userId),
   }
 }
 
@@ -267,11 +282,11 @@ function makeCalendarService(timezone: string): CalendarService {
       },
       findById: async (workspaceId, id) => {
         const row = events.get(id)
-        return row && row.workspaceId === workspaceId ? asEvent(row) : null
+        return row && row.workspaceId === workspaceId && !row.deletedAt ? asEvent(row) : null
       },
       findWithAttendees: async (workspaceId, id) => {
         const row = events.get(id)
-        if (!row || row.workspaceId !== workspaceId) return null
+        if (!row || row.workspaceId !== workspaceId || row.deletedAt) return null
         return { event: asEvent(row), attendees: attendees.filter((a) => a.eventId === id) }
       },
       create: async (workspaceId, input, actorId) => {
@@ -325,8 +340,8 @@ function setup(role: "owner" | "admin" | "member" | "viewer" = "owner", workspac
   const session = makeSession({ role, ...(workspaceId === undefined ? {} : { workspaceId }) })
   const ctx = makeServiceContext({ session })
   const audits: BookingLinkAuditInput[] = []
-  const backing = makeBookingLinksStore()
   const calendar = makeCalendarService("America/New_York")
+  const backing = makeBookingLinksStore(calendar)
   backing.setWorkspaceTimezone("America/New_York")
   const service = createBookingLinksService({
     store: backing.store,
@@ -391,6 +406,45 @@ describe("booking-links/service management", () => {
     expect(rules[0]?.dayOfWeek).toBe(2)
   })
 
+  test("says when the owner of a link has left, on the list and on the link", async () => {
+    const { ctx, service, backing } = setup()
+    const mine = await seedLink(service, ctx)
+    const theirs = await seedLink(service, ctx, { ownerId: "user-leaver", slug: "theirs" })
+    expect([mine.ownerActive, theirs.ownerActive]).toEqual([true, true])
+
+    backing.removeMember("user-leaver")
+    const listed = await service.list(ctx, {})
+    expect(Object.fromEntries(listed.data.map((link) => [link.slug, link.ownerActive]))).toEqual({
+      "ada-30min": true,
+      theirs: false,
+    })
+    expect((await service.get(ctx, theirs.id)).bookingLink.ownerActive).toBe(false)
+
+    const takenOver = await service.update(ctx, theirs.id, { ownerId: ctx.actorId })
+    expect(takenOver.ownerActive).toBe(true)
+  })
+
+  test("refuses an owner who is not an active member, but lets a leaver's link be changed", async () => {
+    const { ctx, service, backing } = setup()
+    const link = await seedLink(service, ctx, { ownerId: "user-leaver" })
+    backing.removeMember("user-leaver")
+    const refused = { code: "REFUSED", field: "ownerId" }
+
+    await expect(
+      seedLink(service, ctx, { ownerId: "user-leaver", slug: "another" }),
+    ).rejects.toMatchObject(refused)
+    const mine = await seedLink(service, ctx, { slug: "mine" })
+    await expect(service.update(ctx, mine.id, { ownerId: "user-leaver" })).rejects.toMatchObject(
+      refused,
+    )
+
+    const archived = await service.update(ctx, link.id, {
+      ownerId: "user-leaver",
+      status: "archived",
+    })
+    expect(archived).toMatchObject({ status: "archived", ownerActive: false })
+  })
+
   describe("denials", () => {
     test("viewer cannot create or update", async () => {
       const owner = setup("owner")
@@ -453,6 +507,53 @@ describe("booking-links/service public surface", () => {
     await expect(service.getPublicLink("does-not-exist")).rejects.toMatchObject({
       code: "NOT_FOUND",
     })
+  })
+
+  test("a meeting that began before the first day asked for still blocks it", async () => {
+    const { ctx, service, calendar } = setup()
+    const link = await seedLink(service, ctx, {
+      minNoticeMinutes: 0,
+      rules: [{ dayOfWeek: 1, startMinute: 0, endMinute: 60 }], // Mon 00:00-01:00
+    })
+    await calendar.create(
+      { workspaceId: ctx.workspaceId, actorId: ctx.actorId, role: "owner" },
+      {
+        title: "Night flight",
+        startAt: "2026-06-15T02:00:00.000Z", // Sun 22:00 in New York
+        endAt: "2026-06-15T04:15:00.000Z", // Mon 00:15
+        ownerId: ctx.actorId,
+      },
+    )
+    const slots = await service.getAvailability(link.slug as string, {
+      from: "2026-06-15",
+      to: "2026-06-15",
+      timezone: "America/New_York",
+    })
+    expect(slots.map((s) => s.startAt)).toEqual(["2026-06-15T04:30:00.000Z"])
+  })
+
+  test("refuses a time zone nobody knows instead of failing on it", async () => {
+    const { ctx, service } = setup()
+    const link = await seedLink(service, ctx)
+    const err = await service
+      .getAvailability(link.slug as string, {
+        from: "2026-06-15",
+        to: "2026-06-15",
+        timezone: "Nowhere",
+      })
+      .catch((e: unknown) => e)
+    expect((err as Error).name).toBe("ZodError")
+    expect((err as Error).message).toContain("Unknown time zone")
+  })
+
+  test("PUBLIC availability answers for two months at most", async () => {
+    const { ctx, service } = setup()
+    await seedLink(service, ctx)
+    const ask = (from: string, to: string) =>
+      service.getAvailability("ada-30min", { from, to, timezone: "UTC" })
+    await expect(ask("2026-06-01", "2026-08-01")).resolves.toBeArray()
+    await expect(ask("2026-06-01", "2026-08-02")).rejects.toThrow("at most 62 days")
+    await expect(ask("1999-01-01", "2026-06-20")).rejects.toThrow("at most 62 days")
   })
 
   test("getAvailability returns only start/end instants, excluding busy calendar events", async () => {
@@ -670,6 +771,22 @@ describe("booking-links/events", () => {
     expect([...backing.bookings.values()].map((b) => b.status)).toEqual(["confirmed"])
   })
 
+  test("a booking that fails after the meeting was made leaves no meeting behind", async () => {
+    const { ctx, backing, calendar } = setup()
+    const service = createBookingLinksService({
+      store: backing.store,
+      audit: async (row) => {
+        if (row.object === "booking") throw new Error("audit log is down")
+      },
+      calendar,
+    })
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    await expect(service.submitBooking(link.slug as string, visitor)).rejects.toThrow("audit log")
+    const meetings = (await calendar.list(ctx, {})).data
+    expect(meetings.map((meeting) => meeting.status)).toEqual(["cancelled"])
+    expect([...backing.bookings.values()].map((b) => b.status)).toEqual(["cancelled"])
+  })
+
   test("a cancellation is announced once, with the state before and after", async () => {
     const { ctx, service } = setup()
     const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
@@ -684,6 +801,61 @@ describe("booking-links/events", () => {
         before: { status: "confirmed", ownerId: ctx.actorId },
         after: { status: "cancelled", title: "30 minute chat", ownerId: ctx.actorId },
       })
+    } finally {
+      events.release()
+    }
+  })
+
+  test("cancelled by several people at the same moment: one of them did it", async () => {
+    const { ctx, service, audits } = setup()
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    const booking = await service.submitBooking(link.slug as string, visitor)
+    const events = captureEvents()
+    audits.length = 0
+    try {
+      const answers = await Promise.all(
+        ["ill", "on holiday", "double booked"].map((reason) =>
+          service.cancelBooking(ctx, link.id, booking.id, { reason }),
+        ),
+      )
+      // Everybody reads the same outcome, and the meeting is changed once too.
+      expect(answers.map((a) => [a.status, a.cancellationReason])).toEqual(
+        answers.map(() => ["cancelled", "ill"]),
+      )
+      expect(events.count("booking.cancelled")).toBe(1)
+      expect(events.count("calendar.event_updated")).toBe(1)
+      expect(audits.filter((row) => row.action === "cancel")).toHaveLength(1)
+    } finally {
+      events.release()
+    }
+  })
+
+  test("a booking can be cancelled after the owner deleted the meeting", async () => {
+    const { ctx, service, calendar } = setup()
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    const booking = await service.submitBooking(link.slug as string, visitor)
+    await calendar.softDelete(ctx, booking.calendarEventId as string)
+    const cancelled = await service.cancelBooking(ctx, link.id, booking.id, {})
+    expect(cancelled.status).toBe("cancelled")
+  })
+
+  test("cancelled while the calendar is down: announced and audited, and cancelling again finishes it", async () => {
+    const { ctx, service, audits, calendar } = setup()
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    const booking = await service.submitBooking(link.slug as string, visitor)
+    const meeting = async () =>
+      (await calendar.get(ctx, booking.calendarEventId as string)).event.status
+    const events = captureEvents()
+    const { update } = calendar
+    calendar.update = () => Promise.reject(new Error("calendar is down"))
+    try {
+      await expect(service.cancelBooking(ctx, link.id, booking.id, {})).rejects.toThrow("is down")
+      expect(await meeting()).not.toBe("cancelled")
+      calendar.update = update
+      await service.cancelBooking(ctx, link.id, booking.id, {})
+      expect(await meeting()).toBe("cancelled")
+      expect(events.count("booking.cancelled")).toBe(1)
+      expect(audits.filter((row) => row.action === "cancel")).toHaveLength(1)
     } finally {
       events.release()
     }

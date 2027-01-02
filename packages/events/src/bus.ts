@@ -3,9 +3,11 @@ import type { DomainEvent } from "./envelope"
 export type EventHandler = (event: DomainEvent) => void | Promise<void>
 
 /**
- * Minimal in-process bus for the foundation. Production fan-out goes
- * through Redis pub/sub + BullMQ jobs (see apps/worker); this interface
- * stays stable so domain code never imports Redis directly.
+ * Where domain services hand in their events. It knows nothing about Redis.
+ *
+ * At startup `packages/runtime` attaches a publisher to the shared bus. It
+ * sends every event to the worker, and everything that reacts to events runs
+ * there: nobody else subscribes to this bus.
  */
 export class EventBus {
   private handlers = new Map<string, Set<EventHandler>>()
@@ -26,6 +28,7 @@ export class EventBus {
     }
   }
 
+  /** Resolves when every handler is done. The first one that fails stops the rest. */
   async emit(event: DomainEvent): Promise<void> {
     const targets = [...(this.handlers.get(event.event) ?? []), ...this.wildcard]
     for (const handler of targets) {

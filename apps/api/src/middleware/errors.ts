@@ -3,7 +3,8 @@ import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
 import { ReferenceNotFoundError } from "@unsealed-crm/database"
 import { captureException, logger, scrubText } from "@unsealed-crm/observability"
-import { errorEnvelope } from "@unsealed-crm/validation"
+import { takenValueOf } from "@unsealed-crm/database/src/taken-values"
+import { errorEnvelope, RefusedError } from "@unsealed-crm/validation"
 import type { AppEnv } from "../hono-env"
 
 /** Centralized error shape. All errors leave the API in this envelope. */
@@ -31,6 +32,11 @@ export function internalError(c: Context, err: unknown) {
   if (err instanceof ReferenceNotFoundError) {
     return c.json(errorEnvelope("NOT_FOUND", err.message, requestIdOf(c)), 404)
   }
+
+  // The value is fine and already in use, or the record is in no state for
+  // this. One place for every module: the message says what to change.
+  const refusal = err instanceof RefusedError ? err : takenValueOf(err)
+  if (refusal) return conflict(c, refusal)
 
   const context = {
     requestId: requestIdOf(c),
@@ -60,6 +66,12 @@ export function internalError(c: Context, err: unknown) {
   const message =
     process.env.NODE_ENV === "production" ? "Internal server error" : scrubText(String(err))
   return c.json(errorEnvelope("INTERNAL_ERROR", message, requestIdOf(c)), 500)
+}
+
+/** 409 with the message next to the field it is about, in the shape of a validation error. */
+function conflict(c: Context, { message, field }: { message: string; field?: string }) {
+  const details = field ? { formErrors: [], fieldErrors: { [field]: [message] } } : undefined
+  return c.json(errorEnvelope("CONFLICT", message, requestIdOf(c), details), 409)
 }
 
 /**

@@ -1,22 +1,12 @@
 /**
- * In-process WebSocket fan-out hub (spec 43-notifications /
- * `docs/architecture.md` "Realtime": `workspace:<id>` channels land with
- * this module).
+ * The live connections of this process, grouped by who they belong to.
  *
- * Deliberately framework-light: a channel is just a name, a subscriber is
- * anything with `.send(string)`. `apps/api/src/routes/modules/notifications.ts`
- * is the only caller that hands it real `hono/ws` `WSContext` sockets (via
- * `upgradeWebSocket` from `hono/bun` — already a transitive dependency of
- * `hono`, so this ships with NO new package). That keeps this file
- * hermetically testable with a fake `{ send() {} }` object, no live server.
+ * A channel is one person in one workspace. There is deliberately none for a
+ * whole workspace: what one member is told is nobody else's business.
  *
- * SCALING SEAM: this hub is single-process. A second API instance would not
- * see another instance's publishes. `docs/architecture.md` already reserves
- * Redis/BullMQ as the fan-out layer for background jobs; the same
- * `sql: notifications:workspace:<id>` Redis pub/sub channel is the natural
- * extension point here — swap `publishToChannel`'s body for a Redis
- * `PUBLISH` and have every instance `SUBSCRIBE` and re-publish locally.
- * Until then, one API process is the documented limit.
+ * A subscriber is anything with `.send(string)`, so this file is testable
+ * without a server. What other processes have to say arrives through Redis, see
+ * `@unsealed-crm/runtime` `realtime.ts` and the wiring in `../index.ts`.
  */
 
 export type RealtimeClient = {
@@ -25,8 +15,8 @@ export type RealtimeClient = {
 
 const channels = new Map<string, Set<RealtimeClient>>()
 
-export function workspaceChannel(workspaceId: string): string {
-  return `workspace:${workspaceId}`
+export function userChannel(workspaceId: string, userId: string): string {
+  return `user:${workspaceId}:${userId}`
 }
 
 /** Join a channel. Returns the unsubscribe function — always call it on socket close. */

@@ -1,8 +1,9 @@
-import { fromWorkspaceLocalParts } from "../calendar"
+import { CalendarEventNotFoundError, fromWorkspaceLocalParts } from "../calendar"
 import { createDomainEventEmitter } from "../domain-events"
 import type { ServiceContext } from "../index"
 import { BookingEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { RefusedError } from "@unsealed-crm/validation"
 import {
   bookingAvailabilityQuerySchema,
   bookingLinkQuerySchema,
@@ -67,11 +68,11 @@ export class BookingNotFoundError extends Error {
   }
 }
 
-/** The requested `startAt` is not (or no longer) a real bookable slot. */
+/** The requested `startAt` is not (or no longer) a real bookable slot. The visitor reads the message. */
 export class BookingSlotUnavailableError extends Error {
   readonly code = "BOOKING_SLOT_UNAVAILABLE"
-  constructor(startAt: string) {
-    super(`booking.book: ${startAt} is not an available slot`)
+  constructor() {
+    super("This time is no longer available. Please choose another one.")
     this.name = "BookingSlotUnavailableError"
   }
 }
@@ -135,20 +136,48 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     }
   }
 
+  /**
+   * The public page of a link is closed while its owner is not an active
+   * member (`findActiveBySlug`). Staff would see an "active" link that does
+   * not work, so every answer to them says whether the owner is still there.
+   */
+  async function withOwnerState(
+    workspaceId: string,
+    links: BookingLinkRecord[],
+  ): Promise<BookingLinkRecord[]> {
+    const ownerOf = (link: BookingLinkRecord) => str(link, "ownerId") ?? ""
+    const active = await deps.store.findActiveMembers(workspaceId, links.map(ownerOf))
+    return links.map((link) => ({ ...link, ownerActive: active.has(ownerOf(link)) }))
+  }
+
+  async function oneWithOwnerState(link: BookingLinkRecord): Promise<BookingLinkRecord> {
+    const [marked] = await withOwnerState(link.workspaceId, [link])
+    return marked ?? link
+  }
+
+  /** A link given to someone who cannot sign in would be closed from the start. */
+  async function assertOwnerIsMember(workspaceId: string, ownerId: string): Promise<void> {
+    const active = await deps.store.findActiveMembers(workspaceId, [ownerId])
+    if (!active.has(ownerId)) {
+      throw new RefusedError("The owner must be an active member of this workspace.", "ownerId")
+    }
+  }
+
   async function list(
     ctx: BookingLinksServiceContext,
     rawQuery: unknown,
   ): Promise<BookingLinkListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = bookingLinkQuerySchema.parse(rawQuery)
-    return deps.store.list(ctx.workspaceId, query)
+    const page = await deps.store.list(ctx.workspaceId, query)
+    return { ...page, data: await withOwnerState(ctx.workspaceId, page.data) }
   }
 
   async function get(ctx: BookingLinksServiceContext, id: string): Promise<BookingLinkWithRules> {
     requirePermission(permissionOf(ctx, "read"))
     const found = await deps.store.findWithRules(ctx.workspaceId, id)
     if (!found) throw new BookingLinkNotFoundError(id)
-    return found
+    return { ...found, bookingLink: await oneWithOwnerState(found.bookingLink) }
   }
 
   async function create(
@@ -157,6 +186,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
   ): Promise<BookingLinkRecord> {
     requirePermission(permissionOf(ctx, "create"))
     const input = createBookingLinkSchema.parse(rawInput)
+    await assertOwnerIsMember(ctx.workspaceId, input.ownerId)
     const bookingLink = await deps.store.create(
       ctx.workspaceId,
       input as Record<string, unknown>,
@@ -177,7 +207,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after: bookingLink,
       correlationId: ctx.correlationId,
     })
-    return bookingLink
+    return oneWithOwnerState(bookingLink)
   }
 
   async function update(
@@ -189,6 +219,11 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     const patch = updateBookingLinkSchema.parse(rawPatch)
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new BookingLinkNotFoundError(id)
+    // The same owner sent back unchanged is fine: a link of someone who left
+    // can still be renamed or archived.
+    if (patch.ownerId !== undefined && patch.ownerId !== before.ownerId) {
+      await assertOwnerIsMember(ctx.workspaceId, patch.ownerId)
+    }
     const after = await deps.store.update(
       ctx.workspaceId,
       id,
@@ -206,7 +241,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after,
       correlationId: ctx.correlationId,
     })
-    return after
+    return oneWithOwnerState(after)
   }
 
   async function softDelete(
@@ -243,7 +278,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after,
       correlationId: ctx.correlationId,
     })
-    return after
+    return oneWithOwnerState(after)
   }
 
   async function replaceRules(
@@ -281,6 +316,27 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     return deps.store.listBookings(ctx.workspaceId, bookingLinkId, query)
   }
 
+  /**
+   * The meeting in the owner's calendar follows a cancelled booking, otherwise
+   * the time stays busy and no visitor is offered it again. The owner may have
+   * deleted or cancelled it there already, and then there is nothing to do.
+   */
+  async function cancelMeeting(
+    bookingLink: BookingLinkRecord,
+    booking: BookingRecord,
+    correlationId?: string,
+  ): Promise<void> {
+    const calendarEventId = str(booking, "calendarEventId")
+    if (!calendarEventId) return
+    const ctx = ownerCtx(bookingLink, correlationId)
+    const meeting = await deps.calendar.get(ctx, calendarEventId).catch((err: unknown) => {
+      if (err instanceof CalendarEventNotFoundError) return null
+      throw err
+    })
+    if (!meeting || meeting.event.status === "cancelled") return
+    await deps.calendar.update(ctx, calendarEventId, { status: "cancelled" })
+  }
+
   async function cancelBooking(
     ctx: BookingLinksServiceContext,
     bookingLinkId: string,
@@ -293,33 +349,32 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     if (!link) throw new BookingLinkNotFoundError(bookingLinkId)
     const before = await deps.store.findBookingById(ctx.workspaceId, bookingId)
     if (!before || before.bookingLinkId !== bookingLinkId) throw new BookingNotFoundError(bookingId)
+    if (before.status === "cancelled") {
+      // Nothing to change or to announce. But the earlier attempt may have
+      // stopped before it reached the calendar.
+      await cancelMeeting(link, before, ctx.correlationId)
+      return before
+    }
     const after = await deps.store.cancelBooking(
       ctx.workspaceId,
       bookingId,
       input.reason,
       ctx.actorId,
     )
-    if (!after) throw new BookingNotFoundError(bookingId)
-    // Cancel the linked calendar event too (through the calendar service) so
-    // the slot is genuinely free again — otherwise the owner's calendar
-    // would still show it as busy and future availability queries would
-    // keep excluding it.
-    const calendarEventId = str(before, "calendarEventId")
-    if (calendarEventId) {
-      await deps.calendar.update(ownerCtx(link, ctx.correlationId), calendarEventId, {
-        status: "cancelled",
-      })
+    if (!after) {
+      // Somebody else cancelled it since `before` was read. That request takes
+      // care of the calendar and the announcement.
+      const current = await deps.store.findBookingById(ctx.workspaceId, bookingId)
+      if (!current) throw new BookingNotFoundError(bookingId)
+      return current
     }
-    // Cancelling twice changes nothing, so it is not news the second time.
-    if (before.status !== "cancelled") {
-      await emit(ctx, {
-        event: BookingEvents.Cancelled,
-        entityType: "booking",
-        entityId: bookingId,
-        before: bookingState(before, link),
-        after: bookingState(after, link),
-      })
-    }
+    await emit(ctx, {
+      event: BookingEvents.Cancelled,
+      entityType: "booking",
+      entityId: bookingId,
+      before: bookingState(before, link),
+      after: bookingState(after, link),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -330,48 +385,29 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after,
       correlationId: ctx.correlationId,
     })
+    // Last, because it is the one step that cancelling again repeats. If it
+    // fails, the cancellation is already announced and in the audit log.
+    await cancelMeeting(link, after, ctx.correlationId)
     return after
   }
 
-  /** Busy intervals for the owner in `[fromUtc, toUtc]`: own bookings + confirmed calendar events. */
-  async function collectBusyIntervals(
+  /** What the owner is committed to in `[fromUtc, toUtc]`, with room for the buffers. */
+  function collectBusyIntervals(
     bookingLink: BookingLinkRecord,
     fromUtc: Date,
     toUtc: Date,
   ): Promise<BookingBusyInterval[]> {
-    const ownBookings = await deps.store.listActiveBookingsInRange(
+    // A slot can start just before `toUtc`, and a meeting outside the range
+    // can reach into a slot's buffer.
+    const before = num(bookingLink, "bufferBeforeMinutes")
+    const after = num(bookingLink, "durationMinutes") + num(bookingLink, "bufferAfterMinutes")
+    const margin = Math.max(before, after) * 60_000
+    return deps.store.listBusyIntervals(
       bookingLink.workspaceId,
-      bookingLink.id,
-      fromUtc,
-      toUtc,
+      { id: bookingLink.id, ownerId: str(bookingLink, "ownerId") ?? "" },
+      new Date(fromUtc.getTime() - margin),
+      new Date(toUtc.getTime() + margin),
     )
-    const ctx = ownerCtx(bookingLink)
-    const ownerId = str(bookingLink, "ownerId")
-    const busyFromCalendar: BookingBusyInterval[] = []
-    let cursor: string | undefined
-    let pages = 0
-    do {
-      const page = await deps.calendar.list(ctx, {
-        from: fromUtc.toISOString(),
-        to: toUtc.toISOString(),
-        status: "confirmed",
-        limit: 200,
-        ...(cursor === undefined ? {} : { cursor }),
-      })
-      for (const evt of page.data as Record<string, unknown>[]) {
-        if (ownerId !== undefined && str(evt, "ownerId") !== ownerId) continue
-        const startAt = str(evt, "startAt")
-        const endAt = str(evt, "endAt")
-        if (!startAt || !endAt) continue
-        busyFromCalendar.push({ startAt: new Date(startAt), endAt: new Date(endAt) })
-      }
-      cursor = page.pagination.nextCursor ?? undefined
-      pages += 1
-    } while (cursor && pages < 25)
-    return [
-      ...ownBookings.map((b) => ({ startAt: b.startAt, endAt: b.endAt })),
-      ...busyFromCalendar,
-    ]
   }
 
   /** Public: active-link-only lookup with no owner-identifying fields. */
@@ -436,8 +472,8 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
   /**
    * Public: create a booking. Re-derives bookability server-side from the
    * same rule grid the availability list uses (never trusts the client's
-   * chosen `startAt` at face value), then relies on the database's partial
-   * unique index for the actual double-booking guarantee — see
+   * chosen `startAt` at face value), then relies on the database for the
+   * actual double-booking guarantee — see
    * `booking-links-repository.ts#createBooking`.
    */
   async function submitBooking(
@@ -453,7 +489,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       str(bookingLink, "workspaceId") ?? "",
     )
     const startAt = new Date(input.startAt)
-    if (Number.isNaN(startAt.getTime())) throw new BookingSlotUnavailableError(input.startAt)
+    if (Number.isNaN(startAt.getTime())) throw new BookingSlotUnavailableError()
     const durationMinutes = num(bookingLink, "durationMinutes")
     const endAt = new Date(startAt.getTime() + durationMinutes * 60_000)
 
@@ -476,10 +512,10 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       rangeToUtc: windowTo,
       busy,
     }
-    if (!isBookableSlot(slotOpts, startAt)) throw new BookingSlotUnavailableError(input.startAt)
+    if (!isBookableSlot(slotOpts, startAt)) throw new BookingSlotUnavailableError()
 
-    // The database's partial unique index is the actual double-booking
-    // guard: this insert either wins the slot or rejects with
+    // Two visitors can pass the check above at the same moment. The database
+    // decides: this insert either wins the slot or rejects with
     // BOOKING_SLOT_TAKEN (see booking-links-repository.ts).
     const booking = await deps.store.createBooking(
       str(bookingLink, "workspaceId") ?? "",
@@ -497,8 +533,9 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     // A confirmed booking creates its calendar event THROUGH the calendar
     // domain service (never a second event model), acting as the link
     // owner. If that fails, release the slot instead of leaving a
-    // confirmed booking with no calendar event.
-    let confirmed: BookingRecord
+    // confirmed booking with no calendar event. If it is a later step that
+    // fails, the meeting goes too: the visitor reads that it did not work.
+    let confirmed: BookingRecord = booking
     try {
       const ctx = ownerCtx(bookingLink, meta?.correlationId)
       const calendarEvent = await deps.calendar.create(ctx, {
@@ -512,6 +549,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
           { email: input.inviteeEmail, name: input.inviteeName, responseStatus: "accepted" },
         ],
       })
+      confirmed = { ...booking, calendarEventId: calendarEvent.id }
       await deps.store.attachCalendarEvent(
         str(bookingLink, "workspaceId") ?? "",
         booking.id,
@@ -526,13 +564,13 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
         correlationId: meta?.correlationId,
         source: "user",
       })
-      confirmed = { ...booking, calendarEventId: calendarEvent.id }
     } catch (err) {
       await deps.store.cancelBooking(
         str(bookingLink, "workspaceId") ?? "",
         booking.id,
         "system: calendar event creation failed",
       )
+      await cancelMeeting(bookingLink, confirmed, meta?.correlationId)
       throw err
     }
     // Announced outside the block above: from here on the booking stands, and

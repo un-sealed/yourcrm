@@ -85,6 +85,7 @@ function makeRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
     triggerPayload: null,
     status: "queued",
     depth: 0,
+    attempts: 0,
     parentRunId: null,
     actorId: null,
     actorRole: null,
@@ -340,7 +341,7 @@ describe("automation/runs", () => {
 
   test("updateRun rejects an unknown status", async () => {
     const repo = createAutomationRepository()
-    await expect(repo.updateRun(mockDb(), WS, RUN_ID, { status: "paused" })).rejects.toThrow(
+    await expect(repo.updateRun(mockDb(), WS, RUN_ID, 1, { status: "paused" })).rejects.toThrow(
       /unknown run status/,
     )
   })
@@ -415,24 +416,6 @@ describe("automation/action-targets", () => {
       "  VIP ",
     )
     expect(result).toEqual({ tagId: "tag_1" })
-  })
-
-  test("createNotification rejects an empty title", async () => {
-    const repo = createAutomationRepository()
-    await expect(
-      repo.createNotification(mockDb(), WS, { userId: "u1", type: "automation", title: "  " }),
-    ).rejects.toThrow(/must not be empty/)
-  })
-
-  test("createNotification returns the new row id", async () => {
-    const repo = createAutomationRepository()
-    await expect(
-      repo.createNotification(mockDb([[{ id: "notif_1" }]]), WS, {
-        userId: "u1",
-        type: "automation",
-        title: "New person",
-      }),
-    ).resolves.toEqual({ notificationId: "notif_1" })
   })
 })
 

@@ -57,6 +57,17 @@ const RUN_COLUMNS: DataTableColumn<WorkflowRun>[] = [
     ),
   },
   {
+    id: "error",
+    header: "Detail",
+    accessor: (row) =>
+      row.error !== null ? (
+        // A whole sentence, and the cells of a table do not wrap by themselves.
+        <span className="block w-64 whitespace-normal text-bad">{row.error}</span>
+      ) : (
+        <span className="text-ink-muted">—</span>
+      ),
+  },
+  {
     id: "record",
     header: "Record",
     accessor: (row) =>
@@ -70,16 +81,6 @@ const RUN_COLUMNS: DataTableColumn<WorkflowRun>[] = [
     id: "depth",
     header: "Cascade depth",
     accessor: (row) => <span className="tabular-nums text-ink-secondary">{row.depth}</span>,
-  },
-  {
-    id: "error",
-    header: "Detail",
-    accessor: (row) =>
-      row.error !== null ? (
-        <span className="text-bad">{row.error}</span>
-      ) : (
-        <span className="text-ink-muted">—</span>
-      ),
   },
 ]
 

@@ -40,6 +40,25 @@ describe("config/env development", () => {
     expect(env.ENCRYPTION_KEY.length).toBeGreaterThanOrEqual(32)
   })
 
+  test("file storage: one address unless browsers need another, and limits that can be lifted", () => {
+    const plain = requireEnv({})
+    expect(plain.STORAGE_PUBLIC_ENDPOINT).toBeUndefined()
+    expect(plain.STORAGE_MAX_FILE_MB).toBe(25)
+    expect(plain.STORAGE_WORKSPACE_LIMIT_MB).toBe(10_240)
+    const set = requireEnv({
+      STORAGE_PUBLIC_ENDPOINT: "https://files.example.com",
+      STORAGE_MAX_FILE_MB: "100",
+      STORAGE_WORKSPACE_LIMIT_MB: "0",
+    })
+    expect(set.STORAGE_PUBLIC_ENDPOINT).toBe("https://files.example.com")
+    expect(set.STORAGE_MAX_FILE_MB).toBe(100)
+    expect(set.STORAGE_WORKSPACE_LIMIT_MB).toBe(0)
+    expect(() => requireEnv({ STORAGE_PUBLIC_ENDPOINT: "files.example.com" })).toThrow(
+      "STORAGE_PUBLIC_ENDPOINT",
+    )
+    expect(() => requireEnv({ STORAGE_MAX_FILE_MB: "0" })).toThrow("STORAGE_MAX_FILE_MB")
+  })
+
   test("database pool settings have defaults and refuse nonsense", () => {
     const env = loadEnv({})
     expect(env.DATABASE_POOL_MAX).toBe(10)
@@ -221,6 +240,24 @@ describe("config/env production", () => {
     expect(refused({ ...PRODUCTION, STORAGE_SECRET_KEY: "minioadmin" })).toEqual([
       "STORAGE_SECRET_KEY",
     ])
+  })
+
+  test("browsers must be able to load files from the storage address", () => {
+    const inside = { STORAGE_ENDPOINT: "http://storage:9000" }
+    const files = { STORAGE_PUBLIC_ENDPOINT: "https://files.example.com" }
+    expect(refused({ ...PRODUCTION, ...inside })).toEqual(["STORAGE_ENDPOINT"])
+    expect(refused({ ...PRODUCTION, ...inside, ...files })).toEqual([])
+    expect(refused({ ...PRODUCTION, STORAGE_ENDPOINT: "https://s3.example.com" })).toEqual([])
+    expect(
+      refused({ ...PRODUCTION, ...files, STORAGE_PUBLIC_ENDPOINT: "http://files.example.com" }),
+    ).toEqual(["STORAGE_PUBLIC_ENDPOINT"])
+
+    // On the same server as the app. Healthy for us, and nowhere to be found for a browser.
+    const sameServer = { STORAGE_ENDPOINT: "http://localhost:9000" }
+    expect(refused({ ...PRODUCTION, ...sameServer })).toEqual(["STORAGE_ENDPOINT"])
+    expect(refused({ ...PRODUCTION, ...sameServer, ...files })).toEqual([])
+    const tryOut = { APP_URL: "http://localhost:3000" }
+    expect(refused({ ...PRODUCTION, ...sameServer, ...tryOut })).toEqual([])
   })
 
   test("refuses plain http and the development sign-in", () => {

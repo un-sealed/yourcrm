@@ -39,6 +39,8 @@ export interface MarketingSegmentBuilderProps {
   onPreview?: () => void
   previewCount?: number | null
   previewing?: boolean
+  /** What the API says about the name, for example that it is taken. */
+  nameError?: string
 }
 
 /**
@@ -54,6 +56,7 @@ export function MarketingSegmentBuilder({
   onPreview,
   previewCount = null,
   previewing = false,
+  nameError,
 }: MarketingSegmentBuilderProps) {
   const patch = (next: Partial<MarketingSegmentDraft>) => onChange({ ...value, ...next })
   const conditions = countConditions(value.filter)
@@ -61,7 +64,7 @@ export function MarketingSegmentBuilder({
   return (
     <>
       <FormSection title="Segment" description="A recognisable name for the people this targets.">
-        <Field label="Segment name" htmlFor="segment-name" required>
+        <Field label="Segment name" htmlFor="segment-name" error={nameError} required>
           <TextField
             id="segment-name"
             value={value.name}

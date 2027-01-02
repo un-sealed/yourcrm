@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   isPublicApiKeyRoleValue,
@@ -114,11 +114,16 @@ export type CreatePublicApiKeyInput = {
 }
 
 /** Everything the auth path needs. Carries no key material. */
+/** A key as everybody but the sign-in lookup sees it: nobody needs its digest. */
+export type PublicApiKeyInfo = Omit<PublicApiKeyRow, "keyHash">
+
 export type ResolvedPublicApiKeyRow = {
   id: string
   workspaceId: string
   name: string
   role: string
+  keyPrefix: string
+  lastFour: string
   scope: string
   createdBy: string | null
   expiresAt: Date | null
@@ -164,6 +169,12 @@ export function normalizeWebhookSubscriptionName(value: string): string {
 /* -------------------------------------------------------------------------
  * Repository
  * ---------------------------------------------------------------------- */
+
+function withoutHash(row: PublicApiKeyRow): PublicApiKeyInfo {
+  const info: Partial<PublicApiKeyRow> = { ...row }
+  delete info.keyHash
+  return info as PublicApiKeyInfo
+}
 
 export function createApiWebhooksRepository(cipher: IntegrationCipher = getIntegrationCipher()) {
   const subscriptions = createBaseRepository(webhookSubscriptions)
@@ -512,7 +523,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
     },
 
     /**
-     * Claim a delivery for one attempt.
+     * Claim a delivery for its `attempt`th attempt.
      *
      * A single conditional UPDATE: only `pending` or `failed` rows move to
      * `delivering`, and the count increments in the same statement. Two
@@ -524,13 +535,14 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       db: Database,
       workspaceId: string,
       id: string,
+      attempt: number,
       at: Date,
     ): Promise<WebhookDeliveryRow | null> {
       const rows = await db
         .update(webhookDeliveries)
         .set({
           status: "delivering",
-          attemptCount: sql`${webhookDeliveries.attemptCount} + 1`,
+          attemptCount: attempt,
           updatedAt: at,
         })
         .where(
@@ -538,6 +550,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
             eq(webhookDeliveries.id, id),
             eq(webhookDeliveries.workspaceId, workspaceId),
             inArray(webhookDeliveries.status, ["pending", "failed"]),
+            eq(webhookDeliveries.attemptCount, attempt - 1),
             sql`${webhookDeliveries.attemptCount} < ${webhookDeliveries.maxAttempts}`,
           ),
         )
@@ -545,6 +558,10 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       return rows[0] ?? null
     },
 
+    /**
+     * Record how an attempt ended. Null means it was not this attempt's turn
+     * any more: somebody else has recorded it as interrupted meanwhile.
+     */
     async recordDeliveryAttempt(
       db: Database,
       workspaceId: string,
@@ -566,9 +583,68 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           deadLetterReason: input.deadLetterReason,
           updatedAt: input.at,
         })
-        .where(and(eq(webhookDeliveries.id, id), eq(webhookDeliveries.workspaceId, workspaceId)))
+        .where(
+          and(
+            eq(webhookDeliveries.id, id),
+            eq(webhookDeliveries.workspaceId, workspaceId),
+            eq(webhookDeliveries.status, "delivering"),
+            eq(webhookDeliveries.attemptCount, input.attempt.attempt),
+          ),
+        )
         .returning()
       return rows[0] ?? null
+    },
+
+    /**
+     * Deliveries whose job must be lost, of all workspaces: new ones nobody
+     * picked up, and retries that are overdue. It is the caller who queues
+     * their jobs. A delivery comes back at most once per waiting time.
+     */
+    async requeueStaleDeliveries(
+      db: Database,
+      input: { before: Date; limit: number },
+    ): Promise<WebhookDeliveryRow[]> {
+      const stale = db
+        .select({ id: webhookDeliveries.id })
+        .from(webhookDeliveries)
+        .where(
+          and(
+            lt(webhookDeliveries.updatedAt, input.before),
+            or(
+              eq(webhookDeliveries.status, "pending"),
+              and(
+                eq(webhookDeliveries.status, "failed"),
+                lt(webhookDeliveries.nextAttemptAt, input.before),
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(webhookDeliveries.updatedAt))
+        .limit(input.limit)
+        .for("update", { skipLocked: true })
+      return db
+        .update(webhookDeliveries)
+        .set({ updatedAt: new Date() })
+        .where(inArray(webhookDeliveries.id, stale))
+        .returning()
+    },
+
+    /** Attempts that started before `before` and never ended, of all workspaces. */
+    async listInterruptedDeliveries(
+      db: Database,
+      input: { before: Date; limit: number },
+    ): Promise<WebhookDeliveryRow[]> {
+      return db
+        .select()
+        .from(webhookDeliveries)
+        .where(
+          and(
+            eq(webhookDeliveries.status, "delivering"),
+            lt(webhookDeliveries.updatedAt, input.before),
+          ),
+        )
+        .orderBy(asc(webhookDeliveries.updatedAt))
+        .limit(input.limit)
     },
 
     /* ---------------------------- api keys --------------------------- */
@@ -586,16 +662,19 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       const where: SQL[] = []
       if (!opts.includeRevoked) where.push(isNull(publicApiKeys.revokedAt))
       const result = await keys.list(db, { ...opts, where })
-      return { data: result.data as PublicApiKeyRow[], pagination: result.pagination }
+      return {
+        data: (result.data as PublicApiKeyRow[]).map(withoutHash),
+        pagination: result.pagination,
+      }
     },
 
     async findApiKeyById(
       db: Database,
       workspaceId: string,
       id: string,
-    ): Promise<PublicApiKeyRow | null> {
+    ): Promise<PublicApiKeyInfo | null> {
       const row = await keys.findById(db, workspaceId, id)
-      return (row as PublicApiKeyRow | null) ?? null
+      return row ? withoutHash(row as PublicApiKeyRow) : null
     },
 
     async createApiKey(
@@ -603,7 +682,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       workspaceId: string,
       input: CreatePublicApiKeyInput,
       actorId?: string,
-    ): Promise<PublicApiKeyRow> {
+    ): Promise<PublicApiKeyInfo> {
       const rows = await db
         .insert(publicApiKeys)
         .values({
@@ -621,7 +700,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
         .returning()
       const row = rows[0]
       if (!row) throw new Error("api-webhooks.createApiKey: insert returned no rows")
-      return row
+      return withoutHash(row)
     },
 
     /**
@@ -641,6 +720,8 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           workspaceId: publicApiKeys.workspaceId,
           name: publicApiKeys.name,
           role: publicApiKeys.role,
+          keyPrefix: publicApiKeys.keyPrefix,
+          lastFour: publicApiKeys.lastFour,
           scope: publicApiKeys.scope,
           createdBy: publicApiKeys.createdBy,
           expiresAt: publicApiKeys.expiresAt,
@@ -675,7 +756,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       workspaceId: string,
       id: string,
       actorId?: string,
-    ): Promise<PublicApiKeyRow | null> {
+    ): Promise<PublicApiKeyInfo | null> {
       const at = new Date()
       const rows = await db
         .update(publicApiKeys)
@@ -692,7 +773,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           ),
         )
         .returning()
-      return rows[0] ?? null
+      return rows[0] ? withoutHash(rows[0]) : null
     },
   }
 }

@@ -84,12 +84,14 @@ function MessageBubble({ message }: { message: WhatsAppMessage }) {
         ) : null}
         {message.body ? (
           <p className="whitespace-pre-wrap break-words leading-relaxed">{message.body}</p>
-        ) : message.mediaContentType ? (
-          <p className="italic opacity-70">
-            {message.mediaContentType} attachment
-            {message.mediaFileName ? ` — ${message.mediaFileName}` : ""}
+        ) : null}
+        {/* WhatsApp tells us that there is a file, and keeps the file. */}
+        {message.mediaContentType ? (
+          <p className="break-words italic opacity-70">
+            {message.mediaFileName ? `File: ${message.mediaFileName}.` : "A file."} Open it in
+            WhatsApp.
           </p>
-        ) : (
+        ) : message.body ? null : (
           <p className="italic opacity-70">No content</p>
         )}
         <div className="flex items-center justify-end gap-2 text-[11.5px]">

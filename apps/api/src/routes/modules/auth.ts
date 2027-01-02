@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import {
   AuthError,
   buildSessionCookie,
@@ -34,7 +34,7 @@ import {
   touchLastLogin,
   touchSession,
 } from "@unsealed-crm/database/src/schema/auth"
-import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { getCookie } from "hono/cookie"
@@ -43,6 +43,7 @@ import { getEnv } from "../../env"
 import type { AppEnv } from "../../hono-env"
 import { rateLimitAddressOf } from "../../lib/client-ip"
 import { createRateLimiter, createSharedLoginLimiters, tooManyRequests } from "../../lib/rate-limit"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { denyApiKeys, requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -228,19 +229,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
 
   app.post(
     "/login",
-    zValidator("json", loginSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", loginSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const result = await loginUser(store(), c.req.valid("json"), requestMetaOf(c), limiters)
@@ -255,19 +244,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
   app.post(
     "/signup",
     requireOpenSignup(() => deps.signupMode ?? getEnv().SIGNUP_MODE),
-    zValidator("json", signupSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", signupSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       const budget = await signupLimiter.consume(rateLimitAddressOf(c))
       if (!budget.allowed) return tooManyRequests(c, budget.retryAfterMs)

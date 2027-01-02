@@ -168,7 +168,7 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     const slug = parseCustomObjectSlug(input.slug)
     const clash = await deps.store.findObjectBySlug(ctx.workspaceId, slug)
     if (clash) {
-      throw new CustomObjectConflictError(`an object with slug "${slug}" already exists`)
+      throw new CustomObjectConflictError("An object with this address already exists.", "slug")
     }
     const object = await deps.store.createObject(
       ctx.workspaceId,
@@ -310,7 +310,7 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     const key = parseCustomObjectFieldKey(input.key)
     const existing = await fieldsOf(ctx, object)
     if (existing.some((field) => field.key === key)) {
-      throw new CustomObjectConflictError(`field "${key}" already exists on ${object.slug}`)
+      throw new CustomObjectConflictError("A field with this key already exists.", "key")
     }
     const candidate: CustomObjectFieldDefinitionLike = {
       key,

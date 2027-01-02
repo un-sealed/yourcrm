@@ -47,12 +47,13 @@ export function Dialog({
   const titleId = React.useMemo(() => nextDialogId(), [])
   const panelRef = React.useRef<HTMLDivElement | null>(null)
   const previousFocus = React.useRef<Element | null>(null)
-  // Callers pass a new function on every render. Were it a dependency below, each letter typed
-  // into a form in the dialog would move the focus out of its input.
-  const close = React.useRef(onOpenChange)
+  // Most pages pass a new function with every render. It must not make the
+  // effect below run again: that takes the focus out of the field somebody is
+  // typing in, after every single key.
+  const onOpenChangeRef = React.useRef(onOpenChange)
   React.useEffect(() => {
-    close.current = onOpenChange
-  })
+    onOpenChangeRef.current = onOpenChange
+  }, [onOpenChange])
 
   React.useEffect(() => {
     if (!open) {
@@ -63,7 +64,7 @@ export function Dialog({
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.stopPropagation()
-        close.current(false)
+        onOpenChangeRef.current(false)
       }
     }
     document.addEventListener("keydown", handleKeyDown, true)

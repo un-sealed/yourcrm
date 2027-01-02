@@ -45,12 +45,14 @@ describe.skipIf(!TEST_DATABASE_URL)("production hardening (integration)", () => 
 
   test("a file above 2 GB can be recorded", async () => {
     const sizeBytes = 5 * 1024 ** 3
-    const file = await createFilesRepository().create(db, WS, {
-      fileName: "site-video.mp4",
-      storageKey: "site-video",
-      sizeBytes,
-    })
-    expect(file.sizeBytes).toBe(sizeBytes)
+    const file = await createFilesRepository().reserveUpload(
+      db,
+      WS,
+      { fileName: "site-video.mp4", storageKey: `${WS}/x/site-video.mp4`, sizeBytes },
+      undefined,
+      { limitBytes: null, discardAfter: new Date() },
+    )
+    expect(file?.sizeBytes).toBe(sizeBytes)
   })
 
   test("amounts above 21 million are stored, paid and totalled for the customer", async () => {
@@ -136,8 +138,11 @@ describe.skipIf(!TEST_DATABASE_URL)("production hardening (integration)", () => 
 
   test("of two people booking the same slot, one gets it and the other is told it is taken", async () => {
     const links = createBookingLinksRepository()
+    const ownerId = randomUUID()
+    await admin`INSERT INTO users (id, email) VALUES (${ownerId}, 'host@example.com')`
+    await admin`INSERT INTO memberships (workspace_id, user_id) VALUES (${WS}, ${ownerId})`
     const link = await links.create(db, WS, {
-      ownerId: randomUUID(),
+      ownerId,
       slug: "Intro-Call",
       title: "Intro call",
       durationMinutes: 30,

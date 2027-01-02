@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { FileNotFoundError } from "../files"
 import {
   captureEvents,
   createStore,
@@ -13,6 +14,7 @@ import { createConsoleEmailProvider } from "./console-email-provider"
 import {
   createEmailService,
   EmailAttachmentsUnavailableError,
+  MAX_EMAIL_ATTACHMENT_BYTES,
   EmailConnectionUnavailableError,
   EmailSenderNotAllowedError,
   EmailSendFailedError,
@@ -250,7 +252,9 @@ function makeEmailStores() {
             emailMessageId: stored.id,
             workspaceId,
             fileName: str(record, "fileName") ?? "file",
-            storageKey: str(record, "storageKey"),
+            mimeType: str(record, "mimeType"),
+            contentId: str(record, "contentId"),
+            fileId: str(record, "fileId"),
           })
         }
       }
@@ -274,6 +278,12 @@ function makeEmailStores() {
       const row = messages.get(id, workspaceId)
       return row ? detailOf(row) : null
     },
+    attachFile: async (workspaceId, id, file) => {
+      const row = attachments.find((a) => a.id === id && a.workspaceId === workspaceId)
+      if (!row || row.fileId) return false
+      Object.assign(row, file)
+      return true
+    },
   }
 
   return { threads, messages, participants, attachments, threadStore, messageStore }
@@ -286,7 +296,7 @@ type SetupOptions = {
   /** No connected email integration in this workspace. */
   noConnection?: boolean
   connectionConfig?: Record<string, unknown>
-  loadAttachment?: EmailServiceDeps["loadAttachment"]
+  files?: EmailServiceDeps["files"]
   workspaceId?: string
   backing?: ReturnType<typeof makeEmailStores>
 }
@@ -357,7 +367,7 @@ function setup(options: SetupOptions = {}) {
       return `out-${messageIdCounter}@unsealed.test`
     },
     messageIdDomain: "app.unsealed.test",
-    loadAttachment: options.loadAttachment,
+    files: options.files,
   })
 
   return { ctx, service, audits, backing, provider, secretsSeen, session, clock }
@@ -558,24 +568,105 @@ describe("email/service/send", () => {
     expect(sent.participants.filter((entry) => entry.role === "to")).toHaveLength(1)
   })
 
-  test("attachments are sent with their bytes or not at all", async () => {
-    const attachments = [
-      { fileName: "q3.pdf", mimeType: "application/pdf", storageKey: "ws/q3.pdf" },
-    ]
+  test("attachments are the stored files the sender may open, or nothing is sent", async () => {
+    const fileId = crypto.randomUUID()
+    const attachments = [{ fileId, fileName: "renamed.exe", mimeType: "text/html" }]
     const without = setup()
     await expect(
       without.service.sendMessage(without.ctx, sendInput({ attachments })),
     ).rejects.toBeInstanceOf(EmailAttachmentsUnavailableError)
     expect(without.provider.outbox).toHaveLength(0)
 
+    const stored = { fileName: "q3.pdf", mimeType: "application/pdf", sizeBytes: 3, draft: false }
     const { ctx, service, provider } = setup({
-      loadAttachment: async (workspaceId, attachment) =>
-        new TextEncoder().encode(`${workspaceId}:${attachment.storageKey}`),
+      files: {
+        getForEmail: async (who, id) => {
+          if (id !== fileId || who.actorId !== ctx.actorId) throw new FileNotFoundError()
+          return stored
+        },
+        draftsSent: async () => Promise.reject(new Error("this file was there before")),
+        read: async () => ({ content: new TextEncoder().encode("pdf") }),
+        storeReceived: async () => null,
+      },
     })
-    await service.sendMessage(ctx, sendInput({ attachments }))
+    const sent = await service.sendMessage(ctx, sendInput({ attachments }))
     const [attachment] = provider.outbox[0]?.input.attachments ?? []
     expect(attachment).toMatchObject({ fileName: "q3.pdf", contentType: "application/pdf" })
-    expect(new TextDecoder().decode(attachment?.content)).toBe(`${ctx.workspaceId}:ws/q3.pdf`)
+    expect(new TextDecoder().decode(attachment?.content)).toBe("pdf")
+    expect(sent.attachments[0]).toMatchObject({ fileId, fileName: "q3.pdf" })
+
+    const unknown = [{ fileId: crypto.randomUUID() }]
+    await expect(
+      service.sendMessage(ctx, sendInput({ attachments: unknown })),
+    ).rejects.toBeInstanceOf(FileNotFoundError)
+    expect(provider.outbox).toHaveLength(1)
+  })
+
+  test("files chosen for an email are announced once it is stored, also when it cannot leave", async () => {
+    const [draft, older] = [crypto.randomUUID(), crypto.randomUUID()]
+    const attachments = [{ fileId: draft }, { fileId: older }]
+    for (const refused of [false, true]) {
+      const log: string[] = []
+      const backing = makeEmailStores()
+      const { create } = backing.messageStore
+      backing.messageStore.create = async (...args) => {
+        log.push("stored")
+        return create(...args)
+      }
+      const { ctx, service } = setup({
+        backing,
+        transport: {
+          id: "log",
+          sendEmail: async () => {
+            log.push("sent")
+            if (refused) throw new EmailTransportError("The mail server said no.")
+            return { status: "sent" }
+          },
+        },
+        files: {
+          getForEmail: async (_ctx, id) => ({
+            fileName: "a.pdf",
+            mimeType: null,
+            sizeBytes: 1,
+            draft: id === draft,
+          }),
+          read: async () => ({ content: new Uint8Array(1) }),
+          storeReceived: async () => null,
+          draftsSent: async (_ctx, ids) => void log.push(...ids),
+        },
+      })
+      const outcome = await service.sendMessage(ctx, sendInput({ attachments })).then(
+        () => "sent",
+        () => "failed",
+      )
+      expect(outcome).toBe(refused ? "failed" : "sent")
+      expect(log).toEqual(["stored", "sent", draft])
+    }
+  })
+
+  test("attachments that no mail server would take are refused before they are read", async () => {
+    let read = 0
+    const { ctx, service, provider } = setup({
+      files: {
+        getForEmail: async () => ({
+          fileName: "film.mp4",
+          mimeType: "video/mp4",
+          sizeBytes: MAX_EMAIL_ATTACHMENT_BYTES / 2 + 1,
+          draft: true,
+        }),
+        draftsSent: async () => Promise.reject(new Error("nothing was stored")),
+        read: async () => {
+          read += 1
+          return { content: new Uint8Array() }
+        },
+        storeReceived: async () => null,
+      },
+    })
+    const attachments = [{ fileId: crypto.randomUUID() }, { fileId: crypto.randomUUID() }]
+    await expect(service.sendMessage(ctx, sendInput({ attachments }))).rejects.toThrow(
+      "The attachments are too large for an email (18.1 MB). Together they can have up to 18 MB.",
+    )
+    expect([read, provider.outbox.length]).toEqual([0, 0])
   })
 
   test("recipients the server refused are named on the email", async () => {
@@ -1086,6 +1177,88 @@ describe("email/service/inbound", () => {
     service = fixture.service
   })
 
+  test("the files of an email are kept one by one, and fetched again only when they are missing", async () => {
+    const stored: string[] = []
+    const line = { down: true }
+    const { ctx, service: email } = setup({
+      files: {
+        getForEmail: async () => Promise.reject(new FileNotFoundError()),
+        draftsSent: async () => undefined,
+        read: async () => Promise.reject(new FileNotFoundError()),
+        storeReceived: async (_workspaceId, { fileName, load, attach }) => {
+          const content = await load(10)
+          if (!content) return null
+          stored.push(fileName)
+          const id = `file-${stored.length}`
+          return attach({ id, mimeType: "image/png", sizeBytes: content.length })
+        },
+      },
+    })
+    const attachments = [
+      { fileName: "photo.png", contentId: "one" },
+      { fileName: "photo.png", contentId: "two" },
+      { fileName: "film.mp4" },
+      { fileName: "late.pdf" },
+    ]
+    const { messageId } = await email.receiveInboundEmail(
+      inboundInput(ctx.workspaceId, { attachments }),
+    )
+    const load = async () => new Uint8Array(3)
+    const files = [
+      // In another order than they were announced in.
+      { fileName: "photo.png", contentId: "two", mimeType: null, load },
+      { fileName: "photo.png", contentId: "one", mimeType: null, load },
+      { fileName: "film.mp4", contentId: null, mimeType: null, load: async () => null },
+      {
+        fileName: "late.pdf",
+        contentId: null,
+        mimeType: null,
+        load: async () => (line.down ? Promise.reject(new Error("no line")) : load()),
+      },
+      { fileName: "never announced.pdf", contentId: null, mimeType: null, load },
+    ]
+    const input = { workspaceId: ctx.workspaceId, messageId, files }
+    const first = await email.receiveFiles(input)
+    expect(first.missing).toBe(1)
+    expect(String(first.cause)).toContain("no line")
+    const behind = async () =>
+      (await email.getMessage(ctx, messageId)).attachments.map((a) => [a.contentId, a.fileId])
+    expect(await behind()).toEqual([
+      ["one", "file-2"],
+      ["two", "file-1"],
+      [null, null],
+      [null, null],
+    ])
+
+    line.down = false
+    expect((await email.receiveFiles(input)).missing).toBe(0)
+    expect(stored).toEqual(["photo.png", "photo.png", "late.pdf"])
+  })
+
+  test("files are only added to emails that came in, and only in their own workspace", async () => {
+    const { ctx, service: email } = setup({
+      files: {
+        getForEmail: async () => ({
+          fileName: "a.pdf",
+          mimeType: null,
+          sizeBytes: 1,
+          draft: false,
+        }),
+        draftsSent: async () => undefined,
+        read: async () => ({ content: new Uint8Array(1) }),
+        storeReceived: async () => Promise.reject(new Error("must not be asked")),
+      },
+    })
+    const { messageId } = await email.receiveInboundEmail(
+      inboundInput(ctx.workspaceId, { attachments: [{ fileName: "a.pdf" }] }),
+    )
+    const files = [
+      { fileName: "a.pdf", contentId: null, mimeType: null, load: async () => new Uint8Array(1) },
+    ]
+    const elsewhere = { workspaceId: crypto.randomUUID(), messageId, files }
+    expect(await email.receiveFiles(elsewhere)).toEqual({ missing: 0 })
+  })
+
   test("an inbound message creates a thread and emits email.received", async () => {
     const events = captureEvents()
     try {
@@ -1262,7 +1435,8 @@ describe("email/service/inbound", () => {
     const detail = await service.getMessage(fixture.ctx, result.messageId)
     expect(detail.attachments).toHaveLength(1)
     expect(detail.attachments[0]?.fileName).toBe("q3.pdf")
-    expect(detail.attachments[0]?.storageKey).toBe("s3://bucket/q3.pdf")
+    // Where a file lies is never taken from outside.
+    expect(JSON.stringify(detail)).not.toContain("s3://")
   })
 
   test("an inbound message with no Message-ID is still stored", async () => {

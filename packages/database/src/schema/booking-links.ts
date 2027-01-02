@@ -33,14 +33,15 @@ import { baseColumns, workspaceColumn } from "./base"
  *   `calendar_events` is owned by the calendar module; the row is created
  *   through the calendar domain service, never a second event model.
  *
- * DOUBLE-BOOKING GUARD: `bookingsLinkStartUidx` is a partial UNIQUE index on
- * `(bookingLinkId, startsAt)` filtered to `status = 'confirmed'`. Two
- * invitees racing the same slot cannot both insert a confirmed row — the
- * loser's INSERT fails with a Postgres unique-violation (23505), enforced by
- * the database regardless of any application-level race between the
- * availability check and the insert. See `booking-links-repository.ts`
- * (`BookingSlotTakenError`) for the translation and
- * `booking-links-repository.test.ts` for the proof.
+ * DOUBLE-BOOKING GUARD: two visitors can find the same time free and book it
+ * at the same moment, so the database decides who gets it. Migration 0550
+ * adds the constraint `bookings_host_overlap_excl`: no two confirmed bookings
+ * of one person (`hostId`) overlap within a workspace, whichever link they
+ * came through. Drizzle cannot describe an EXCLUDE constraint, so it exists
+ * only in the migration.
+ * `bookings_link_start_uidx` below is the older, narrower guard, and the only
+ * one for bookings without a host. `createBooking()` in
+ * `booking-links-repository.ts` turns both into `BookingSlotTakenError`.
  */
 
 export const BOOKING_LINK_STATUSES = ["active", "archived"] as const
@@ -137,6 +138,12 @@ export const bookings = pgTable(
     inviteeEmail: varchar("invitee_email", { length: 320 }).notNull(),
     inviteeTimezone: varchar("invitee_timezone", { length: 64 }).notNull(),
     status: varchar("status", { length: 32 }).notNull().default("confirmed"),
+    /**
+     * Whose time was booked: the link's owner when it was made. Passing the
+     * link on does not move meetings that are already in somebody's calendar.
+     * Null on past bookings from before the column existed.
+     */
+    hostId: uuid("host_id"),
     // Cross-module reference (plain uuid, no FK — see header comment).
     calendarEventId: uuid("calendar_event_id"),
     notes: text("notes"),
@@ -147,7 +154,7 @@ export const bookings = pgTable(
     index("bookings_workspace_idx").on(t.workspaceId),
     index("bookings_status_idx").on(t.workspaceId, t.status),
     index("bookings_range_idx").on(t.bookingLinkId, t.startsAt, t.endsAt),
-    // THE double-booking guard: see module header comment.
+    // Part of the double-booking guard: see module header comment.
     uniqueIndex("bookings_link_start_uidx")
       .on(t.bookingLinkId, t.startsAt)
       .where(sql`${t.status} = 'confirmed'`),

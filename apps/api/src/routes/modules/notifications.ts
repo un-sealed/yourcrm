@@ -1,32 +1,24 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   appNotificationSchema,
-  createNotificationsService,
   notificationListQuerySchema,
   notificationPreferenceSchema,
   updateNotificationPreferencesSchema,
   type NotificationsService,
 } from "@unsealed-crm/crm/src/notifications"
-import { getDb, writeAudit, type NotificationPreference } from "@unsealed-crm/database"
-import { createNotificationPreferencesRepository } from "@unsealed-crm/database/src/repositories/notification-preferences-repository"
-import { createNotificationsRepository } from "@unsealed-crm/database/src/repositories/notifications-repository"
-import {
-  getEventBus,
-  NotificationEvents,
-  type DomainEvent,
-  type EventBus,
-} from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { getNotificationsService } from "@unsealed-crm/runtime/src/services/notifications"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { upgradeWebSocket } from "hono/bun"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
-import { joinChannel, publishToChannel, workspaceChannel } from "../../realtime/hub"
+import { joinChannel, userChannel } from "../../realtime/hub"
 
 /**
  * Notifications module (spec 43-notifications, P0).
@@ -37,21 +29,13 @@ import { joinChannel, publishToChannel, workspaceChannel } from "../../realtime/
  * inside `@unsealed-crm/crm/src/notifications` `create()` — this file never
  * re-implements it.
  *
- * REALTIME: `GET /notifications/ws` upgrades to a WebSocket on the
- * `workspace:<id>` channel (`docs/architecture.md` "Realtime" — it lands
- * with this module). It uses `upgradeWebSocket`/`websocket` from `hono/bun`,
- * which ships inside the already-declared `hono` dependency — no new
- * package. `subscribeNotificationsRealtimeDispatcher()` below is the boot
- * wire (called once from `apps/api/src/index.ts`, same one-line pattern as
- * `subscribeAutomationDispatcher`): it listens on the shared in-process
- * event bus and republishes `notification.*` events to the hub. That means
- * realtime push works today for a single API process; a second process
- * needs the Redis pub/sub seam documented in `../../realtime/hub.ts`.
- *
- * The web client currently POLLS (`apps/web/components/notification-bell.tsx`,
- * `apps/web/app/app/notifications/page.tsx`) rather than opening the socket,
- * so the feature works without relying on a WebSocket surviving a Next.js
- * dev reload; wiring the client to this endpoint is a drop-in follow-up.
+ * LIVE UPDATES: `GET /notifications/ws` is a WebSocket that tells one person
+ * about their own notifications, and about nobody else's. Messages come from
+ * whichever process caused them through Redis (`@unsealed-crm/runtime`
+ * `realtime.ts`), and `index.ts` passes them to the connections this process
+ * holds. Cookies are sent along from any website, so `blockCrossSite()` in
+ * `app.ts` refuses a handshake from a foreign one. Messages can get lost: a
+ * client still has to ask from time to time.
  */
 
 export const basePath = "/notifications"
@@ -62,55 +46,18 @@ const preferencesEnvelope = z.object({ data: notificationPreferenceSchema.passth
 
 export type NotificationsRouteDeps = {
   service?: NotificationsService
+  /** For tests: how long a live connection lasts. */
+  liveConnectionMs?: number
 }
 
 /**
- * Drizzle infers `categories` (jsonb) as `unknown`; the domain port wants
- * `Record<string, Partial<NotificationChannelToggles>>`. This is the one
- * spot that narrows it — the database layer stays generic, the domain
- * layer stays typed.
+ * A live connection is only checked when it is opened. So it ends after a
+ * while and the browser opens the next one, which somebody who was signed out
+ * or removed from the workspace meanwhile cannot do.
  */
-function toPreferenceRecord(row: NotificationPreference) {
-  return {
-    ...row,
-    categories: (row.categories ?? {}) as Record<
-      string,
-      Partial<{ in_app: boolean; email: boolean; push: boolean; sms: boolean }>
-    >,
-  }
-}
-
-function defaultService(): NotificationsService {
-  const db = getDb()
-  const repository = createNotificationsRepository()
-  const preferencesRepository = createNotificationPreferencesRepository()
-  return createNotificationsService({
-    store: {
-      list: (workspaceId, userId, query) => repository.list(db, { workspaceId, userId, ...query }),
-      countUnread: (workspaceId, userId) => repository.countUnread(db, workspaceId, userId),
-      findById: (workspaceId, userId, id) => repository.findById(db, workspaceId, userId, id),
-      create: (workspaceId, input, actorId) => repository.create(db, workspaceId, input, actorId),
-      markRead: (workspaceId, userId, id) => repository.markRead(db, workspaceId, userId, id),
-      markAllRead: (workspaceId, userId) => repository.markAllRead(db, workspaceId, userId),
-      softDelete: (workspaceId, userId, id, actorId) =>
-        repository.softDelete(db, workspaceId, userId, id, actorId),
-    },
-    preferencesStore: {
-      get: async (workspaceId, userId) => {
-        const row = await preferencesRepository.get(db, workspaceId, userId)
-        return row ? toPreferenceRecord(row) : null
-      },
-      upsert: async (workspaceId, userId, patch, actorId) =>
-        toPreferenceRecord(
-          await preferencesRepository.upsert(db, workspaceId, userId, patch, actorId),
-        ),
-    },
-    audit: async (input) => {
-      await writeAudit(db, { ...input, source: input.source ?? "user" })
-    },
-    events: getEventBus(),
-  })
-}
+const LIVE_CONNECTION_MS = 15 * 60 * 1000
+/** Close code for that. It means "connect again", not "something is wrong". */
+export const LIVE_CONNECTION_EXPIRED = 4000
 
 function serviceContextOf(c: Context<AppEnv>) {
   const session = c.get("session") as Session | null
@@ -139,24 +86,12 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
   let cached: NotificationsService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  const service = () => (cached ??= getNotificationsService())
 
   app.get(
     "/",
     requireSession(),
-    zValidator("query", notificationListQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", notificationListQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -188,19 +123,7 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
   app.put(
     "/preferences",
     requireSession(),
-    zValidator("json", updateNotificationPreferencesSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateNotificationPreferencesSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const prefs = await service().updatePreferences(serviceContextOf(c), c.req.valid("json"))
@@ -219,6 +142,30 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
       return mapError(c, err)
     }
   })
+
+  // Before `/:id`, which would take "ws" for the id of a notification.
+  app.get(
+    "/ws",
+    requireSession(),
+    upgradeWebSocket((c) => {
+      const { workspaceId, actorId } = serviceContextOf(c)
+      let leave: (() => void) | undefined
+      let expiry: ReturnType<typeof setTimeout> | undefined
+      return {
+        onOpen(_event, ws) {
+          leave = joinChannel(userChannel(workspaceId, actorId), ws)
+          expiry = setTimeout(
+            () => ws.close(LIVE_CONNECTION_EXPIRED, "connect again"),
+            deps.liveConnectionMs ?? LIVE_CONNECTION_MS,
+          )
+        },
+        onClose() {
+          leave?.()
+          clearTimeout(expiry)
+        },
+      }
+    }),
+  )
 
   app.get("/:id", requireSession(), async (c) => {
     try {
@@ -247,54 +194,7 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
     }
   })
 
-  // Realtime seam — see the module doc comment above.
-  app.get(
-    "/ws",
-    requireSession(),
-    upgradeWebSocket((c) => {
-      const session = c.get("session") as Session | null
-      const channel = workspaceChannel(session?.workspaceId ?? "")
-      let leave: (() => void) | null = null
-      return {
-        onOpen(_event, ws) {
-          leave = joinChannel(channel, ws)
-        },
-        onClose() {
-          leave?.()
-          leave = null
-        },
-      }
-    }),
-  )
-
   return app
-}
-
-const RELEVANT_REALTIME_EVENTS: ReadonlySet<string> = new Set([
-  NotificationEvents.Created,
-  NotificationEvents.Read,
-  NotificationEvents.AllRead,
-  NotificationEvents.Deleted,
-])
-
-/**
- * Boot-time wire: republish `notification.*` domain events onto the
- * `workspace:<id>` realtime channel. Called once from `apps/api/src/index.ts`
- * (never from a route factory — route construction stays side-effect free).
- * Returns the unsubscribe function.
- */
-export function subscribeNotificationsRealtimeDispatcher(
-  bus: EventBus = getEventBus(),
-): () => void {
-  return bus.on("*", (event: DomainEvent) => {
-    if (!RELEVANT_REALTIME_EVENTS.has(event.event)) return
-    publishToChannel(workspaceChannel(event.workspaceId), {
-      type: event.event,
-      entityId: event.entityId,
-      after: event.after,
-      timestamp: event.timestamp,
-    })
-  })
 }
 
 export const openApiPaths = {

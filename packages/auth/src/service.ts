@@ -7,7 +7,7 @@ import {
   type RateLimiter,
 } from "./rate-limit"
 import { loginSchema, signupSchema, type LoginInput, type SignupInput } from "./schemas"
-import { devSession, type Session, type WorkspaceRole } from "./session"
+import { devSession, isWorkspaceRole, type Session, type SessionMembership } from "./session"
 import type { AuthStore } from "./store"
 import { generateSessionToken, hashSessionToken, tokenHashesEqual } from "./tokens"
 
@@ -46,13 +46,14 @@ export function slugifyWorkspace(name: string): string {
   return base
 }
 
-function toSessionMemberships(rows: { workspaceId: string; role: string }[]) {
-  return rows.map((m) => ({
-    workspaceId: m.workspaceId,
-    role: (m.role === "owner" || m.role === "admin" || m.role === "member"
-      ? m.role
-      : "viewer") as WorkspaceRole,
-  }))
+/**
+ * A role we do not know gives no membership, so its holder is refused in that
+ * workspace (see `roleInWorkspace()`) instead of being let in to read it.
+ */
+function toSessionMemberships(rows: { workspaceId: string; role: string }[]): SessionMembership[] {
+  return rows.flatMap(({ workspaceId, role }) =>
+    isWorkspaceRole(role) ? [{ workspaceId, role }] : [],
+  )
 }
 
 function buildSession(

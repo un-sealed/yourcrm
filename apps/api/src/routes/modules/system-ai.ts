@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import type { Session } from "@unsealed-crm/auth"
 import { loadEnv } from "@unsealed-crm/config"
 import {
@@ -24,7 +24,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * System admin → AI: installation-wide OpenAI-compatible endpoints that
  * SYSTEM ADMINS switch between without a restart. The active one serves the
  * assistant, agents and conversation intelligence of every workspace
- * (`lib/ai-runtime.ts`); with none active they fall back to the AI_* env.
+ * (`ai-runtime.ts` in `@unsealed-crm/runtime`); with none active they fall back to the AI_* env.
  *
  * System-admin only end to end (the service gates every method with
  * `requireSystemAdmin`); workspace owners/admins get 403. Keys go in, only
@@ -90,12 +90,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 
 function invalidBody(c: Context, details: unknown) {
   return c.json(
-    errorEnvelope(
-      "VALIDATION_ERROR",
-      "Invalid request body",
-      c.req.header("x-request-id") ?? undefined,
-      details,
-    ),
+    errorEnvelope("VALIDATION_ERROR", "Invalid request body", c.get("requestId"), details),
     400,
   )
 }

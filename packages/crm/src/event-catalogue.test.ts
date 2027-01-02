@@ -27,6 +27,7 @@ import { createDashboardsService } from "./dashboards/service"
 import { createDealsService } from "./deals/service"
 import { createEmailService } from "./email/service"
 import { createFilesService } from "./files/service"
+import { createMemoryFilesStore, createMemoryFileStorage } from "./files/testing"
 import { createFormsService } from "./forms/service"
 import { createImportExportService } from "./import-export/service"
 import { createGenericWebhookIntegrationProvider } from "./integrations/generic-webhook-provider"
@@ -249,12 +250,15 @@ describe("event catalogue", () => {
       await service.submit(id, { values: {} })
     },
     async files() {
-      const service = createFilesService({ ...common, store: port() })
-      const { id } = await service.create(ctx, {
+      const storage = createMemoryFileStorage()
+      const service = createFilesService({ ...common, store: createMemoryFilesStore(), storage })
+      const content = new TextEncoder().encode("%PDF-1.7")
+      const { id, upload } = await service.startUpload(ctx, {
         fileName: "offer.pdf",
-        storageKey: "ws/offer.pdf",
-        sizeBytes: 1024,
+        sizeBytes: content.length,
       })
+      storage.receive(upload, content)
+      await service.confirmUpload(ctx, id)
       await service.softDelete(ctx, id)
     },
     async quotes() {
@@ -404,9 +408,10 @@ describe("event catalogue", () => {
       const withRules = async (key: string) => ({ bookingLink: rowIn([key]), rules: wholeDay })
       const service = createBookingLinksService({
         ...common,
-        calendar: port({ getWorkspaceTimezone: async () => "UTC" }),
+        calendar: port(),
         store: port({
           findActiveBySlug: withRules,
+          findActiveMembers: async (_workspaceId: string, userIds: string[]) => new Set(userIds),
           findWithRules: async (_workspaceId: string, id: string) => withRules(id),
           getWorkspaceTimezone: async () => "UTC",
           replaceRules: async () => wholeDay,
@@ -706,6 +711,7 @@ describe("event catalogue", () => {
         ...common,
         queue: { enqueueWorkflowRun: async () => undefined },
         resolveActorRole: async () => "owner",
+        resolveRecordVisibility: async () => "workspace",
         executor: port({
           notify: async () => ({ notificationId: "notification_1" }),
           createTask: async () => {
@@ -718,6 +724,8 @@ describe("event catalogue", () => {
             run: put(workspaceId, input),
             created: true,
           }),
+          claimRun: async (_w: string, id: string, at: Date) =>
+            change(rows.get(id) ?? null, { status: "running", attempts: 1, startedAt: at }),
           claimRunStep: async (workspaceId: string, input: Record<string, unknown>) => ({
             step: put(workspaceId, input),
             claimed: true,

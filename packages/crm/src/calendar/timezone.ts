@@ -32,6 +32,46 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0")
 }
 
+const DAY_MS = 86_400_000
+
+/**
+ * One formatter per zone: building one costs far more than using it, and a
+ * public booking page converts a few thousand times per view. Emptied when
+ * full, because `Intl` accepts any mix of capitals in a name and callers
+ * choose the name.
+ */
+const MAX_FORMATTERS = 500
+const partsFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function partsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = partsFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      weekday: "short",
+    })
+    if (partsFormatters.size >= MAX_FORMATTERS) partsFormatters.clear()
+    partsFormatters.set(timeZone, formatter)
+  }
+  return formatter
+}
+
+/** Whether `Intl` knows this zone, so that converting with it cannot throw. */
+export function isTimeZone(value: string): boolean {
+  try {
+    partsFormatter(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Break a UTC instant into its workspace-local calendar/clock parts.
  * Throws on an invalid `isoUtc` or unknown IANA `timeZone`.
@@ -41,16 +81,7 @@ export function toWorkspaceLocalParts(isoUtc: string, timeZone: string): LocalDa
   if (Number.isNaN(date.getTime())) {
     throw new Error(`toWorkspaceLocalParts: invalid date "${isoUtc}"`)
   }
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    weekday: "short",
-  }).formatToParts(date)
+  const parts = partsFormatter(timeZone).formatToParts(date)
   const get = (type: Intl.DateTimeFormatPartTypes): string =>
     parts.find((p) => p.type === type)?.value ?? ""
   const year = Number(get("year"))
@@ -97,25 +128,24 @@ export type WallClockParts = {
  * the UTC instant to store.
  *
  * No `Intl` API converts a local wall-clock time to UTC directly, so this
- * uses the standard two-pass correction: guess the instant by treating the
- * wall clock as if it were already UTC, measure how far that guess's
- * rendering in `timeZone` drifted from the intended wall clock, and correct
- * by the difference. One pass is exact outside DST transition instants; a
- * form field landing exactly in a spring-forward gap or a fall-back overlap
- * (at most a couple of hours per year) resolves to one of the two valid
- * offsets rather than throwing — an acceptable P0 simplification with no
- * recurrence support.
+ * takes the zone's offsets a day before and a day after, and keeps the one
+ * that leads back to the same wall clock. Measuring the offset only once, at
+ * the wall clock read as UTC, is an hour off for up to half a day around a
+ * clock change: 09:00 in Los Angeles became 10:00 on the day the clocks go
+ * forward.
+ *
+ * A time that happens twice (clocks go back) means the first one. A time
+ * that does not happen (clocks go forward) moves on by the skipped hour:
+ * 02:30 becomes 03:30.
  */
 export function fromWorkspaceLocalParts(parts: WallClockParts, timeZone: string): Date {
-  const guessMs = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute)
-  const guessLocal = toWorkspaceLocalParts(new Date(guessMs).toISOString(), timeZone)
-  const guessAsUtcMs = Date.UTC(
-    guessLocal.year,
-    guessLocal.month - 1,
-    guessLocal.day,
-    guessLocal.hour,
-    guessLocal.minute,
-  )
-  const driftMs = guessAsUtcMs - guessMs
-  return new Date(guessMs - driftMs)
+  const wallMs = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute)
+  const offsetAt = (ms: number): number => {
+    const local = toWorkspaceLocalParts(new Date(ms).toISOString(), timeZone)
+    return Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute) - ms
+  }
+  const before = offsetAt(wallMs - DAY_MS)
+  const after = offsetAt(wallMs + DAY_MS)
+  const instants = [wallMs - before, wallMs - after].filter((ms) => ms + offsetAt(ms) === wallMs)
+  return new Date(instants.length > 0 ? Math.min(...instants) : wallMs - before)
 }

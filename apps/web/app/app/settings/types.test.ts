@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   assignableRoles,
+  auditActor,
   auditChangedKeys,
   auditQueryString,
   DEFAULT_AUDIT_FILTERS,
@@ -35,6 +36,8 @@ function auditEvent(overrides: Partial<AuditEvent> = {}): AuditEvent {
   return {
     id: "audit-1",
     actorId: "user-1",
+    actorName: "Ada Lovelace",
+    apiKey: null,
     action: "membership.role_changed",
     object: "membership",
     recordId: "mem-1",
@@ -123,6 +126,16 @@ describe("settings/audit query", () => {
 })
 
 describe("settings/audit presentation", () => {
+  test("names the person, and the API key when the change came through one", () => {
+    expect(auditActor(auditEvent())).toBe("Ada Lovelace")
+    const apiKey = { id: "key-1", name: "Website", hint: "ucrm_sk_…ab12" }
+    expect(auditActor(auditEvent({ apiKey }))).toBe(
+      "API key Website (ucrm_sk_…ab12), created by Ada Lovelace",
+    )
+    expect(auditActor(auditEvent({ actorName: null }))).toBe("a deleted account")
+    expect(auditActor(auditEvent({ actorId: null, actorName: null }))).toBeNull()
+  })
+
   test("an event describes itself without internal punctuation", () => {
     expect(describeAuditEvent(auditEvent())).toBe("membership role changed on membership mem-1")
     expect(describeAuditEvent(auditEvent({ recordId: null, object: "workspace_settings" }))).toBe(

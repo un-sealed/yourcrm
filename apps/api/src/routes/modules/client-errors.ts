@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { captureException } from "@unsealed-crm/observability"
 import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"

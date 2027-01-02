@@ -1,5 +1,6 @@
 import { SecurityEvents } from "@unsealed-crm/events"
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
+import { RefusedError } from "@unsealed-crm/validation"
 import { createDomainEventEmitter } from "../domain-events"
 import {
   checkWorkspaceInviteRole,
@@ -88,10 +89,9 @@ export class WorkspaceInviteNotFoundError extends Error {
   }
 }
 
-export class WorkspaceInviteConflictError extends Error {
-  readonly code = "CONFLICT"
-  constructor(email: string) {
-    super(`an invitation for ${email} is already pending — resend or revoke it`)
+export class WorkspaceInviteConflictError extends RefusedError {
+  constructor() {
+    super("This person has already been invited. Resend or revoke that invitation.", "email")
     this.name = "WorkspaceInviteConflictError"
   }
 }
@@ -355,7 +355,7 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       }),
     )
     const pending = await deps.store.findPendingInviteByEmail(ctx.workspaceId, input.email)
-    if (pending) throw new WorkspaceInviteConflictError(input.email)
+    if (pending) throw new WorkspaceInviteConflictError()
     const token = deps.tokens.generate()
     const created = await deps.store.createInvite(
       ctx.workspaceId,

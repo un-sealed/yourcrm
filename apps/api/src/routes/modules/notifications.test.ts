@@ -20,8 +20,10 @@ import {
 } from "@unsealed-crm/testing"
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
+import { websocket } from "hono/bun"
 import type { AppEnv } from "../../hono-env"
-import { createRoutes } from "./notifications"
+import { channelSize, publishToChannel, resetRealtimeHub, userChannel } from "../../realtime/hub"
+import { createRoutes, LIVE_CONNECTION_EXPIRED } from "./notifications"
 
 type StoredNotification = BaseRecord & {
   userId: string
@@ -266,5 +268,86 @@ describe("api/notifications", () => {
     expect((after.expectSuccess().data as { quietHoursEnabled: boolean }).quietHoursEnabled).toBe(
       true,
     )
+  })
+})
+
+describe("api/notifications live updates", () => {
+  /** Every connection says who it is in a header, the way a cookie would. */
+  function serve(liveConnectionMs?: number) {
+    const people = new Map<string, Session>(
+      ["ada", "bob"].map((userId) => [
+        userId,
+        makeSession({ workspaceId: "ws_live", userId, role: "member" }),
+      ]),
+    )
+    const app = new Hono<AppEnv>()
+    app.use("*", async (c, next) => {
+      c.set("session", people.get(c.req.header("x-person") ?? "") ?? null)
+      await next()
+    })
+    app.route(
+      "/api/v1/notifications",
+      createRoutes({
+        service: {
+          // What `/:id` would do with "ws", if it were asked first.
+          get: async () => Promise.reject(new Error("the live channel is not reachable")),
+        } as unknown as NotificationsService,
+        ...(liveConnectionMs === undefined ? {} : { liveConnectionMs }),
+      }),
+    )
+    return Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch, websocket })
+  }
+
+  function connect(port: number | undefined, person: string) {
+    const received: unknown[] = []
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/v1/notifications/ws`, {
+      headers: { "x-person": person },
+    } as never)
+    ws.onmessage = (event) => received.push(JSON.parse(String(event.data)))
+    const closed = new Promise<number>((resolve) => {
+      ws.onclose = (event) => resolve(event.code)
+    })
+    const opened = new Promise<boolean>((resolve) => {
+      ws.onopen = () => resolve(true)
+      ws.onerror = () => resolve(false)
+    })
+    return { ws, received, closed, opened }
+  }
+
+  test("a notification reaches its owner and nobody else in the workspace", async () => {
+    resetRealtimeHub()
+    const server = serve()
+    try {
+      const ada = connect(server.port, "ada")
+      const bob = connect(server.port, "bob")
+      expect(await Promise.all([ada.opened, bob.opened])).toEqual([true, true])
+      const message = { type: "notification.created", after: { title: "Salary review" } }
+      publishToChannel(userChannel("ws_live", "ada"), message)
+      await Bun.sleep(50)
+      expect(ada.received).toEqual([message])
+      expect(bob.received).toEqual([])
+
+      ada.ws.close()
+      await ada.closed
+      await Bun.sleep(20)
+      expect(channelSize(userChannel("ws_live", "ada"))).toBe(0)
+      expect(channelSize(userChannel("ws_live", "bob"))).toBe(1)
+    } finally {
+      await server.stop(true)
+    }
+  })
+
+  test("nobody connects without a session, and a connection does not last for ever", async () => {
+    resetRealtimeHub()
+    const server = serve(60)
+    try {
+      expect(await connect(server.port, "somebody else").opened).toBe(false)
+      const ada = connect(server.port, "ada")
+      expect(await ada.opened).toBe(true)
+      expect(await ada.closed).toBe(LIVE_CONNECTION_EXPIRED)
+      expect(channelSize(userChannel("ws_live", "ada"))).toBe(0)
+    } finally {
+      await server.stop(true)
+    }
   })
 })

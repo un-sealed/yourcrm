@@ -112,6 +112,7 @@ export const formSubmissions = pgTable(
     // plain uuid + index, NO foreign key. Populated by the later
     // lead-creation pass; null until then.
     leadId: uuid("lead_id"),
+    /** Always empty: 0551 says why. Here until a later migration drops the column. */
     ipHash: varchar("ip_hash", { length: 128 }),
     userAgent: text("user_agent"),
   },

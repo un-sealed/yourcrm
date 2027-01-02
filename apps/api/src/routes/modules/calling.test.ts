@@ -245,7 +245,7 @@ describe("api/calling", () => {
     const denied = await api.post("/api/v1/calling/place", { toNumber: "+14155550199" })
     expect(denied.status).toBe(403)
     const err = denied.expectError("FORBIDDEN")
-    expect(err.error.message).toContain("send_external")
+    expect(err.error.message).toContain("Viewers cannot do this")
 
     session.current = makeSession({ role: "member", workspaceId: WS })
     const allowed = await api.post("/api/v1/calling/place", { toNumber: "+14155550199" })

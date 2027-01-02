@@ -33,6 +33,7 @@ import {
   QuickAction,
   RecordHero,
 } from "@/components/page"
+import { RecordFiles } from "@/components/files/record-files"
 import {
   DEAL_STAGES,
   formatMoney,
@@ -532,6 +533,7 @@ export default function DealDetailPage() {
               />
             </Card>
 
+            <RecordFiles subjectType="deal" subjectId={id} />
             <Card aria-labelledby="deal-related-title">
               <CardHeader id="deal-related-title" title="Related" />
               {deal.personId === null && deal.companyId === null ? (
