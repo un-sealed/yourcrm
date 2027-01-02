@@ -403,7 +403,7 @@ export function createRoutes(deps: AiGovernanceRouteDeps = {}) {
         statuses: [...AI_ACTION_REQUEST_STATUSES],
         modes: describeAiPolicyModes(),
         policyModes: [...AI_POLICY_MODES],
-        appliableObjects: Object.keys(AI_ACTION_APPLIERS),
+        appliableObjects: AI_APPLIABLE_OBJECTS,
       },
     }),
   )
@@ -685,13 +685,16 @@ export const openApiPaths = {
 
 export { aiActionRequestEnvelope, aiActionRequestListEnvelope, aiPolicyListEnvelope }
 
+/** What an approved proposal can be applied to today. */
+export const AI_APPLIABLE_OBJECTS: readonly string[] = Object.keys(AI_ACTION_APPLIERS)
+
 /**
- * The governance composition root, exported for the ONE other module that
- * legitimately needs it: `ai-agents.ts`. An AI agent's only route to a
+ * The governance composition root, exported for the two other places that
+ * propose changes: `ai-agents.ts` and `lib/mcp-runtime.ts`. An AI's only route to a
  * write is `AiActionProposalPort.requestAction`, and it must be the SAME
  * service instance shape a human sees in the queue — one applier registry,
  * one policy resolution, one audit trail. Re-wiring a second governance
- * service in the agents module would be exactly the duplicate foundation
+ * service there would be exactly the duplicate foundation
  * `AGENTS.md` forbids.
  */
 export { defaultService as createDefaultAiGovernanceService }

@@ -11,6 +11,7 @@ import { getEnv } from "./env"
 import {
   limitToCreator,
   publicApiKeyAuth,
+  type PublicApiKeyAuthDeps,
   type PublicApiKeyResolver,
   type WorkspaceRoleLookup,
 } from "./lib/api-key-auth"
@@ -33,6 +34,7 @@ import {
   readyRoutes,
   type ReadinessProbes,
 } from "./routes/health"
+import { mcpRoutes, type McpRouteDeps } from "./routes/mcp"
 import { resolvePublicApiKey } from "./routes/modules/api-webhooks"
 import { openApiRoutes } from "./routes/openapi"
 import { v1Routes } from "./routes/v1"
@@ -42,6 +44,7 @@ export type AppDeps = {
   authStore?: AuthStore
   resolveApiKey?: PublicApiKeyResolver
   readinessProbes?: ReadinessProbes
+  mcpRuntime?: McpRouteDeps["runtime"]
 }
 
 /**
@@ -69,6 +72,14 @@ export function createApp(deps: AppDeps = {}) {
   const env = getEnv()
   const isAllowedOrigin = createOriginCheck(env)
 
+  const apiKeys: PublicApiKeyAuthDeps = {
+    resolve: deps.resolveApiKey ?? limitToCreator(resolvePublicApiKey, currentRoleOf),
+    limiter: createRateLimiter("apiKey"),
+    loadRecordVisibility: deps.resolveApiKey
+      ? undefined
+      : (workspaceId) => findWorkspaceRecordVisibility(getDb(), workspaceId),
+  }
+
   // Order matters. First what every answer needs, errors included.
   app.use("*", requestId())
   app.use("*", clientIp(env.TRUSTED_PROXY_HOPS))
@@ -76,6 +87,11 @@ export function createApp(deps: AppDeps = {}) {
   // Observability: counts request count/duration by route+status for /metrics.
   app.use("*", metricsMiddleware())
   app.use("*", secureHeaders(env.APP_URL))
+
+  // For AI assistants outside the product. Brings its own checks, because none
+  // of what follows fits: no cookies, no credentials across origins.
+  app.route("/mcp", mcpRoutes({ isAllowedOrigin, apiKeys, runtime: deps.mcpRuntime }))
+
   app.use(
     "*",
     cors({
@@ -104,16 +120,7 @@ export function createApp(deps: AppDeps = {}) {
   app.use("/api/*", bodyLimits())
 
   app.use("/api/*", auth(deps.authStore))
-  app.use(
-    "/api/*",
-    publicApiKeyAuth({
-      resolve: deps.resolveApiKey ?? limitToCreator(resolvePublicApiKey, currentRoleOf),
-      limiter: createRateLimiter("apiKey"),
-      loadRecordVisibility: deps.resolveApiKey
-        ? undefined
-        : (workspaceId) => findWorkspaceRecordVisibility(getDb(), workspaceId),
-    }),
-  )
+  app.use("/api/*", publicApiKeyAuth(apiKeys))
   for (const path of PERSONAL_PATHS) app.use(path, denyApiKeys())
 
   app.route("/api/v1", v1Routes())

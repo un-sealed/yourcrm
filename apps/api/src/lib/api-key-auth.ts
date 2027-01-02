@@ -106,33 +106,54 @@ export type PublicApiKeyAuthDeps = {
   loadRecordVisibility?: (workspaceId: string) => Promise<Session["recordVisibility"]>
 }
 
+export type ApiKeyCheck =
+  | { outcome: "accepted"; key: ResolvedPublicApiKey; session: Session }
+  /** Unknown, revoked and expired alike, so a caller learns nothing from the difference. */
+  | { outcome: "refused" }
+  | { outcome: "limited"; retryAfterMs: number }
+  /**
+   * The database does not answer. An integration should try again, not
+   * conclude that its key was revoked.
+   */
+  | { outcome: "unavailable" }
+
+/** The one place a presented key becomes a session, for `/api` and for `/mcp`. */
+export async function checkApiKey(
+  token: string,
+  { resolve, limiter, loadRecordVisibility }: PublicApiKeyAuthDeps,
+  requestId: string,
+): Promise<ApiKeyCheck> {
+  const budget = await limiter?.consume(token)
+  if (budget && !budget.allowed) return { outcome: "limited", retryAfterMs: budget.retryAfterMs }
+  try {
+    const key = await resolve(token)
+    if (!key) return { outcome: "refused" }
+    const recordVisibility = await loadRecordVisibility?.(key.workspaceId)
+    return {
+      outcome: "accepted",
+      key,
+      session: { ...sessionFromPublicApiKey(key), recordVisibility },
+    }
+  } catch (err) {
+    captureException(err, { msg: "api_key_lookup_failed", requestId })
+    return { outcome: "unavailable" }
+  }
+}
+
 /**
  * Middleware: authenticate `Authorization: Bearer <api key>` when no
- * session is present yet.
- *
- * Unknown, revoked and expired keys all end in the same 401, so a caller
- * learns nothing from the difference. A key that cannot be checked because
- * the database does not answer is a 503: an integration should try again,
- * not conclude that its key was revoked.
+ * session is present yet. A refused key leaves the request without a
+ * session, and protected routes answer 401.
  */
-export function publicApiKeyAuth({ resolve, limiter, loadRecordVisibility }: PublicApiKeyAuthDeps) {
+export function publicApiKeyAuth(deps: PublicApiKeyAuthDeps) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const token = c.get("session") ? null : bearerTokenFrom(c.req.header("authorization"))
     if (!token || !looksLikePublicApiKey(token)) return next()
 
-    const budget = await limiter?.consume(token)
-    if (budget && !budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
-
-    try {
-      const key = await resolve(token)
-      if (key) {
-        const recordVisibility = await loadRecordVisibility?.(key.workspaceId)
-        c.set("session", { ...sessionFromPublicApiKey(key), recordVisibility })
-      }
-    } catch (err) {
-      captureException(err, { msg: "api_key_lookup_failed", requestId: c.get("requestId") })
-      return serviceUnavailable(c)
-    }
+    const check = await checkApiKey(token, deps, c.get("requestId"))
+    if (check.outcome === "limited") return tooManyRequests(c, check.retryAfterMs)
+    if (check.outcome === "unavailable") return serviceUnavailable(c)
+    if (check.outcome === "accepted") c.set("session", check.session)
     await next()
   })
 }
