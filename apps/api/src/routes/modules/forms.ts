@@ -13,6 +13,7 @@ import {
   submitFormSchema,
   updateFormFieldSchema,
   updateFormSchema,
+  type FormSubmissionDto,
   type FormsService,
 } from "@unsealed-crm/crm/src/forms"
 import { getDb, writeAudit } from "@unsealed-crm/database"
@@ -31,7 +32,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { clientIpOf, rateLimitAddressOf } from "../../lib/client-ip"
+import { rateLimitAddressOf } from "../../lib/client-ip"
 import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
 import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
@@ -176,15 +177,10 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   throw err
 }
 
-function sha256Hex(value: string): string {
-  let h1 = 0x811c9dc5
-  let h2 = 0x01000193
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i)
-    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0
-    h2 = Math.imul(h2 ^ (code + 31), 0x01000193) >>> 0
-  }
-  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`
+/** What a stranger gets back: their own answers, nothing about the workspace. */
+function publicSubmission(row: FormSubmissionDto): FormSubmissionDto {
+  const { id, formId, values, submitterEmail, createdAt } = row
+  return { id, formId, values, submitterEmail, createdAt }
 }
 
 export function createRoutes(deps: FormsRouteDeps = {}) {
@@ -225,11 +221,10 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
           )
         }
         const submission = await service().submit(formId, c.req.valid("json"), {
-          ipHash: sha256Hex(`${formId}:${clientIpOf(c)}`),
           userAgent: c.req.header("user-agent")?.slice(0, 500),
           correlationId: c.get("requestId") as string | undefined,
         })
-        return c.json({ data: submission }, 201)
+        return c.json({ data: publicSubmission(formSubmissionSchema.parse(submission)) }, 201)
       } catch (err) {
         return mapError(c, err)
       }

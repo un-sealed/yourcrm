@@ -1,18 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import postgres from "postgres"
 import { closeDb, getDb, type Database } from "../client"
-import { MIGRATIONS_DIR, runMigrations } from "../migrate"
+import { runMigrations } from "../migrate"
 import {
   BookingSlotTakenError,
   createBookingLinksRepository,
 } from "../repositories/booking-links-repository"
 import {
+  createDatabaseBefore,
   createMigratedDatabase,
-  createScratchDatabase,
   TEST_DATABASE_URL,
   type ScratchDatabase,
 } from "./scratch-database"
@@ -160,16 +157,9 @@ describe.skipIf(!TEST_DATABASE_URL)("booking slots (integration)", () => {
 
 describe.skipIf(!TEST_DATABASE_URL)("0550 on a database in use (integration)", () => {
   test("keeps meetings that already overlap and guards the others", async () => {
-    const database = await createScratchDatabase()
-    const before = mkdtempSync(join(tmpdir(), "unsealed-crm-before-0550-"))
+    const database = await createDatabaseBefore("0550")
     const sql = postgres(database.url, { max: 1, onnotice: () => {} })
     try {
-      for (const file of readdirSync(MIGRATIONS_DIR)) {
-        if (file.endsWith(".sql") && file < "0550") {
-          copyFileSync(join(MIGRATIONS_DIR, file), join(before, file))
-        }
-      }
-      await runMigrations(database.url, { migrationsDir: before, log: () => {} })
       const [workspace, owner] = [randomUUID(), randomUUID()]
       await sql`INSERT INTO workspaces (id, name, slug) VALUES (${workspace}, 'A', 'a')`
       const addLink = async (slug: string) => {
@@ -192,6 +182,13 @@ describe.skipIf(!TEST_DATABASE_URL)("0550 on a database in use (integration)", (
       await addBooking(first, "cancelled", 6, "cancelled")
       await addBooking(second, "free time", 6, "confirmed")
       await addBooking(first, "long ago", -30, "confirmed")
+      // Half an hour into the meeting above, which has the time.
+      await sql`
+        UPDATE bookings SET ends_at = ends_at + interval '30 minutes' WHERE invitee_name = 'free time'`
+      await addBooking(first, "starts halfway", 6, "confirmed")
+      await sql`
+        UPDATE bookings SET starts_at = starts_at + interval '30 minutes',
+          ends_at = ends_at + interval '30 minutes' WHERE invitee_name = 'starts halfway'`
 
       await runMigrations(database.url, { log: () => {} })
       const rows = await sql<{ name: string; host_id: string | null; status: string }[]>`
@@ -202,10 +199,10 @@ describe.skipIf(!TEST_DATABASE_URL)("0550 on a database in use (integration)", (
         ["free time", true, "confirmed"],
         ["long ago", false, "confirmed"],
         ["same time, later", false, "confirmed"],
+        ["starts halfway", false, "confirmed"],
       ])
     } finally {
       await sql.end({ timeout: 5 })
-      rmSync(before, { recursive: true, force: true })
       await database.drop()
     }
   }, 60_000)

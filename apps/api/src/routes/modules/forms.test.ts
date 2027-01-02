@@ -253,6 +253,35 @@ describe("api/forms", () => {
     expect(Number(limited.headers.get("retry-after"))).toBeWithin(1, 601)
   })
 
+  test("a visitor's address is not handed on, and the answer holds only what they sent", async () => {
+    let meta: unknown
+    const stored = {
+      id: "submission-1",
+      formId: "form-1",
+      workspaceId: "ws-1",
+      values: { note: "Hello" },
+      submitterEmail: "ada@example.com",
+      leadId: "lead-1",
+      userAgent: "Test browser",
+      createdAt: "2027-01-02T10:00:00.000Z",
+    }
+    const submit: FormsService["submit"] = async (_formId, _input, given) => {
+      meta = given
+      return stored
+    }
+    const api = createApiClient({ app: makeTestApp(session, { ...service, submit }) })
+    const sent = await api.post("/api/v1/forms/form-1/submit", { values: { note: "Hello" } })
+    expect(sent.status).toBe(201)
+    expect(Object.keys(meta as object).sort()).toEqual(["correlationId", "userAgent"])
+    expect(sent.expectSuccess().data as object).toEqual({
+      id: "submission-1",
+      formId: "form-1",
+      values: { note: "Hello" },
+      submitterEmail: "ada@example.com",
+      createdAt: "2027-01-02T10:00:00.000Z",
+    })
+  })
+
   test("every spelling of a form's id shares one limit", async () => {
     const api = createApiClient({ app: makeTestApp(session, service) })
     const submit = async (id: string) =>
