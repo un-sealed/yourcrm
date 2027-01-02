@@ -44,3 +44,8 @@ await getMailer().send({
 
 Tests never reach a real service. `MAIL_CATCHER_URL` runs every template
 through a real SMTP server, see `src/mail-catcher.integration.test.ts`.
+
+Start Mailpit with `MP_SMTP_DISABLE_RDNS=true`. Before it greets, it looks up
+the name of whoever connects, and where no name server answers for private
+addresses that takes longer than the 15 seconds we wait for a mail server:
+mail then fails with "The mail server did not answer in time".

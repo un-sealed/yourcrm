@@ -44,8 +44,14 @@ function makeFakeService(
     providers: createIntegrationProviderCatalog(providers),
     store: {
       list: async (workspaceId, query) => {
-        const rows = connections.list(workspaceId) as unknown as IntegrationConnectionRecord[]
-        return { data: rows, pagination: { nextCursor: null, limit: query.limit ?? 25 } }
+        const rows = connections
+          .list(workspaceId)
+          .filter((row) => !query.providerId || row.providerId === query.providerId)
+          .filter((row) => !query.status || row.status === query.status)
+        return {
+          data: rows as unknown as IntegrationConnectionRecord[],
+          pagination: { nextCursor: null, limit: query.limit ?? 25 },
+        }
       },
       findById: async (workspaceId, id) =>
         connections.get(id, workspaceId) as IntegrationConnectionRecord | null,

@@ -28,7 +28,7 @@ import { channelsEnvelope, createRoutes as createIntegrationRoutes } from "./int
  */
 const catcherUrl = process.env.MAIL_CATCHER_URL
 
-/** Mailpit looks up the name of whoever connects first, which takes seconds on a slow network. */
+/** For a Mailpit that looks up the name of whoever connects. The README of packages/mailer says how to stop it. */
 const TIMEOUT_MS = 30_000
 
 type Message = { id: string; threadId: string; status: string; messageId: string } & Record<
@@ -109,6 +109,9 @@ describe.if(Boolean(catcherUrl))("workspace email through the HTTP API", () => {
         const connected = await api.post("/api/v1/integrations", smtp)
         expect(connected.status).toBe(201)
         expect(JSON.stringify(connected.body)).not.toContain(smtp.apiKey)
+        // It replaced the attempt that failed, and nothing else.
+        const list = (await api.get("/api/v1/integrations")).expectSuccess().data
+        expect(list).toMatchObject([{ displayName: "Sales", status: "connected" }])
         expect(await channels()).toMatchObject({ available: true, simulated: false, reason: null })
       },
       TIMEOUT_MS,

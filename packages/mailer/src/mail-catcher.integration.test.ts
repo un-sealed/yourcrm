@@ -12,7 +12,7 @@ import { createMailCatcher } from "./testing/mail-catcher"
  */
 const catcherUrl = process.env.MAIL_CATCHER_URL
 
-/** Mailpit looks up the name of whoever connects first, which takes seconds on a slow network. */
+/** For a Mailpit that looks up the name of whoever connects. The README says how to stop it. */
 const TIMEOUT_MS = 30_000
 
 describe.if(Boolean(catcherUrl))("mailer: every template through a real SMTP server", () => {
