@@ -1,6 +1,6 @@
 "use client"
 
-import { BrandMark } from "@/components/sidebar"
+import { BrandMark } from "@/components/brand-mark"
 import { PageError } from "@/components/page-error"
 
 /** Error boundary of the public pages. Pages inside the app have their own (`app/app/error.tsx`). */

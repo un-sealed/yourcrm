@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { cn } from "@unsealed-crm/ui"
 import { getHealth } from "@/lib/api-client"
-import { BrandMark } from "@/components/sidebar"
+import { BrandMark } from "@/components/brand-mark"
 import { Card, CardHeader, Icon, PAGE_ICONS } from "@/components/page"
 
 /** Public start page, with a live note on whether the service is reachable. */

@@ -20,6 +20,7 @@ import {
   sectionHasActive,
 } from "./sidebar-nav"
 import { useNavCounts, useTrackRecents, useWorkspaceProfile } from "./use-nav-data"
+import { BrandMark } from "./brand-mark"
 import { WaxIcon } from "./wax-icon"
 
 /**
@@ -107,28 +108,6 @@ function UpDownIcon({ className }: { className?: string }) {
   )
 }
 
-/**
- * The Unsealed CRM mark: an opened seal — a ring broken at the top right with
- * the volt dot breaking out of it. The ring follows `currentColor`, so it reads
- * on the light canvas, the dark nav and the night hero alike. Keep in sync with
- * public/icons/icon.svg and the fixed-colour files for use outside the app
- * (emails, docs, marketing) in public/brand/: `*-on-light.svg` has the ink
- * ring for light backgrounds, `*-on-dark.svg` the light ring for dark ones.
- */
-export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 100 100" className={cn("shrink-0", className)}>
-      <path
-        d="M80.83 46.76A31 31 0 1 1 53.24 19.17"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="15"
-        strokeLinecap="round"
-      />
-      <circle cx="76.16" cy="23.84" r="10" fill="var(--volt)" />
-    </svg>
-  )
-}
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-nav-brand focus-visible:ring-offset-2 focus-visible:ring-offset-nav"

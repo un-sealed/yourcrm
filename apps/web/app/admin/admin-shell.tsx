@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { ErrorState, Skeleton, cn } from "@unsealed-crm/ui"
 import { Card } from "@/components/page"
-import { BrandMark } from "@/components/sidebar"
+import { BrandMark } from "@/components/brand-mark"
 import { useCurrentUser } from "@/lib/use-me"
 
 /**

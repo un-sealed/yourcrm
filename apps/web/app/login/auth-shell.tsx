@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { BrandMark } from "@/components/sidebar"
+import { BrandMark } from "@/components/brand-mark"
 
 /**
  * Split layout shared by `/login` and `/signup` ("Ink & Volt"): a night hero

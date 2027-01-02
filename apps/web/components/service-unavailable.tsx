@@ -4,7 +4,7 @@ import { useCallback, useEffect, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@unsealed-crm/ui"
 import { getHealth } from "@/lib/api-client"
-import { BrandMark } from "./sidebar"
+import { BrandMark } from "./brand-mark"
 
 const RETRY_EVERY_MS = 15_000
 const ANSWER_WITHIN_MS = 10_000

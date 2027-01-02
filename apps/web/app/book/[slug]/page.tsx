@@ -34,7 +34,7 @@ import {
   type PublicBooking,
   type PublicBookingLink,
 } from "../../app/booking-links/_components/model"
-import { BrandMark } from "@/components/sidebar"
+import { BrandMark } from "@/components/brand-mark"
 import { Card, CardHeader } from "@/components/page"
 
 const DAYS_PER_PAGE = 7
