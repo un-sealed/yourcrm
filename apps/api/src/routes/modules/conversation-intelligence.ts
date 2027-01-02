@@ -47,6 +47,7 @@ import {
   errorEnvelope,
   paginatedEnvelopeSchema,
   type ServiceContext,
+  validationDetails,
 } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
@@ -564,7 +565,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     "/analyses",
     requireSession(),
     zValidator("query", conversationAnalysisQuerySchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid query parameters", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid query parameters", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -585,7 +587,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     "/analyses",
     requireSession(),
     zValidator("json", requestConversationAnalysisSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -604,7 +607,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     "/analyses/queue",
     requireSession(),
     zValidator("json", requestConversationAnalysisSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -647,7 +651,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     "/analyses/:id/action-items/propose",
     requireSession(),
     zValidator("json", proposeConversationActionItemSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -665,7 +670,7 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     "/subjects/:subjectType/:subjectId/analyses",
     requireSession(),
     zValidator("param", subjectParamsSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid subject", result.error.flatten())
+      if (!result.success) return invalidBody(c, "Invalid subject", validationDetails(result.error))
     }),
     async (c) => {
       const params = c.req.valid("param")
@@ -685,7 +690,7 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     "/subjects/:subjectType/:subjectId/transcripts",
     requireSession(),
     zValidator("param", subjectParamsSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid subject", result.error.flatten())
+      if (!result.success) return invalidBody(c, "Invalid subject", validationDetails(result.error))
     }),
     async (c) => {
       const params = c.req.valid("param")
@@ -710,7 +715,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
     "/transcripts",
     requireSession(),
     zValidator("json", ingestCallTranscriptSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {

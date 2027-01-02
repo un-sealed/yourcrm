@@ -12,11 +12,11 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "eslint": "^9.34.0",
+    "eslint": "^9.39.5",
     "typescript": "^5.9.2"
   }
 }

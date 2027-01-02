@@ -72,7 +72,7 @@ export const createExportJobSchema = z.object({
   format: z.enum(["csv"]).nullish(),
   fileName: fileNameSchema.nullish(),
   ownerId: z.string().min(1).nullish(),
-  filters: z.record(z.unknown()).nullish(),
+  filters: z.record(z.string(), z.unknown()).nullish(),
   totalRows: z.number().int().min(0).nullish(),
   filePath: z.string().trim().max(2000).nullish(),
 })
@@ -84,7 +84,7 @@ export const updateExportJobSchema = z
     status: z.enum(["pending", "running", "completed", "failed", "canceled"]).nullish(),
     fileName: fileNameSchema.nullish(),
     ownerId: z.string().min(1).nullish(),
-    filters: z.record(z.unknown()).nullish(),
+    filters: z.record(z.string(), z.unknown()).nullish(),
     totalRows: z.number().int().min(0).nullish(),
     filePath: z.string().trim().max(2000).nullish(),
   })

@@ -25,7 +25,7 @@ import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createApiWebhooksRepository } from "@unsealed-crm/database/src/repositories/api-webhooks-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -196,7 +196,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, validationDetails(err)),
       400,
     )
   }
@@ -227,7 +227,8 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
     "/subscriptions",
     requireSession(),
     zValidator("query", webhookSubscriptionQuerySchema, (result, c) => {
-      if (!result.success) return invalid(c, "Invalid query parameters", result.error.flatten())
+      if (!result.success)
+        return invalid(c, "Invalid query parameters", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -242,7 +243,8 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
     "/subscriptions",
     requireSession(),
     zValidator("json", createWebhookSubscriptionSchema, (result, c) => {
-      if (!result.success) return invalid(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalid(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -268,7 +270,8 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
     "/subscriptions/:id",
     requireSession(),
     zValidator("json", updateWebhookSubscriptionSchema, (result, c) => {
-      if (!result.success) return invalid(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalid(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -309,7 +312,8 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
     "/deliveries",
     requireSession(),
     zValidator("query", webhookDeliveryQuerySchema, (result, c) => {
-      if (!result.success) return invalid(c, "Invalid query parameters", result.error.flatten())
+      if (!result.success)
+        return invalid(c, "Invalid query parameters", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -343,7 +347,8 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
     "/keys",
     requireSession(),
     zValidator("query", publicApiKeyQuerySchema, (result, c) => {
-      if (!result.success) return invalid(c, "Invalid query parameters", result.error.flatten())
+      if (!result.success)
+        return invalid(c, "Invalid query parameters", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -358,7 +363,8 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
     "/keys",
     requireSession(),
     zValidator("json", createPublicApiKeySchema, (result, c) => {
-      if (!result.success) return invalid(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalid(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {

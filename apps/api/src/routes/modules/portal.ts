@@ -22,7 +22,7 @@ import {
 } from "@unsealed-crm/crm/src/portal"
 import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createPortalRepository } from "@unsealed-crm/database/src/repositories/portal-repository"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { deleteCookie, getCookie, setCookie } from "hono/cookie"
@@ -205,7 +205,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId(c), err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId(c), validationDetails(err)),
       400,
     )
   }
@@ -218,14 +218,14 @@ function mapError(c: Context<AppEnv>, err: unknown) {
  * rather than the typed context variable.
  */
 function validationHook(message: string) {
-  return (result: { success: boolean; error?: z.ZodError }, c: Context) => {
+  return (result: { success: boolean; error?: z.core.$ZodError }, c: Context) => {
     if (!result.success) {
       return c.json(
         errorEnvelope(
           "VALIDATION_ERROR",
           message,
           c.req.header("x-request-id") ?? undefined,
-          result.error?.flatten(),
+          result.error && validationDetails(result.error),
         ),
         400,
       )

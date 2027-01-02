@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
 
 /**
  * Products zod schemas. Services validate inputs with these; API routes reuse
@@ -28,11 +28,10 @@ export const createProductSchema = z.object({
 
 export type CreateProductInput = z.infer<typeof createProductSchema>
 
-export const updateProductSchema = createProductSchema
-  .omit({ prices: true })
-  .partial()
-  .extend({ prices: z.array(productPriceInputSchema).max(20).optional() })
-  .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
+export const updateProductSchema = patchSchema(createProductSchema).refine(
+  (value) => Object.keys(value).length > 0,
+  { message: "patch must not be empty" },
+)
 
 export type UpdateProductInput = z.infer<typeof updateProductSchema>
 

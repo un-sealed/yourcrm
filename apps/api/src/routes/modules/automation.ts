@@ -33,7 +33,7 @@ import type {
 import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
 import { createEvent, getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -337,25 +337,25 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   throw err
 }
 
-function invalidBody(c: Context, result: { error: { flatten(): unknown } }) {
+function invalidBody(c: Context, result: { error: z.core.$ZodError }) {
   return c.json(
     errorEnvelope(
       "VALIDATION_ERROR",
       "Invalid request body",
       c.req.header("x-request-id") ?? undefined,
-      result.error.flatten(),
+      validationDetails(result.error),
     ),
     400,
   )
 }
 
-function invalidQuery(c: Context, result: { error: { flatten(): unknown } }) {
+function invalidQuery(c: Context, result: { error: z.core.$ZodError }) {
   return c.json(
     errorEnvelope(
       "VALIDATION_ERROR",
       "Invalid query parameters",
       c.req.header("x-request-id") ?? undefined,
-      result.error.flatten(),
+      validationDetails(result.error),
     ),
     400,
   )

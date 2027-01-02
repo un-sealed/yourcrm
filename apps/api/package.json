@@ -13,7 +13,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@hono/zod-validator": "^0.7.2",
+    "@hono/zod-validator": "^0.9.4",
     "@unsealed-crm/ai": "workspace:*",
     "@unsealed-crm/auth": "workspace:*",
     "@unsealed-crm/config": "workspace:*",
@@ -27,15 +27,15 @@
     "@unsealed-crm/storage": "workspace:*",
     "@unsealed-crm/validation": "workspace:*",
     "@unsealed-crm/workflows": "workspace:*",
-    "drizzle-orm": "^0.44.2",
-    "hono": "^4.7.5",
-    "ioredis": "^5.6.1",
-    "zod": "^3.23.8"
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.28",
+    "ioredis": "^5.11.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@unsealed-crm/testing": "workspace:*",
-    "eslint": "^9.34.0",
+    "eslint": "^9.39.5",
     "typescript": "^5.9.2"
   }
 }
