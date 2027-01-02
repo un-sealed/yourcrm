@@ -18,6 +18,7 @@ import {
   TextField,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import { Card, CardHeader, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import { CodeBlock, InsetHead, InsetTable, Notice, Td, Th, Tr } from "../settings/admin-kit"
 import {
@@ -105,6 +106,7 @@ function ApiWebhooksContent() {
 
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [hookNameError, setHookNameError] = useState<string | undefined>()
   const [submitting, setSubmitting] = useState(false)
 
   const [subscriptionDraft, setSubscriptionDraft] = useState<{
@@ -157,6 +159,7 @@ function ApiWebhooksContent() {
     if (!subscriptionDraft) return
     setSubmitting(true)
     setFormError(null)
+    setHookNameError(undefined)
     try {
       if (subscriptionDraft.eventNames.length === 0) {
         throw new Error("Choose at least one event to send.")
@@ -181,7 +184,9 @@ function ApiWebhooksContent() {
       })
       await load()
     } catch (err) {
-      setFormError(messageOf(err, "Could not create this subscription."))
+      const taken = fieldErrorOf(err, "name")
+      setHookNameError(taken)
+      if (taken === undefined) setFormError(messageOf(err, "Could not create this subscription."))
     } finally {
       setSubmitting(false)
     }
@@ -299,6 +304,7 @@ function ApiWebhooksContent() {
   }
   const openNewSubscription = () => {
     setFormError(null)
+    setHookNameError(undefined)
     setSubscriptionDraft({ name: "", targetUrl: "", description: "", eventNames: [] })
   }
 
@@ -671,7 +677,7 @@ function ApiWebhooksContent() {
               void submitSubscription()
             }}
           >
-            <Field label="Name" htmlFor="hook-name" required>
+            <Field label="Name" htmlFor="hook-name" error={hookNameError} required>
               <TextField
                 id="hook-name"
                 value={subscriptionDraft.name}
