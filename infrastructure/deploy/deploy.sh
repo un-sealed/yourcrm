@@ -147,7 +147,11 @@ fi
 step="starting the database"
 data=(postgres redis)
 if compose config --services | grep -qx storage; then data+=(storage); fi
+# Most releases leave these containers alone. One that replaces them has touched the site.
+running=$(compose ps --quiet "${data[@]}" | sort)
+restarted=1
 compose up -d --wait --wait-timeout 120 "${data[@]}"
+if [ "$(compose ps --quiet "${data[@]}" | sort)" = "$running" ]; then restarted=; fi
 
 if [ -z "$rollback" ]; then
   step="bringing the database up to date"
@@ -178,4 +182,11 @@ mv "$deploy/seen.new" "$deploy/seen"
 find "$deploy/log" -name '*.log' -mtime +90 -delete
 
 say "$version is in service"
+if [ -z "$old_version" ]; then
+  say "waiting for the first backup"
+  for _ in {1..30}; do
+    if compose exec -T backup /opt/backup/backup status > /dev/null 2>&1; then break; fi
+    sleep 2
+  done
+fi
 compose exec -T backup /opt/backup/backup status || say "WARNING: look at the backups, see above"
