@@ -1,28 +1,85 @@
 import { Hono } from "hono"
 import { cors } from "hono/cors"
+import type { AuthStore } from "@unsealed-crm/auth"
+import { getDb } from "@unsealed-crm/database"
+import {
+  findWorkspaceRecordVisibility,
+  listMembershipsForUser,
+} from "@unsealed-crm/database/src/schema/auth"
 import type { AppEnv } from "./hono-env"
 import { getEnv } from "./env"
-import { requestId } from "./middleware/request-id"
-import { logger } from "./middleware/logger"
-import { auth } from "./middleware/auth"
+import {
+  limitToCreator,
+  publicApiKeyAuth,
+  type PublicApiKeyResolver,
+  type WorkspaceRoleLookup,
+} from "./lib/api-key-auth"
+import { createOriginCheck } from "./lib/origins"
+import { createRateLimiter } from "./lib/rate-limit"
+import { auth, denyApiKeys } from "./middleware/auth"
+import { bodyLimits } from "./middleware/body-limit"
+import { clientIp } from "./middleware/client-ip"
+import { blockCrossSite } from "./middleware/cross-site"
 import { internalError, notFound } from "./middleware/errors"
-import { healthRoutes, metricsMiddleware, metricsRoutes, readyRoutes } from "./routes/health"
-import { v1Routes } from "./routes/v1"
+import { logger } from "./middleware/logger"
+import { rateLimitByIp } from "./middleware/rate-limit"
+import { requestId } from "./middleware/request-id"
+import { secureHeaders } from "./middleware/secure-headers"
+import {
+  createReadiness,
+  healthRoutes,
+  metricsMiddleware,
+  metricsRoutes,
+  readyRoutes,
+  type ReadinessProbes,
+} from "./routes/health"
+import { resolvePublicApiKey } from "./routes/modules/api-webhooks"
 import { openApiRoutes } from "./routes/openapi"
+import { v1Routes } from "./routes/v1"
 
-export function createApp() {
+/** Stand-ins for everything that needs a live service, for tests. */
+export type AppDeps = {
+  authStore?: AuthStore
+  resolveApiKey?: PublicApiKeyResolver
+  readinessProbes?: ReadinessProbes
+}
+
+/**
+ * What a person keeps to themselves, or has to decide themselves. A key acts
+ * for whoever made it, so without this a read-only key handed to another
+ * company could read its maker's notifications and chats with Wax, or
+ * approve what an AI agent wants to do.
+ */
+const PERSONAL_PATHS = [
+  "/api/v1/notifications/*",
+  "/api/v1/ai/conversations/*",
+  "/api/v1/ai/chat/*",
+  "/api/v1/ai/governance/*",
+]
+
+/** The same memberships a signed-in session gets its role from. */
+const currentRoleOf: WorkspaceRoleLookup = async (workspaceId, userId) => {
+  const memberships = await listMembershipsForUser(getDb(), userId)
+  const membership = memberships.find((m) => m.workspaceId === workspaceId)
+  return membership ? (membership.role ?? "viewer") : null
+}
+
+export function createApp(deps: AppDeps = {}) {
   const app = new Hono<AppEnv>()
-
-  // Browser clients (web app, customer portal) call the API cross-origin.
-  // Allowed origins come from env; localhost is always permitted in dev.
   const env = getEnv()
-  const origins = Array.from(
-    new Set([env.APP_URL, "http://localhost:3000", "http://127.0.0.1:3000"]),
-  )
+  const isAllowedOrigin = createOriginCheck(env)
+
+  // Order matters. First what every answer needs, errors included.
+  app.use("*", requestId())
+  app.use("*", clientIp(env.TRUSTED_PROXY_HOPS))
+  app.use("*", logger())
+  // Observability: counts request count/duration by route+status for /metrics.
+  app.use("*", metricsMiddleware())
+  app.use("*", secureHeaders(env.APP_URL))
   app.use(
     "*",
     cors({
-      origin: origins,
+      origin: (origin) => (isAllowedOrigin(origin) ? origin : null),
       // Auth uses an httpOnly session cookie, so the browser sends the login
       // request with credentials: "include". Without this the preflight is
       // rejected and every authenticated call fails cross-origin, even though
@@ -31,20 +88,34 @@ export function createApp() {
       credentials: true,
       allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
       allowHeaders: ["content-type", "authorization", "x-request-id"],
-      exposeHeaders: ["x-request-id"],
+      exposeHeaders: ["x-request-id", "retry-after"],
     }),
   )
 
-  app.use("*", requestId())
-  app.use("*", logger())
-  // Observability: counts request count/duration by route+status for /metrics.
-  app.use("*", metricsMiddleware())
-  app.use("*", auth())
-
+  // Outside the limits below, so monitoring works while they are being hit.
+  const readiness = createReadiness(deps.readinessProbes)
   app.route("/health", healthRoutes())
-  // Readiness (live dependency checks) and metrics (METRICS_ENABLED-gated).
-  app.route("/ready", readyRoutes())
-  app.route("/metrics", metricsRoutes())
+  app.route("/ready", readyRoutes(readiness))
+  app.route("/metrics", metricsRoutes(readiness))
+
+  // Then the cheap refusals, before anything asks the database.
+  app.use("/api/*", rateLimitByIp(createRateLimiter("global")))
+  app.use("/api/*", blockCrossSite(isAllowedOrigin))
+  app.use("/api/*", bodyLimits())
+
+  app.use("/api/*", auth(deps.authStore))
+  app.use(
+    "/api/*",
+    publicApiKeyAuth({
+      resolve: deps.resolveApiKey ?? limitToCreator(resolvePublicApiKey, currentRoleOf),
+      limiter: createRateLimiter("apiKey"),
+      loadRecordVisibility: deps.resolveApiKey
+        ? undefined
+        : (workspaceId) => findWorkspaceRecordVisibility(getDb(), workspaceId),
+    }),
+  )
+  for (const path of PERSONAL_PATHS) app.use(path, denyApiKeys())
+
   app.route("/api/v1", v1Routes())
   app.route("/", openApiRoutes())
 

@@ -40,13 +40,13 @@ import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/
 import { createWorkspaceSettingsRepository } from "@unsealed-crm/database/src/repositories/settings-repository"
 import { createWorkspaceTeamRepository } from "@unsealed-crm/database/src/repositories/teams-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import { ZodError } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { requireSession } from "../../middleware/auth"
+import { denyApiKeys, requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
@@ -206,8 +206,9 @@ function invalid(c: Context, message: string, details?: unknown) {
 function onInvalid(kind: "query parameters" | "request body") {
   // `Context` (not `Context<AppEnv>`): zValidator types its hook against the
   // generic Hono env, and this helper only reads the request id header.
-  return (result: { success: boolean; error?: ZodError }, c: Context) => {
-    if (!result.success) return invalid(c, `Invalid ${kind}`, result.error?.flatten())
+  return (result: { success: boolean; error?: z.core.$ZodError }, c: Context) => {
+    if (!result.success)
+      return invalid(c, `Invalid ${kind}`, result.error && validationDetails(result.error))
     return undefined
   }
 }
@@ -219,7 +220,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId, validationDetails(err)),
       400,
     )
   }
@@ -260,6 +261,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.patch(
     "/workspace",
     requireSession(),
+    denyApiKeys(),
     zValidator("json", workspaceSettingsPatchSchema, onInvalid("request body")),
     async (c) => {
       try {
@@ -276,6 +278,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.get(
     "/members",
     requireSession(),
+    denyApiKeys(),
     zValidator("query", workspaceMemberQuerySchema, onInvalid("query parameters")),
     async (c) => {
       try {
@@ -289,6 +292,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.patch(
     "/members/:membershipId/role",
     requireSession(),
+    denyApiKeys(),
     zValidator("json", workspaceMemberRolePatchSchema, onInvalid("request body")),
     async (c) => {
       try {
@@ -304,7 +308,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     },
   )
 
-  app.post("/members/:membershipId/deactivate", requireSession(), async (c) => {
+  app.post("/members/:membershipId/deactivate", requireSession(), denyApiKeys(), async (c) => {
     try {
       const member = await settings().setMemberActive(
         serviceContextOf(c),
@@ -317,7 +321,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     }
   })
 
-  app.post("/members/:membershipId/reactivate", requireSession(), async (c) => {
+  app.post("/members/:membershipId/reactivate", requireSession(), denyApiKeys(), async (c) => {
     try {
       const member = await settings().setMemberActive(
         serviceContextOf(c),
@@ -335,6 +339,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.get(
     "/invites",
     requireSession(),
+    denyApiKeys(),
     zValidator("query", workspaceInviteQuerySchema, onInvalid("query parameters")),
     async (c) => {
       try {
@@ -348,6 +353,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.post(
     "/invites",
     requireSession(),
+    denyApiKeys(),
     zValidator("json", workspaceInviteCreateSchema, onInvalid("request body")),
     async (c) => {
       try {
@@ -360,7 +366,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     },
   )
 
-  app.post("/invites/:id/resend", requireSession(), async (c) => {
+  app.post("/invites/:id/resend", requireSession(), denyApiKeys(), async (c) => {
     try {
       const resent = await settings().resendInvite(serviceContextOf(c), c.req.param("id"))
       return c.json({ data: { ...resent.invite, token: resent.token } })
@@ -369,7 +375,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     }
   })
 
-  app.delete("/invites/:id", requireSession(), async (c) => {
+  app.delete("/invites/:id", requireSession(), denyApiKeys(), async (c) => {
     try {
       return c.json({ data: await settings().revokeInvite(serviceContextOf(c), c.req.param("id")) })
     } catch (err) {

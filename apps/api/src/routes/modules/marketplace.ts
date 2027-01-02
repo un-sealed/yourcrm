@@ -14,7 +14,7 @@ import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createMarketplaceRepository } from "@unsealed-crm/database/src/repositories/marketplace-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -132,7 +132,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, validationDetails(err)),
       400,
     )
   }
@@ -162,7 +162,8 @@ export function createRoutes(deps: MarketplaceRouteDeps = {}) {
     "/apps",
     requireSession(),
     zValidator("query", marketplaceAppQuerySchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten(), "Invalid query parameters")
+      if (!result.success)
+        return invalidBody(c, validationDetails(result.error), "Invalid query parameters")
     }),
     async (c) => {
       try {
@@ -177,7 +178,7 @@ export function createRoutes(deps: MarketplaceRouteDeps = {}) {
     "/apps",
     requireSession(),
     zValidator("json", registerAppSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -202,7 +203,7 @@ export function createRoutes(deps: MarketplaceRouteDeps = {}) {
     "/apps/:id/install",
     requireSession(),
     zValidator("json", installAppSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -226,7 +227,7 @@ export function createRoutes(deps: MarketplaceRouteDeps = {}) {
       marketplaceAppQuerySchema.pick({ limit: true, cursor: true, order: true }),
       (result, c) => {
         if (!result.success) {
-          return invalidBody(c, result.error.flatten(), "Invalid query parameters")
+          return invalidBody(c, validationDetails(result.error), "Invalid query parameters")
         }
       },
     ),

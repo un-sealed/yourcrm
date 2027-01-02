@@ -1,5 +1,6 @@
-import { getClientEnv } from "./env"
+import { publicApiUrl } from "./env"
 import { isOffline } from "./offline"
+import { handleUnauthorized } from "./session-expiry"
 
 export class ApiError extends Error {
   constructor(
@@ -25,11 +26,12 @@ const SAFE_METHODS = new Set(["GET", "HEAD"])
 
 /**
  * Typed API client pattern. All web <-> API traffic goes through here:
- * - base URL from validated env
+ * - the page's own origin unless the API is published elsewhere (`lib/env.ts`)
  * - `x-request-id` on every call (correlates with API logs/audit)
  * - `{ error }` responses throw as ApiError
  * - `apiFetch` unwraps `{ data }` envelopes; `apiFetchRaw` returns bare
  *   JSON for unenveloped endpoints (e.g. `/health`).
+ * - a 401 on a member page means the session ended: see `session-expiry.ts`
  *
  * Offline writes: a mutating call (anything but GET/HEAD) made while
  * `navigator.onLine` is false is refused immediately, before it ever
@@ -55,12 +57,11 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
       0,
     )
   }
-  const { NEXT_PUBLIC_API_URL } = getClientEnv()
   const requestId = crypto.randomUUID()
-  const res = await fetch(`${NEXT_PUBLIC_API_URL}${path}`, {
-    // Auth is an httpOnly session cookie on a different origin (:3000 -> :4000),
-    // so every request must opt in to sending it. Without this the cookie is
-    // set at login and then never sent again, and every page 401s.
+  const res = await fetch(`${publicApiUrl()}${path}`, {
+    // Auth is an httpOnly session cookie. On the page's own origin it is always sent; an
+    // installation that publishes the API on another origin has to ask for it, or the cookie is
+    // set at login and then never sent again.
     credentials: "include",
     method: opts.method ?? "GET",
     headers: {
@@ -77,6 +78,8 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
     | T
     | { error: { code: string; message: string } }
     | null
+
+  if (res.status === 401) void handleUnauthorized(path)
 
   if (!res.ok || !json || (typeof json === "object" && "error" in json)) {
     const err =
@@ -96,15 +99,16 @@ export async function apiFetch<T>(path: string, opts: ApiOptions = {}): Promise<
   return envelope.data
 }
 
+/** Answer of the web server's own `/health` (`app/health/route.ts`). */
 export type HealthResponse = {
   status: "ok" | "degraded"
-  version: string
   checks: Record<string, { ok: boolean }>
 }
 
-export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  // /health is intentionally unenveloped (load-balancer friendly).
-  return apiFetchRaw<HealthResponse>("/health", { signal })
+export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const answer = await fetch("/health", { cache: "no-store", signal })
+  if (!answer.ok) throw new ApiError("REQUEST_FAILED", answer.statusText, answer.status)
+  return (await answer.json()) as HealthResponse
 }
 
 /**

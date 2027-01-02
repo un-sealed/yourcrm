@@ -20,16 +20,19 @@ import { checkPermission, PERMISSION_ACTIONS } from "@unsealed-crm/permissions"
  * for session tokens.
  */
 
-export const PUBLIC_API_KEY_PREFIX = "ycrm_sk"
+export const PUBLIC_API_KEY_PREFIX = "ucrm_sk"
 
 export const PUBLIC_API_KEY_BYTES = 32
 
-/** `ycrm_sk_` + 43 base64url characters. */
-const PUBLIC_API_KEY_PATTERN = /^ycrm_sk_[A-Za-z0-9_-]{20,128}$/
+/**
+ * `ucrm_sk_` + 43 base64url characters. Keys from before the product was
+ * renamed start with `ycrm_sk_`; they work until somebody revokes them.
+ */
+const PUBLIC_API_KEY_PATTERN = /^(?:ucrm|ycrm)_sk_[A-Za-z0-9_-]{20,128}$/
 
 /**
  * Mint a key. Returned to the creator exactly once; only its hash is
- * persisted. The `ycrm_sk_` prefix exists so secret scanners (GitHub push
+ * persisted. The `ucrm_sk_` prefix exists so secret scanners (GitHub push
  * protection, gitleaks) can recognise a leaked key on sight.
  */
 export function generatePublicApiKey(): string {

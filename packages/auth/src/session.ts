@@ -27,6 +27,12 @@ export type SessionMembership = {
   role: WorkspaceRole
 }
 
+/**
+ * How the caller proved who they are: the browser cookie, the same session
+ * token sent as a bearer header, or a workspace API key.
+ */
+export type SessionOrigin = "cookie" | "bearer" | "api_key"
+
 export type Session = {
   user: SessionUser
   memberships: SessionMembership[]
@@ -37,6 +43,12 @@ export type Session = {
    * loaded by the API auth middleware. Absent means `own`.
    */
   recordVisibility?: "own" | "workspace"
+  /**
+   * Set by the API auth middleware. A key acts for the person who created it
+   * but is not that person, so account and security routes refuse
+   * `api_key` sessions. Absent in tests and non-HTTP callers.
+   */
+  via?: SessionOrigin
   expiresAt?: string
 }
 

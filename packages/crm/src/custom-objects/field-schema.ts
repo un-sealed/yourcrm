@@ -1,3 +1,4 @@
+import { validationDetails } from "@unsealed-crm/validation"
 import { z } from "zod"
 import { CustomObjectValidationError } from "./errors"
 import { CUSTOM_OBJECT_FIELD_KEY_RE, CUSTOM_OBJECT_RESERVED_FIELD_KEYS } from "./naming"
@@ -94,7 +95,7 @@ function assertUsableKey(key: string, label: string): void {
   }
 }
 
-function baseSchemaFor(definition: CustomObjectFieldDefinitionLike): z.ZodTypeAny {
+function baseSchemaFor(definition: CustomObjectFieldDefinitionLike): z.ZodType {
   const { fieldType, label, required } = definition
   switch (fieldType) {
     case "text":
@@ -157,14 +158,14 @@ export function buildCustomObjectRecordSchema(
   definitions: readonly CustomObjectFieldDefinitionLike[],
   options: BuildCustomObjectRecordSchemaOptions = {},
 ): z.ZodType<Record<string, unknown>> {
-  const shape: Record<string, z.ZodTypeAny> = {}
+  const shape: Record<string, z.ZodType> = {}
   for (const definition of definitions) {
     const key = definition.key
     assertUsableKey(key, definition.label)
     if (Object.prototype.hasOwnProperty.call(shape, key)) {
       throw new CustomObjectValidationError(`duplicate field key "${key}"`)
     }
-    const schema: z.ZodTypeAny = baseSchemaFor(definition)
+    const schema: z.ZodType = baseSchemaFor(definition)
     if (definition.required) {
       // Required fields are never nullable: "required" would mean nothing
       // if `null` satisfied it. In patch mode they may simply be omitted.
@@ -245,7 +246,7 @@ export function parseCustomObjectRecordValues(
   if (!result.success) {
     throw new CustomObjectValidationError(
       "record does not satisfy the field definitions",
-      result.error.flatten(),
+      validationDetails(result.error),
     )
   }
   // Drop keys the caller explicitly cleared so the stored payload stays

@@ -1,5 +1,6 @@
 import {
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
   DeleteObjectCommand,
   S3Client,
@@ -75,9 +76,15 @@ export class StorageService {
     )
   }
 
-  async healthcheck(): Promise<{ ok: boolean; bucket: string }> {
-    // Lightweight check: presign without network I/O so health works offline.
-    await this.presignedGet("healthcheck.txt", 60)
+  /**
+   * Ask the storage server for the bucket itself. A wrong address, key or
+   * bucket name fails here instead of at somebody's first upload. The key
+   * needs permission to list the bucket (`s3:ListBucket`).
+   */
+  async healthcheck(timeoutMs = 2_000): Promise<{ ok: boolean; bucket: string }> {
+    await this.client.send(new HeadBucketCommand({ Bucket: this.config.bucket }), {
+      abortSignal: AbortSignal.timeout(timeoutMs),
+    })
     return { ok: true, bucket: this.config.bucket }
   }
 }

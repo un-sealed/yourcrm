@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
 
 /**
  * Dashboards zod schemas. Services validate inputs with these; API routes
@@ -54,9 +54,10 @@ export const createWidgetSchema = dashboardWidgetInputSchema
 
 export type CreateWidgetInput = z.infer<typeof createWidgetSchema>
 
-export const updateWidgetSchema = dashboardWidgetInputSchema
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
+export const updateWidgetSchema = patchSchema(dashboardWidgetInputSchema).refine(
+  (value) => Object.keys(value).length > 0,
+  { message: "patch must not be empty" },
+)
 
 export type UpdateWidgetInput = z.infer<typeof updateWidgetSchema>
 

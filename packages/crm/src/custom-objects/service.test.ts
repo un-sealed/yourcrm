@@ -489,6 +489,14 @@ describe("custom-objects/records", () => {
     expect(record.displayName).toBe("Acme")
   })
 
+  test("leaving values out counts as none, so the missing required field is named", async () => {
+    const h = setup()
+    await seedObject(h)
+    const error = await h.service.createRecord(h.ctx, "deal-room", {}).catch((err: unknown) => err)
+    expect(error).toBeInstanceOf(CustomObjectValidationError)
+    expect(JSON.stringify((error as CustomObjectValidationError).details)).toContain("title")
+  })
+
   test("invalid, missing-required and unknown-key payloads are all refused", async () => {
     const h = setup()
     await seedObject(h)

@@ -1,46 +1,63 @@
 import { createMiddleware } from "hono/factory"
-import type { Session, WorkspaceRole } from "@unsealed-crm/auth"
-import type { ResolvedPublicApiKey } from "@unsealed-crm/crm/src/api-webhooks"
+import type { RateLimiter, Session, WorkspaceRole } from "@unsealed-crm/auth"
+import {
+  looksLikePublicApiKey,
+  roleExceedsCeiling,
+  type ResolvedPublicApiKey,
+} from "@unsealed-crm/crm/src/api-webhooks"
+import { captureException } from "@unsealed-crm/observability"
 import type { AppEnv } from "../hono-env"
+import { serviceUnavailable } from "../middleware/errors"
+import { bearerTokenFrom } from "./bearer"
+import { tooManyRequests } from "./rate-limit"
 
 /**
  * Public API-key authentication (spec 32-api-webhooks, P0).
  *
- * WHY THIS IS A SEPARATE FILE
- * ---------------------------
- * `middleware/auth.ts` is owned by another concern, so this module does
- * not touch it. Instead it exposes the two pieces an integrator needs and
- * lets them decide where to attach:
- *
- *  - `sessionFromPublicApiKey()` / `resolvePublicApiKeySession()` — pure
- *    functions from a resolved key row to the SAME `Session` shape the
- *    cookie path produces;
- *  - `publicApiKeyAuth()` — a drop-in middleware that fills `c.set("session")`
- *    only when nothing else already has.
- *
- * WIRING (one line, in `apps/api/src/app.ts`, AFTER `app.use("*", auth())`):
- *
- * ```ts
- * app.use("*", publicApiKeyAuth())
- * ```
- *
- * Order matters and the middleware enforces it defensively: it never
- * overwrites a session the cookie path already established, so a browser
- * request cannot be downgraded to an API key's role by sending both.
+ * `app.ts` mounts `publicApiKeyAuth()` right after `auth()`. The order is
+ * also enforced here: a session the cookie path established is never
+ * replaced, so sending both cannot change a browser user's role.
  *
  * WHY THE SESSION SHAPE IS UNCHANGED
  * ----------------------------------
  * `requirePermission()` reads the role through `roleInWorkspace(session)`,
  * which reads `session.memberships`. A key therefore becomes a session
  * with exactly one membership — its workspace, at its role — and every
- * existing permission check applies to it unmodified. There is no
- * "API key" branch anywhere in the authorisation path, so there is no
- * second policy to keep in step and nothing for a key to bypass. A
- * `viewer` key is denied a write by the same line of code that denies a
- * viewer's browser session.
+ * existing permission check applies to it unmodified. A `viewer` key is
+ * denied a write by the same line of code that denies a viewer's browser
+ * session, so there is no second policy to keep in step.
+ *
+ * `via: "api_key"` is the one difference, and it only ever takes rights
+ * away: see `denyApiKeys()`.
  */
 
 export type PublicApiKeyResolver = (rawKey: string) => Promise<ResolvedPublicApiKey | null>
+
+/** A person's role in a workspace today, or null when they are not (or no longer) in it. */
+export type WorkspaceRoleLookup = (workspaceId: string, userId: string) => Promise<string | null>
+
+/**
+ * A key may never do more than the person who made it (spec 32 §8). Creating
+ * one checks that once; this checks it on every use, because people change
+ * roles and leave. Without it somebody who was deactivated would keep their
+ * access through a key they still have, although the members page promises
+ * that they lose it immediately.
+ *
+ * Such a key ends in the same 401 as a revoked one. It works again when its
+ * maker is reactivated.
+ */
+export function limitToCreator(
+  resolve: PublicApiKeyResolver,
+  roleOf: WorkspaceRoleLookup,
+): PublicApiKeyResolver {
+  return async (rawKey) => {
+    const key = await resolve(rawKey)
+    if (!key?.createdBy) return null
+    const ceiling = await roleOf(key.workspaceId, key.createdBy)
+    if (ceiling === null) return null
+    return roleExceedsCeiling(key.role, ceiling) ? { ...key, role: ceiling } : key
+  }
+}
 
 const WORKSPACE_ROLES: readonly WorkspaceRole[] = ["owner", "admin", "member", "viewer"]
 
@@ -53,23 +70,17 @@ function toWorkspaceRole(role: string): WorkspaceRole {
   return WORKSPACE_ROLES.includes(role as WorkspaceRole) ? (role as WorkspaceRole) : "viewer"
 }
 
-/** Extract the raw credential from an `Authorization: Bearer …` header. */
-export function bearerTokenFrom(header: string | null | undefined): string | null {
-  if (!header) return null
-  if (!header.toLowerCase().startsWith("bearer ")) return null
-  const token = header.slice("bearer ".length).trim()
-  return token === "" ? null : token
-}
-
 /**
  * Build the session a key acts as.
  *
- * `user.id` is the key's ISSUER when there is one, so audit rows point at
- * a real person (and `audit_events.actor_id` is a uuid column, which a
- * synthetic `apikey:…` string would violate). It falls back to the key's
- * own id — also a uuid — when the issuer is gone. `user.name` says plainly
- * that the actor is a key, so an audit reader is never misled into
- * thinking the human was at a keyboard.
+ * `user.id` is the person who made the key, because `audit_events.actor_id`
+ * is a uuid column and a synthetic `apikey:…` string would violate it. The
+ * key's own id, also a uuid, stands in when there is no such person;
+ * `limitToCreator()` refuses those keys before they get here.
+ *
+ * NOTE: audit rows store only that id, so a change made with a key reads as
+ * if its maker had made it. `via` is what an audit writer would need to
+ * tell the two apart.
  */
 export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
   const role = toWorkspaceRole(key.role)
@@ -82,45 +93,46 @@ export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
     },
     memberships: [{ workspaceId: key.workspaceId, role }],
     workspaceId: key.workspaceId,
+    via: "api_key",
     ...(key.expiresAt === null ? {} : { expiresAt: key.expiresAt.toISOString() }),
   }
 }
 
-/**
- * Resolve a presented bearer token to a session, or null.
- *
- * Null covers every failure identically — not a key, unknown key, revoked,
- * expired, resolver unreachable — so a caller learns nothing from the
- * difference and a broken database cannot authenticate anyone.
- */
-export async function resolvePublicApiKeySession(
-  rawToken: string | null,
-  resolve: PublicApiKeyResolver,
-): Promise<Session | null> {
-  if (!rawToken) return null
-  try {
-    const key = await resolve(rawToken)
-    return key ? sessionFromPublicApiKey(key) : null
-  } catch {
-    return null
-  }
+export type PublicApiKeyAuthDeps = {
+  resolve: PublicApiKeyResolver
+  /** Requests one key may make. Counted before the lookup, which costs a query. */
+  limiter?: RateLimiter
+  /** The workspace's record-visibility rule, as the cookie path loads it. */
+  loadRecordVisibility?: (workspaceId: string) => Promise<Session["recordVisibility"]>
 }
 
 /**
  * Middleware: authenticate `Authorization: Bearer <api key>` when no
- * session is present yet. Never overwrites an existing session.
+ * session is present yet.
+ *
+ * Unknown, revoked and expired keys all end in the same 401, so a caller
+ * learns nothing from the difference. A key that cannot be checked because
+ * the database does not answer is a 503: an integration should try again,
+ * not conclude that its key was revoked.
  */
-export function publicApiKeyAuth(deps: { resolve: PublicApiKeyResolver }) {
+export function publicApiKeyAuth({ resolve, limiter, loadRecordVisibility }: PublicApiKeyAuthDeps) {
   return createMiddleware<AppEnv>(async (c, next) => {
-    if (c.get("session")) {
-      await next()
-      return
+    const token = c.get("session") ? null : bearerTokenFrom(c.req.header("authorization"))
+    if (!token || !looksLikePublicApiKey(token)) return next()
+
+    const budget = await limiter?.consume(token)
+    if (budget && !budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
+
+    try {
+      const key = await resolve(token)
+      if (key) {
+        const recordVisibility = await loadRecordVisibility?.(key.workspaceId)
+        c.set("session", { ...sessionFromPublicApiKey(key), recordVisibility })
+      }
+    } catch (err) {
+      captureException(err, { msg: "api_key_lookup_failed", requestId: c.get("requestId") })
+      return serviceUnavailable(c)
     }
-    const session = await resolvePublicApiKeySession(
-      bearerTokenFrom(c.req.header("authorization")),
-      deps.resolve,
-    )
-    if (session) c.set("session", session)
     await next()
   })
 }
