@@ -91,6 +91,17 @@ describe.skipIf(!TEST_DATABASE_URL)("seeds (integration)", () => {
     expect(await rowCounts()).toEqual(before)
   }, 60_000)
 
+  test("refuse a database on another computer before they connect to it", async () => {
+    // The name does not exist, so a seed that tried to connect would fail with another message.
+    const DATABASE_URL = "postgres://crm:s3cret@db.invalid:5432/crm"
+    for (const seed of SEEDS) {
+      const { exitCode, output } = run(seed, { DATABASE_URL })
+      expect(exitCode).toBe(1)
+      expect(output).toContain("another computer (db.invalid:5432)")
+      expect(output).not.toContain("s3cret")
+    }
+  })
+
   test("run in production when told to", () => {
     const env = { NODE_ENV: "production", SEED_ALLOW_PRODUCTION: "1" }
     for (const seed of SEEDS) expect(run(seed, env)).toMatchObject({ exitCode: 0 })
