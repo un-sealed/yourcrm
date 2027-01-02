@@ -79,6 +79,7 @@ export type ReporterDependencies = {
   send: (report: ErrorReport, reference: string) => void
   path: () => string
   release: () => string | undefined
+  online: () => boolean
 }
 
 /**
@@ -87,7 +88,7 @@ export type ReporterDependencies = {
  */
 export type Reporter = (error: unknown) => string | null
 
-export function createReporter({ send, path, release }: ReporterDependencies): Reporter {
+export function createReporter({ send, path, release, online }: ReporterDependencies): Reporter {
   const references = new Map<string, string>()
 
   return (error) => {
@@ -108,6 +109,8 @@ export function createReporter({ send, path, release }: ReporterDependencies): R
     const known = references.get(fingerprint)
     if (known) return known
     if (references.size >= MAX_REPORTS_PER_PAGE_LOAD) return null
+    // Nothing leaves this computer now, so no log would know the code.
+    if (!online()) return null
 
     const reference = newReference()
     references.set(fingerprint, reference)
@@ -147,4 +150,5 @@ export const reportError: Reporter = createReporter({
   },
   path: () => window.location.pathname,
   release: () => release,
+  online: () => navigator.onLine,
 })

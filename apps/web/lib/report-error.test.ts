@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test"
 import { ApiError } from "./api-client"
 import { cleanText, createReporter, type ErrorReport } from "./report-error"
 
-function setup() {
+function setup({ online = true } = {}) {
   const sent: { report: ErrorReport; reference: string }[] = []
   const report = createReporter({
     send: (body, reference) => void sent.push({ report: body, reference }),
     path: () => "/app/people",
     release: () => "abc123",
+    online: () => online,
   })
   return { sent, report }
 }
@@ -83,6 +84,12 @@ describe("createReporter", () => {
     const references = Array.from({ length: 30 }, (_, i) => report(failure(`broken ${i}`)))
     expect(sent).toHaveLength(10)
     expect(references.slice(10).every((reference) => reference === null)).toBe(true)
+  })
+
+  test("offline nothing can be sent, so there is no code that would lead nowhere", () => {
+    const { sent, report } = setup({ online: false })
+    expect(report(failure("Failed to load chunk 12"))).toBeNull()
+    expect(sent).toHaveLength(0)
   })
 
   test("a failed API call is in the log already: its own id is the reference", () => {
