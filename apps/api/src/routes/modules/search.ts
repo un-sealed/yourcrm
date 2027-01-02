@@ -13,7 +13,7 @@ import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createSearchRepository } from "@unsealed-crm/database/src/repositories/search-repository"
 import type { UpsertSearchDocumentInput } from "@unsealed-crm/database/src/repositories/search-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -113,7 +113,7 @@ export function createRoutes(deps: SearchRouteDeps = {}) {
           invalidBody(
             c.req.header("x-request-id") ?? undefined,
             "Invalid query parameters",
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -138,7 +138,7 @@ export function createRoutes(deps: SearchRouteDeps = {}) {
           invalidBody(
             c.req.header("x-request-id") ?? undefined,
             "Invalid request body",
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -164,7 +164,7 @@ export function createRoutes(deps: SearchRouteDeps = {}) {
         invalidBody(
           c.get("requestId") as string | undefined,
           "Invalid record reference",
-          ref.error.flatten(),
+          validationDetails(ref.error),
         ),
         400,
       )
@@ -187,7 +187,7 @@ export function createRoutes(deps: SearchRouteDeps = {}) {
         invalidBody(
           c.get("requestId") as string | undefined,
           "Invalid record reference",
-          ref.error.flatten(),
+          validationDetails(ref.error),
         ),
         400,
       )

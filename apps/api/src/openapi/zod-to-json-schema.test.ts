@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { z } from "zod"
+import { buildOpenApiDocument } from "./document"
 import { zodToJsonSchema } from "./zod-to-json-schema"
 
 describe("openapi/zod-to-json-schema", () => {
@@ -12,7 +13,7 @@ describe("openapi/zod-to-json-schema", () => {
     expect(zodToJsonSchema(z.number().int())).toEqual({ type: "integer" })
     expect(zodToJsonSchema(z.boolean())).toEqual({ type: "boolean" })
     expect(zodToJsonSchema(z.enum(["a", "b"]))).toEqual({ type: "string", enum: ["a", "b"] })
-    expect(zodToJsonSchema(z.literal("pong"))).toEqual({ const: "pong" })
+    expect(zodToJsonSchema(z.literal("pong"))).toEqual({ type: "string", const: "pong" })
   })
 
   test("converts objects with required inference", () => {
@@ -37,7 +38,82 @@ describe("openapi/zod-to-json-schema", () => {
     })
   })
 
-  test("unknown shapes degrade to an empty schema", () => {
+  test("unknown shapes and types JSON cannot express degrade to an empty schema", () => {
     expect(zodToJsonSchema(z.unknown())).toEqual({})
+    expect(zodToJsonSchema(z.object({ scheduledAt: z.coerce.date() }))).toEqual({
+      type: "object",
+      properties: { scheduledAt: {} },
+      required: ["scheduledAt"],
+    })
+  })
+
+  test("describes what a client sends, not what the service receives", () => {
+    const schema = z.object({
+      isActive: z.boolean().default(true),
+      currency: z.string().transform((value) => value.toUpperCase()),
+    })
+    expect(zodToJsonSchema(schema)).toEqual({
+      type: "object",
+      properties: { isActive: { type: "boolean", default: true }, currency: { type: "string" } },
+      required: ["currency"],
+    })
+  })
+
+  test("a strict object says it takes no other keys", () => {
+    expect(zodToJsonSchema(z.object({ name: z.string() }).strict())).toEqual({
+      type: "object",
+      properties: { name: { type: "string" } },
+      required: ["name"],
+      additionalProperties: false,
+    })
+  })
+
+  test("names a format without the regex behind it", () => {
+    expect(zodToJsonSchema(z.string().email().max(320))).toEqual({
+      type: "string",
+      format: "email",
+      maxLength: 320,
+    })
+    expect(zodToJsonSchema(z.string().regex(/^[a-z]+$/))).toEqual({
+      type: "string",
+      pattern: "^[a-z]+$",
+    })
+  })
+
+  test("writes a recursive schema out once, with no reference to resolve", () => {
+    type Group = { op: "and" | "or"; rules: Group[] }
+    const group: z.ZodType<Group> = z.lazy(() =>
+      z.object({ op: z.enum(["and", "or"]), rules: z.array(group) }),
+    )
+    const expected = {
+      type: "object",
+      properties: {
+        op: { type: "string", enum: ["and", "or"] },
+        rules: { type: "array", items: {} },
+      },
+      required: ["op", "rules"],
+    }
+    expect(zodToJsonSchema(group)).toEqual(expected)
+    expect(zodToJsonSchema(z.object({ filter: group.nullish() }))).toEqual({
+      type: "object",
+      properties: { filter: { anyOf: [expected, { type: "null" }] } },
+    })
+  })
+
+  test("properties named like schema keywords survive", () => {
+    const schema = z.object({ type: z.string(), format: z.string(), pattern: z.string() })
+    expect(zodToJsonSchema(schema)).toEqual({
+      type: "object",
+      properties: {
+        type: { type: "string" },
+        format: { type: "string" },
+        pattern: { type: "string" },
+      },
+      required: ["type", "format", "pattern"],
+    })
+  })
+
+  test("the served document has no dangling reference", () => {
+    expect(JSON.stringify(buildOpenApiDocument())).not.toContain("$ref")
   })
 })

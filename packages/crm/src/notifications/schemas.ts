@@ -64,7 +64,7 @@ const partialChannelTogglesSchema = notificationChannelTogglesSchema.partial()
 const categoryEnumSchema = z.enum(NOTIFICATION_CATEGORIES)
 
 /** Partial map: only categories the caller wants to override need to be present. */
-export const notificationCategoryPatchSchema = z.record(
+export const notificationCategoryPatchSchema = z.partialRecord(
   categoryEnumSchema,
   partialChannelTogglesSchema,
 )

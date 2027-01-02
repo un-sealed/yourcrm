@@ -34,7 +34,7 @@ export const webhookTargetUrlSchema = z
   .superRefine((value, ctx) => {
     const result = checkWebhookUrl(value)
     if (!result.allowed) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: result.reason })
+      ctx.addIssue({ code: "custom", message: result.reason })
     }
   })
 
@@ -42,9 +42,9 @@ export const webhookTargetUrlSchema = z
 export const subscribedEventNameSchema = z
   .string()
   .trim()
-  .refine(isSubscribableEventName, (value) => ({
-    message: `"${value}" is not a known domain event`,
-  }))
+  .refine(isSubscribableEventName, {
+    error: (issue) => `"${String(issue.input)}" is not a known domain event`,
+  })
 
 export const subscribedEventNamesSchema = z
   .array(subscribedEventNameSchema)

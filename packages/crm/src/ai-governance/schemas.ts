@@ -114,35 +114,35 @@ export const createAiActionRequestSchema = z
     const hasRecord = value.recordId != null && value.recordId !== ""
     if (value.action === "create" && hasRecord) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["recordId"],
         message: "a create proposal must not name an existing record",
       })
     }
     if (value.action !== "create" && !hasRecord) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["recordId"],
         message: `a ${value.action} proposal must name the record it targets`,
       })
     }
     if ((value.action === "create" || value.action === "update") && value.after === undefined) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["after"],
         message: "a create or update proposal must say what it would write",
       })
     }
     if (value.action === "update" && value.before === undefined) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["before"],
         message: "an update proposal must record the state it read, so it can be reverted",
       })
     }
     if (value.action === "delete" && value.before === undefined) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["before"],
         message: "a delete proposal must record what would be lost",
       })

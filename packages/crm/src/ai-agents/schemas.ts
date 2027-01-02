@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
 import { WORKFLOW_TRIGGER_EVENTS, isWorkflowTriggerEvent } from "../automation/schemas"
 
 /**
@@ -138,14 +138,14 @@ function refineTrigger(
   const hasEvent = value.triggerEvent != null && value.triggerEvent !== ""
   if (value.triggerType === "event" && !hasEvent) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["triggerEvent"],
       message: "an event-triggered agent must name the event it listens to",
     })
   }
   if (value.triggerType === "manual" && hasEvent) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["triggerEvent"],
       message: "a manual agent does not listen to an event",
     })
@@ -156,9 +156,7 @@ export const createAiAgentSchema = z.object(agentShape).superRefine(refineTrigge
 
 export type CreateAiAgentInput = z.infer<typeof createAiAgentSchema>
 
-export const updateAiAgentSchema = z
-  .object({ ...agentShape, tools: z.array(toolNameSchema).max(16) })
-  .partial()
+export const updateAiAgentSchema = patchSchema(z.object(agentShape))
   .superRefine(refineTrigger)
   .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
 
@@ -184,7 +182,7 @@ export const runAiAgentSchema = z.object({
   input: z.string().trim().min(1).max(4000).nullish(),
   entityType: entityTypeSchema.nullish(),
   entityId: z.string().trim().min(1).max(128).nullish(),
-  sample: z.record(z.unknown()).nullish(),
+  sample: z.record(z.string(), z.unknown()).nullish(),
 })
 
 export type RunAiAgentInput = z.infer<typeof runAiAgentSchema>

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { CommunicationEvents } from "@unsealed-crm/events"
-import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
 
 /**
  * Sales sequence zod schemas (spec 47-sales-engagement, P0).
@@ -220,9 +220,10 @@ export const createSalesSequenceSchema = z.object({
 
 export type CreateSalesSequenceInput = z.infer<typeof createSalesSequenceSchema>
 
-export const updateSalesSequenceSchema = createSalesSequenceSchema
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
+export const updateSalesSequenceSchema = patchSchema(createSalesSequenceSchema).refine(
+  (value) => Object.keys(value).length > 0,
+  { message: "patch must not be empty" },
+)
 
 export type UpdateSalesSequenceInput = z.infer<typeof updateSalesSequenceSchema>
 

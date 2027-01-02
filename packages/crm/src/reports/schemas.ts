@@ -151,7 +151,7 @@ export const reportResultSchema = z.object({
       role: z.enum(["dimension", "metric"]),
     }),
   ),
-  rows: z.array(z.record(z.unknown())),
+  rows: z.array(z.record(z.string(), z.unknown())),
   rowCount: z.number(),
   limit: z.number(),
   truncated: z.boolean(),

@@ -33,7 +33,7 @@ import {
   touchLastLogin,
   touchSession,
 } from "@unsealed-crm/database/src/schema/auth"
-import { errorEnvelope } from "@unsealed-crm/validation"
+import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { getCookie } from "hono/cookie"
@@ -209,7 +209,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -235,7 +235,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )

@@ -30,7 +30,7 @@ import {
 } from "@unsealed-crm/integrations"
 import type { IntegrationProvider } from "@unsealed-crm/integrations"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -273,7 +273,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, validationDetails(err)),
       400,
     )
   }
@@ -309,7 +309,8 @@ export function createRoutes(deps: EmailRouteDeps = {}) {
     "/threads",
     requireSession(),
     zValidator("query", emailThreadQuerySchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten(), "Invalid query parameters")
+      if (!result.success)
+        return invalidBody(c, validationDetails(result.error), "Invalid query parameters")
     }),
     async (c) => {
       try {
@@ -332,7 +333,7 @@ export function createRoutes(deps: EmailRouteDeps = {}) {
     "/threads/:id",
     requireSession(),
     zValidator("json", updateEmailThreadSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -370,7 +371,7 @@ export function createRoutes(deps: EmailRouteDeps = {}) {
     "/messages",
     requireSession(),
     zValidator("json", sendEmailMessageSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {

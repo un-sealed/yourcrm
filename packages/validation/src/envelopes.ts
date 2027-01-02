@@ -14,7 +14,7 @@ export const paginationQuerySchema = z.object({
 
 export type PaginationQuery = z.infer<typeof paginationQuerySchema>
 
-export const paginatedEnvelopeSchema = <T extends z.ZodTypeAny>(item: T) =>
+export const paginatedEnvelopeSchema = <T extends z.ZodType>(item: T) =>
   z.object({
     data: z.array(item),
     pagination: z.object({
@@ -41,6 +41,24 @@ export function errorEnvelope(
   details?: unknown,
 ): ErrorEnvelope {
   return { error: { code, message, requestId, details } }
+}
+
+/** `details` of every `VALIDATION_ERROR`: messages for the whole input, then per top-level field. */
+export type ValidationDetails = {
+  formErrors: string[]
+  fieldErrors: Record<string, string[] | undefined>
+}
+
+/**
+ * Turn a zod error into the `details` of a `VALIDATION_ERROR` envelope.
+ *
+ * The web app and API clients read this exact shape, so routes build it here
+ * rather than from whatever formatter the installed zod version offers. Takes
+ * zod's core error type, which is what a `zValidator` hook receives.
+ */
+export function validationDetails(error: z.core.$ZodError): ValidationDetails {
+  const { formErrors, fieldErrors } = z.flattenError(error)
+  return { formErrors, fieldErrors }
 }
 
 // ---------------------------------------------------------------------------

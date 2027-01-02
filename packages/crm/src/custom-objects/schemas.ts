@@ -188,7 +188,7 @@ export const customObjectRecordSchema = z.object({
   objectId: z.string(),
   ownerId: z.string().nullable().optional(),
   displayName: z.string(),
-  fieldValues: z.record(z.unknown()),
+  fieldValues: z.record(z.string(), z.unknown()),
   createdAt: z.unknown(),
   updatedAt: z.unknown(),
 })

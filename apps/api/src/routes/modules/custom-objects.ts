@@ -30,7 +30,7 @@ import {
   type UpdateCustomObjectRecordInput,
 } from "@unsealed-crm/database/src/repositories/custom-objects-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -208,7 +208,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId, validationDetails(err)),
       400,
     )
   }
@@ -221,14 +221,14 @@ function mapError(c: Context<AppEnv>, err: unknown) {
  * bare Hono `Context` so one helper fits every route's inferred hook type.
  */
 function invalidBody(message: string) {
-  return (result: { success: boolean; error?: z.ZodError }, c: Context) => {
+  return (result: { success: boolean; error?: z.core.$ZodError }, c: Context) => {
     if (!result.success) {
       return c.json(
         errorEnvelope(
           "VALIDATION_ERROR",
           message,
           c.req.header("x-request-id") ?? undefined,
-          result.error?.flatten(),
+          result.error && validationDetails(result.error),
         ),
         400,
       )
