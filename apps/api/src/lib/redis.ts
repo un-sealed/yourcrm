@@ -29,17 +29,23 @@ export async function connectRedis(url: string): Promise<void> {
     maxRetriesPerRequest: 0,
     retryStrategy: (attempt) => Math.min(attempt * 200, MAX_RECONNECT_DELAY_MS),
   })
-  // One line per change, not one per failed attempt to reconnect. ioredis
-  // prints errors itself when nobody listens, so the handler is needed even
-  // though `close` always follows.
+  // One line per change, not one per failed attempt to reconnect. `close`
+  // follows every error but does not know the reason, so keep that for it: a
+  // wrong password needs something else than a server that is down.
   let isUp: boolean | undefined
-  redis.on("error", () => undefined)
+  let reason: unknown
+  redis.on("error", (err) => {
+    reason = err
+  })
   redis.on("ready", () => {
     isUp = true
+    reason = undefined
     logger.info("redis_connected")
   })
   redis.on("close", () => {
-    if (isUp !== false) logger.warn("redis_unavailable", { rateLimits: "counted per process" })
+    if (isUp !== false) {
+      logger.warn("redis_unavailable", { rateLimits: "counted per process", error: reason })
+    }
     isUp = false
   })
   client = redis
