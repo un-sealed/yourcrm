@@ -20,9 +20,11 @@
  * NOT seeded — each needs its schema verified first, and partial coverage
  * that actually runs beats full coverage that errors.
  *
- * Usage: `bun run db:seed:demo` (or `SEED_RESET=1 bun run db:seed:demo`)
+ * Usage: `bun run db:seed:demo` (or `SEED_RESET=1 bun run db:seed:demo`).
+ * Refuses to run in production (see seed-guard.ts).
  */
 import postgres from "postgres"
+import { assertSeedAllowed, seedFailure } from "./seed-guard"
 
 /** Seeded by `seed.ts`; this script never creates workspaces or users. */
 const WORKSPACE = "11111111-1111-4111-8111-111111111111"
@@ -3117,6 +3119,7 @@ async function printCounts(sql: Db): Promise<void> {
 /* ---------------------------------- main ---------------------------------- */
 
 async function main(): Promise<void> {
+  assertSeedAllowed()
   const url = process.env.DATABASE_URL
   if (!url) throw new Error("DATABASE_URL is required to seed")
   const sql = postgres(url, { max: 1 })
@@ -3163,6 +3166,6 @@ async function main(): Promise<void> {
 }
 
 await main().catch((err) => {
-  console.error("Demo seed failed:", err)
+  console.error("Demo seed failed:", seedFailure(err))
   process.exit(1)
 })
