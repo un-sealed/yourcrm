@@ -50,6 +50,7 @@ function setup({
               role,
               scope: "mcp",
               createdBy: "user_1",
+              creatorConfirmed: true,
               expiresAt: null,
             }
           : null),

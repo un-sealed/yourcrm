@@ -38,6 +38,7 @@ const keyFor = (role: string, scope = "api"): AppDeps["resolveApiKey"] => {
           role,
           scope,
           createdBy: "user_1",
+          creatorConfirmed: true,
           expiresAt: null,
         }
       : null
