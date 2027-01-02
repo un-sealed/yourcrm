@@ -342,45 +342,43 @@ export const workflowRunStepSchema = z.object({
 
 export type WorkflowRunStepDto = z.infer<typeof workflowRunStepSchema>
 
+const workflowTriggerFieldSchema = z.object({
+  /** As a condition and a placeholder name it: `status`, `comment.isInternal`. */
+  name: z.string(),
+  label: z.string(),
+  type: z.enum(["text", "number", "date", "select"]),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+})
+
+export type WorkflowTriggerField = z.infer<typeof workflowTriggerFieldSchema>
+
+const workflowTriggerDescriptorSchema = z.object({
+  event: z.string(),
+  label: z.string(),
+  domain: z.string(),
+  entityType: z.string(),
+  fields: z.array(workflowTriggerFieldSchema),
+  /** True when a condition can also look at the record before the change. */
+  hasBefore: z.boolean(),
+  /** The actions that can work for this trigger. */
+  actions: z.array(z.enum(WORKFLOW_ACTION_TYPES)),
+})
+
+export type WorkflowTriggerDescriptor = z.infer<typeof workflowTriggerDescriptorSchema>
+
 /**
  * Catalogue that drives the web builder: which events can be listened to
  * and which actions can be taken. Served by `GET /automation/catalogue` so
- * the UI never hard-codes a vocabulary the server would reject.
+ * the UI never hard-codes a vocabulary the server would reject. Built by
+ * `describeWorkflowCatalogue` in `./triggers`.
  */
 export const workflowCatalogueSchema = z.object({
-  triggers: z.array(z.object({ event: z.string(), label: z.string(), domain: z.string() })),
+  triggers: z.array(workflowTriggerDescriptorSchema),
+  /** Names a saved workflow may still have although nothing causes them. */
+  unavailableTriggers: z.array(z.object({ event: z.string(), label: z.string() })),
   actions: z.array(z.object({ type: z.string(), label: z.string() })),
   maxActions: z.number(),
   maxCascadeDepth: z.number(),
 })
 
 export type WorkflowCatalogue = z.infer<typeof workflowCatalogueSchema>
-
-const ACTION_LABELS: Record<WorkflowActionType, string> = {
-  create_task: "Create a task",
-  update_field: "Update a field on the record",
-  add_tag: "Add a tag",
-  notify: "Send an in-app notification",
-}
-
-function humanizeTriggerEvent(event: string): string {
-  const [domain = event, verb = ""] = event.split(".")
-  const subject = domain.replace(/_/g, " ")
-  const predicate = verb.replace(/_/g, " ")
-  const label = `${subject} ${predicate}`.trim()
-  return label.charAt(0).toUpperCase() + label.slice(1)
-}
-
-/** Build the builder catalogue from the event constants (never literals). */
-export function describeWorkflowCatalogue(): WorkflowCatalogue {
-  return {
-    triggers: WORKFLOW_TRIGGER_EVENTS.map((event) => ({
-      event,
-      label: humanizeTriggerEvent(event),
-      domain: event.split(".")[0] ?? event,
-    })),
-    actions: WORKFLOW_ACTION_TYPES.map((type) => ({ type, label: ACTION_LABELS[type] })),
-    maxActions: WORKFLOW_MAX_ACTIONS,
-    maxCascadeDepth: WORKFLOW_MAX_CASCADE_DEPTH,
-  }
-}

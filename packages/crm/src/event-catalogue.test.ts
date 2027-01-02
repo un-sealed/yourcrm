@@ -7,8 +7,10 @@ import { createAiAssistantService } from "./ai-assistant/service"
 import { createAiToolRegistry } from "./ai-assistant/tools"
 import { createAiGovernanceService } from "./ai-governance/service"
 import { SUBSCRIBABLE_EVENT_NAMES } from "./api-webhooks/event-names"
+import { toWorkflowConditionRecord } from "./automation/conditions"
 import { WORKFLOW_TRIGGER_EVENTS } from "./automation/schemas"
 import { createWorkflowAutomationService } from "./automation/service"
+import { describeWorkflowTrigger } from "./automation/triggers"
 import { createBookingLinksService } from "./booking-links/service"
 import { createCalendarService } from "./calendar/service"
 import { createCallingService } from "./calling/service"
@@ -325,6 +327,7 @@ describe("event catalogue", () => {
       const service = createSupportTicketService({ ...common, store: port() })
       const { id } = await service.create(ctx, { subject: "Help", requesterId: "person_1" })
       await service.update(ctx, id, { assigneeId: "user_2", priority: "high" })
+      await service.addComment(ctx, id, { body: "On it" })
       await service.addComment(ctx, id, { body: `${SECRET}: they are behind`, isInternal: true })
       await service.transition(ctx, id, { status: "open" })
       await service.transition(ctx, id, { status: "resolved" })
@@ -819,6 +822,30 @@ describe("event catalogue", () => {
   test("everything on offer happens", () => {
     const names = happened()
     expect(offered.filter((name) => !names.has(name))).toEqual([])
+  })
+
+  test("the builder describes each trigger as its events really are", () => {
+    for (const event of WORKFLOW_TRIGGER_EVENTS) {
+      const trigger = describeWorkflowTrigger(event)
+      const sent = captured.events.filter((candidate) => candidate.event === event)
+      expect([event, [...new Set(sent.map((one) => one.entityType))]]).toEqual([
+        event,
+        [trigger.entityType],
+      ])
+      expect([event, sent.some((one) => isInput(one.before) && isInput(one.after))]).toEqual([
+        event,
+        trigger.hasBefore,
+      ])
+      // A table gives a row all its columns, the in-memory one only what was
+      // put in. What a service adds or unfolds itself has to be there.
+      const carried = new Set(sent.flatMap((one) => Object.keys(toWorkflowConditionRecord(one))))
+      const added = trigger.fields.filter(
+        ({ name }) =>
+          name.includes(".") ||
+          (/^(booking|custom_record|email)\./.test(event) && event !== "email.thread_linked"),
+      )
+      expect([event, added.filter(({ name }) => !carried.has(name))]).toEqual([event, []])
+    }
   })
 
   test("what cannot happen is neither offered nor emitted", () => {

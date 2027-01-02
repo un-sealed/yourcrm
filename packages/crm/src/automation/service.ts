@@ -22,6 +22,7 @@ import {
   WORKFLOW_MAX_CASCADE_DEPTH,
   type WorkflowActionInput,
 } from "./schemas"
+import { explainImpossibleAction, explainWhyItCannotRun } from "./triggers"
 import type {
   WorkflowActionTarget,
   WorkflowAutomationServiceContext,
@@ -88,6 +89,15 @@ export class WorkflowRunNotFoundError extends Error {
   }
 }
 
+/** A definition that could never do its work. The message is for its author. */
+export class WorkflowDefinitionError extends Error {
+  readonly code = "INVALID_WORKFLOW"
+  constructor(message: string) {
+    super(message)
+    this.name = "WorkflowDefinitionError"
+  }
+}
+
 export class WorkflowActionError extends Error {
   readonly code = "WORKFLOW_ACTION_FAILED"
   constructor(message: string) {
@@ -126,6 +136,14 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+/** The actions of a saved workflow. They are JSON, so nothing about them is certain. */
+function storedActions(workflow: WorkflowRecord): { type: string }[] {
+  return (Array.isArray(workflow.actions) ? workflow.actions : []).filter(
+    (action): action is { type: string } =>
+      typeof action === "object" && action !== null && typeof action.type === "string",
+  )
+}
+
 export function createWorkflowAutomationService(deps: WorkflowAutomationServiceDeps) {
   const events = deps.events ?? getEventBus()
   const now = deps.now ?? (() => new Date())
@@ -154,6 +172,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
   ): Promise<WorkflowRecord> {
     requirePermission(workflowPermission(ctx, "create"))
     const input = createWorkflowSchema.parse(rawInput)
+    refuse(explainImpossibleAction(input.triggerEvent, input.actions))
     // A workflow runs as its owner, so letting an author hand ownership to
     // a more privileged colleague would be an escalation. Ownership is the
     // author unless an automation admin says otherwise.
@@ -178,6 +197,10 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     return workflow
   }
 
+  function refuse(problem: string | null): void {
+    if (problem !== null) throw new WorkflowDefinitionError(problem)
+  }
+
   function assertMayAssignOwner(ctx: WorkflowAutomationServiceContext, ownerId: string): string {
     requirePermission(workflowPermission(ctx, "admin"))
     return ownerId
@@ -192,6 +215,16 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     const patch = updateWorkflowSchema.parse(rawPatch)
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new WorkflowNotFoundError(id)
+    // Only when one of the two is being changed: renaming an old workflow must
+    // not fail because of something its author did not touch.
+    if (patch.triggerEvent !== undefined || patch.actions !== undefined) {
+      refuse(
+        explainImpossibleAction(
+          patch.triggerEvent ?? String(before.triggerEvent),
+          patch.actions ?? storedActions(before),
+        ),
+      )
+    }
     const ownerId =
       patch.ownerId == null || patch.ownerId === ctx.actorId
         ? patch.ownerId
@@ -231,6 +264,9 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     requirePermission(workflowPermission(ctx, enabled ? "run_automation" : "update"))
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new WorkflowNotFoundError(id)
+    // A workflow whose trigger was retired stays readable and can be switched
+    // off, but switching it on would promise something that never happens.
+    if (enabled) refuse(explainWhyItCannotRun(String(before.triggerEvent), storedActions(before)))
     const after = await deps.store.update(
       ctx.workspaceId,
       id,

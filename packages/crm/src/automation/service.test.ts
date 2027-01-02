@@ -807,3 +807,46 @@ describe("automation/bus-subscription", () => {
     expect(bus.listenerCount()).toBe(0)
   })
 })
+
+describe("workflows that could never do their work", () => {
+  const base = { name: "Flow", actions: [{ type: "notify", title: "News" }] }
+
+  function setupPossibility() {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "owner_admin", role: "admin" })
+    /** What a product update does to a workflow somebody saved long ago. */
+    const retire = (id: string, triggerEvent: string) => {
+      h.workflows.update(id, WS, { triggerEvent })
+    }
+    return { service: h.service, admin, retire }
+  }
+
+  test("an action that does not fit the trigger is refused when saving", async () => {
+    const { service, admin } = setupPossibility()
+    const write = { type: "update_field", field: "status", value: "open" }
+    await expect(
+      service.create(admin, { ...base, triggerEvent: "ticket.created", actions: [write] }),
+    ).rejects.toThrow('"Update a field on the record" does not work with the trigger')
+
+    const workflow = await service.create(admin, { ...base, triggerEvent: "deal.won" })
+    await service.update(admin, workflow.id, { actions: [write] })
+    await expect(
+      service.update(admin, workflow.id, { triggerEvent: "ticket.created" }),
+    ).rejects.toThrow("Remove this action or choose another trigger")
+  })
+
+  test("a workflow with a retired trigger can be renamed, switched off and repaired, not switched on", async () => {
+    const { service, admin, retire } = setupPossibility()
+    const workflow = await service.create(admin, { ...base, triggerEvent: "deal.won" })
+    await service.setEnabled(admin, workflow.id, true)
+    retire(workflow.id, "person.merged")
+
+    expect((await service.update(admin, workflow.id, { name: "Renamed" })).name).toBe("Renamed")
+    expect((await service.setEnabled(admin, workflow.id, false)).status).toBe("disabled")
+    await expect(service.setEnabled(admin, workflow.id, true)).rejects.toThrow(
+      'The trigger "People merged" is not available. Choose another trigger first.',
+    )
+    await service.update(admin, workflow.id, { triggerEvent: "person.updated" })
+    expect((await service.setEnabled(admin, workflow.id, true)).status).toBe("enabled")
+  })
+})

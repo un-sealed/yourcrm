@@ -19,16 +19,27 @@ import type { WorkflowFilterNode, WorkflowFilterTree, WorkflowTriggerEnvelope } 
  * against. Precedence is deliberate: the `after` state wins, because a
  * user writing "status is won" means the new value. The `before.` and
  * `event.` prefixes stay available for change detection, e.g.
- * `before.stage`.
+ * `before.stage`. What is nested is reachable one level down, e.g.
+ * `fieldValues.budget` of a custom record or `comment.isInternal`.
  */
 export function toWorkflowConditionRecord(event: WorkflowTriggerEnvelope): Record<string, unknown> {
   const record: Record<string, unknown> = {}
   const before = asRecord(event.before)
   const after = asRecord(event.after)
-  for (const [key, value] of Object.entries(before)) record[`before.${key}`] = value
-  for (const [key, value] of Object.entries(after)) record[`after.${key}`] = value
-  for (const [key, value] of Object.entries(before)) record[key] = value
-  for (const [key, value] of Object.entries(after)) record[key] = value
+  // The two states meet before anything is unfolded: a custom field that was
+  // emptied must not come back from the old record.
+  for (const [state, prefix] of [
+    [{ ...before, ...after }, ""],
+    [before, "before."],
+    [after, "after."],
+  ] as const) {
+    for (const [key, value] of Object.entries(state)) {
+      for (const [nested, inner] of Object.entries(asRecord(value))) {
+        record[`${prefix}${key}.${nested}`] = inner
+      }
+      record[`${prefix}${key}`] = value
+    }
+  }
   record["event.name"] = event.event
   record["event.entityType"] = event.entityType ?? null
   record["event.entityId"] = event.entityId ?? null
