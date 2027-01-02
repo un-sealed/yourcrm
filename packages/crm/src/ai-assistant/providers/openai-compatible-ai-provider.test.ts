@@ -71,6 +71,8 @@ function bodyOf(call: Recorded | undefined): Record<string, unknown> {
   return JSON.parse(String(call?.init.body ?? "{}")) as Record<string, unknown>
 }
 
+const CALL = { id: "call_1", name: "crm_query", arguments: {} }
+
 async function failureOf(pending: Promise<unknown>): Promise<AiProviderError> {
   const error = await pending.catch((err: unknown) => err)
   expect(error).toBeInstanceOf(AiProviderError)
@@ -440,6 +442,32 @@ describe("ai-assistant/openai-compatible-provider", () => {
     const completion = await provider.complete([{ role: "user", content: "x" }])
     expect(completion.text).toBe("ab")
     expect(completion.toolCalls[0]?.arguments).toEqual({ q: "xy" })
+  })
+
+  test("an endpoint that changes its mind about reasoning is followed both ways", async () => {
+    // Vendors have gone from refusing the field to demanding it, and a gateway
+    // can send one model name to servers of both kinds.
+    let demandsReasoning = false
+    const { provider, calls } = makeProvider((call) => {
+      const turn = (bodyOf(call).messages as Record<string, unknown>[])[1]
+      const hasReasoning = turn !== undefined && "reasoning_content" in turn
+      return hasReasoning === demandsReasoning
+        ? jsonResponse(completionBody())
+        : jsonResponse({ error: { message: "reasoning_content is wrong" } }, 400)
+    })
+    const step = () =>
+      provider.complete([
+        { role: "user", content: "x" },
+        { role: "assistant", content: "", toolCalls: [CALL], reasoningContent: "thoughts" },
+        { role: "tool", content: "{}", toolCallId: CALL.id, name: CALL.name },
+      ])
+    await step()
+    await step()
+    expect(calls).toHaveLength(3)
+    demandsReasoning = true
+    await step()
+    await step()
+    expect(calls).toHaveLength(6)
   })
 
   test("a model that wants max_completion_tokens gets it, and is remembered", async () => {

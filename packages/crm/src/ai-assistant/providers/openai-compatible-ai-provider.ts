@@ -400,10 +400,15 @@ export function createOpenAiCompatibleAiProvider(
     }
   }
 
-  /** The other way to phrase a request this endpoint answered 400 to. */
+  /**
+   * The other way to phrase a request this endpoint answered 400 to, or null
+   * when there is none left. `original` is how the call was phrased first:
+   * each field changes once per call, whichever way it was remembered.
+   */
   function otherDialect(
     error: AiProviderError,
     dialect: Dialect,
+    original: Dialect,
     sent: { reasoning: boolean; outputLimit: boolean },
   ): Dialect | null {
     if (error.status !== 400 && error.status !== 422) return null
@@ -411,7 +416,9 @@ export function createOpenAiCompatibleAiProvider(
     if (sent.outputLimit && dialect.outputLimitField === "max_tokens" && wantsOtherLimit) {
       return { ...dialect, outputLimitField: "max_completion_tokens" }
     }
-    if (sent.reasoning && dialect.sendsReasoning) return { ...dialect, sendsReasoning: false }
+    if (sent.reasoning && dialect.sendsReasoning === original.sendsReasoning) {
+      return { ...dialect, sendsReasoning: !dialect.sendsReasoning }
+    }
     return null
   }
 
@@ -429,7 +436,8 @@ export function createOpenAiCompatibleAiProvider(
       outputLimit: maxOutputTokens !== undefined,
     }
 
-    let dialect = dialects.get(model) ?? DEFAULT_DIALECT
+    const original = dialects.get(model) ?? DEFAULT_DIALECT
+    let dialect = original
     let firstRefusal: AiProviderError | null = null
     for (;;) {
       const current = dialect
@@ -446,7 +454,7 @@ export function createOpenAiCompatibleAiProvider(
         if (firstRefusal !== null) dialects.set(model, dialect)
         return toCompletion(result.payload, model, body.length, Date.now() - startedAt)
       }
-      const next = otherDialect(result.error, dialect, sent)
+      const next = otherDialect(result.error, dialect, original, sent)
       // When rephrasing did not help, the first refusal is the real reason.
       if (next === null) {
         const sameKind = result.error.code === firstRefusal?.code
