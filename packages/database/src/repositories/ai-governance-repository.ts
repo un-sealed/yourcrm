@@ -1,6 +1,7 @@
 import { and, asc, eq, exists, isNull, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
+import { isUniqueViolation } from "../postgres-errors"
 import { activities } from "../schema/activities"
 import {
   aiActionApprovals,
@@ -64,6 +65,19 @@ export class AiGovernanceDefinitionError extends Error {
     super(message)
     this.name = "AiGovernanceDefinitionError"
   }
+}
+
+/** Answered with 409: a second policy for the same scope would contradict the first. */
+export class AiPolicyScopeTakenError extends Error {
+  readonly code = "CONFLICT"
+  constructor() {
+    super("There is already a policy for this record type and action. Please change that one.")
+    this.name = "AiPolicyScopeTakenError"
+  }
+}
+
+function explainTakenScope(err: unknown): never {
+  throw isUniqueViolation(err) ? new AiPolicyScopeTakenError() : err
 }
 
 /* ------------------------------- validation ------------------------------- */
@@ -343,6 +357,7 @@ export function createAiGovernanceRepository() {
           ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
         })
         .returning()
+        .catch(explainTakenScope)
       const row = rows[0]
       if (!row) throw new AiGovernanceDefinitionError("ai_policies.create returned no row")
       return row
@@ -375,6 +390,7 @@ export function createAiGovernanceRepository() {
           ),
         )
         .returning()
+        .catch(explainTakenScope)
       return rows[0] ?? null
     },
 

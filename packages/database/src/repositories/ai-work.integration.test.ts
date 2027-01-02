@@ -26,6 +26,7 @@ describe.skipIf(!url)("AI work on a real database", () => {
   const agents = createAiAgentsRepository()
   const analyses = createConversationIntelligenceRepository()
   const usage = createAiUsageRepository()
+  const governance = createAiGovernanceRepository()
   const workspaceId = crypto.randomUUID()
   const actorId = crypto.randomUUID()
   let agentId: string
@@ -47,6 +48,7 @@ describe.skipIf(!url)("AI work on a real database", () => {
     await sql`DELETE FROM ai_agent_runs WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM ai_agents WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM ai_action_requests WHERE workspace_id = ${workspaceId}`
+    await sql`DELETE FROM ai_policies WHERE workspace_id = ${workspaceId}`
     for (const table of ["tasks", "activities", "deals", "leads", "people", "companies"]) {
       await sql`DELETE FROM ${sql(table)} WHERE workspace_id = ${workspaceId}`
     }
@@ -82,6 +84,26 @@ describe.skipIf(!url)("AI work on a real database", () => {
       Array.from({ length: 8 }, () => agents.updateRun(db, workspaceId, id, "queued", claim)),
     )
     expect(claims.filter((run) => run !== null)).toHaveLength(1)
+  })
+
+  test("a name or a rule that is taken is a conflict people can read", async () => {
+    const agent = { instructions: "x", tools: [], triggerType: "manual" }
+    const other = await agents.create(db, workspaceId, { ...agent, name: "Other" })
+    const taken = { code: "CONFLICT", message: expect.stringContaining("already") }
+    await expect(
+      agents.create(db, workspaceId, { ...agent, name: "Counter" }),
+    ).rejects.toMatchObject(taken)
+    await expect(
+      agents.update(db, workspaceId, other.id, { name: "Counter" }),
+    ).rejects.toMatchObject(taken)
+
+    const rule = { objectType: "deal", action: "update" }
+    await governance.createPolicy(db, workspaceId, rule)
+    const deletion = await governance.createPolicy(db, workspaceId, { ...rule, action: "delete" })
+    await expect(governance.createPolicy(db, workspaceId, rule)).rejects.toMatchObject(taken)
+    await expect(
+      governance.updatePolicy(db, workspaceId, deletion.id, { action: "update" }),
+    ).rejects.toMatchObject(taken)
   })
 
   test("of many deliveries of one transcript exactly one is stored", async () => {
@@ -252,7 +274,6 @@ describe.skipIf(!url)("AI work on a real database", () => {
   })
 
   test("a proposed change is visible to whoever may open the record", async () => {
-    const governance = createAiGovernanceRepository()
     const me = crypto.randomUUID()
     const somebody = crypto.randomUUID()
     const tables = [
