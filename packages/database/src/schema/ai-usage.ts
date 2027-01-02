@@ -29,7 +29,7 @@ export const aiUsage = pgTable(
     windowRequests: integer("window_requests").notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.month, t.actorId] })],
+  (t) => [primaryKey({ name: "ai_usage_pkey", columns: [t.workspaceId, t.month, t.actorId] })],
 )
 
 export type AiUsageRow = typeof aiUsage.$inferSelect
