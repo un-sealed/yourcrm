@@ -217,6 +217,11 @@ export const aiAgentRuns = pgTable(
     correlationId: varchar("correlation_id", { length: 128 }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /**
+     * Held, and pushed forward, by the process executing a `running` run. In
+     * the past (or NULL) means that process died. See 0450_ai_usage.sql.
+     */
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   },
   (t) => [
     index("ai_agent_runs_workspace_idx").on(t.workspaceId),
@@ -226,6 +231,10 @@ export const aiAgentRuns = pgTable(
     index("ai_agent_runs_usage_idx").on(t.workspaceId, t.actorId, t.createdAt),
     // IDEMPOTENCY: one run per (agent, triggering event), forever.
     uniqueIndex("ai_agent_runs_event_idx").on(t.agentId, t.triggerEventId),
+    // Recovery: unfinished work across all workspaces.
+    index("ai_agent_runs_unfinished_idx")
+      .on(t.createdAt)
+      .where(sql`status IN ('queued', 'running')`),
     check(
       "ai_agent_runs_status_chk",
       sql`${t.status} IN ('queued', 'running', 'succeeded', 'failed', 'exhausted', 'denied', 'skipped')`,

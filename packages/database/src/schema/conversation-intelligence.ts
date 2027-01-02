@@ -90,7 +90,12 @@ export function isConversationAnalysisType(value: unknown): value is Conversatio
   )
 }
 
-export const CONVERSATION_ANALYSIS_STATUS_VALUES = ["queued", "succeeded", "failed"] as const
+export const CONVERSATION_ANALYSIS_STATUS_VALUES = [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+] as const
 
 export type ConversationAnalysisStatusValue = (typeof CONVERSATION_ANALYSIS_STATUS_VALUES)[number]
 
@@ -149,6 +154,11 @@ export const conversationAnalyses = pgTable(
     /** Redacted of all source text before it reaches this column. */
     errorMessage: varchar("error_message", { length: 500 }),
     correlationId: varchar("correlation_id", { length: 128 }),
+    /**
+     * Held by the process working on a `running` analysis. In the past (or
+     * NULL) means that process died. See 0450_ai_usage.sql.
+     */
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   },
   (t) => [
     index("conversation_analyses_workspace_idx").on(t.workspaceId),
@@ -162,6 +172,10 @@ export const conversationAnalyses = pgTable(
     index("conversation_analyses_type_idx").on(t.workspaceId, t.analysisType, t.createdAt),
     index("conversation_analyses_status_idx").on(t.workspaceId, t.status, t.createdAt),
     index("conversation_analyses_run_idx").on(t.runId),
+    // Recovery: unfinished work across all workspaces.
+    index("conversation_analyses_unfinished_idx")
+      .on(t.createdAt)
+      .where(sql`status IN ('queued', 'running')`),
     check(
       "conversation_analyses_subject_type_chk",
       sql`${t.subjectType} IN ('email_thread', 'whatsapp_conversation', 'call')`,
@@ -172,7 +186,7 @@ export const conversationAnalyses = pgTable(
     ),
     check(
       "conversation_analyses_status_chk",
-      sql`${t.status} IN ('queued', 'succeeded', 'failed')`,
+      sql`${t.status} IN ('queued', 'running', 'succeeded', 'failed')`,
     ),
   ],
 )
