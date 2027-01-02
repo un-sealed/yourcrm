@@ -70,6 +70,8 @@ const DEFAULT_RETRY_DELAY_MS = 500
 /** A longer `Retry-After` than this is not worth keeping a person waiting. */
 const MAX_RETRY_DELAY_MS = 10_000
 const DETAIL_MAX_CHARS = 500
+/** The limit the OpenAI contract sets on function names. */
+const TOOL_NAME_MAX_CHARS = 64
 /** Rule of thumb for English text and JSON, used only when usage is missing. */
 const CHARS_PER_TOKEN = 4
 
@@ -178,11 +180,22 @@ function readToolCalls(value: unknown): AiProviderToolCall[] {
     if (typeof name !== "string" || name === "") return
     calls.push({
       id: typeof call.id === "string" && call.id !== "" ? call.id : `call_${String(index)}`,
-      name,
+      // Longer than any real tool, so it was invented and will be refused.
+      name: name.slice(0, TOOL_NAME_MAX_CHARS),
       arguments: parseToolArguments(call.function?.arguments),
     })
   })
   return calls
+}
+
+/**
+ * For calls whose usage nobody reported. Without it they would be free as far
+ * as the workspace's monthly allowance is concerned.
+ */
+function estimateUsage(sentChars: number, receivedChars: number): AiTokenUsage {
+  const promptTokens = Math.ceil(sentChars / CHARS_PER_TOKEN)
+  const completionTokens = Math.ceil(receivedChars / CHARS_PER_TOKEN)
+  return { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens }
 }
 
 function readUsage(value: unknown, sentChars: number, receivedChars: number): AiTokenUsage {
@@ -195,15 +208,7 @@ function readUsage(value: unknown, sentChars: number, receivedChars: number): Ai
   const completion = count("completion_tokens")
   const total = Math.max(count("total_tokens"), prompt + completion)
   if (total > 0) return { promptTokens: prompt, completionTokens: completion, totalTokens: total }
-  // The endpoint reported nothing. Estimate, or its calls would be free as
-  // far as the workspace's monthly allowance is concerned.
-  const promptEstimate = Math.ceil(sentChars / CHARS_PER_TOKEN)
-  const completionEstimate = Math.ceil(receivedChars / CHARS_PER_TOKEN)
-  return {
-    promptTokens: promptEstimate,
-    completionTokens: completionEstimate,
-    totalTokens: promptEstimate + completionEstimate,
-  }
+  return estimateUsage(sentChars, receivedChars)
 }
 
 const FINISH_REASONS: Record<string, AiFinishReasonValue> = {
@@ -314,14 +319,17 @@ export function createOpenAiCompatibleAiProvider(
     })
   }
 
-  /** Did the caller stop the call, and why? Null while nobody did. */
-  function stopped(signal: AbortSignal | undefined): AttemptFailure | null {
+  /**
+   * Did the caller stop the call, and why? Null while nobody did. `usage` is
+   * what the call cost anyway: nothing unless it was already sent.
+   */
+  function stopped(signal: AbortSignal | undefined, usage?: AiTokenUsage): AttemptFailure | null {
     if (!signal?.aborted) return null
     // A caller's own deadline (`AbortSignal.timeout`) is a timeout to people.
     const reason = signal.reason as { name?: unknown } | undefined
     return reason?.name === "TimeoutError"
-      ? failure("AI_PROVIDER_TIMEOUT", "the caller's deadline passed")
-      : failure("AI_PROVIDER_CANCELLED", "the caller went away")
+      ? failure("AI_PROVIDER_TIMEOUT", "the caller's deadline passed", { usage })
+      : failure("AI_PROVIDER_CANCELLED", "the caller went away", { usage })
   }
 
   /** One HTTP round-trip: the parsed body, or why there is none. */
@@ -364,10 +372,11 @@ export function createOpenAiCompatibleAiProvider(
         return failure("AI_PROVIDER_INVALID_RESPONSE", `answered without JSON: ${text}`)
       }
     } catch (err) {
-      const stop = stopped(signal)
+      const usage = estimateUsage(body.length, 0)
+      const stop = stopped(signal, usage)
       if (stop) return stop
       if (timedOut) {
-        return failure("AI_PROVIDER_TIMEOUT", `no answer within ${String(timeoutMs)}ms`)
+        return failure("AI_PROVIDER_TIMEOUT", `no answer within ${String(timeoutMs)}ms`, { usage })
       }
       return failure(
         "AI_PROVIDER_UNAVAILABLE",

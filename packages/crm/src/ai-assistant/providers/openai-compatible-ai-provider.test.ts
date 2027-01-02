@@ -298,10 +298,12 @@ describe("ai-assistant/openai-compatible-provider", () => {
         }),
       { timeoutMs: 5 },
     )
-    await expect(provider.complete([{ role: "user", content: "x" }])).rejects.toMatchObject({
-      code: "AI_PROVIDER_TIMEOUT",
-    })
+    const error = await failureOf(provider.complete([{ role: "user", content: "x" }]))
+    expect(error.code).toBe("AI_PROVIDER_TIMEOUT")
     expect(calls).toHaveLength(1)
+    // The endpoint charges for the prompt it was sent, so the error says so.
+    expect(error.usage?.promptTokens).toBe(Math.ceil(String(calls[0]?.init.body).length / 4))
+    expect(error.usage?.completionTokens).toBe(0)
   })
 
   test("a caller abort cancels the call", async () => {
@@ -319,7 +321,9 @@ describe("ai-assistant/openai-compatible-provider", () => {
       signal: controller.signal,
     })
     controller.abort()
-    await expect(pending).rejects.toMatchObject({ code: "AI_PROVIDER_CANCELLED" })
+    const error = await failureOf(pending)
+    expect(error.code).toBe("AI_PROVIDER_CANCELLED")
+    expect(error.usage?.totalTokens).toBeGreaterThan(0)
   })
 
   test("a caller that is already gone never reaches the endpoint", async () => {
@@ -329,6 +333,7 @@ describe("ai-assistant/openai-compatible-provider", () => {
     )
     expect(error.code).toBe("AI_PROVIDER_CANCELLED")
     expect(calls).toHaveLength(0)
+    expect(error.usage).toBeNull()
   })
 
   test("a caller leaving during the wait before a retry stops the retry", async () => {

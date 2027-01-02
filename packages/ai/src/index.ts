@@ -30,6 +30,7 @@ export {
   AiProviderError,
   emptyAiUsage,
   sumAiUsage,
+  toAssistantTurn,
 } from "./provider"
 export type {
   AiCompleteOptions,

@@ -30,8 +30,8 @@ export type AiSpendGuard = {
   /**
    * Run ONE provider call. Throws `AiBudgetExceededError` instead of calling
    * when the month is used up, and counts what the call used before it
-   * returns. A limit can therefore be passed by the calls already under way
-   * when it is reached, and by no more than that.
+   * returns or throws. A limit can therefore be passed by the calls already
+   * under way when it is reached, and by no more than that.
    */
   spend(person: AiSpender, call: () => Promise<AiCompletion>): Promise<AiCompletion>
 }

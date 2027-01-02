@@ -14,9 +14,9 @@
  * DESIGN RULES BAKED INTO THE SHAPE
  * ---------------------------------
  *  1. **Usage is not optional.** Every call returns {@link AiUsage} and
- *     `latencyMs`, because every call must be recordable in `ai_runs` with a
- *     cost. A provider that cannot report usage reports zeros, never `null` —
- *     callers should not branch on accounting.
+ *     `latencyMs`, because every call counts against the workspace's monthly
+ *     allowance. An endpoint that reports no usage has it estimated, never
+ *     zero and never `null` — callers should not branch on accounting.
  *  2. **Attribution travels with the answer.** `model` and `providerId` come
  *     back on the completion (not just from config), so a stored message can
  *     always name the model that produced it even after the workspace
@@ -121,8 +121,9 @@ export type AiCompletion = {
   toolCalls: AiToolCall[]
   finishReason: AiFinishReason
   /**
-   * Present only when the model sent its reasoning separately. Copy it onto
-   * the assistant message you replay, and nowhere else — see `AiMessage`.
+   * Present only when the model sent its reasoning separately. Goes back to
+   * the model through {@link toAssistantTurn}, and nowhere else — see
+   * `AiMessage`.
    */
   reasoningContent?: string
   /** The model that actually answered (attribution, spec 34 §14). */
@@ -196,6 +197,11 @@ export type AiProviderErrorOptions = {
   status?: number | null
   /** True when a retry could plausibly succeed. */
   retryable?: boolean
+  /**
+   * Set when the call was sent and then given up on (timeout, caller gone):
+   * the endpoint charges for it although no usage ever came back. Estimated.
+   */
+  usage?: AiUsage | null
 }
 
 /**
@@ -208,6 +214,7 @@ export class AiProviderError extends Error {
   readonly detail: string | null
   readonly status: number | null
   readonly retryable: boolean
+  readonly usage: AiUsage | null
 
   constructor(code: AiProviderErrorCode, options: AiProviderErrorOptions = {}) {
     super(AI_PROVIDER_ERROR_MESSAGES[code])
@@ -216,6 +223,23 @@ export class AiProviderError extends Error {
     this.detail = options.detail ?? null
     this.status = options.status ?? null
     this.retryable = options.retryable ?? false
+    this.usage = options.usage ?? null
+  }
+}
+
+/**
+ * A completion as the assistant message to replay on the next step of the same
+ * run. Every tool loop builds its turns with this: leaving the reasoning out
+ * makes reasoning models refuse the second step.
+ */
+export function toAssistantTurn(completion: AiCompletion): AiMessage {
+  return {
+    role: "assistant",
+    content: completion.text,
+    toolCalls: completion.toolCalls,
+    ...(completion.reasoningContent === undefined
+      ? {}
+      : { reasoningContent: completion.reasoningContent }),
   }
 }
 

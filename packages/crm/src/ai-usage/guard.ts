@@ -1,3 +1,4 @@
+import { AiProviderError } from "@unsealed-crm/ai"
 import { aiUsagePeriod, effectiveAiTokenLimit } from "./period"
 import type { AiSpender, AiSpendGuard, AiSpendGuardDeps } from "./types"
 
@@ -69,13 +70,17 @@ export function createAiSpendGuard(deps: AiSpendGuardDeps): AiSpendGuard {
 
     async spend(person, call) {
       await assertAllowanceLeft(person.workspaceId)
-      const completion = await call()
-      await deps.store.addTokens({
-        ...pick(person),
-        month: aiUsagePeriod(now()).month,
-        tokens: completion.usage.totalTokens,
-      })
-      return completion
+      const count = (tokens: number) =>
+        deps.store.addTokens({ ...pick(person), month: aiUsagePeriod(now()).month, tokens })
+      try {
+        const completion = await call()
+        await count(completion.usage.totalTokens)
+        return completion
+      } catch (err) {
+        // Closing the page just before the answer must not make it free.
+        if (err instanceof AiProviderError && err.usage) await count(err.usage.totalTokens)
+        throw err
+      }
     },
   }
 }

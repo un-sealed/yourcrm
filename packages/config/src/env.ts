@@ -164,6 +164,8 @@ export const envSchema = z.object({
   AI_DEFAULT_MODEL: z.string().optional(),
   AI_USER_AGENT: z.string().min(1).default("unsealed-crm/0.1"),
   AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().max(600_000).default(60_000),
+  /** Tokens each workspace may use per UTC month. 0 = no limit. A system admin can override it. */
+  AI_WORKSPACE_MONTHLY_TOKEN_LIMIT: z.coerce.number().int().min(0).default(0),
 
   MCP_PORT: z.coerce.number().int().positive().default(4100),
   MCP_API_TOKEN: z.string().optional(),
