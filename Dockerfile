@@ -42,6 +42,7 @@ COPY packages/ai/package.json ./packages/ai/package.json
 COPY packages/agents/package.json ./packages/agents/package.json
 COPY packages/workflows/package.json ./packages/workflows/package.json
 COPY packages/integrations/package.json ./packages/integrations/package.json
+COPY packages/mailer/package.json ./packages/mailer/package.json
 RUN bun install
 
 # Production-only install (runtime dependencies only): keeps the Bun
@@ -68,6 +69,7 @@ COPY packages/ai/package.json ./packages/ai/package.json
 COPY packages/agents/package.json ./packages/agents/package.json
 COPY packages/workflows/package.json ./packages/workflows/package.json
 COPY packages/integrations/package.json ./packages/integrations/package.json
+COPY packages/mailer/package.json ./packages/mailer/package.json
 RUN bun install --production
 
 # ---- API runtime (Hono + Bun, serves /health) ----
