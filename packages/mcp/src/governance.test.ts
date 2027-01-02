@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import type { Session, WorkspaceRole } from "@unsealed-crm/auth"
 import type { McpSession } from "./auth"
-import { createDevMcpRuntime, DEV_WORKSPACE_ID } from "./dev-runtime"
+import { createDevMcpRuntime, DEV_WORKSPACE_ID, type DevMcpRuntimeOptions } from "./test-runtime"
 import { createMcpToolset } from "./tools"
 
 /**
  * PROPERTY 2 — an MCP write does not write.
  *
  * These tests run the REAL `createAiGovernanceService` (see
- * `dev-runtime.ts`): only the store underneath it is in memory. So what is
+ * `test-runtime.ts`): only the store underneath it is in memory. So what is
  * asserted here is the actual governance behaviour, not a stub's:
  * `requestAction` queues an `ai_action_request` with status `pending` and
  * returns, the applier is never reached, and the fixture records are
@@ -29,8 +29,8 @@ function callerFor(actorId: string, role: WorkspaceRole): McpSession {
   return { session, correlationId: `corr_${actorId}`, clientId: "claude-desktop" }
 }
 
-function setup() {
-  const dev = createDevMcpRuntime()
+function setup(options: DevMcpRuntimeOptions = {}) {
+  const dev = createDevMcpRuntime(options)
   return { dev, toolset: createMcpToolset(dev.runtime), before: JSON.stringify(dev.dataset) }
 }
 
@@ -152,5 +152,100 @@ describe("mcp/governed-writes", () => {
     ).rejects.toThrow()
     expect(dev.requests).toHaveLength(0)
     expect(dev.applyAttempts()).toBe(0)
+  })
+
+  test("a policy that applies changes without asking does not count for outside programs", async () => {
+    const policies = [
+      {
+        id: "pol_1",
+        workspaceId: DEV_WORKSPACE_ID,
+        objectType: "*",
+        action: "*",
+        mode: "auto_apply",
+      },
+    ]
+    const { dev, toolset } = setup({ policies })
+    const outcome = await toolset.call(
+      "unsealed_crm_propose_create_task",
+      { title: "Call Ada", rationale: "she asked" },
+      callerFor("user_dev", "owner"),
+    )
+    expect((outcome.result as ProposalResult).request.status).toBe("pending")
+    expect(dev.applyAttempts()).toBe(0)
+  })
+
+  test("the old values come from the CRM, whatever the client says they are", async () => {
+    const { dev, toolset } = setup()
+    await toolset.call(
+      "unsealed_crm_propose_update_record",
+      {
+        objectType: "deal",
+        recordId: "deal_1",
+        before: {
+          stage: "won",
+          name: "not part of the change",
+          nextStep: "unknown to the catalogue",
+        },
+        after: { stage: "negotiation", nextStep: "Send the contract" },
+        rationale: "They agreed",
+      },
+      callerFor("user_member", "member"),
+    )
+    expect(dev.requests[0]?.before).toEqual({
+      stage: "proposal",
+      nextStep: "unknown to the catalogue",
+    })
+  })
+
+  test("nobody can propose a change to a record they cannot see", async () => {
+    const { dev, toolset } = setup()
+    const propose = (recordId: string) =>
+      toolset
+        .call(
+          "unsealed_crm_propose_update_record",
+          { objectType: "deal", recordId, after: { stage: "won" }, rationale: "x" },
+          callerFor("user_member", "member"),
+        )
+        .then(() => "queued")
+        .catch((err: unknown) => (err as Error).message)
+    const hidden = dev.dataset.deal?.find((row) => row.ownerId !== "user_member")
+    expect(hidden).toBeDefined()
+    // The same words for both, or the answer would tell which ids exist.
+    expect(await propose(hidden?.id ?? "")).toBe(await propose("deal_404"))
+    expect(await propose("deal_404")).toContain("There is no deal with this id")
+    expect(dev.requests).toHaveLength(0)
+  })
+
+  test("only what an approval can carry out is offered", async () => {
+    const { toolset } = setup({ changeableObjects: ["person"] })
+    expect(toolset.get("unsealed_crm_propose_create_task")).toBeUndefined()
+    const create = toolset.get("unsealed_crm_propose_create_record")
+    expect(create?.inputSchema.properties.objectType).toMatchObject({ enum: ["person"] })
+    await expect(
+      toolset.call(
+        "unsealed_crm_propose_create_record",
+        { objectType: "deal", values: { name: "Big one" }, rationale: "x" },
+        callerFor("user_member", "member"),
+      ),
+    ).rejects.toThrow('Changes to "deal" are not possible yet. Possible: person.')
+    expect(setup({ changeableObjects: [] }).toolset.tools.map((tool) => tool.access)).not.toContain(
+      "propose",
+    )
+  })
+
+  test("a field the record does not have comes back to the assistant, not to the approver", async () => {
+    const { dev, toolset } = setup()
+    const propose = (values: Record<string, unknown>) =>
+      toolset.call(
+        "unsealed_crm_propose_create_record",
+        { objectType: "person", values, rationale: "met at the fair" },
+        callerFor("user_member", "member"),
+      )
+    await expect(propose({ name: "Ada" })).rejects.toThrow('A person has no field "name"')
+    await expect(propose({ lastName: "Lovelace" })).rejects.toThrow("firstName")
+    expect(dev.requests).toHaveLength(0)
+    await propose({ firstName: "Ada", lastName: "Lovelace" })
+    // As proposed, without the defaults the service will add.
+    expect(dev.requests[0]?.after).toEqual({ firstName: "Ada", lastName: "Lovelace" })
   })
 })

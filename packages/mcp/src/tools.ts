@@ -7,52 +7,68 @@ import {
   type AiToolRegistry,
 } from "@unsealed-crm/crm/src/ai-assistant"
 import { SEARCH_OBJECT_TYPES } from "@unsealed-crm/crm/src/search"
-import { requirePermission, type PermissionAction } from "@unsealed-crm/permissions"
+import {
+  checkPermission,
+  PermissionDeniedError,
+  type PermissionAction,
+  type PermissionContext,
+} from "@unsealed-crm/permissions"
 import type { ServiceContext } from "@unsealed-crm/validation"
 import { z } from "zod"
 import { mcpServiceContext, requireMcpSession, type McpSession } from "./auth"
+import { assertChangeFits, changeableFields } from "./changes"
+import {
+  describeMcpFailure,
+  FAULT_MESSAGE,
+  McpCallError,
+  McpTooManyCallsError,
+  McpUnknownToolError,
+} from "./errors"
+import { auditedArguments, limitResult } from "./limits"
+import { currentValues, findByName, mergeHits, withRecordIds } from "./records"
 import type { McpRuntime } from "./runtime"
 
 /**
  * The MCP tool catalogue (spec 39-mcp, P0).
  *
- * ## One sentence
+ * A tool call is an authenticated person asking a domain service a question,
+ * or proposing a change for another person to approve. It is never a query,
+ * never a table, and never a write.
  *
- * A tool call is an authenticated person asking a domain service a
- * question — or proposing a change for another person to approve. It is
- * never a query, never a table, and never a write.
- *
- * ## THE FOUR PROPERTIES, and where each is implemented
+ * ## THE FIVE PROPERTIES, and where each is implemented
  *
  * 1. NO PERMISSION BYPASS. {@link createMcpToolset}'s `call` resolves a
  *    real `Session` FIRST, derives the `ServiceContext` from it alone
- *    (`mcpServiceContext`), and calls `requirePermission()` before the
+ *    (`mcpServiceContext`), and checks the module's own permission before the
  *    handler runs. The handler then calls a domain service which runs its
  *    OWN `requirePermission()` and its own row scoping. Two independent
  *    gates, neither of which an argument can influence. A viewer asking
  *    `unsealed_crm_list_deals` gets `scope: "own"` from
  *    `resolveReportRowScope`, exactly as the same viewer would through the
- *    HTTP API — asserted in `tools.test.ts`.
+ *    HTTP API. Asserted in `tools.test.ts`.
  *
  * 2. NO DIRECT WRITES. Every `propose_*` tool calls
  *    `AiActionProposalPort.requestAction`, which queues an
- *    `ai_action_request` and returns. That port has exactly one method:
- *    there is no `approve` and no `apply` in this process to reach, and an
- *    `actorType: "agent"` context is refused by `assertHumanApprover`
- *    anyway. So an MCP client cannot approve its own proposal even if the
- *    surface grew one. `governance.test.ts` proves a proposal lands
- *    `pending` and the applier is never called.
+ *    `ai_action_request` and returns. That port has exactly one method, and
+ *    `alwaysAsk` keeps a workspace policy written for our own agents from
+ *    waving the change through. An `actorType: "agent"` context is refused by
+ *    `assertHumanApprover` anyway, so a client cannot approve its own
+ *    proposal even if the surface grew a way to try. `governance.test.ts`
+ *    proves a proposal lands `pending` and the applier is never called.
  *
  * 3. NO TABLE ACCESS. Reads go through the ASSISTANT'S OWN tools
- *    (`createAiCrmTools`) over the reports engine — the same allowlisted,
- *    parameter-bound, row-scoped query path Ask-Your-CRM uses. This module
+ *    (`createAiCrmTools`) over the reports engine: the same allowlisted,
+ *    parameter-bound, row-scoped query path Ask-Your-CRM uses. This package
  *    defines no second query path, and `boundary.test.ts` asserts the
- *    database package is named nowhere in `apps/mcp/src`.
+ *    database package is named nowhere in it.
  *
  * 4. UNAUTHENTICATED CALLS ARE REFUSED, uninformatively. `call` refuses
  *    before it looks the tool name up, with the constant
  *    `MCP_UNAUTHORIZED_MESSAGE`, so the refusal cannot be used to probe
- *    which tools — or which records — exist.
+ *    which tools, or which records, exist.
+ *
+ * 5. BOUNDED. Calls are counted per caller before anything runs, and an
+ *    answer has a size limit (`limits.ts`) next to the services' row limits.
  *
  * ## Schemas
  *
@@ -61,15 +77,14 @@ import type { McpRuntime } from "./runtime"
  * not pedantry: `ai-core` hit a live gateway rejecting a tool schema with
  * `null is not of type "array"` for exactly this omission, and the MCP
  * SDK's zod-to-JSON-Schema conversion drops `required` when no property is
- * required — which is why `index.ts` emits these schemas verbatim instead.
+ * required, which is why `server.ts` emits these schemas verbatim instead.
  *
  * ## Events
  *
  * Spec 39 §9 names `mcp.connected`, `mcp.tool_called`, `mcp.write_approved`
- * and `mcp.disconnected`. `@unsealed-crm/events` exports no constants for them
- * and event names may never be string literals, so no domain events are
- * emitted here; the audit row below covers every call in the meantime.
- * Reported as a blocker rather than papered over.
+ * and `mcp.disconnected`. `@unsealed-crm/events` has no constants for them and
+ * nothing would listen, so no domain events are emitted here. The audit row
+ * below covers every call, and a proposal emits the governance events.
  */
 
 /* ------------------------------- schemas -------------------------------- */
@@ -151,18 +166,12 @@ export type McpToolAccess = "read" | "propose"
 
 export type McpToolDefinition = {
   name: string
+  /** What people see in their assistant's list of tools. */
+  title: string
   description: string
   inputSchema: McpJsonSchema
   access: McpToolAccess
   handler: (args: Record<string, unknown>, invocation: McpToolInvocation) => Promise<McpToolOutcome>
-}
-
-export class McpUnknownToolError extends Error {
-  readonly code = "NOT_FOUND"
-  constructor(name: string) {
-    super(`unknown tool: ${name}`)
-    this.name = "McpUnknownToolError"
-  }
 }
 
 /* ----------------------------- permissions ------------------------------ */
@@ -177,7 +186,7 @@ export const MCP_TOOL_OBJECT = "mcp_tool"
  * action, so a viewer cannot propose through MCP any more than through the
  * assistant.
  */
-export function mcpToolPermission(ctx: ServiceContext, access: McpToolAccess) {
+export function mcpToolPermission(ctx: ServiceContext, access: McpToolAccess): PermissionContext {
   const action: PermissionAction = access === "read" ? "read" : "run_ai"
   return {
     workspaceId: ctx.workspaceId,
@@ -186,6 +195,18 @@ export function mcpToolPermission(ctx: ServiceContext, access: McpToolAccess) {
     object: MCP_TOOL_OBJECT,
     action,
   }
+}
+
+/** Refuses a key whose role is too weak, in words that say what would help. */
+function requireToolAccess(ctx: ServiceContext, access: McpToolAccess): void {
+  const wanted = mcpToolPermission(ctx, access)
+  if (checkPermission(wanted).allowed) return
+  throw new PermissionDeniedError(
+    wanted,
+    access === "propose"
+      ? `This API key can only read, because its role is "${wanted.role ?? "viewer"}". To suggest changes, use a key with the role "member".`
+      : undefined,
+  )
 }
 
 /* ------------------------------ read tools ------------------------------ */
@@ -210,6 +231,8 @@ const LIST_TOOLS: { name: string; objectType: string; label: string }[] = [
     label: "activities (timeline items)",
   },
 ]
+
+const SEARCH_DEFAULT_LIMIT = 20
 
 const searchArgs = z
   .object({
@@ -254,8 +277,10 @@ const proposeUpdateArgs = z
   .object({
     objectType: z.string().trim().min(1).max(64),
     recordId: z.string().trim().min(1).max(128),
-    before: z.record(z.string(), z.unknown()),
-    after: z.record(z.string(), z.unknown()),
+    before: z.record(z.string(), z.unknown()).optional(),
+    after: z
+      .record(z.string(), z.unknown())
+      .refine((value) => Object.keys(value).length > 0, { message: "name at least one field" }),
     rationale: z.string().trim().min(1).max(4000),
     expiresInMinutes: z.number().int().min(1).optional(),
   })
@@ -271,51 +296,73 @@ const proposeTaskArgs = z
   })
   .strict()
 
-const proposeCreateSchema: McpJsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["objectType", "values", "rationale"],
-  properties: {
-    objectType: {
-      type: "string",
-      description:
-        "Object to create, e.g. person, company, deal, task, activity. Use unsealed_crm_describe_objects for the exact field names.",
-    },
-    values: {
-      type: "object",
-      description: "Field values the new record would be created with.",
-      additionalProperties: true,
-    },
-    rationale: rationaleProperty,
-    expiresInMinutes: {
-      type: "integer",
-      minimum: 1,
-      description: "How long the proposal stays actionable. Defaults to three days.",
-    },
-  },
+const expiresInMinutesProperty = {
+  type: "integer",
+  minimum: 1,
+  description: "How long the proposal can be approved. Defaults to three days.",
 }
 
-const proposeUpdateSchema: McpJsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["objectType", "recordId", "before", "after", "rationale"],
-  properties: {
-    objectType: { type: "string", description: "Object the record belongs to, e.g. deal." },
-    recordId: { type: "string", description: "Id of the record to change." },
-    before: {
-      type: "object",
-      additionalProperties: true,
-      description:
-        "The fields as you READ them, for exactly the keys you are changing. A revert restores this, so read the record first — do not guess.",
+function objectTypeProperty(changeable: readonly string[]) {
+  return {
+    type: "string",
+    enum: [...changeable],
+    description: `What kind of record it is. Changes are possible to: ${changeable.join(", ")}.`,
+  }
+}
+
+/** " Fields: person: firstName, lastName." for the types whose rules we know. */
+function fieldsHint(changeable: readonly string[], action: "create" | "update"): string {
+  const known = changeable
+    .map((type) => ({ type, fields: changeableFields(type, action) }))
+    .filter((entry) => entry.fields.length > 0)
+    .map((entry) => `${entry.type}: ${entry.fields.join(", ")}`)
+  return known.length === 0 ? "" : ` Fields: ${known.join("; ")}.`
+}
+
+function proposeCreateSchema(changeable: readonly string[]): McpJsonSchema {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["objectType", "values", "rationale"],
+    properties: {
+      objectType: objectTypeProperty(changeable),
+      values: {
+        type: "object",
+        description: `Field values of the new record.${fieldsHint(changeable, "create")}`,
+        additionalProperties: true,
+      },
+      rationale: rationaleProperty,
+      expiresInMinutes: expiresInMinutesProperty,
     },
-    after: {
-      type: "object",
-      additionalProperties: true,
-      description: "The same keys with the values you propose.",
+  }
+}
+
+function proposeUpdateSchema(changeable: readonly string[]): McpJsonSchema {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["objectType", "recordId", "after", "rationale"],
+    properties: {
+      objectType: objectTypeProperty(changeable),
+      recordId: {
+        type: "string",
+        description: "Id of the record to change, from a list, query or search result.",
+      },
+      after: {
+        type: "object",
+        additionalProperties: true,
+        description: `Only the fields that change, with their new values.${fieldsHint(changeable, "update")}`,
+      },
+      before: {
+        type: "object",
+        additionalProperties: true,
+        description:
+          "Optional. The present values are read from the CRM. Use this only for fields unsealed_crm_describe_objects does not list, with the value as you read it.",
+      },
+      rationale: rationaleProperty,
+      expiresInMinutes: expiresInMinutesProperty,
     },
-    rationale: rationaleProperty,
-    expiresInMinutes: { type: "integer", minimum: 1, description: "Defaults to three days." },
-  },
+  }
 }
 
 const proposeTaskSchema: McpJsonSchema = {
@@ -337,7 +384,7 @@ export type McpToolset = {
   /** The catalogue, in `tools/list` order. */
   tools: readonly McpToolDefinition[]
   get(name: string): McpToolDefinition | undefined
-  /** THE entrypoint. Authenticates, authorizes, runs, audits. */
+  /** THE entrypoint. Authenticates, counts, authorizes, runs, audits. */
   call(name: string, args: Record<string, unknown>, caller: McpSession): Promise<McpToolOutcome>
 }
 
@@ -345,23 +392,15 @@ function truncate(value: string, max = 200): string {
   return value.length <= max ? value : `${value.slice(0, max)}…`
 }
 
-function errorCodeOf(err: unknown): string {
-  if (err instanceof Error) {
-    const code = (err as { code?: unknown }).code
-    if (typeof code === "string") return code
-    return err.name
-  }
-  return "UNKNOWN"
-}
-
 export function createMcpToolset(runtime: McpRuntime): McpToolset {
+  const reports = withRecordIds(runtime.reports)
   /**
    * The assistant's read-only registry, handed the very same reports
    * engine. Going through `createAiCrmTools` rather than the two factories
    * also inherits its gate: the registry REFUSES to hold a non-read tool,
    * so the MCP read path is provably incapable of containing a write.
    */
-  const aiTools = createAiCrmTools({ reports: runtime.reports })
+  const aiTools = createAiCrmTools({ reports })
   const describeTool = requireAiTool(aiTools, AI_TOOL_DESCRIBE_OBJECTS)
   const queryTool = requireAiTool(aiTools, AI_TOOL_QUERY)
   const querySchema = jsonSchemaOf(queryTool.parameters)
@@ -370,22 +409,26 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
   const readTools: McpToolDefinition[] = [
     {
       name: "unsealed_crm_ping",
+      title: "Check the connection",
       description:
-        "Check that the CRM is reachable and report who you are connected as: workspace and role. Call this first if a tool refuses you.",
+        "Check that the CRM is reachable and report who you are connected as: workspace, role and API key. Call this first if a tool refuses you.",
       inputSchema: NO_ARGUMENTS,
       access: "read",
-      handler: async (_args, { service }) => ({
+      handler: async (_args, { service, caller }) => ({
         result: {
           pong: true,
           workspaceId: service.workspaceId,
           actorId: service.actorId,
           role: service.role ?? "viewer",
+          apiKey: caller.clientName ?? null,
+          canProposeChanges: checkPermission(mcpToolPermission(service, "propose")).allowed,
         },
         summary: `connected to ${service.workspaceId} as ${service.role ?? "viewer"}`,
       }),
     },
     {
       name: "unsealed_crm_describe_objects",
+      title: "List record types and fields",
       description:
         "List the CRM objects this workspace can be queried on and the exact field names, types and select options on each. Call this before any list or query tool whenever you are unsure of a field name.",
       inputSchema: NO_ARGUMENTS,
@@ -394,8 +437,9 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     },
     {
       name: "unsealed_crm_query_records",
+      title: "Query records",
       description:
-        "Query any CRM object: rows, or aggregates such as counts and sums. Results are already filtered to what you are allowed to see — never claim a number is workspace-wide unless the result says the scope is 'workspace'.",
+        "Query any CRM object: rows, or aggregates such as counts and sums. Rows carry the record id. Results are already filtered to what you are allowed to see — never claim a number is workspace-wide unless the result says the scope is 'workspace'.",
       inputSchema: querySchema,
       access: "read",
       handler: async (args, { service }) => queryTool.execute(service, args),
@@ -403,6 +447,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     ...LIST_TOOLS.map(
       (entry): McpToolDefinition => ({
         name: entry.name,
+        title: `List ${entry.label}`,
         description: `List ${entry.label} with optional filters, sorting and a column selection. Equivalent to unsealed_crm_query_records with objectType "${entry.objectType}". Results are filtered to what you are allowed to see.`,
         inputSchema: listSchema,
         access: "read",
@@ -414,16 +459,22 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     ),
     {
       name: "unsealed_crm_search",
+      title: "Search by name",
       description:
-        "Full-text search across the CRM: people, companies, leads, deals, activities, tasks, files, forms, products and invoices. Use this to find a record by name when you do not know its id. Only records you may read are returned.",
+        "Find records by name, title or email when you do not know their id: people, companies, leads, deals, activities and tasks, and whatever else is in the search index, such as knowledge base articles. Every word must match. Only records you may read are returned.",
       inputSchema: searchSchema,
       access: "read",
       handler: async (args, { service }) => {
         const input = searchArgs.parse(args)
-        const hits = await runtime.search.search(service, input)
+        const limit = input.limit ?? SEARCH_DEFAULT_LIMIT
+        const [indexed, named] = await Promise.all([
+          runtime.search.search(service, { ...input, limit }),
+          findByName(reports, service, { text: input.query, object: input.object, limit }),
+        ])
+        const data = mergeHits(indexed.data, named, limit)
         return {
-          result: hits,
-          summary: `search "${truncate(input.query, 60)}": ${String(hits.data.length)} hit(s)`,
+          result: { data },
+          summary: `search "${truncate(input.query, 60)}": ${String(data.length)} hit(s)`,
         }
       },
     },
@@ -439,7 +490,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     input: Record<string, unknown>,
     describe: string,
   ): Promise<McpToolOutcome> {
-    const outcome = await runtime.governance.requestAction(
+    const { request, mode } = await runtime.governance.requestAction(
       {
         ...invocation.service,
         // An MCP client is a machine acting for a person: the actor is the
@@ -447,33 +498,55 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
         // `assertHumanApprover` uses to refuse it any decision at all.
         actorType: "agent",
         agentId: invocation.caller.clientId,
+        alwaysAsk: true,
       },
       input,
     )
+    const waiting = request.status === "pending"
     return {
       result: {
-        request: outcome.request,
-        policyMode: outcome.mode,
-        applied: outcome.applied,
+        request: {
+          id: request.id,
+          status: request.status,
+          objectType: request.objectType,
+          action: request.action,
+          recordId: request.recordId ?? null,
+          expiresAt: request.expiresAt ?? null,
+        },
+        policyMode: mode,
+        applied: false,
         /** Say it plainly so the model does not report a change as done. */
-        note:
-          outcome.request.status === "pending"
-            ? "Queued for human approval. Nothing has changed yet."
-            : `The workspace AI policy resolved this to "${outcome.request.status}".`,
+        note: waiting
+          ? `Queued for approval. Nothing has changed yet. Somebody other than the person who made this API key has to approve it: ${runtime.approvalsUrl}`
+          : "This workspace does not let AI make changes of this kind. Nothing has changed.",
       },
-      summary: `${describe} -> ai_action_request ${outcome.request.id} (${outcome.request.status})`,
+      summary: `${describe} -> ai_action_request ${request.id} (${String(request.status)})`,
     }
   }
 
-  const proposeTools: McpToolDefinition[] = [
+  const changeable = runtime.changeableObjects
+
+  /** The schema names the types too, but a client may ignore it. */
+  function requireChangeable(objectType: string): void {
+    if (changeable.includes(objectType)) return
+    throw new McpCallError(
+      "BAD_REQUEST",
+      `Changes to "${truncate(objectType, 64)}" are not possible yet. Possible: ${changeable.join(", ")}.`,
+    )
+  }
+
+  const recordTools: McpToolDefinition[] = [
     {
       name: "unsealed_crm_propose_create_record",
+      title: "Suggest a new record",
       description:
         "Propose creating a CRM record. This does NOT create anything: it queues the change for a human in the workspace to approve or reject. Tell the user their approval is needed.",
-      inputSchema: proposeCreateSchema,
+      inputSchema: proposeCreateSchema(changeable),
       access: "propose",
       handler: async (args, invocation) => {
         const input = proposeCreateArgs.parse(args)
+        requireChangeable(input.objectType)
+        assertChangeFits(input.objectType, "create", input.values)
         return propose(
           invocation,
           {
@@ -481,9 +554,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
             action: "create",
             after: input.values,
             rationale: input.rationale,
-            ...(input.expiresInMinutes === undefined
-              ? {}
-              : { expiresInMinutes: input.expiresInMinutes }),
+            expiresInMinutes: input.expiresInMinutes,
           },
           `propose create ${input.objectType}`,
         )
@@ -491,63 +562,81 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     },
     {
       name: "unsealed_crm_propose_update_record",
+      title: "Suggest a change to a record",
       description:
-        "Propose changing fields on an existing CRM record. This does NOT change anything: it queues the change for a human to approve. Read the record first so `before` is the state you actually saw — a revert restores it.",
-      inputSchema: proposeUpdateSchema,
+        "Propose changing fields on an existing CRM record. This does NOT change anything: it queues the change for a human to approve, next to the present values of the same fields.",
+      inputSchema: proposeUpdateSchema(changeable),
       access: "propose",
       handler: async (args, invocation) => {
         const input = proposeUpdateArgs.parse(args)
+        requireChangeable(input.objectType)
+        assertChangeFits(input.objectType, "update", input.after)
+        const fields = Object.keys(input.after)
+        const present = await currentValues(
+          reports,
+          invocation.service,
+          input.objectType,
+          input.recordId,
+          fields,
+        )
+        const told = Object.entries(input.before ?? {}).filter(([name]) => fields.includes(name))
         return propose(
           invocation,
           {
             objectType: input.objectType,
             recordId: input.recordId,
             action: "update",
-            before: input.before,
+            before: { ...Object.fromEntries(told), ...present },
             after: input.after,
             rationale: input.rationale,
-            ...(input.expiresInMinutes === undefined
-              ? {}
-              : { expiresInMinutes: input.expiresInMinutes }),
+            expiresInMinutes: input.expiresInMinutes,
           },
           `propose update ${input.objectType} ${input.recordId}`,
         )
       },
     },
-    {
-      name: "unsealed_crm_propose_create_task",
-      description:
-        "Propose a follow-up task. This does NOT create the task: it queues it for a human to approve. Defaults the assignee to you.",
-      inputSchema: proposeTaskSchema,
-      access: "propose",
-      handler: async (args, invocation) => {
-        const input = proposeTaskArgs.parse(args)
-        return propose(
-          invocation,
-          {
-            objectType: "task",
-            action: "create",
-            after: {
-              title: input.title,
-              assigneeId: input.assigneeId ?? invocation.service.actorId,
-              ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
-              ...(input.priority === undefined ? {} : { priority: input.priority }),
-            },
-            rationale: input.rationale,
-          },
-          `propose create task "${truncate(input.title, 60)}"`,
-        )
-      },
-    },
   ]
 
-  const tools: readonly McpToolDefinition[] = [...readTools, ...proposeTools]
+  const taskTool: McpToolDefinition = {
+    name: "unsealed_crm_propose_create_task",
+    title: "Suggest a follow-up task",
+    description:
+      "Propose a follow-up task. This does NOT create the task: it queues it for a human to approve. Defaults the assignee to you.",
+    inputSchema: proposeTaskSchema,
+    access: "propose",
+    handler: async (args, invocation) => {
+      const input = proposeTaskArgs.parse(args)
+      return propose(
+        invocation,
+        {
+          objectType: "task",
+          action: "create",
+          after: {
+            title: input.title,
+            assigneeId: input.assigneeId ?? invocation.service.actorId,
+            ...(input.dueDate === undefined ? {} : { dueDate: input.dueDate }),
+            ...(input.priority === undefined ? {} : { priority: input.priority }),
+          },
+          rationale: input.rationale,
+        },
+        `propose create task "${truncate(input.title, 60)}"`,
+      )
+    },
+  }
+
+  const tools: readonly McpToolDefinition[] = [
+    ...readTools,
+    ...(changeable.length > 0 ? recordTools : []),
+    ...(changeable.includes("task") ? [taskTool] : []),
+  ]
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
 
   /**
    * One audit row per call: caller, tool, arguments and outcome
    * (spec 39 §3 "audit logging", `AGENTS.md` "events + audit").
-   * `source: "mcp"` makes the whole MCP surface one query.
+   * `source: "mcp"` makes the whole MCP surface one query. The actor is the
+   * person who made the API key; `clientName` says which key it was. The tool is
+   * in `after`, because the log's own record id has to be a real one.
    */
   async function audit(
     service: ServiceContext,
@@ -561,13 +650,13 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       actorId: service.actorId,
       action: "tool_call",
       object: MCP_TOOL_OBJECT,
-      recordId: tool.name,
       after: {
         tool: tool.name,
         access: tool.access,
         clientId: caller.clientId,
+        clientName: caller.clientName ?? null,
         role: service.role ?? "viewer",
-        arguments: args,
+        arguments: auditedArguments(args),
         ...after,
       },
       correlationId: service.correlationId ?? null,
@@ -583,7 +672,11 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     // 1. A real session, or nothing. BEFORE the tool lookup, so a refusal
     //    says nothing about which tools — or records — exist.
     const session = requireMcpSession(caller)
-    // 2. Identity comes from the session and only from the session.
+    // 2. Counted whatever happens next. A call over the limit leaves no audit
+    //    row: it did nothing, and a client in a loop would fill the log.
+    const budget = await runtime.takeCall(caller)
+    if (!budget.allowed) throw new McpTooManyCallsError(budget.retryAfterMs)
+    // 3. Identity comes from the session and only from the session.
     const service = mcpServiceContext(caller, session)
     const tool = byName.get(name)
     if (!tool) throw new McpUnknownToolError(name)
@@ -591,20 +684,19 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
     const startedAt = Date.now()
     let outcome: McpToolOutcome
     try {
-      // 3. The module gate, INSIDE the try so a refusal is audited like
+      // 4. The module gate, INSIDE the try so a refusal is audited like
       //    any other outcome. The domain service runs its own check after.
-      requirePermission(mcpToolPermission(service, tool.access))
+      requireToolAccess(service, tool.access)
       outcome = await tool.handler(args, { service, session, caller })
     } catch (err) {
+      const { code } = describeMcpFailure(err)
       // The original failure is what the caller must see; a failure to
       // audit it is logged rather than allowed to mask it.
       await audit(service, caller, tool, args, {
-        outcome: errorCodeOf(err) === "FORBIDDEN" ? "denied" : "failed",
-        errorCode: errorCodeOf(err),
+        outcome: code === "FORBIDDEN" ? "denied" : "failed",
+        errorCode: code,
         durationMs: Date.now() - startedAt,
-      }).catch((auditErr: unknown) => {
-        console.error("MCP audit write failed:", auditErr)
-      })
+      }).catch((auditErr: unknown) => runtime.onAuditFailure(auditErr))
       throw err
     }
     // A successful call is audited before it is answered: there is no
@@ -613,8 +705,11 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       outcome: "succeeded",
       summary: outcome.summary,
       durationMs: Date.now() - startedAt,
+    }).catch((err: unknown) => {
+      runtime.onAuditFailure(err)
+      throw new McpCallError("INTERNAL", FAULT_MESSAGE)
     })
-    return outcome
+    return { ...outcome, result: limitResult(outcome.result) }
   }
 
   return { tools, get: (name) => byName.get(name), call }
