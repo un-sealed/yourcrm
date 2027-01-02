@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation"
+import { legalIsPublic } from "@/lib/company"
 import { HOME_PATH, safeNextPath } from "@/lib/next-path"
 import { publicMetadata } from "@/lib/public-metadata"
 import { getSessionStatus } from "@/lib/session"
@@ -16,5 +17,5 @@ type Props = { searchParams: Promise<{ next?: string | string[] }> }
 export default async function SignupPage({ searchParams }: Props) {
   const next = safeNextPath((await searchParams).next)
   if ((await getSessionStatus()) === "signed_in") redirect(next ?? HOME_PATH)
-  return <SignupForm next={next} />
+  return <SignupForm next={next} showLegal={legalIsPublic()} />
 }

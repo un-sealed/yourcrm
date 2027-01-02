@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { notFound } from "next/navigation"
 import { cn } from "@unsealed-crm/ui"
 import {
   COMPANY,
@@ -59,6 +60,9 @@ export function LegalPage({
   intro: React.ReactNode
   children: React.ReactNode
 }) {
+  // The layout says "not found" already. But Next renders a page beside its layout and not after it,
+  // so without this the whole draft would be in the source of that answer.
+  if (!legalIsReachable()) notFound()
   const page = LEGAL_PAGES.find((entry) => entry.href === href)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">

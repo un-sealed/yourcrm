@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { COMPANY, LEGAL_PAGES, legalIsPublic } from "../lib/company"
+import { COMPANY, FACT_GAPS, LEGAL_PAGES, legalIsPublic } from "../lib/company"
 import { SIGNED_OUT } from "./auth-state"
 
 /** What visitors and search engines meet before anybody has signed in. */
@@ -77,14 +77,29 @@ test("legal drafts do not exist for visitors until they are published", async ({
   for (const { href, title } of LEGAL_PAGES) {
     const answer = await request.get(href)
     expect(answer.status(), href).toBe(expected)
-    // The title would give a draft away.
-    if (expected === 404) expect(await answer.text()).not.toContain(`<title>${title}`)
+    if (expected === 200) continue
+    // Neither the title nor the source of the "not found" page may give a draft away.
+    const source = await answer.text()
+    expect(source, href).not.toContain(`<title>${title}`)
+    expect(source, href).not.toContain("A lawyer has to review")
   }
   for (const path of ["/", "/signup"]) {
     await page.goto(path)
     await expect(page.locator('a[href^="/legal/"]').first(), path).toBeVisible({
       visible: legalIsPublic(),
     })
+  }
+})
+
+test("details of the company that are not published yet stay on the server", async ({ page }) => {
+  const scripts: Promise<string>[] = []
+  page.on("response", (response) => {
+    if (response.request().resourceType() === "script") scripts.push(response.text())
+  })
+  for (const path of ["/", "/signup"]) await page.goto(path, { waitUntil: "networkidle" })
+  expect(scripts.length).toBeGreaterThan(0)
+  for (const source of await Promise.all(scripts)) {
+    expect(source).not.toContain(FACT_GAPS.legalName)
   }
 })
 
