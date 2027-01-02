@@ -380,6 +380,19 @@ const LABELS: Readonly<Record<string, string>> = {
   "ticket.commented": "Comment added to a ticket",
   "booking.created": "Meeting booked",
   "booking.cancelled": "Booked meeting cancelled",
+  // Never a trigger, but webhooks offer them under the same names.
+  "agent.completed": "AI agent finished",
+  "ai.action_requested": "AI action waits for approval",
+  "ai.action_reverted": "AI action undone",
+  "ai.tool_called": "AI used a tool",
+  "compliance.data_request_created": "Privacy request created",
+  "cs_account.created": "Customer account created",
+  "cs_account.health_scored": "Customer health score updated",
+  "portal.login": "Portal sign-in",
+  "portal.magic_link_requested": "Portal sign-in link requested",
+  "schema.updated": "Fields of a custom object changed",
+  "user.invited": "Person invited to the workspace",
+  "user.invite_revoked": "Invitation withdrawn",
   [UnavailableEvents.PersonMerged]: "People merged",
   [UnavailableEvents.CalendarEventSynced]: "Calendar event synced",
   [UnavailableEvents.RenewalUpcoming]: "Renewal coming up",
@@ -409,7 +422,7 @@ const ACTION_LABELS: Record<WorkflowActionType, string> = {
 }
 
 function sentence(name: string): string {
-  const words = name.replace(/[._]/g, " ").trim()
+  const words = name.replace(/[._]/g, " ").replace(/^ai /, "AI ").trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 

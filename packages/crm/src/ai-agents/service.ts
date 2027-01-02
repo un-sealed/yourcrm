@@ -6,6 +6,7 @@ import {
   requireSystemAdmin,
 } from "@unsealed-crm/permissions"
 import { canSeeAiModel, computeAiCostMicros, withoutModel } from "../ai-assistant/service"
+import { explainWhyItCannotRun } from "../automation/triggers"
 import { redactIntegrationSecrets } from "../integrations/service"
 import {
   assertAiAgentActorResolved,
@@ -455,6 +456,9 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
     if (input.status === "enabled" && stringOrNull(before.ownerId) === null) {
       throw new AiAgentStateError("an agent needs an owner to run as before it can be enabled")
     }
+    const waitsFor = before.triggerType === "event" ? stringOrNull(before.triggerEvent) : null
+    const problem = waitsFor === null ? null : explainWhyItCannotRun(waitsFor, [])
+    if (input.status === "enabled" && problem !== null) throw new AiAgentStateError(problem)
     const after = await deps.store.update(
       ctx.workspaceId,
       id,

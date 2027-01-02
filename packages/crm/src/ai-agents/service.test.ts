@@ -881,6 +881,24 @@ describe("ai-agents/cost and attribution", () => {
 
 /* ============ 6. THE MODEL IS INSTALLATION CONFIGURATION ================ */
 
+describe("ai-agents/triggers that are gone", () => {
+  test("an agent that waits for one cannot be switched on, and can be switched off", async () => {
+    const harness = makeHarness({
+      roles: { [OWNER]: "admin" },
+      agent: { triggerType: "event", triggerEvent: "person.merged" },
+    })
+    const ctx = makeServiceContext({ workspaceId: WS, actorId: AUTHOR, role: "owner" })
+    const switchTo = (status: string) =>
+      harness.service.setStatus(ctx, harness.agent.id, { status })
+    await expect(switchTo("enabled")).rejects.toThrow(
+      'The trigger "People merged" is not available. Choose another trigger first.',
+    )
+    expect((await switchTo("disabled")).status).toBe("disabled")
+    await harness.service.update(ctx, harness.agent.id, { triggerEvent: "person.created" })
+    expect((await switchTo("enabled")).status).toBe("enabled")
+  })
+})
+
 describe("ai-agents/model visibility", () => {
   const ownerCtx = () => makeServiceContext({ workspaceId: WS, actorId: AUTHOR, role: "owner" })
   const sysAdminCtx = () => ({ ...ownerCtx(), systemRole: "system_admin" })

@@ -25,6 +25,7 @@ import {
   TransferEvents,
   WebhookEvents,
 } from "@unsealed-crm/events"
+import { describeEventName } from "../automation/triggers"
 
 /**
  * The names a webhook subscription may ask for.
@@ -111,17 +112,20 @@ export function isSubscribableEventName(value: unknown): value is string {
 }
 
 /**
- * Catalogue entry for the UI's event picker: the name plus its domain
- * prefix, so the page can group without re-deriving the taxonomy.
+ * Catalogue entry for the UI's event picker: the name as it arrives in the
+ * payload, what it means in plain words, and its domain prefix, so the page
+ * can group without re-deriving the taxonomy.
  */
 export type SubscribableEventDescriptor = {
   name: string
+  label: string
   domain: string
 }
 
 export function listSubscribableEvents(): SubscribableEventDescriptor[] {
   return SUBSCRIBABLE_EVENT_NAMES.map((name) => ({
     name,
+    label: describeEventName(name),
     domain: name.split(".")[0] ?? name,
   }))
 }

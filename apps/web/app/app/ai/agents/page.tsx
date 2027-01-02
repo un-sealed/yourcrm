@@ -16,6 +16,7 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { Card, CardHeader, Icon, Monogram, PageHeader } from "@/components/page"
+import type { WorkflowCatalogue } from "../../automation/types"
 import {
   canEnableAiAgent,
   describeAiAgentRun,
@@ -50,6 +51,7 @@ const AGENT_ICON = (
 
 export default function AiAgentsPage() {
   const [agents, setAgents] = useState<AiAgent[]>([])
+  const [catalogue, setCatalogue] = useState<WorkflowCatalogue | null>(null)
   const [runs, setRuns] = useState<AiAgentRun[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -76,6 +78,15 @@ export default function AiAgentsPage() {
     } finally {
       setLoading(false)
     }
+  }, [])
+
+  // Agents wait for the same events as automations, under the same names.
+  useEffect(() => {
+    apiFetch<WorkflowCatalogue>("/api/v1/automation/catalogue")
+      .then(setCatalogue)
+      .catch(() => {
+        // Only for the names of the triggers; the page works without it.
+      })
   }, [])
 
   useEffect(() => {
@@ -257,7 +268,7 @@ export default function AiAgentsPage() {
                           </Badge>
                         </span>
                         <span className="mt-0.5 block truncate text-[12px] text-ink-muted">
-                          {describeAiAgentTrigger(agent)} · last run{" "}
+                          {describeAiAgentTrigger(agent, catalogue)} · last run{" "}
                           {formatAiAgentTimestamp(agent.lastRunAt)}
                         </span>
                       </span>
@@ -274,6 +285,7 @@ export default function AiAgentsPage() {
             </Card>
           ) : (
             <AiAgentDetail
+              catalogue={catalogue}
               agent={selected}
               runs={runs}
               working={working}
@@ -333,12 +345,14 @@ export default function AiAgentsPage() {
 
 function AiAgentDetail({
   agent,
+  catalogue,
   runs,
   working,
   onToggle,
   onRun,
 }: {
   agent: AiAgent
+  catalogue: WorkflowCatalogue | null
   runs: AiAgentRun[]
   working: boolean
   onToggle: () => void
@@ -374,7 +388,7 @@ function AiAgentDetail({
               </Badge>
             </div>
             <p className="mt-1 text-sm text-ink-secondary">
-              {describeAiAgentTrigger(agent)}
+              {describeAiAgentTrigger(agent, catalogue)}
               {agent.model == null || agent.model === "" || !isSystemAdmin
                 ? ""
                 : ` · ${agent.model}`}
