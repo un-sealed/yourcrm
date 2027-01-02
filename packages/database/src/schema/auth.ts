@@ -5,12 +5,14 @@ import { baseColumns } from "./base"
 import { memberships, users, workspaces } from "./core"
 
 /**
- * Wave-1 auth persistence (spec 04-authentication, email+password only).
+ * Accounts, passwords and sessions (spec 04-authentication). What goes beyond
+ * signing in (links sent by mail, two-step sign-in, invitations) is in
+ * `./accounts.ts`.
  *
- * Layering: this is the ONLY place auth SQL lives. `@unsealed-crm/auth` defines
+ * Layering: auth SQL lives in these two files only. `@unsealed-crm/auth` defines
  * the service logic against structurally-compatible record shapes and never
- * imports this module (base packages must not import infra); `apps/api`
- * adapts these functions to the `AuthStore` port.
+ * imports them (base packages must not import infra); `apps/api` adapts the
+ * functions to the `AuthStore` port in one place, `lib/auth-store.ts`.
  */
 
 /** Argon2id password hash per user. Separate table: `users` is untouched. */
@@ -37,9 +39,8 @@ export const sessions = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** The workspace this session works in; null for a person who is in none. */
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull().unique("sessions_token_hash_key"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
@@ -119,7 +120,8 @@ export async function upsertCredential(db: AuthDb, userId: string, passwordHash:
 
 /**
  * Signup in one transaction: user + workspace + owner membership +
- * credential. Callers hash the password first (Bun.password, argon2id).
+ * credential. Callers hash the password first (Bun.password, argon2id). The
+ * address counts as unconfirmed: anybody can type any address into the form.
  */
 export async function createUserWithWorkspace(
   db: Database,
@@ -134,7 +136,7 @@ export async function createUserWithWorkspace(
   return db.transaction(async (tx) => {
     const [user] = await tx
       .insert(users)
-      .values({ email: input.email, name: input.name })
+      .values({ email: input.email, name: input.name, emailVerifiedAt: null })
       .returning({ id: users.id })
     if (!user) throw new Error("auth.signup: user insert returned no row")
     const [workspace] = await tx
@@ -160,7 +162,7 @@ export async function insertSession(
   db: AuthDb,
   row: {
     userId: string
-    workspaceId: string
+    workspaceId: string | null
     tokenHash: string
     expiresAt: Date
     userAgent: string | null

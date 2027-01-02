@@ -12,6 +12,7 @@ import {
   type SQL,
 } from "drizzle-orm"
 import type { Database } from "../client"
+import { publicApiKeys } from "../schema/api-webhooks"
 import { memberships, users, workspaces } from "../schema/core"
 import { workspaceInvites } from "../schema/settings"
 import { keyset } from "./keyset"
@@ -34,6 +35,8 @@ import { keyset } from "./keyset"
  *
  * Deactivation is `memberships.deleted_at` (soft delete, restorable), so a
  * deactivated member keeps their audit trail, teams and record ownership.
+ * What they could still use without signing in does not come back: the API
+ * keys they made and the invitations they sent end in the same transaction.
  */
 
 export type SettingsListOptions = {
@@ -162,7 +165,28 @@ export type WorkspaceInviteRow = {
   acceptedAt: string | null
   revokedAt: string | null
   invitedBy: string | null
+  /** When our email carried the current link; null = it was handed out to be copied. */
+  emailedAt: string | null
   createdAt: string
+}
+
+/**
+ * A change that would leave the workspace without an owner. Checked here, in
+ * the transaction that makes the change: two owners who demote each other at
+ * the same moment both pass any check made before it.
+ */
+export class LastWorkspaceOwnerError extends Error {
+  readonly code = "LAST_OWNER"
+  constructor() {
+    super("settings: a workspace needs at least one active owner")
+    this.name = "LastWorkspaceOwnerError"
+  }
+}
+
+export type DeactivatedMemberRow = {
+  member: WorkspaceMemberRow
+  revokedApiKeys: number
+  revokedInvites: number
 }
 
 export type CreateWorkspaceInviteInput = {
@@ -172,6 +196,7 @@ export type CreateWorkspaceInviteInput = {
   tokenHash: string
   expiresAt: Date
   invitedBy?: string | null
+  emailedAt?: Date | null
 }
 
 function iso(value: Date | string | null): string | null {
@@ -188,6 +213,55 @@ export function normalizeInviteEmail(email: string): string {
   if (trimmed.length === 0) throw new Error("settings: invite email must not be empty")
   if (trimmed.length > 320) throw new Error("settings: invite email must be at most 320 chars")
   return trimmed
+}
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0]
+
+/** Hold the workspace's active owners still, and refuse if `membershipId` is the only one. */
+async function requireAnotherOwner(
+  tx: Transaction,
+  workspaceId: string,
+  membershipId: string,
+): Promise<void> {
+  const owners = await tx
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.role, "owner"),
+        isNull(memberships.deletedAt),
+      ),
+    )
+    // One order for everybody, so that two changes wait instead of deadlocking.
+    .orderBy(memberships.id)
+    .for("update")
+  if (owners.some((o) => o.id === membershipId) && owners.length === 1) {
+    throw new LastWorkspaceOwnerError()
+  }
+}
+
+async function revokeInvitesFrom(
+  tx: Transaction,
+  workspaceId: string,
+  userId: string,
+  actorId: string | undefined,
+  now: Date,
+): Promise<number> {
+  const rows = await tx
+    .update(workspaceInvites)
+    .set({ revokedAt: now, revokedBy: actorId ?? null, updatedAt: now })
+    .where(
+      and(
+        eq(workspaceInvites.workspaceId, workspaceId),
+        eq(workspaceInvites.invitedBy, userId),
+        isNull(workspaceInvites.acceptedAt),
+        isNull(workspaceInvites.revokedAt),
+        isNull(workspaceInvites.deletedAt),
+      ),
+    )
+    .returning({ id: workspaceInvites.id })
+  return rows.length
 }
 
 export function createWorkspaceSettingsRepository() {
@@ -329,40 +403,138 @@ export function createWorkspaceSettingsRepository() {
       role: string,
       actorId?: string,
     ): Promise<WorkspaceMemberRow | null> {
-      await db
-        .update(memberships)
-        .set({
-          role,
-          updatedAt: new Date(),
-          ...(actorId === undefined ? {} : { updatedBy: actorId }),
-        })
-        .where(
-          and(
-            eq(memberships.id, membershipId),
-            eq(memberships.workspaceId, workspaceId),
-            isNull(memberships.deletedAt),
-          ),
-        )
+      await db.transaction(async (tx) => {
+        if (role !== "owner") await requireAnotherOwner(tx, workspaceId, membershipId)
+        const now = new Date()
+        const changed = await tx
+          .update(memberships)
+          .set({
+            role,
+            updatedAt: now,
+            ...(actorId === undefined ? {} : { updatedBy: actorId }),
+          })
+          .where(
+            and(
+              eq(memberships.id, membershipId),
+              eq(memberships.workspaceId, workspaceId),
+              isNull(memberships.deletedAt),
+            ),
+          )
+          .returning({ userId: memberships.userId })
+        // An invitation is only as good as the rights of whoever sent it.
+        if (changed[0] && role !== "owner" && role !== "admin") {
+          await revokeInvitesFrom(tx, workspaceId, changed[0].userId, actorId, now)
+        }
+      })
       return this.findMember(db, workspaceId, membershipId)
     },
 
-    /** Deactivate/reactivate = soft delete/restore of the membership row. */
-    async setMemberActive(
+    /**
+     * End a membership: by an admin, or by the person leaving. The API keys
+     * they made are revoked for good rather than paused, so a key that leaked
+     * together with the reason for the deactivation does not come back to life
+     * when the person does.
+     */
+    async deactivateMember(
       db: Database,
       workspaceId: string,
       membershipId: string,
-      active: boolean,
+      actorId?: string,
+    ): Promise<DeactivatedMemberRow | null> {
+      const ended = await db.transaction(async (tx) => {
+        await requireAnotherOwner(tx, workspaceId, membershipId)
+        const now = new Date()
+        const changed = await tx
+          .update(memberships)
+          .set({
+            deletedAt: now,
+            updatedAt: now,
+            ...(actorId === undefined ? {} : { updatedBy: actorId }),
+          })
+          .where(
+            and(
+              eq(memberships.id, membershipId),
+              eq(memberships.workspaceId, workspaceId),
+              isNull(memberships.deletedAt),
+            ),
+          )
+          .returning({ userId: memberships.userId })
+        if (!changed[0]) return null
+        const { userId } = changed[0]
+        const keys = await tx
+          .update(publicApiKeys)
+          .set({ revokedAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(publicApiKeys.workspaceId, workspaceId),
+              eq(publicApiKeys.createdBy, userId),
+              isNull(publicApiKeys.revokedAt),
+              isNull(publicApiKeys.deletedAt),
+            ),
+          )
+          .returning({ id: publicApiKeys.id })
+        return {
+          revokedApiKeys: keys.length,
+          revokedInvites: await revokeInvitesFrom(tx, workspaceId, userId, actorId, now),
+        }
+      })
+      if (!ended) return null
+      const member = await this.findMember(db, workspaceId, membershipId)
+      return member ? { member, ...ended } : null
+    },
+
+    async reactivateMember(
+      db: Database,
+      workspaceId: string,
+      membershipId: string,
       actorId?: string,
     ): Promise<WorkspaceMemberRow | null> {
       await db
         .update(memberships)
         .set({
-          deletedAt: active ? null : new Date(),
+          deletedAt: null,
           updatedAt: new Date(),
           ...(actorId === undefined ? {} : { updatedBy: actorId }),
         })
         .where(and(eq(memberships.id, membershipId), eq(memberships.workspaceId, workspaceId)))
       return this.findMember(db, workspaceId, membershipId)
+    },
+
+    /** The active membership of a person, for what they do to their own. */
+    async findActiveMemberByUser(
+      db: Database,
+      workspaceId: string,
+      userId: string,
+    ): Promise<WorkspaceMemberRow | null> {
+      const rows = await db
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            eq(memberships.userId, userId),
+            isNull(memberships.deletedAt),
+          ),
+        )
+        .limit(1)
+      return rows[0] ? this.findMember(db, workspaceId, rows[0].id) : null
+    },
+
+    /** Is somebody with this address an active member already? */
+    async isActiveMemberEmail(db: Database, workspaceId: string, email: string): Promise<boolean> {
+      const rows = await db
+        .select({ id: memberships.id })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            isNull(memberships.deletedAt),
+            eq(users.email, normalizeInviteEmail(email)),
+          ),
+        )
+        .limit(1)
+      return rows.length > 0
     },
 
     // --- invitations ---------------------------------------------------------
@@ -440,23 +612,6 @@ export function createWorkspaceSettingsRepository() {
       return row ? toInviteRow(row) : null
     },
 
-    /**
-     * Look an invite up by the hash of a presented token. The seam the
-     * signup flow will use; it never receives the stored hash back.
-     */
-    async findInviteByTokenHash(
-      db: Database,
-      tokenHash: string,
-    ): Promise<WorkspaceInviteRow | null> {
-      const rows = await db
-        .select()
-        .from(workspaceInvites)
-        .where(and(eq(workspaceInvites.tokenHash, tokenHash), isNull(workspaceInvites.deletedAt)))
-        .limit(1)
-      const row = rows[0]
-      return row ? toInviteRow(row) : null
-    },
-
     async createInvite(
       db: Database,
       workspaceId: string,
@@ -472,6 +627,7 @@ export function createWorkspaceSettingsRepository() {
           tokenHash: input.tokenHash,
           expiresAt: input.expiresAt,
           invitedBy: input.invitedBy ?? actorId ?? null,
+          emailedAt: input.emailedAt ?? null,
           ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
         })
         .returning()
@@ -480,7 +636,10 @@ export function createWorkspaceSettingsRepository() {
       return toInviteRow(row)
     },
 
-    /** Resend: rotate the hash and the expiry so the old link dies at once. */
+    /**
+     * Resend: rotate the hash and the expiry so the old link dies at once.
+     * Whoever resends answers for the invitation from now on.
+     */
     async rotateInviteToken(
       db: Database,
       workspaceId: string,
@@ -488,14 +647,16 @@ export function createWorkspaceSettingsRepository() {
       tokenHash: string,
       expiresAt: Date,
       actorId?: string,
+      emailedAt: Date | null = null,
     ): Promise<WorkspaceInviteRow | null> {
       const rows = await db
         .update(workspaceInvites)
         .set({
           tokenHash,
           expiresAt,
+          emailedAt,
           updatedAt: new Date(),
-          ...(actorId === undefined ? {} : { updatedBy: actorId }),
+          ...(actorId === undefined ? {} : { updatedBy: actorId, invitedBy: actorId }),
         })
         .where(
           and(
@@ -509,6 +670,28 @@ export function createWorkspaceSettingsRepository() {
         .returning()
       const row = rows[0]
       return row ? toInviteRow(row) : null
+    },
+
+    /**
+     * The email did not go out and the admin gets the link instead. From now
+     * on, opening it no longer proves who reads the mailbox.
+     */
+    async markInviteNotEmailed(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      tokenHash: string,
+    ): Promise<void> {
+      await db
+        .update(workspaceInvites)
+        .set({ emailedAt: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(workspaceInvites.id, id),
+            eq(workspaceInvites.workspaceId, workspaceId),
+            eq(workspaceInvites.tokenHash, tokenHash),
+          ),
+        )
     },
 
     async revokeInvite(
@@ -596,6 +779,7 @@ type RawInviteRow = {
   acceptedAt: Date | string | null
   revokedAt: Date | string | null
   invitedBy: string | null
+  emailedAt: Date | string | null
   createdAt: Date | string
 }
 
@@ -610,6 +794,7 @@ function toInviteRow(row: RawInviteRow): WorkspaceInviteRow {
     acceptedAt: iso(row.acceptedAt),
     revokedAt: iso(row.revokedAt),
     invitedBy: row.invitedBy,
+    emailedAt: iso(row.emailedAt),
     createdAt: isoRequired(row.createdAt),
   }
 }
