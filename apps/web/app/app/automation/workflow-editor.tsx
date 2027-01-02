@@ -14,15 +14,31 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import {
+  describeActionFit,
+  describeConditionProblem,
+  insertableFields,
+  insertField,
+  missingFields,
+  toConditionFields,
+  withSavedChoice,
+  withSavedConditions,
+  writableFields,
+  type Choice,
+  type TriggerField,
+} from "./trigger-fields"
+import {
   ACTION_TYPE_OPTIONS,
   describeActionProblem,
+  describeTrigger,
   emptyWorkflowAction,
-  objectTypeOfTrigger,
-  toConditionFields,
+  triggerOf,
+  type Workflow,
   type WorkflowAction,
   type WorkflowActionType,
   type WorkflowCatalogue,
+  type WorkflowTriggerField,
 } from "./types"
+import { usePeople, useTriggerFields } from "./use-trigger-fields"
 import { Card, CardHeader, FormCard, FormSection, Icon, PAGE_ICONS } from "@/components/page"
 
 export type WorkflowDraft = {
@@ -54,19 +70,25 @@ export function WorkflowEditor({
   disabled = false,
   onChange,
 }: WorkflowEditorProps) {
-  const objectType = objectTypeOfTrigger(draft.triggerEvent)
-  const conditionFields = useMemo(
-    () => toConditionFields(catalogue, objectType),
-    [catalogue, objectType],
-  )
-  const triggerOptions = useMemo(
-    () => (catalogue?.triggers ?? []).map((t) => ({ value: t.event, label: t.label })),
-    [catalogue],
-  )
-  const targetFields = useMemo(
-    () => catalogue?.targets.find((t) => t.objectType === objectType)?.fields ?? [],
-    [catalogue, objectType],
-  )
+  const trigger = triggerOf(catalogue, draft.triggerEvent)
+  const people = usePeople()
+  const { fields, hint, loading } = useTriggerFields(trigger, draft.conditions)
+  const offeredFields = toConditionFields(trigger, fields, people)
+  const conditionFields = withSavedConditions(offeredFields, draft.conditions)
+  const missing =
+    trigger === undefined || loading ? [] : missingFields(offeredFields, draft.conditions)
+  const conditionProblem = describeConditionProblem(draft.conditions)
+
+  const chosen = describeTrigger(draft.triggerEvent, catalogue)
+  const isGone = draft.triggerEvent !== "" && !chosen.available
+  const triggerOptions = useMemo(() => {
+    const offered = (catalogue?.triggers ?? []).map((t) => ({ value: t.event, label: t.label }))
+    if (draft.triggerEvent === "" || trigger !== undefined) return offered
+    const label = isGone ? `${chosen.label} (not available)` : chosen.label
+    return [{ value: draft.triggerEvent, label, disabled: isGone }, ...offered]
+  }, [catalogue, trigger, draft.triggerEvent, chosen.label, isGone])
+
+  const insertable = insertableFields(fields)
   const maxActions = catalogue?.maxActions ?? 20
 
   const patch = (next: Partial<WorkflowDraft>) => onChange({ ...draft, ...next })
@@ -136,6 +158,12 @@ export function WorkflowEditor({
                 onChange={(e) => patch({ triggerEvent: e.target.value })}
               />
             </Field>
+            {isGone ? (
+              <Problem className="mt-3">
+                &quot;{chosen.label}&quot; is not available any more, so this automation never runs.
+                Choose another trigger.
+              </Problem>
+            ) : null}
           </Card>
         </SpineStep>
 
@@ -172,11 +200,21 @@ export function WorkflowEditor({
                 </p>
               </div>
             ) : (
-              <FilterBuilder
-                value={draft.conditions}
-                fields={conditionFields}
-                onChange={(tree) => patch({ conditions: tree })}
-              />
+              <div className="flex flex-col gap-3">
+                <FilterBuilder
+                  value={draft.conditions}
+                  fields={conditionFields}
+                  onChange={(tree) => patch({ conditions: tree })}
+                />
+                {hint !== null ? <p className="text-[13px] text-ink-muted">{hint}</p> : null}
+                {missing.length > 0 ? (
+                  <Problem>
+                    &quot;{chosen.label}&quot; does not come with {missing.join(", ")}. Choose
+                    another field for these conditions or remove them.
+                  </Problem>
+                ) : null}
+                {conditionProblem !== null ? <Problem>{conditionProblem}</Problem> : null}
+              </div>
             )}
           </Card>
         </SpineStep>
@@ -186,17 +224,16 @@ export function WorkflowEditor({
             <h2 className="text-[17px] font-semibold text-ink-primary">Do this</h2>
             <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-muted">
               Actions run in order and stop at the first failure. They run with the automation
-              owner&apos;s permissions — never more. Use{" "}
-              <code className="rounded-[6px] bg-surface-1 px-1.5 py-0.5 text-[12px] text-ink-primary shadow-card">
-                {"{{field}}"}
-              </code>{" "}
-              to insert a value from the record.
+              owner&apos;s permissions — never more. A value in double braces is filled in when the
+              automation runs.
             </p>
           </div>
         </SpineStep>
 
         {draft.actions.map((action, index) => {
-          const problem = describeActionProblem(action)
+          const problem = describeActionFit(action, trigger)
+          const targetFields =
+            action.type === "update_field" ? writableFields(catalogue, trigger, action.field) : []
           return (
             <SpineStep key={index} marker={index + 1} tone="ink">
               <Card aria-label={`Action ${index + 1}`}>
@@ -206,7 +243,10 @@ export function WorkflowEditor({
                     aria-label={`Action ${index + 1} type`}
                     value={action.type}
                     disabled={disabled}
-                    options={ACTION_TYPE_OPTIONS}
+                    options={ACTION_TYPE_OPTIONS.filter(
+                      ({ value }) =>
+                        value === action.type || (trigger?.actions.includes(value) ?? true),
+                    )}
                     onChange={(e) =>
                       updateAction(index, emptyWorkflowAction(e.target.value as WorkflowActionType))
                     }
@@ -251,14 +291,13 @@ export function WorkflowEditor({
                   {action.type === "create_task" ? (
                     <>
                       <Field label="Task title" htmlFor={`action-${index}-title`} required>
-                        <TextField
+                        <TextWithValues
                           id={`action-${index}-title`}
                           value={action.title}
                           disabled={disabled}
-                          placeholder="Follow up with {{firstName}}"
-                          onChange={(e) =>
-                            updateAction(index, { ...action, title: e.target.value })
-                          }
+                          fields={insertable}
+                          placeholder="Follow up"
+                          onChange={(title) => updateAction(index, { ...action, title })}
                         />
                       </Field>
                       <Field label="Due in (days)" htmlFor={`action-${index}-due`}>
@@ -292,20 +331,24 @@ export function WorkflowEditor({
                               ? "This record type cannot be updated by automations"
                               : "Choose a field"
                           }
-                          options={targetFields.map((name) => ({ value: name, label: name }))}
+                          options={withSavedChoice(
+                            targetFields.map(({ name, label }) => ({ value: name, label })),
+                            action.field,
+                          )}
                           onChange={(e) =>
-                            updateAction(index, { ...action, field: e.target.value })
+                            updateAction(index, { ...action, field: e.target.value, value: "" })
                           }
                         />
                       </Field>
                       <Field label="New value" htmlFor={`action-${index}-value`}>
-                        <TextField
+                        <NewValue
                           id={`action-${index}-value`}
+                          field={targetFields.find(({ name }) => name === action.field)}
                           value={String(action.value ?? "")}
+                          people={people}
+                          insertable={insertable}
                           disabled={disabled}
-                          onChange={(e) =>
-                            updateAction(index, { ...action, value: e.target.value })
-                          }
+                          onChange={(value) => updateAction(index, { ...action, value })}
                         />
                       </Field>
                     </>
@@ -326,25 +369,24 @@ export function WorkflowEditor({
                   {action.type === "notify" ? (
                     <>
                       <Field label="Notification title" htmlFor={`action-${index}-notify`} required>
-                        <TextField
+                        <TextWithValues
                           id={`action-${index}-notify`}
                           value={action.title}
                           disabled={disabled}
-                          placeholder="New lead: {{firstName}}"
-                          onChange={(e) =>
-                            updateAction(index, { ...action, title: e.target.value })
-                          }
+                          fields={insertable}
+                          placeholder="Take a look"
+                          onChange={(title) => updateAction(index, { ...action, title })}
                         />
                       </Field>
-                      <Field
-                        label="Notify user id"
-                        htmlFor={`action-${index}-user`}
-                        hint="Leave blank to notify the automation owner."
-                      >
-                        <TextField
+                      <Field label="Who gets it" htmlFor={`action-${index}-user`}>
+                        <Select
                           id={`action-${index}-user`}
                           value={action.userId ?? ""}
                           disabled={disabled}
+                          options={[
+                            { value: "", label: "The automation owner" },
+                            ...withSavedChoice(people, action.userId ?? ""),
+                          ]}
                           onChange={(e) =>
                             updateAction(index, {
                               ...action,
@@ -356,14 +398,7 @@ export function WorkflowEditor({
                     </>
                   ) : null}
 
-                  {problem !== null ? (
-                    <p
-                      role="alert"
-                      className="rounded-[12px] bg-bad-soft px-3 py-2 text-[13px] text-bad"
-                    >
-                      {problem}
-                    </p>
-                  ) : null}
+                  {problem !== null ? <Problem>{problem}</Problem> : null}
                 </div>
               </Card>
             </SpineStep>
@@ -390,6 +425,113 @@ export function WorkflowEditor({
         </SpineStep>
       </ol>
     </div>
+  )
+}
+
+function Problem({ className, children }: { className?: string; children: React.ReactNode }) {
+  return (
+    <p
+      role="alert"
+      className={cn("rounded-[12px] bg-bad-soft px-3 py-2 text-[13px] text-bad", className)}
+    >
+      {children}
+    </p>
+  )
+}
+
+/** A text and a list of values to put into it, so nobody has to know how they are written. */
+function TextWithValues({
+  id,
+  value,
+  fields,
+  disabled,
+  placeholder,
+  onChange,
+}: {
+  id: string
+  value: string
+  fields: TriggerField[]
+  disabled: boolean
+  placeholder?: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row">
+      <TextField
+        id={id}
+        className="min-w-0 flex-1"
+        value={value}
+        disabled={disabled}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {fields.length > 0 ? (
+        <Select
+          className="sm:w-44"
+          aria-label="Insert a value"
+          value=""
+          disabled={disabled}
+          placeholder="Insert a value"
+          options={fields.map(({ name, label }) => ({ value: name, label }))}
+          onChange={(e) => {
+            if (e.target.value !== "") onChange(insertField(value, e.target.value))
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/** The new value of a field, asked for in the way the field needs it. */
+function NewValue({
+  id,
+  field,
+  value,
+  people,
+  insertable,
+  disabled,
+  onChange,
+}: {
+  id: string
+  field: WorkflowTriggerField | undefined
+  value: string
+  people: Choice[]
+  insertable: TriggerField[]
+  disabled: boolean
+  onChange: (value: string) => void
+}) {
+  if (field?.type === "select" || field?.type === "user") {
+    const choices = field.type === "user" ? people : (field.options ?? [])
+    return (
+      <Select
+        id={id}
+        value={value}
+        disabled={disabled}
+        placeholder="Choose"
+        options={withSavedChoice(choices, value)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    )
+  }
+  if (field?.type === "number" || field?.type === "date") {
+    return (
+      <TextField
+        id={id}
+        type={field.type}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    )
+  }
+  return (
+    <TextWithValues
+      id={id}
+      value={value}
+      fields={insertable}
+      disabled={disabled}
+      onChange={onChange}
+    />
   )
 }
 
@@ -438,7 +580,7 @@ function SpineStep({
   )
 }
 
-/** Body for POST/PATCH — drops the empty strings the API would reject. */
+/** Body for POST — drops the empty strings the API would reject. */
 export function toWorkflowPayload(draft: WorkflowDraft): Record<string, unknown> {
   return {
     name: draft.name.trim(),
@@ -449,12 +591,52 @@ export function toWorkflowPayload(draft: WorkflowDraft): Record<string, unknown>
   }
 }
 
-/** True when the draft would pass the server's validation. */
-export function isWorkflowDraftValid(draft: WorkflowDraft): boolean {
-  return (
+const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+function whatChanged(draft: WorkflowDraft, saved: Workflow) {
+  return {
+    trigger: draft.triggerEvent !== saved.triggerEvent,
+    conditions: !isSame(draft.conditions, saved.conditions),
+    actions: !isSame(draft.actions, saved.actions ?? []),
+  }
+}
+
+/**
+ * Body for PATCH. What did not change stays out: the API refuses a trigger that
+ * is no longer available, and an automation that has one can still be renamed.
+ */
+export function toWorkflowPatch(draft: WorkflowDraft, saved: Workflow): Record<string, unknown> {
+  const { triggerEvent, conditions, actions, ...rest } = toWorkflowPayload(draft)
+  const changed = whatChanged(draft, saved)
+  return {
+    ...rest,
+    ...(changed.trigger && { triggerEvent }),
+    ...(changed.conditions && { conditions }),
+    ...(changed.actions && { actions }),
+  }
+}
+
+/**
+ * True when the API would accept the draft. What was saved before and is left
+ * alone does not count, just as on the server.
+ */
+export function isWorkflowDraftValid(
+  draft: WorkflowDraft,
+  catalogue: WorkflowCatalogue | null = null,
+  saved?: Workflow,
+): boolean {
+  const isComplete =
     draft.name.trim() !== "" &&
     draft.triggerEvent !== "" &&
     draft.actions.length > 0 &&
     draft.actions.every((action) => describeActionProblem(action) === null)
-  )
+  if (!isComplete) return false
+  const changed =
+    saved === undefined
+      ? { trigger: true, conditions: true, actions: true }
+      : whatChanged(draft, saved)
+  if (changed.conditions && describeConditionProblem(draft.conditions) !== null) return false
+  if (!changed.trigger && !changed.actions) return true
+  const trigger = triggerOf(catalogue, draft.triggerEvent)
+  return draft.actions.every((action) => describeActionFit(action, trigger) === null)
 }

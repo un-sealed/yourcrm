@@ -120,7 +120,10 @@ function NewAutomationForm() {
           <Link href="/app/automation" className={buttonVariants({ variant: "ghost" })}>
             Cancel
           </Link>
-          <Button disabled={saving || !isWorkflowDraftValid(draft)} onClick={() => void save()}>
+          <Button
+            disabled={saving || !isWorkflowDraftValid(draft, catalogue)}
+            onClick={() => void save()}
+          >
             {saving ? "Saving…" : "Save automation"}
           </Button>
         </FormActions>

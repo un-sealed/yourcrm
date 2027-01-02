@@ -26,6 +26,7 @@ import {
   RecordHero,
 } from "@/components/page"
 import {
+  describeTrigger,
   formatRunTimestamp,
   RUN_STATUS_TONES,
   type Workflow,
@@ -35,7 +36,7 @@ import {
 } from "../types"
 import {
   isWorkflowDraftValid,
-  toWorkflowPayload,
+  toWorkflowPatch,
   WorkflowEditor,
   type WorkflowDraft,
 } from "../workflow-editor"
@@ -164,10 +165,10 @@ export default function AutomationDetailPage() {
 
   const save = () =>
     call(async () => {
-      if (draft === null) return
+      if (draft === null || workflow === null) return
       await apiFetch<Workflow>(`/api/v1/automation/${id}`, {
         method: "PATCH",
-        body: toWorkflowPayload(draft),
+        body: toWorkflowPatch(draft, workflow),
       })
       setNotice("Saved.")
       await load()
@@ -226,9 +227,7 @@ export default function AutomationDetailPage() {
   }
 
   const enabled = workflow.status === "enabled"
-  const trigger =
-    catalogue?.triggers.find((t) => t.event === workflow.triggerEvent)?.label ??
-    workflow.triggerEvent
+  const trigger = describeTrigger(workflow.triggerEvent, catalogue)
 
   return (
     <div className="mx-auto max-w-[1440px]">
@@ -305,7 +304,7 @@ export default function AutomationDetailPage() {
               {canUpdate ? (
                 <FormActions>
                   <Button
-                    disabled={working || !isWorkflowDraftValid(draft)}
+                    disabled={working || !isWorkflowDraftValid(draft, catalogue, workflow)}
                     onClick={() => void save()}
                   >
                     {working ? "Saving…" : "Save changes"}
@@ -337,7 +336,17 @@ export default function AutomationDetailPage() {
             <PropertyList
               items={[
                 { label: "Status", value: <span className="capitalize">{workflow.status}</span> },
-                { label: "Trigger", value: trigger },
+                {
+                  label: "Trigger",
+                  value: trigger.available ? (
+                    trigger.label
+                  ) : (
+                    <span className="flex flex-wrap items-center gap-2">
+                      {trigger.label}
+                      <Badge tone="warning">Not available</Badge>
+                    </span>
+                  ),
+                },
                 { label: "Last run", value: formatRunTimestamp(workflow.lastRunAt) },
                 { label: "Created", value: new Date(workflow.createdAt).toLocaleDateString() },
                 {
