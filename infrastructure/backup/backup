@@ -201,6 +201,8 @@ SQL
   if [ "$with_files" = true ]; then
     step="copying the uploaded files"
     say "$step"
+    # Before the first upload there is nothing to copy, but the restore test looks for the folder.
+    rclone mkdir vault:files/current
     mirror "$bucket" vault: "$name"
   fi
   step="removing old backups"
