@@ -16,7 +16,7 @@ const MAX_DEPTH = 5
 const MAX_ITEMS = 50
 
 const SECRET_FIELD =
-  /passw(or)?d|passphrase|secret|token|apikey|accesskey|privatekey|encryptionkey|authorization|cookie|credential|signature|dsn$|otp$/
+  /passw(or)?d|passphrase|pass$|secret|token|apikey|accesskey|privatekey|encryptionkey|authorization|cookie|credential|signature|dsn$|otp$/
 const PERSONAL_FIELD =
   /email|phone|mobile|address|firstname|lastname|fullname|displayname|birth|useragent|bodytext|bodyhtml|^(client|caller|remote)?ip$/
 
@@ -31,7 +31,7 @@ function isPrivateField(name: string): boolean {
  * up to three characters stay: `token: }` is how a parser reports a typo.
  */
 const NAMED_SECRET =
-  /\b([\w-]{0,40}(?:passw(?:or)?d|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credential|signature|otp)["']?\s{0,5}[=:]\s{0,5}["']?)(?!\[redacted\])[^\s"',;&)}\]]{4,}/gi
+  /\b([\w-]{0,40}(?:passw(?:or)?d|passphrase|pass|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credential|signature|otp)["']?\s{0,5}[=:]\s{0,5}["']?)(?!\[redacted\])[^\s"',;&)}\]]{4,}/gi
 
 const UUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi
 

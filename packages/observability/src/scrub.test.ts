@@ -25,6 +25,7 @@ describe("observability/scrub: text", () => {
       '{"password":"Hunter-2-go","clientSecret": "s3cr","id":7}',
       '{"password":"[redacted]","clientSecret": "[redacted]","id":7}',
     ],
+    ["a mail password", "bad SMTP_PASS=hunter2 in .env", "bad SMTP_PASS=[redacted] in .env"],
     ["a login link", "open /app#access_token=abcd&x=1", "open /app#access_token=[redacted]&x=1"],
     ["an email address", "mail to ada@example.com bounced", "mail to [email] bounced"],
     ["a foreign phone number", "call +44 20 7946 0958 failed", "call [phone] failed"],
@@ -83,6 +84,9 @@ describe("observability/scrub: fields", () => {
       setCookie: "d",
       sessionToken: "e",
       SENTRY_DSN: "f",
+      // How mail libraries and our own SMTP_PASS spell it.
+      pass: "h",
+      SMTP_PASS: "i",
       firstName: "Ada",
       emailAddress: "g",
       clientIp: "203.0.113.5",
