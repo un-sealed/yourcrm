@@ -134,6 +134,7 @@ step="checking the settings"
 compose config --quiet
 step="downloading the images"
 say "$step"
+echo "$version $prefix" >> "$deploy/seen"
 # A version never changes, so what is here already is right.
 compose --profile tools pull --policy missing --quiet
 
@@ -165,12 +166,15 @@ printf 'RELEASE_VERSION=%s\nIMAGE_PREFIX=%s\n' "$version" "$prefix" > "$deploy/c
 mv "$deploy/current.new" "$deploy/current"
 trap - EXIT
 
-# Keep this release and the one before, and whatever is newer: it may be waiting for its turn.
-before=$(value RELEASE_VERSION "$deploy/previous") before_prefix=$(value IMAGE_PREFIX "$deploy/previous")
-{ docker image ls --filter "before=$prefix-server:$version" --format '{{.Repository}}:{{.Tag}}' | grep -E "^($prefix|${before_prefix:-$prefix})-(server|web|backup):" || true; } | while read -r image; do
-  case $image in *":$version" | *":$before") ;; *) docker image rm "$image" > /dev/null 2>&1 || true ;; esac
-done
-find "$deploy/releases" -mindepth 1 -maxdepth 1 ! -newer "$files" ! -name "$version" ! -name "${before:-$version}" -exec rm -rf {} +
+# Images are big. Of the releases this server has seen, only this one and the one before stay.
+before=$(value RELEASE_VERSION "$deploy/previous")
+while read -r seen seen_prefix; do
+  [ "$seen" != "$version" ] && [ "$seen" != "$before" ] || continue
+  docker image rm "$seen_prefix-server:$seen" "$seen_prefix-web:$seen" "$seen_prefix-backup:$seen" > /dev/null 2>&1 || true
+  rm -rf "${deploy:?}/releases/$seen"
+done < "$deploy/seen"
+grep -E "^(${version//./\\.}|${before//./\\.}) " "$deploy/seen" | sort -u > "$deploy/seen.new" || true
+mv "$deploy/seen.new" "$deploy/seen"
 find "$deploy/log" -name '*.log' -mtime +90 -delete
 
 say "$version is in service"
