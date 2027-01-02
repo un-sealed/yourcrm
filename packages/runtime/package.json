@@ -1,0 +1,31 @@
+{
+  "name": "@unsealed-crm/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "bun test",
+    "lint": "eslint src --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@unsealed-crm/ai": "workspace:*",
+    "@unsealed-crm/config": "workspace:*",
+    "@unsealed-crm/crm": "workspace:*",
+    "@unsealed-crm/database": "workspace:*",
+    "@unsealed-crm/events": "workspace:*",
+    "@unsealed-crm/integrations": "workspace:*",
+    "@unsealed-crm/observability": "workspace:*",
+    "@unsealed-crm/workflows": "workspace:*",
+    "bullmq": "^6.9.13",
+    "ioredis": "^5.11.1"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.2"
+  }
+}

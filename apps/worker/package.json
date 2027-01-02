@@ -17,10 +17,11 @@
     "@unsealed-crm/crm": "workspace:*",
     "@unsealed-crm/database": "workspace:*",
     "@unsealed-crm/events": "workspace:*",
+    "@unsealed-crm/mailer": "workspace:*",
+    "@unsealed-crm/observability": "workspace:*",
+    "@unsealed-crm/runtime": "workspace:*",
     "@unsealed-crm/workflows": "workspace:*",
-    "bullmq": "^6.9.13",
-    "ioredis": "^5.11.1",
-    "zod": "^4.6.7"
+    "bullmq": "^6.9.13"
   },
   "devDependencies": {
     "@types/bun": "latest",
