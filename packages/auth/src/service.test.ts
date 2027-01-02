@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test"
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -16,6 +16,9 @@ import {
   signupUser,
   tokenHashesEqual,
 } from "./index"
+
+// Real password hashes are slow on purpose, and much slower on a busy machine.
+setDefaultTimeout(60_000)
 
 async function seededStore() {
   const store = createMemoryAuthStore()
