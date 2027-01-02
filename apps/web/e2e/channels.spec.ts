@@ -105,3 +105,32 @@ test("the connect form asks for what the provider needs, and shows its refusal",
     fromAddress: "hello@example.com",
   })
 })
+
+test("the settings of a connection that never worked ask for the secret", async ({ page }) => {
+  // The API keeps the settings of a refused attempt and not its password.
+  await page.route("**/api/v1/integrations?*", (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            id: "5b0f3f5e-6f0b-4f0e-9d55-0d4c3f1f2a10",
+            providerId: "smtp",
+            displayName: "Team mailbox",
+            status: "error",
+            authKind: "api_key",
+            config: { host: "smtp.example.com", port: 587, fromAddress: "hello@example.com" },
+            lastError: "The mail server refused the login.",
+            connectedAt: null,
+          },
+        ],
+        pagination: { nextCursor: null, limit: 100 },
+      },
+    }),
+  )
+  await page.goto("/app/integrations")
+  await page.getByRole("button", { name: "Settings", exact: true }).click()
+  const form = page.getByRole("dialog")
+  await expect(form.locator("#integration-secret")).toHaveAttribute("required", "")
+  await expect(form.getByText("Leave it empty to keep the current one.")).toHaveCount(0)
+  await expect(form.getByText(/Enter it again/)).toBeVisible()
+})

@@ -8,6 +8,7 @@ import { Notice } from "../settings/admin-kit"
 import {
   changedFields,
   configFromValues,
+  hasStoredSecret,
   initialConfigValues,
   secretNeededBecause,
   type ConfigValues,
@@ -64,7 +65,7 @@ export function ConnectionDialog({
 
   const secretLabel = provider.secretLabel ?? "API key"
   const changed = changedFields(fields, before, values)
-  const neededBecause = connection ? secretNeededBecause(changed) : null
+  const neededBecause = connection ? secretNeededBecause(connection, changed) : null
 
   const save = async () => {
     if (!connection) {
@@ -133,7 +134,7 @@ export function ConnectionDialog({
       description={
         connection
           ? "Changes are checked with the provider before they are saved."
-          : "We check the details with the provider before anything is saved."
+          : "We check the details with the provider first."
       }
     >
       <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
@@ -162,7 +163,11 @@ export function ConnectionDialog({
         ))}
 
         <Field
-          label={connection ? `New ${lowerFirst(secretLabel)}` : secretLabel}
+          label={
+            connection && hasStoredSecret(connection)
+              ? `New ${lowerFirst(secretLabel)}`
+              : secretLabel
+          }
           htmlFor="integration-secret"
           hint={
             neededBecause ??

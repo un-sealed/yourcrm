@@ -1,4 +1,4 @@
-import type { IntegrationConfigField } from "./types"
+import type { IntegrationConfigField, IntegrationConnection } from "./types"
 
 /**
  * The settings of a provider as a form.
@@ -72,12 +72,23 @@ export function changedFields(
   )
 }
 
+/** A first attempt that was refused keeps its settings. Its secret is never stored. */
+export function hasStoredSecret(connection: Pick<IntegrationConnection, "connectedAt">): boolean {
+  return Boolean(connection.connectedAt)
+}
+
 /**
  * Why the secret has to be entered again, or null when it can stay. The
  * secret goes wherever these settings point, so changing them without
  * knowing it would hand it to somebody else's server.
  */
-export function secretNeededBecause(changed: readonly IntegrationConfigField[]): string | null {
+export function secretNeededBecause(
+  connection: Pick<IntegrationConnection, "connectedAt">,
+  changed: readonly IntegrationConfigField[],
+): string | null {
+  if (!hasStoredSecret(connection)) {
+    return "Enter it again. It is kept only once the connection has worked."
+  }
   const labels = changed.filter((field) => field.bindsSecret).map((field) => field.label)
   if (labels.length === 0) return null
   return `Needed again because you changed: ${labels.join(", ")}.`

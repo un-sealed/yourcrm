@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   changedFields,
   configFromValues,
+  hasStoredSecret,
   initialConfigValues,
   secretNeededBecause,
 } from "./config-form"
@@ -58,16 +59,26 @@ describe("configFromValues", () => {
 })
 
 describe("secretNeededBecause", () => {
+  const worked = { connectedAt: "2027-01-02T10:00:00.000Z" }
   const before = { host: "a.example", port: "587", fromName: "Ada", domains: "" }
 
   test("names the settings that decide where the secret goes", () => {
     const changed = changedFields(FIELDS, before, { ...before, host: "b.example" })
-    expect(secretNeededBecause(changed)).toBe("Needed again because you changed: Mail server.")
+    expect(secretNeededBecause(worked, changed)).toBe(
+      "Needed again because you changed: Mail server.",
+    )
   })
 
   test("other changes keep the secret, and white space is no change", () => {
     const changed = changedFields(FIELDS, before, { ...before, fromName: "Bo", host: "a.example " })
     expect(changed.map((field) => field.name)).toEqual(["fromName"])
-    expect(secretNeededBecause(changed)).toBeNull()
+    expect(secretNeededBecause(worked, changed)).toBeNull()
+  })
+
+  test("a connection that never worked has no secret that could be kept", () => {
+    // Saved without one, it would say "saved" and stay broken.
+    expect(secretNeededBecause({ connectedAt: null }, [])).toContain("Enter it again")
+    expect(hasStoredSecret({ connectedAt: null })).toBe(false)
+    expect(hasStoredSecret(worked)).toBe(true)
   })
 })
