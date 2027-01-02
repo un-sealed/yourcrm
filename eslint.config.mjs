@@ -36,4 +36,17 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ["apps/api/src/**/*.ts"],
+    ignores: ["apps/api/src/lib/validator.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          name: "@hono/zod-validator",
+          message: "Import zValidator from lib/validator, so /openapi.json knows the parameters.",
+        },
+      ],
+    },
+  },
 )

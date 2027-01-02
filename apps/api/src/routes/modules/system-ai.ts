@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import type { Session } from "@unsealed-crm/auth"
 import { loadEnv } from "@unsealed-crm/config"
 import {

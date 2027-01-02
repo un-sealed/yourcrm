@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { rejectInvalid } from "../../lib/validation-hook"
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { z } from "zod"
 import type { Session } from "@unsealed-crm/auth"
 import { requireSession } from "../../middleware/auth"
