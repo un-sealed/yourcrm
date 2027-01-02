@@ -265,6 +265,10 @@ function CoreRow({
     >
       <Link
         href={item.href}
+        // The whole page, not just its loading state (Next's default for pages rendered per
+        // request): a click then shows it at once. Pages load their records in the browser, so
+        // there is no data in it that could be out of date.
+        prefetch
         aria-current={active ? "page" : undefined}
         aria-label={navItemAriaLabel(item)}
         className={cn(
@@ -428,6 +432,7 @@ function Group({
                 ) : null}
                 <Link
                   href={item.href}
+                  prefetch
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex h-8 items-center rounded-pill px-3 text-[13px] transition-colors",
