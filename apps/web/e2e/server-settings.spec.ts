@@ -94,6 +94,23 @@ test("the API is told who the visitor is, whatever the visitor claims", async ({
   }
 })
 
+test("where people join by invitation, no public page offers a new workspace", async ({
+  page,
+  request,
+}) => {
+  const api = await startStubApi(await freePort(), "owner@stub.example", "invite_only")
+  const web = await startWeb({ API_URL: api.url })
+  try {
+    await page.goto(web.url)
+    await expect(page.getByRole("main").getByRole("link", { name: "Log in" })).toBeVisible()
+    await expect(page.locator('a[href="/signup"]')).toHaveCount(0)
+    expect(await (await request.get(`${web.url}/sitemap.xml`)).text()).not.toContain("/signup")
+  } finally {
+    await web.stop()
+    await api.stop()
+  }
+})
+
 test("addresses are read when the server starts, not when it is built", async ({ request }) => {
   const apiPort = await freePort()
   const api = await startStubApi(apiPort, "owner@stub.example")
