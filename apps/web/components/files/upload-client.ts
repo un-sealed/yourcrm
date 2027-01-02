@@ -8,7 +8,12 @@ import type { FileSubject, StartedUpload, StoredFile, UploadLink } from "./types
  * last step nobody can see the file.
  */
 
-export type UploadSource = { file: File; subject?: FileSubject }
+export type UploadSource = {
+  file: File
+  subject?: FileSubject
+  /** Chosen for an email: nobody else sees the file before that email is sent. */
+  forEmail?: boolean
+}
 
 export type UploadProgress = { phase: "uploading" | "checking"; sentBytes: number }
 
@@ -34,7 +39,7 @@ export class UploadError extends Error {
 export type UploadPorts = {
   start: (source: UploadSource) => Promise<StartedUpload>
   renew: (id: string) => Promise<StartedUpload>
-  confirm: (id: string) => Promise<StoredFile>
+  confirm: (id: string, forEmail: boolean) => Promise<StoredFile>
   cancel: (id: string) => Promise<unknown>
   /** The status the storage answered with, 0 when no answer came. */
   send: (
@@ -58,9 +63,18 @@ const browserPorts: UploadPorts = {
       },
     }),
   renew: (id) => apiFetch<StartedUpload>(`${API}/${id}/renew`, { method: "POST" }),
-  confirm: (id) => apiFetch<StoredFile>(`${API}/${id}/confirm`, { method: "POST" }),
+  confirm: (id, forEmail) =>
+    apiFetch<StoredFile>(`${API}/${id}/confirm`, { method: "POST", body: { forEmail } }),
   cancel: (id) => apiFetch(`${API}/${id}`, { method: "DELETE" }),
   send: sendToStorage,
+}
+
+/**
+ * For a file that was taken out of an email. Nobody has to wait for it: if it
+ * fails, the server removes the file when the email was not sent in a week.
+ */
+export function takeBackUpload(id: string): void {
+  void browserPorts.cancel(id).catch(() => undefined)
 }
 
 /** XMLHttpRequest, because `fetch` does not tell how much of a file has been sent. */
@@ -137,7 +151,7 @@ async function explainStatus(status: number, file: File): Promise<UploadError> {
 }
 
 export function createUpload(source: UploadSource, ports: UploadPorts = browserPorts): Upload {
-  const { file } = source
+  const { file, forEmail = false } = source
   const stop = new AbortController()
   /** Known once the server has made room for the file. */
   let id: string | null = null
@@ -153,7 +167,7 @@ export function createUpload(source: UploadSource, ports: UploadPorts = browserP
   async function arrived(): Promise<StoredFile | null> {
     if (id === null || !sentAll) return null
     try {
-      return await ports.confirm(id)
+      return await ports.confirm(id, forEmail)
     } catch (error) {
       const code = codeOf(error)
       if (code !== "UPLOAD_INCOMPLETE" && code !== "UPLOAD_MISMATCH") throw error
@@ -210,7 +224,7 @@ export function createUpload(source: UploadSource, ports: UploadPorts = browserP
       }
       report({ phase: "checking", sentBytes: file.size })
       // `id` is set: a link without one does not exist.
-      return ports.confirm(id as string)
+      return ports.confirm(id as string, forEmail)
     }
   }
 
@@ -235,7 +249,7 @@ export function createUpload(source: UploadSource, ports: UploadPorts = browserP
       } catch (error) {
         // Not heard is fine too: unfinished uploads are cleaned up on the server.
         if (codeOf(error) !== "UPLOAD_FINISHED") return null
-        return ports.confirm(id).catch(() => null)
+        return ports.confirm(id, forEmail).catch(() => null)
       }
     },
   }

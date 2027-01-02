@@ -6,6 +6,10 @@
 --
 -- 1. files.status, files.discard_after
 --   'pending'  somebody asked for an upload link. Nobody sees the file yet.
+--   'draft'    it has arrived, and was chosen for an email that is not sent yet.
+--              Only the person writing that email can use it. Sending makes it
+--              'ready'. Without this, every file that was attached by mistake
+--              would stay in the list of files for others to open.
 --   'ready'    the server found the stored object and compared size and type.
 --   'canceled' given up. The row stays for a while, because its link may still
 --              work: whatever arrives with it has to be found and removed.
@@ -38,10 +42,10 @@
 -- columns.
 
 ALTER TABLE files ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'ready'
-  CONSTRAINT files_status_chk CHECK (status IN ('pending', 'ready', 'canceled'));
+  CONSTRAINT files_status_chk CHECK (status IN ('pending', 'draft', 'ready', 'canceled'));
 ALTER TABLE files ADD COLUMN IF NOT EXISTS discard_after TIMESTAMPTZ;
 COMMENT ON COLUMN files.status IS
-  'pending = upload link given out, nobody sees the file yet; ready = the stored object was checked; canceled = given up';
+  'pending = upload link given out, nobody sees the file yet; draft = chosen for an email that is not sent yet, only for its uploader; ready = the stored object was checked; canceled = given up';
 COMMENT ON COLUMN files.discard_after IS
   'Not ready by then: the clean-up removes the row and what is stored for it';
 

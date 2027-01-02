@@ -577,13 +577,14 @@ describe("email/service/send", () => {
     ).rejects.toBeInstanceOf(EmailAttachmentsUnavailableError)
     expect(without.provider.outbox).toHaveLength(0)
 
-    const stored = { fileName: "q3.pdf", mimeType: "application/pdf", sizeBytes: 3 }
+    const stored = { fileName: "q3.pdf", mimeType: "application/pdf", sizeBytes: 3, draft: false }
     const { ctx, service, provider } = setup({
       files: {
-        get: async (who, id) => {
+        getForEmail: async (who, id) => {
           if (id !== fileId || who.actorId !== ctx.actorId) throw new FileNotFoundError()
           return stored
         },
+        draftsSent: async () => Promise.reject(new Error("this file was there before")),
         read: async () => ({ content: new TextEncoder().encode("pdf") }),
         storeReceived: async () => null,
       },
@@ -601,15 +602,59 @@ describe("email/service/send", () => {
     expect(provider.outbox).toHaveLength(1)
   })
 
+  test("files chosen for an email are announced once it is stored, also when it cannot leave", async () => {
+    const [draft, older] = [crypto.randomUUID(), crypto.randomUUID()]
+    const attachments = [{ fileId: draft }, { fileId: older }]
+    for (const refused of [false, true]) {
+      const log: string[] = []
+      const backing = makeEmailStores()
+      const { create } = backing.messageStore
+      backing.messageStore.create = async (...args) => {
+        log.push("stored")
+        return create(...args)
+      }
+      const { ctx, service } = setup({
+        backing,
+        transport: {
+          id: "log",
+          sendEmail: async () => {
+            log.push("sent")
+            if (refused) throw new EmailTransportError("The mail server said no.")
+            return { status: "sent" }
+          },
+        },
+        files: {
+          getForEmail: async (_ctx, id) => ({
+            fileName: "a.pdf",
+            mimeType: null,
+            sizeBytes: 1,
+            draft: id === draft,
+          }),
+          read: async () => ({ content: new Uint8Array(1) }),
+          storeReceived: async () => null,
+          draftsSent: async (_ctx, ids) => void log.push(...ids),
+        },
+      })
+      const outcome = await service.sendMessage(ctx, sendInput({ attachments })).then(
+        () => "sent",
+        () => "failed",
+      )
+      expect(outcome).toBe(refused ? "failed" : "sent")
+      expect(log).toEqual(["stored", "sent", draft])
+    }
+  })
+
   test("attachments that no mail server would take are refused before they are read", async () => {
     let read = 0
     const { ctx, service, provider } = setup({
       files: {
-        get: async () => ({
+        getForEmail: async () => ({
           fileName: "film.mp4",
           mimeType: "video/mp4",
           sizeBytes: MAX_EMAIL_ATTACHMENT_BYTES / 2 + 1,
+          draft: true,
         }),
+        draftsSent: async () => Promise.reject(new Error("nothing was stored")),
         read: async () => {
           read += 1
           return { content: new Uint8Array() }
@@ -1108,7 +1153,8 @@ describe("email/service/inbound", () => {
     const line = { down: true }
     const { ctx, service: email } = setup({
       files: {
-        get: async () => Promise.reject(new FileNotFoundError()),
+        getForEmail: async () => Promise.reject(new FileNotFoundError()),
+        draftsSent: async () => undefined,
         read: async () => Promise.reject(new FileNotFoundError()),
         storeReceived: async (_workspaceId, { fileName, load }) => {
           const content = await load(10)
@@ -1162,7 +1208,13 @@ describe("email/service/inbound", () => {
   test("files are only added to emails that came in, and only in their own workspace", async () => {
     const { ctx, service: email } = setup({
       files: {
-        get: async () => ({ fileName: "a.pdf", mimeType: null, sizeBytes: 1 }),
+        getForEmail: async () => ({
+          fileName: "a.pdf",
+          mimeType: null,
+          sizeBytes: 1,
+          draft: false,
+        }),
+        draftsSent: async () => undefined,
         read: async () => ({ content: new Uint8Array(1) }),
         storeReceived: async () => Promise.reject(new Error("must not be asked")),
       },

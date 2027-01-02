@@ -99,13 +99,14 @@ export function createMemoryFilesStore(): MemoryFilesStore {
       change(row, { discardAfter })
       return true
     },
-    confirmUpload: async (workspaceId, id) => {
+    confirmUpload: async (workspaceId, id, draftUntil) => {
       const row = inWorkspace(workspaceId, id)
-      return row?.status === "pending" ? change(row, { status: "ready", discardAfter: null }) : null
+      if (row?.status !== "pending") return null
+      return change(row, { status: draftUntil ? "draft" : "ready", discardAfter: draftUntil })
     },
     giveUp: async (workspaceId, id, discardAfter) => {
       const row = inWorkspace(workspaceId, id)
-      if (!row || (row.status !== "pending" && !row.deletedAt)) return false
+      if (!row || (!["pending", "draft"].includes(row.status) && !row.deletedAt)) return false
       change(row, { status: "canceled", sizeBytes: 0, discardAfter })
       return true
     },

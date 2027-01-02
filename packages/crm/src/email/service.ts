@@ -461,14 +461,16 @@ export function createEmailService(deps: EmailServiceDeps) {
   ) {
     const stored: StoredEmailAttachment[] = []
     const wire: EmailTransportAttachment[] = []
-    if (wanted.length === 0) return { stored, wire }
+    const drafts: string[] = []
+    if (wanted.length === 0) return { stored, wire, drafts }
     const { files } = deps
     if (!files) throw new EmailAttachmentsUnavailableError()
 
     let total = 0
     for (const { fileId, contentId, isInline } of wanted) {
-      const { fileName, mimeType, sizeBytes } = await files.get(ctx, fileId)
+      const { fileName, mimeType, sizeBytes, draft } = await files.getForEmail(ctx, fileId)
       total += sizeBytes
+      if (draft) drafts.push(fileId)
       stored.push({ fileId, fileName, mimeType, sizeBytes, contentId: contentId ?? null, isInline })
     }
     if (total > MAX_EMAIL_ATTACHMENT_BYTES) throw new EmailAttachmentsTooLargeError(total)
@@ -482,7 +484,7 @@ export function createEmailService(deps: EmailServiceDeps) {
         contentId: isInline ? contentId : null,
       })
     }
-    return { stored, wire }
+    return { stored, wire, drafts }
   }
 
   /* ------------------------------ reads ------------------------------ */
@@ -634,6 +636,8 @@ export function createEmailService(deps: EmailServiceDeps) {
     }
 
     let detail: EmailMessageDetail
+    /** Drafts that became files because this call stored the email. */
+    let newFiles: string[] = []
     if (previous) {
       // Two calls can find the same failed email. Whoever gets it back into
       // the queue sends it. An undecided one is safe: the provider knows it.
@@ -676,6 +680,7 @@ export function createEmailService(deps: EmailServiceDeps) {
           },
           ctx.actorId,
         )
+        newFiles = attachments.drafts
       } catch (error) {
         // Two calls for the same email at the same moment: the other was first.
         const other = keyedMessageId
@@ -719,10 +724,13 @@ export function createEmailService(deps: EmailServiceDeps) {
     const current = await deps.messages.findById(workspaceId, detail.message.id)
     const reported = current !== null && current.status !== "queued" && !isEmailUndecided(current)
     if (sent === null && !reported) {
-      throw await recordSendFailure(ctx, detail.message, failure, {
+      const refusal = await recordSendFailure(ctx, detail.message, failure, {
         secret,
         repeatable: idempotencyKey !== undefined,
       })
+      // The conversation shows the email that failed, and its files with it.
+      if (newFiles.length > 0) await deps.files?.draftsSent(ctx, newFiles)
+      throw refusal
     }
 
     const rejected = sent?.rejected ?? []
@@ -746,6 +754,7 @@ export function createEmailService(deps: EmailServiceDeps) {
       ctx.actorId,
     )
     await deps.threads.refreshCounters(workspaceId, detail.message.threadId, occurredAt)
+    if (newFiles.length > 0) await deps.files?.draftsSent(ctx, newFiles)
 
     const stored = after ?? detail.message
     await events.emit(

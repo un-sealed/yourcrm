@@ -3,6 +3,7 @@ export { createFilesMaintenance } from "./maintenance"
 export type { FilesMaintenance, FilesMaintenanceDeps, FilesMaintenanceResult } from "./maintenance"
 export { cleanFileName, formatBytes, previewOf } from "./rules"
 export {
+  confirmUploadSchema,
   FILE_SUBJECT_TYPES,
   fileLimitsSchema,
   fileLinkSchema,

@@ -38,10 +38,13 @@ export type Uploads = {
 export function useUploads({
   scope,
   subject,
+  forEmail,
   onUploaded,
 }: {
   scope: string
   subject?: FileSubject
+  /** See `UploadSource`. */
+  forEmail?: boolean
   onUploaded: (file: StoredFile) => void
 }): Uploads {
   const all = useSyncExternalStore(queue.subscribe, queue.items, () => NONE)
@@ -63,7 +66,7 @@ export function useUploads({
     add: (files) =>
       queue.add(
         scope,
-        files.map((file) => ({ file, subject })),
+        files.map((file) => ({ file, subject, forEmail })),
       ),
     retry: queue.retry,
     cancel: (id) => void queue.cancel(id),

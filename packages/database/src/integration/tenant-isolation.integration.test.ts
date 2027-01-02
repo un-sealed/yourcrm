@@ -120,6 +120,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "Email.findThreadIdsByMessageIds": { messageIds: [text] },
   "Integrations.deleteCredential": { kind: "api_key" },
   "Files.findUpload": { actorId: id },
+  "Files.confirmUpload": { draftUntil: now },
   "Files.giveUp": { discardAfter: now },
   "Files.extendUpload": { discardAfter: now },
   "Files.reserveUpload": {

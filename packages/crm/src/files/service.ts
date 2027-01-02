@@ -21,6 +21,7 @@ import {
   previewOf,
 } from "./rules"
 import {
+  confirmUploadSchema,
   fileQuerySchema,
   startUploadSchema,
   updateFileSchema,
@@ -41,6 +42,8 @@ export const UPLOAD_LINK_SECONDS = 10 * 60
 export const OPEN_LINK_SECONDS = 5 * 60
 /** An upload nobody confirmed is kept this long, for another try. */
 const UNFINISHED_MS = 24 * 60 * 60_000
+/** A file chosen for an email waits this long for the email to be sent. */
+const DRAFT_MS = 7 * 24 * 60 * 60_000
 /** After this no link works any more and no transfer is still on its way. */
 const GIVEN_UP_MS = 60 * 60_000
 /** Anybody can send an email. The rest of the space is left for the people who work here. */
@@ -55,6 +58,8 @@ const SHARE_FOR_STRANGERS = 0.9
  *   2. the browser sends the file to the storage;
  *   3. `confirmUpload`: we look at what arrived. Only now is it a file that
  *      others can see, and only now `file.uploaded` is emitted.
+ * A file chosen for an email becomes a draft first. Only the person who is
+ * writing can use it or take it back. Sending the email makes it a file.
  *
  * Every method calls `requirePermission()` first. Which files a caller may
  * see is decided by the store (`visibleTo`), by the record a file hangs on.
@@ -88,6 +93,18 @@ export function createFilesService(deps: FilesServiceDeps) {
     })
     if (!file) throw new FileNotFoundError()
     return file
+  }
+
+  /** What somebody may put into an email: a file they can open, or a draft of their own. */
+  async function sendableFile(ctx: FilesServiceContext, id: string): Promise<FileRecord> {
+    const upload = await deps.store.findUpload(ctx.workspaceId, id, ctx.actorId)
+    return upload?.status === "draft" ? upload : visibleFile(ctx, id)
+  }
+
+  /** From here on others can see it. Said once per file. */
+  async function announce(ctx: FilesServiceContext, file: FileDto): Promise<void> {
+    await emit(ctx, FileEvents.FileUploaded, file.id, { after: file })
+    await record(ctx, "create", file.id, { after: file })
   }
 
   /** Nobody can hang a file on a record they could not open. */
@@ -248,11 +265,16 @@ export function createFilesService(deps: FilesServiceDeps) {
     },
 
     /** Look at what arrived. May be called again: the second time changes nothing. */
-    async confirmUpload(ctx: FilesServiceContext, id: string): Promise<FileDto> {
+    async confirmUpload(
+      ctx: FilesServiceContext,
+      id: string,
+      rawInput: unknown = {},
+    ): Promise<FileDto> {
       permit(ctx, "create")
+      const { forEmail } = confirmUploadSchema.parse(rawInput)
       const upload = await deps.store.findUpload(ctx.workspaceId, id, ctx.actorId)
       if (!upload) throw new FileNotFoundError()
-      if (upload.status === "ready") return toFileDto(await visibleFile(ctx, id))
+      if (upload.status !== "pending") return toFileDto(await sendableFile(ctx, id))
 
       const storage = locate(upload)
       const stored = await storage.head(upload.storageKey)
@@ -265,16 +287,19 @@ export function createFilesService(deps: FilesServiceDeps) {
         throw new UploadMismatchError()
       }
 
-      const confirmed = await deps.store.confirmUpload(ctx.workspaceId, id)
+      const draftUntil = forEmail ? inMs(DRAFT_MS) : null
+      const confirmed = await deps.store.confirmUpload(ctx.workspaceId, id, draftUntil)
       // Another call was faster, and did the rest.
-      if (!confirmed) return toFileDto(await visibleFile(ctx, id))
+      if (!confirmed) return toFileDto(await sendableFile(ctx, id))
       const file = toFileDto(confirmed)
-      await emit(ctx, FileEvents.FileUploaded, id, { after: file })
-      await record(ctx, "create", id, { after: file })
+      if (!forEmail) await announce(ctx, file)
       return file
     },
 
-    /** Stop an upload of one's own. Fine for one that is already gone. */
+    /**
+     * Stop an upload of one's own, or take back a file that was chosen for an
+     * email. Fine for one that is already gone.
+     */
     async cancelUpload(ctx: FilesServiceContext, id: string): Promise<void> {
       permit(ctx, "create")
       const upload = await deps.store.findUpload(ctx.workspaceId, id, ctx.actorId)
@@ -393,7 +418,7 @@ export function createFilesService(deps: FilesServiceDeps) {
       )
       if (!upload) return null
       await storage.put({ key: upload.storageKey, body: content, contentType: mimeType })
-      const confirmed = await deps.store.confirmUpload(workspaceId, upload.id)
+      const confirmed = await deps.store.confirmUpload(workspaceId, upload.id, null)
       if (!confirmed) return null
       const file = toFileDto(confirmed)
       await events.emit(
@@ -415,10 +440,23 @@ export function createFilesService(deps: FilesServiceDeps) {
       id: string,
     ): Promise<{ file: FileDto; content: Uint8Array }> {
       permit(ctx, "read")
-      const file = await visibleFile(ctx, id)
+      const file = await sendableFile(ctx, id)
       const content = await locate(file).get(file.storageKey)
       if (!content) throw new FileContentMissingError()
       return { file: toFileDto(file), content }
+    },
+
+    /** For an email somebody is writing. `draft` = nobody else knows the file yet. */
+    async getForEmail(ctx: FilesServiceContext, id: string): Promise<FileDto & { draft: boolean }> {
+      permit(ctx, "read")
+      const file = await sendableFile(ctx, id)
+      return { ...toFileDto(file), draft: file.status === "draft" }
+    },
+
+    /** The email is stored, and with it these drafts became files of the workspace. */
+    async draftsSent(ctx: FilesServiceContext, ids: readonly string[]): Promise<void> {
+      permit(ctx, "create")
+      for (const id of ids) await announce(ctx, toFileDto(await visibleFile(ctx, id)))
     },
   }
 }

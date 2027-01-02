@@ -1,6 +1,7 @@
 import { zValidator } from "@hono/zod-validator"
 import { roleInWorkspace, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
+  confirmUploadSchema,
   createFilesService,
   fileLimitsSchema,
   fileLinkSchema,
@@ -35,7 +36,8 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * Bytes never flow through these handlers. `POST /uploads` checks what is
  * about to come and answers with a link, the browser sends the file to the
  * storage, and `POST /uploads/:id/confirm` looks at what arrived. Only then
- * does the file exist for anybody.
+ * does the file exist for others, and one that was chosen for an email
+ * (`forEmail`) only when that email is sent.
  */
 
 export const basePath = "/files"
@@ -77,7 +79,8 @@ export function createDefaultFilesService(): FilesService {
       findUpload: (workspaceId, id, actorId) => repository.findUpload(db, workspaceId, id, actorId),
       extendUpload: (workspaceId, id, discardAfter) =>
         repository.extendUpload(db, workspaceId, id, discardAfter),
-      confirmUpload: (workspaceId, id) => repository.confirmUpload(db, workspaceId, id),
+      confirmUpload: (workspaceId, id, draftUntil) =>
+        repository.confirmUpload(db, workspaceId, id, draftUntil),
       giveUp: (workspaceId, id, discardAfter) =>
         repository.giveUp(db, workspaceId, id, discardAfter),
       update: (workspaceId, id, patch, actorId) =>
@@ -201,8 +204,11 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
     return answer(c, () => service().renewUpload(serviceContextOf(c), c.req.param("id")))
   })
 
-  app.post("/uploads/:id/confirm", requireSession(), (c) =>
-    answer(c, () => service().confirmUpload(serviceContextOf(c), c.req.param("id"))),
+  // The body may be left out: then the file is for everybody who may see it.
+  app.post("/uploads/:id/confirm", requireSession(), valid("json", confirmUploadSchema), (c) =>
+    answer(c, () =>
+      service().confirmUpload(serviceContextOf(c), c.req.param("id"), c.req.valid("json")),
+    ),
   )
 
   app.delete("/uploads/:id", requireSession(), (c) =>
@@ -288,6 +294,7 @@ export const openApiPaths = {
     post: {
       summary: "Finish an upload: the stored file is compared with what was announced",
       operationId: "confirmFileUpload",
+      requestBody: jsonBody(confirmUploadSchema),
     },
   },
   "/api/v1/files/{id}": {

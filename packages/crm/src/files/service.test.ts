@@ -35,6 +35,8 @@ function setup(limits = { maxFileBytes: 100, workspaceBytes: 1_000 as number | n
   return { store, storage, audits, clock, service, as, upload, maintenance }
 }
 
+type FileContext = ReturnType<ReturnType<typeof setup>["as"]>
+
 const code = (promise: Promise<unknown>) =>
   promise.then(
     () => "ok",
@@ -176,6 +178,95 @@ describe("files/service upload", () => {
     const file = await upload(member)
     expect(await code(service.cancelUpload(member, file.id))).toBe("UPLOAD_FINISHED")
     expect((await service.get(member, file.id)).id).toBe(file.id)
+  })
+})
+
+describe("files/service: a file chosen for an email", () => {
+  /** The three steps, as the page does them while somebody writes an email. */
+  async function choose({ service, storage }: ReturnType<typeof setup>, ctx: FileContext) {
+    const started = await service.startUpload(ctx, PDF)
+    storage.receive(started.upload, BODY)
+    return service.confirmUpload(ctx, started.id, { forEmail: true })
+  }
+
+  test("is known to nobody else until the email is stored", async () => {
+    const all = setup()
+    const { service, store, audits, as } = all
+    const [writer, colleague, admin] = [as("member"), as("member"), as("admin")]
+    const events = captureEvents()
+    try {
+      const { id } = await choose(all, writer)
+      expect((await service.confirmUpload(writer, id, { forEmail: true })).id).toBe(id)
+      for (const ctx of [writer, colleague, admin]) {
+        expect((await service.list(ctx, {})).data).toEqual([])
+        expect(await code(service.getDownloadUrl(ctx, id))).toBe("NOT_FOUND")
+      }
+      for (const ctx of [colleague, admin]) {
+        expect(await code(service.getForEmail(ctx, id))).toBe("NOT_FOUND")
+        expect(await code(service.read(ctx, id))).toBe("NOT_FOUND")
+        await service.cancelUpload(ctx, id)
+      }
+      expect(await service.getForEmail(writer, id)).toMatchObject({ id, draft: true })
+      expect((await service.read(writer, id)).content).toEqual(BODY)
+      expect((await service.limits(writer)).usedBytes).toBe(BODY.length)
+      expect([events.events.length, audits.length]).toEqual([0, 0])
+
+      // What storing the email does, in the same transaction.
+      Object.assign(store.rows.get(id)!, { status: "ready", discardAfter: null })
+      await service.draftsSent(writer, [id])
+      expect((await service.list(admin, {})).data.map((file) => file.id)).toEqual([id])
+      expect(await service.getForEmail(writer, id)).toMatchObject({ id, draft: false })
+      expect(events.events.map((event) => event.event)).toEqual(["file.uploaded"])
+      expect(audits.map((row) => row.action)).toEqual(["create"])
+      expect(await code(service.cancelUpload(writer, id))).toBe("UPLOAD_FINISHED")
+    } finally {
+      events.release()
+    }
+  })
+
+  test("is gone at once when it is taken out of the email again", async () => {
+    const all = setup()
+    const { service, storage, as } = all
+    const writer = as("member")
+    const { id } = await choose(all, writer)
+    await service.cancelUpload(writer, id)
+    expect(storage.objects.size).toBe(0)
+    expect((await service.limits(writer)).usedBytes).toBe(0)
+    expect(await code(service.getForEmail(writer, id))).toBe("NOT_FOUND")
+  })
+
+  test("goes away a week later when the email was never sent", async () => {
+    const all = setup()
+    const { store, storage, maintenance, clock, as } = all
+    await choose(all, as("member"))
+    const days = (count: number) => new Date(clock.now.getTime() + count * 24 * 3_600_000)
+    const [early, late] = [days(6), days(8)]
+    clock.now = early
+    expect(await maintenance.removeUnfinishedUploads()).toEqual({ removed: 0, failed: 0 })
+    clock.now = late
+    expect(await maintenance.removeUnfinishedUploads()).toEqual({ removed: 1, failed: 0 })
+    expect([store.rows.size, storage.objects.size]).toEqual([0, 0])
+  })
+
+  test("survives the clean-up when its email is sent at the same moment", async () => {
+    const all = setup()
+    const { store, storage, clock, as } = all
+    const { id } = await choose(all, as("member"))
+    clock.now = new Date(clock.now.getTime() + 8 * 24 * 3_600_000)
+    const maintenance = createFilesMaintenance({
+      storage,
+      now: () => clock.now,
+      store: {
+        ...store,
+        listRemovable: async (...args) => {
+          const found = (await store.listRemovable(...args)).map((file) => ({ ...file }))
+          Object.assign(store.rows.get(id)!, { status: "ready", discardAfter: null })
+          return found
+        },
+      },
+    })
+    expect(await maintenance.removeUnfinishedUploads()).toEqual({ removed: 0, failed: 0 })
+    expect([store.rows.get(id)?.status, storage.objects.size]).toEqual(["ready", 1])
   })
 })
 

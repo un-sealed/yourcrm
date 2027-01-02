@@ -40,6 +40,14 @@ export const startUploadSchema = z
 
 export type StartUploadInput = z.infer<typeof startUploadSchema>
 
+export const confirmUploadSchema = z.object({
+  /**
+   * The file was chosen for an email that is still being written. It stays out
+   * of sight until that email is sent, and goes away when it never is.
+   */
+  forEmail: z.boolean().default(false),
+})
+
 /** Name, description, owner, and the record it hangs on. Never what was stored. */
 export const updateFileSchema = z
   .object({

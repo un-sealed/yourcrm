@@ -546,6 +546,20 @@ export function createEmailRepository() {
         const row = inserted[0]
         if (row) attachments.push(row)
       }
+      const chosen = attachments.flatMap(({ fileId }) => fileId ?? [])
+      if (chosen.length > 0) {
+        // From now on they belong to this email: everybody who reads it may open them.
+        await db
+          .update(files)
+          .set({ status: "ready", discardAfter: null, updatedAt: new Date() })
+          .where(
+            and(
+              eq(files.workspaceId, workspaceId),
+              inArray(files.id, chosen),
+              eq(files.status, "draft"),
+            ),
+          )
+      }
 
       return { message, participants, attachments }
     },

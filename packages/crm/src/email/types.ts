@@ -318,12 +318,17 @@ export type EmailServiceContext = ServiceContext
 
 /** What email needs of `FilesService`. */
 export type EmailFilesPort = {
-  /** This and `read` throw for a file the caller may not open. */
-  get(
+  /**
+   * This and `read` throw for a file the caller may not send. A `draft` was
+   * chosen for this email: nobody else knows it before the email is stored.
+   */
+  getForEmail(
     ctx: EmailServiceContext,
     fileId: string,
-  ): Promise<{ fileName: string; mimeType: string | null; sizeBytes: number }>
+  ): Promise<{ fileName: string; mimeType: string | null; sizeBytes: number; draft: boolean }>
   read(ctx: EmailServiceContext, fileId: string): Promise<{ content: Uint8Array }>
+  /** Called once the email with these drafts is stored: they are files for everybody now. */
+  draftsSent(ctx: EmailServiceContext, fileIds: readonly string[]): Promise<void>
   /** Null for a file we do not keep. */
   storeReceived(
     workspaceId: string,

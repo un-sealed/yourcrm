@@ -275,4 +275,68 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     ])
     expect((await repository.findVisible(db, workspaceId, logo.id, stranger))?.id).toBe(logo.id)
   })
+
+  test("a file chosen for an email is nobody else's before that email is stored", async () => {
+    const workspaceId = randomUUID()
+    await admin`INSERT INTO workspaces (id, name, slug) VALUES (${workspaceId}, 'D', ${workspaceId})`
+    const choose = async (fileName: string) => {
+      const input = { fileName, sizeBytes: 10, storageKey: `${workspaceId}/x/${fileName}` }
+      const options = { limitBytes: null, discardAfter: LATER }
+      const started = await repository.reserveUpload(db, workspaceId, input, ANNA, options)
+      return (await repository.confirmUpload(db, workspaceId, started!.id, LATER))!
+    }
+    const removable = async () => {
+      const due = new Date(LATER.getTime() + 1)
+      const found = await repository.listRemovable(db, "unfinished-uploads", due)
+      return found.filter((file) => file.workspaceId === workspaceId).map(({ id }) => id)
+    }
+    const [sent, takenOut, forgotten] = [
+      await choose("offer.pdf"),
+      await choose("salaries.xlsx"),
+      await choose("terms.pdf"),
+    ]
+    expect(sent.status).toBe("draft")
+    for (const visibleTo of [null, ANNA, BEN]) {
+      expect((await repository.search(db, { workspaceId, visibleTo })).data).toEqual([])
+      expect(await repository.findVisible(db, workspaceId, sent.id, { visibleTo })).toBeNull()
+    }
+    expect(await repository.findUpload(db, workspaceId, sent.id, BEN)).toBeNull()
+    expect((await repository.findUpload(db, workspaceId, sent.id, ANNA))?.status).toBe("draft")
+    expect(await repository.update(db, workspaceId, sent.id, { description: "x" })).toBeNull()
+    expect(await repository.setDeleted(db, workspaceId, sent.id, true)).toBe(false)
+    expect(await repository.usedBytes(db, workspaceId)).toBe(30)
+
+    const mail = createEmailRepository()
+    const thread = await mail.createThread(db, workspaceId, {
+      normalizedSubject: "offer",
+      participantKey: "ada@example.org",
+    })
+    const attachment = { fileName: "offer.pdf", fileId: sent.id, sizeBytes: 10 }
+    const email = {
+      threadId: thread.id,
+      subject: "Offer",
+      direction: "outbound",
+      status: "queued",
+      attachments: [attachment],
+    } as const
+    // An email that cannot be stored changes nothing.
+    await expect(
+      db.transaction(async (tx) => {
+        await mail.createMessage(tx, workspaceId, { ...email, attachments: [attachment] }, ANNA)
+        throw new Error("the line broke")
+      }),
+    ).rejects.toThrow("the line broke")
+    expect((await repository.findUpload(db, workspaceId, sent.id, ANNA))?.status).toBe("draft")
+
+    await mail.createMessage(db, workspaceId, { ...email, attachments: [attachment] }, ANNA)
+    const seen = await repository.search(db, { workspaceId, visibleTo: BEN })
+    expect(seen.data.map((file) => [file.fileName, file.attachedTo?.name])).toEqual([
+      ["offer.pdf", "Offer"],
+    ])
+    expect(await repository.giveUp(db, workspaceId, sent.id, LATER)).toBe(false)
+
+    expect(await repository.giveUp(db, workspaceId, takenOut.id, LATER)).toBe(true)
+    expect(await repository.usedBytes(db, workspaceId)).toBe(20)
+    expect((await removable()).sort()).toEqual([takenOut.id, forgotten.id].sort())
+  })
 })

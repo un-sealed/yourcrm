@@ -75,6 +75,20 @@ describe("api/files", () => {
     context = setup()
   })
 
+  test("a file chosen for an email stays out of sight, and can be taken back", async () => {
+    const { id, upload: link } = await start()
+    context.storage.receive(link, BODY)
+    const odd = await call("POST", `/files/uploads/${id}/confirm`, { forEmail: "yes" })
+    expect([odd.status, odd.body.error?.code]).toEqual([400, "VALIDATION_ERROR"])
+    const confirmed = await call("POST", `/files/uploads/${id}/confirm`, { forEmail: true })
+    expect([confirmed.status, confirmed.body.data]).toEqual([200, expect.objectContaining({ id })])
+    expect((await call("GET", "/files?limit=10")).body.data).toHaveLength(0)
+    expect((await call("GET", `/files/${id}`)).status).toBe(404)
+    const canceled = await call("DELETE", `/files/uploads/${id}`)
+    expect(canceled.body.data).toEqual({ canceled: true })
+    expect(context.storage.objects.size).toBe(0)
+  })
+
   test("an upload from start to download", async () => {
     const started = await call("POST", "/files/uploads", PDF)
     expect(started.status).toBe(201)

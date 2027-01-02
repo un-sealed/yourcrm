@@ -33,7 +33,10 @@ function world(overrides: Partial<UploadPorts> = {}) {
   const ports: UploadPorts = {
     start: (source) => (calls.push("start"), answers.start(source)),
     renew: (id) => (calls.push(`renew ${id}`), answers.renew(id)),
-    confirm: (id) => (calls.push(`confirm ${id}`), answers.confirm(id)),
+    confirm: (id, forEmail) => {
+      calls.push(`confirm ${id}${forEmail ? " for an email" : ""}`)
+      return answers.confirm(id, forEmail)
+    },
     cancel: (id) => (calls.push(`cancel ${id}`), answers.cancel(id)),
     send: (to, file, options) => (calls.push(`send ${to.url}`), answers.send(to, file, options)),
   }
@@ -61,6 +64,24 @@ afterEach(() => {
 })
 
 describe("web/upload of one file", () => {
+  test("says so when the file is for an email, also when it has to ask twice", async () => {
+    let answers = 0
+    const { calls, ports } = world({
+      confirm: async (id) => {
+        answers += 1
+        if (answers === 1) throw new ApiError("SERVER_ERROR", "Try again.", 503)
+        return stored(id)
+      },
+    })
+    const upload = createUpload({ file: picked(), forEmail: true }, ports)
+    await problemOf(upload.run(ignore))
+    await upload.run(ignore)
+    expect(calls.filter((call) => call.startsWith("confirm"))).toEqual([
+      "confirm file-1 for an email",
+      "confirm file-1 for an email",
+    ])
+  })
+
   test("asks for a link, sends the file, and has the server look at it", async () => {
     const { calls, ports } = world()
     const seen: UploadProgress[] = []

@@ -448,15 +448,23 @@ export function createFilesRepository() {
       return rows.length > 0
     },
 
-    /** The upload becomes a file. Null when that has already happened: only one caller wins. */
+    /**
+     * The upload becomes a file, or a draft that waits for its email until
+     * `draftUntil`. Null when that has already happened: only one caller wins.
+     */
     async confirmUpload(
       db: Database,
       workspaceId: string,
       id: string,
+      draftUntil: Date | null = null,
     ): Promise<FileWithRecord | null> {
       const rows = await db
         .update(files)
-        .set({ status: "ready", discardAfter: null, updatedAt: new Date() })
+        .set({
+          status: draftUntil ? "draft" : "ready",
+          discardAfter: draftUntil,
+          updatedAt: new Date(),
+        })
         .where(
           and(eq(files.id, id), eq(files.workspaceId, workspaceId), eq(files.status, "pending")),
         )
@@ -465,8 +473,9 @@ export function createFilesRepository() {
     },
 
     /**
-     * Nobody wants this any more: a canceled upload, or a file that leaves the
-     * trash for good. It takes up no space from now on. The row goes later,
+     * Nobody wants this any more: a canceled upload, a file taken out of an
+     * email before it was sent, or one that leaves the trash for good. False
+     * for a file in use. It takes up no space from now on. The row goes later,
      * because the upload link may still work: after `discardAfter` the clean-up
      * looks again whether something arrived in spite of it.
      */
@@ -483,7 +492,7 @@ export function createFilesRepository() {
           and(
             eq(files.id, id),
             eq(files.workspaceId, workspaceId),
-            or(eq(files.status, "pending"), isNotNull(files.deletedAt)),
+            or(inArray(files.status, ["pending", "draft"]), isNotNull(files.deletedAt)),
           ),
         )
         .returning({ id: files.id })
@@ -561,20 +570,27 @@ export function createFilesRepository() {
 
     /**
      * For the clean-up job, of ALL workspaces, oldest first: uploads that were
-     * not finished in time, or files that went into the trash before `before`.
+     * not finished and drafts that were not sent in time, or files that went
+     * into the trash before `before`. Call `giveUp` for each one that is not
+     * canceled yet: its email may be on the way at this very moment.
      */
     async listRemovable(
       db: Database,
       kind: "unfinished-uploads" | "deleted-files",
       before: Date,
       limit = 100,
-    ): Promise<Array<Pick<FileRow, "id" | "workspaceId" | "storageKey">>> {
+    ): Promise<Array<Pick<FileRow, "id" | "workspaceId" | "storageKey" | "status">>> {
       const [condition, since] =
         kind === "unfinished-uploads"
           ? [ne(files.status, "ready"), files.discardAfter]
           : [isNotNull(files.deletedAt), files.deletedAt]
       return db
-        .select({ id: files.id, workspaceId: files.workspaceId, storageKey: files.storageKey })
+        .select({
+          id: files.id,
+          workspaceId: files.workspaceId,
+          storageKey: files.storageKey,
+          status: files.status,
+        })
         .from(files)
         .where(and(condition, lt(since, before)))
         .orderBy(since, files.id)

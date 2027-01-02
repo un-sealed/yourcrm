@@ -26,7 +26,7 @@ export function isFileSubjectType(value: unknown): value is FileSubjectType {
   return typeof value === "string" && (FILE_SUBJECT_TYPES as readonly string[]).includes(value)
 }
 
-export const FILE_STATUSES = ["pending", "ready", "canceled"] as const
+export const FILE_STATUSES = ["pending", "draft", "ready", "canceled"] as const
 
 export type FileStatus = (typeof FILE_STATUSES)[number]
 
@@ -57,7 +57,7 @@ export const files = pgTable(
       .where(ne(t.status, sql`'ready'`)),
     index("files_deleted_idx").on(t.deletedAt).where(isNotNull(t.deletedAt)),
     index("files_usage_idx").on(t.workspaceId, t.sizeBytes),
-    check("files_status_chk", sql`${t.status} IN ('pending', 'ready', 'canceled')`),
+    check("files_status_chk", sql`${t.status} IN ('pending', 'draft', 'ready', 'canceled')`),
   ],
 )
 

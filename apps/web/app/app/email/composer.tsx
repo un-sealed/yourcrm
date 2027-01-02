@@ -5,6 +5,7 @@ import { Button, Field, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { FileTypeTile } from "@/components/files/file-tile"
 import { formatBytes, type StoredFile } from "@/components/files/types"
 import { UploadArea } from "@/components/files/upload-area"
+import { takeBackUpload } from "@/components/files/upload-client"
 import { useUploads } from "@/components/files/use-uploads"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { FormActions, FormCard, FormSection, Icon } from "@/components/page"
@@ -83,7 +84,22 @@ export function EmailComposer({
     setFilesError(null)
     setAttached((files) => [...files, file])
   }, [])
-  const uploads = useUploads({ scope: `email:${useId()}`, onUploaded: addAttached })
+  const uploads = useUploads({
+    scope: `email:${useId()}`,
+    forEmail: true,
+    onUploaded: addAttached,
+  })
+  const takeOut = (file: StoredFile) => {
+    setAttached((files) => files.filter(({ id }) => id !== file.id))
+    takeBackUpload(file.id)
+  }
+  const cancel =
+    onCancel &&
+    (() => {
+      // While it is being sent, the files may belong to the email already.
+      if (!sending) attached.forEach(takeOut)
+      onCancel()
+    })
 
   const dirty =
     to !== defaultTo ||
@@ -228,7 +244,7 @@ export function EmailComposer({
                 variant="ghost"
                 size="sm"
                 aria-label={`Remove ${file.fileName}`}
-                onClick={() => setAttached((files) => files.filter((f) => f.id !== file.id))}
+                onClick={() => takeOut(file)}
               >
                 Remove
               </Button>
@@ -307,7 +323,7 @@ export function EmailComposer({
         {advanced}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onCancel ? (
-            <Button type="button" variant="ghost" onClick={onCancel}>
+            <Button type="button" variant="ghost" onClick={cancel}>
               Cancel
             </Button>
           ) : null}
@@ -340,7 +356,7 @@ export function EmailComposer({
       </FormCard>
       <FormActions>
         {onCancel ? (
-          <Button type="button" variant="ghost" onClick={onCancel}>
+          <Button type="button" variant="ghost" onClick={cancel}>
             Cancel
           </Button>
         ) : null}

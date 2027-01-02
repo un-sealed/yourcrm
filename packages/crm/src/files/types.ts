@@ -18,7 +18,7 @@ export type FileRecord = {
   mimeType: string | null
   sizeBytes: number
   storageKey: string
-  status: "pending" | "ready" | "canceled"
+  status: "pending" | "draft" | "ready" | "canceled"
   subjectType: string | null
   subjectId: string | null
   ownerId: string | null
@@ -82,9 +82,20 @@ export type FilesStore = {
   /** An upload of this person, confirmed or not. */
   findUpload(workspaceId: string, id: string, actorId: string): Promise<FileRecord | null>
   extendUpload(workspaceId: string, id: string, discardAfter: Date): Promise<boolean>
-  /** Null when somebody else was faster: only one caller turns an upload into a file. */
-  confirmUpload(workspaceId: string, id: string): Promise<FileRecord | null>
-  /** Nobody sees it or pays for it any more: a canceled upload, or a file leaving the trash for good. */
+  /**
+   * Null when somebody else was faster: only one caller turns an upload into a
+   * file, or into a draft that waits for its email until `draftUntil`. Storing
+   * that email makes the draft a file.
+   */
+  confirmUpload(
+    workspaceId: string,
+    id: string,
+    draftUntil: Date | null,
+  ): Promise<FileRecord | null>
+  /**
+   * Nobody sees it or pays for it any more: a canceled upload, a draft, or a
+   * file leaving the trash for good. False for a file in use.
+   */
   giveUp(workspaceId: string, id: string, discardAfter: Date): Promise<boolean>
   update(
     workspaceId: string,
@@ -101,7 +112,8 @@ export type FilesMaintenanceStore = {
     kind: "unfinished-uploads" | "deleted-files",
     before: Date,
     limit: number,
-  ): Promise<Array<Pick<FileRecord, "id" | "workspaceId" | "storageKey">>>
+  ): Promise<Array<Pick<FileRecord, "id" | "workspaceId" | "storageKey" | "status">>>
+  giveUp: FilesStore["giveUp"]
   purge(workspaceId: string, id: string): Promise<boolean>
 }
 

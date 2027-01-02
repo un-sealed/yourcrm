@@ -302,6 +302,7 @@ test("a PDF is shown on its page, straight from the storage", async ({ page }) =
 })
 
 test("an email carries the files that were attached", async ({ page }) => {
+  const run = crypto.randomUUID()
   await page.goto("/app/email/new")
   const form = page.getByRole("form", { name: "Compose email" })
   await form.getByLabel(/^To/).fill("ada@example.org")
@@ -314,12 +315,25 @@ test("an email carries the files that were attached", async ({ page }) => {
 
   const [confirmed] = await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/confirm")),
-    choose(page, form, [text("offer.txt"), text("terms.txt")]),
+    choose(page, form, [text(`offer ${run}.txt`), text(`terms ${run}.txt`)]),
   ])
   expect(confirmed.status()).toBe(200)
   const attached = form.getByRole("list", { name: "Attached files" }).getByRole("listitem")
   await expect(attached).toHaveCount(2)
-  await attached.filter({ hasText: "terms.txt" }).getByRole("button").click()
+  // Nobody else gets to see what somebody is only thinking of sending, not even an admin.
+  const listed = async () => {
+    const answer = await page.request.get(`/api/v1/files?query=${run}`)
+    return ((await answer.json()) as { data: unknown[] }).data.length
+  }
+  expect(await listed()).toBe(0)
+  const [takenBack] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "DELETE"),
+    attached.filter({ hasText: "terms" }).getByRole("button").click(),
+  ])
+  expect([takenBack.status(), takenBack.url()]).toEqual([
+    200,
+    expect.stringContaining("/api/v1/files/uploads/"),
+  ])
   await expect(attached).toHaveCount(1)
   await form.getByRole("button", { name: "Send" }).click()
   await expect(page.getByText("Only a test.")).toBeVisible()
