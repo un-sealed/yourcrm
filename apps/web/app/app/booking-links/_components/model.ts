@@ -245,12 +245,18 @@ export function formatDateTime(isoUtc: string, timeZone: string): string {
   return `${p.isoDate} ${pad2(p.hour)}:${pad2(p.minute)}`
 }
 
-/** Best-effort browser IANA timezone (falls back to UTC). */
-export function browserTimezone(): string {
+/**
+ * The time zone the browser reports, or null when it does not know one. Some
+ * browsers then answer "Etc/Unknown", a name they refuse as soon as a time is
+ * to be shown in it.
+ */
+export function browserTimezone(): string | null {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+    new Intl.DateTimeFormat("en-US", { timeZone })
+    return timeZone || null
   } catch {
-    return "UTC"
+    return null
   }
 }
 

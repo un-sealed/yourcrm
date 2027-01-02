@@ -77,12 +77,13 @@ export default function PublicBookingPage() {
   const params = useParams<{ slug: string }>()
   const slug = params.slug
 
-  const [timezone, setTimezone] = useState(() => browserTimezone())
+  // Null when the browser or our server does not know the visitor's zone.
+  const [visitorTimezone, setVisitorTimezone] = useState(browserTimezone)
   const [link, setLink] = useState<PublicBookingLink | null>(null)
   const [loadingLink, setLoadingLink] = useState(true)
   const [linkError, setLinkError] = useState<string | null>(null)
 
-  const [rangeStart, setRangeStart] = useState(() => todayInTimezone(browserTimezone()))
+  const [daysAhead, setDaysAhead] = useState(0)
   const [slots, setSlots] = useState<BookingSlot[]>([])
   const [loadingSlots, setLoadingSlots] = useState(true)
   const [slotsError, setSlotsError] = useState<string | null>(null)
@@ -96,7 +97,9 @@ export default function PublicBookingPage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<PublicBooking | null>(null)
 
-  const workspaceTimezone = link?.workspaceTimezone
+  // Times in the host's zone beat no times at all, and the page says so.
+  const timezone = visitorTimezone ?? link?.workspaceTimezone ?? "UTC"
+  const rangeStart = addDays(todayInTimezone(timezone), daysAhead)
   const rangeEnd = useMemo(() => addDays(rangeStart, DAYS_PER_PAGE - 1), [rangeStart])
 
   const loadLink = useCallback(async () => {
@@ -128,21 +131,16 @@ export default function PublicBookingPage() {
       )
       setSlots(res.data)
     } catch (err) {
-      // A browser can report a zone our server does not know. Times in the
-      // organiser's zone beat no times at all, and the page names the zone.
-      if (
-        workspaceTimezone !== undefined &&
-        timezone !== workspaceTimezone &&
-        fieldErrorOf(err, "timezone") !== undefined
-      ) {
-        setTimezone(workspaceTimezone)
+      // A browser can know a zone that our server does not.
+      if (visitorTimezone !== null && fieldErrorOf(err, "timezone") !== undefined) {
+        setVisitorTimezone(null)
         return
       }
       setSlotsError(err instanceof ApiError ? err.message : "Could not load available times.")
     } finally {
       setLoadingSlots(false)
     }
-  }, [slug, rangeStart, rangeEnd, timezone, workspaceTimezone])
+  }, [slug, rangeStart, rangeEnd, timezone, visitorTimezone])
 
   useEffect(() => {
     void loadLink()
@@ -294,15 +292,19 @@ export default function PublicBookingPage() {
                   Pick a time <span className="font-normal text-ink-muted">({timezone})</span>
                 </>
               }
-              subtitle="Times are shown in your timezone."
+              subtitle={
+                visitorTimezone !== null
+                  ? "Times are shown in your timezone."
+                  : "We could not tell your timezone, so times are shown in the host's."
+              }
               action={
                 <div className="flex gap-2">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={rangeStart <= todayInTimezone(timezone)}
-                    onClick={() => setRangeStart((d) => addDays(d, -DAYS_PER_PAGE))}
+                    disabled={daysAhead === 0}
+                    onClick={() => setDaysAhead((days) => days - DAYS_PER_PAGE)}
                   >
                     ← Earlier
                   </Button>
@@ -310,7 +312,7 @@ export default function PublicBookingPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
+                    onClick={() => setDaysAhead((days) => days + DAYS_PER_PAGE)}
                   >
                     Later →
                   </Button>
@@ -350,7 +352,7 @@ export default function PublicBookingPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
+                    onClick={() => setDaysAhead((days) => days + DAYS_PER_PAGE)}
                   >
                     Later →
                   </Button>

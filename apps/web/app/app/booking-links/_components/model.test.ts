@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import {
+  browserTimezone,
   addDays,
   bookingLinkStatus,
   formatDateTime,
@@ -58,6 +59,22 @@ describe("booking-links web model / timezone rendering", () => {
     expect(formatDateTime(isoUtc, "America/New_York")).toBe("2026-06-15 09:00")
     expect(formatSlotLabel(isoUtc, "America/New_York")).toContain("09:00")
     expect(formatSlotLabel(isoUtc, "America/New_York")).toContain("Mon")
+  })
+
+  test("a zone the browser cannot use itself is no zone", () => {
+    const reported = spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+    try {
+      for (const [timeZone, expected] of [
+        ["Europe/Berlin", "Europe/Berlin"],
+        ["Etc/Unknown", null],
+        ["", null],
+      ] as const) {
+        reported.mockReturnValue({ timeZone } as Intl.ResolvedDateTimeFormatOptions)
+        expect(browserTimezone()).toBe(expected)
+      }
+    } finally {
+      reported.mockRestore()
+    }
   })
 
   test("addDays steps calendar dates", () => {
