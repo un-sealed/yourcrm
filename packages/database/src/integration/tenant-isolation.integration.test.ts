@@ -392,7 +392,7 @@ function argumentFor(target: Target, name: string, workspaceId: string): unknown
   if (name === "workspaceId") return workspaceId
   if (name === "scope") return { workspaceId, kind: "own", actorId: id, ...everyFilter() }
   if (/^(opts|params)$/.test(name)) return { workspaceId, limit: 50, ...everyFilter() }
-  if (/^(actorId|visibleTo|onlyIf|limit)$/.test(name)) return undefined
+  if (/^(actorId|visibleTo|onlyIf\w*|limit)$/.test(name)) return undefined
   // Ids that somebody else gave out are text here.
   if (/^(external|message|provider\w*)Id$/.test(name)) return text
   if (/Ids$/.test(name)) return [id]

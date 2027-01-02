@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
-import { defineIntegrationProvider } from "@unsealed-crm/integrations"
+import { defineIntegrationProvider, IntegrationProviderError } from "@unsealed-crm/integrations"
 import type { IntegrationWebhookOutcome } from "@unsealed-crm/integrations"
 import { isCallStatus, type CallStatus } from "./status"
 import type { CallingProviderCatalogPort, CallingProviderPort } from "./types"
@@ -10,11 +10,13 @@ import type { CallingProviderCatalogPort, CallingProviderPort } from "./types"
  *
  * Required by spec 17-calling P0 ("a dev/console provider so the module is
  * fully testable with no real credentials") and the worked example for a
- * real vendor adapter (Twilio/Exotel/Plivo/…) landing later in
- * `packages/integrations/src/providers/`: an id, a capability list, a zod
- * config schema, the three `IntegrationProvider` lifecycle hooks, a webhook
- * spec for inbound status callbacks, and — the calling-specific extension —
- * `placeCall`.
+ * real vendor adapter (Twilio/Exotel/Plivo/…): an id, a capability list, a
+ * zod config schema, the three `IntegrationProvider` lifecycle hooks, a
+ * webhook spec for inbound status callbacks, and — the calling-specific
+ * extension — `placeCall`.
+ *
+ * It is `simulated`: no phone ever rings. The process-wide registry leaves
+ * it out in production, where a call that looks placed would mislead people.
  *
  * It performs no network I/O: `placeCall` mints a fake provider call id and
  * returns `ringing` immediately, exactly like a real provider's synchronous
@@ -65,16 +67,29 @@ export type ConsoleCallingProviderOptions = {
 export function createConsoleCallingProvider(
   options: ConsoleCallingProviderOptions = {},
 ): CallingProviderPort {
-  const provider: CallingProviderPort = {
+  // `defineIntegrationProvider` validates the id format and capability list:
+  // a malformed provider throws here and not on first use.
+  return defineIntegrationProvider<CallingProviderPort>({
     id: CONSOLE_CALLING_PROVIDER_ID,
     displayName: "Console (Dev/Test)",
     description:
       "Simulated calling provider for local development and tests. Places no real call: mints a fake call id and lets you simulate status webhooks via the signed webhook endpoint.",
     category: "calling",
     capabilities: ["calling.place", "calling.receive"],
+    simulated: true,
     authKind: "api_key",
     configSchema: consoleCallingConfigSchema,
+    configFields: [
+      {
+        name: "callerId",
+        label: "Caller number",
+        kind: "text",
+        required: false,
+        placeholder: "+14155550100",
+      },
+    ],
     secretLabel: "Dev token",
+    secretHelp: "Any 8 characters. It is not checked anywhere.",
     webhook: {
       signatureHeader: "x-unsealed-crm-calling-signature",
       algorithm: "sha256",
@@ -105,7 +120,7 @@ export function createConsoleCallingProvider(
     },
     connect: async ({ secret }) => {
       if (!secret || secret.length < 8) {
-        throw new Error("dev token must be at least 8 characters")
+        throw new IntegrationProviderError("The dev token needs at least 8 characters.")
       }
       return { scopes: ["calling.place", "calling.receive"] }
     },
@@ -113,18 +128,12 @@ export function createConsoleCallingProvider(
     healthCheck: async ({ secret }) =>
       secret
         ? { status: "connected" }
-        : { status: "error", message: "no dev token stored for this connection" },
+        : { status: "error", message: "This connection has no dev token." },
     placeCall: async (_ctx, _input) => ({
       providerCallId: `console_${randomUUID()}`,
       status: "ringing",
     }),
-  }
-  // Validates the id format and capability list; throws on a malformed
-  // provider at construction time rather than on first use. The return
-  // value (typed as the base `IntegrationProvider`) is discarded — we keep
-  // the original reference so `placeCall` stays in the returned type.
-  defineIntegrationProvider(provider)
-  return provider
+  })
 }
 
 /** Wrap a fixed calling-provider list as a catalogue (tests, static wiring). */

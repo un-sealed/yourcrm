@@ -10,6 +10,7 @@ import {
   type WhatsAppService,
   type WhatsAppTemplateRecord,
 } from "@unsealed-crm/crm/src/whatsapp"
+import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
 import {
   createApiClient,
   createStore,
@@ -382,7 +383,9 @@ describe("api/whatsapp", () => {
       body: "Hello!",
     })
     expect(res.status).toBe(409)
-    res.expectError("WHATSAPP_SESSION_WINDOW_CLOSED")
+    const { message } = res.expectError("WHATSAPP_SESSION_WINDOW_CLOSED").error
+    expect(message).toContain("24 hours")
+    expect(message).not.toContain(id)
   })
 
   test("free text inside the 24h session window is sent and returns 201", async () => {
@@ -408,6 +411,56 @@ describe("api/whatsapp", () => {
     const data = res.expectSuccess().data as { status: string; providerMessageId: string }
     expect(data.status).toBe("sent")
     expect(data.providerMessageId).toBeTruthy()
+  })
+
+  test("a message nobody can deliver is refused in plain words, not recorded as sent", async () => {
+    const api = createApiClient({ app: makeTestApp(session, service), session: owner })
+    const created = await api.post("/api/v1/whatsapp/conversations", {
+      connectionId: "conn_gone",
+      contactPhone: "+14155552672",
+    })
+    const id = (created.expectSuccess().data as { id: string }).id
+    await service.ingestInboundMessage({
+      workspaceId,
+      connectionId: "conn_gone",
+      from: "+14155552672",
+      providerMessageId: "wamid.in.gone",
+      text: "hi",
+      occurredAt: new Date(),
+    })
+    // They never wrote, so WhatsApp's 24 hour rule would refuse this one as well.
+    const silent = await api.post("/api/v1/whatsapp/conversations", {
+      connectionId: "conn_gone",
+      contactPhone: "+14155552673",
+    })
+    const silentId = (silent.expectSuccess().data as { id: string }).id
+    const refusal = async (conversationId: string) => {
+      const res = await api.post(`/api/v1/whatsapp/conversations/${conversationId}/messages`, {
+        kind: "text",
+        body: "Hello!",
+      })
+      expect(res.status).toBe(409)
+      return res.expectError("WHATSAPP_NOT_CONNECTED").error.message
+    }
+    expect(await refusal(id)).toBe(
+      "WhatsApp is not connected yet. An admin can connect it under Integrations.",
+    )
+
+    // What production looks like: the simulated provider is not in the registry.
+    const registry = getIntegrationProviderRegistry()
+    const simulated = registry.require("whatsapp-console")
+    registry.unregister(simulated.id)
+    try {
+      expect(await refusal(id)).toBe("WhatsApp is not available yet.")
+      expect(await refusal(silentId)).toBe("WhatsApp is not available yet.")
+    } finally {
+      registry.register(simulated)
+    }
+
+    const messages = (
+      await api.get(`/api/v1/whatsapp/conversations/${id}/messages`)
+    ).expectSuccess().data as { direction: string }[]
+    expect(messages.map((message) => message.direction)).toEqual(["inbound"])
   })
 
   test("sending requires send_external — a viewer is denied even inside the window", async () => {

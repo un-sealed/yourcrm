@@ -22,6 +22,7 @@
     "@unsealed-crm/database": "workspace:*",
     "@unsealed-crm/events": "workspace:*",
     "@unsealed-crm/integrations": "workspace:*",
+    "@unsealed-crm/mailer": "workspace:*",
     "@unsealed-crm/notifications": "workspace:*",
     "@unsealed-crm/observability": "workspace:*",
     "@unsealed-crm/permissions": "workspace:*",

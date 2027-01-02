@@ -26,6 +26,7 @@ function deliveryFor(payload: unknown) {
     },
     rawBody,
     payload,
+    readSecret: async () => SECRET,
   }
 }
 

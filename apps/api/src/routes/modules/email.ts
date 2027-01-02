@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createConsoleEmailProvider,
+  createEmailProviders,
   createEmailService,
   emailAttachmentSchema,
   emailMessageSchema,
@@ -10,10 +11,13 @@ import {
   emailThreadSchema,
   sendEmailMessageSchema,
   updateEmailThreadSchema,
-  type EmailOutboundConnectionRecord,
+  type EmailAuditInput,
+  type EmailMessageDetail,
+  type EmailProviderHandlers,
   type EmailService,
   type EmailTransportPort,
 } from "@unsealed-crm/crm/src/email"
+import { pickIntegrationConnection } from "@unsealed-crm/crm/src/integrations"
 import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createEmailRepository,
@@ -34,6 +38,7 @@ import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unse
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
+import { getEnv } from "../../env"
 import type { AppEnv } from "../../hono-env"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
@@ -43,12 +48,12 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * the boundary, session from the auth middleware, then straight into the
  * domain service. No business logic here.
  *
- * THERE IS NO WEBHOOK ROUTE IN THIS FILE, ON PURPOSE. Inbound email arrives
- * on the connector framework's single public endpoint,
- * `POST /api/v1/integrations/:connectionId/webhook`, which verifies the HMAC
- * in constant time and de-duplicates on the provider event id before
- * dispatching to the email provider's `handle()`. A second ingress would be
- * a second thing to get wrong.
+ * THERE IS NO WEBHOOK ROUTE IN THIS FILE, ON PURPOSE. Inbound email and
+ * delivery news arrive on the connector framework's single public endpoint,
+ * `POST /api/v1/integrations/:connectionId/webhook`, which verifies the
+ * signature in constant time and de-duplicates on the provider event id
+ * before dispatching to the email provider's `handle()`. A second ingress
+ * would be a second thing to get wrong.
  *
  * Sending requires `send_external` (enforced in the service, not here).
  */
@@ -76,30 +81,37 @@ export type EmailRouteDeps = {
 
 /** A registered provider that can also put mail on the wire. */
 function emailTransportOf(provider: IntegrationProvider | null): EmailTransportPort | null {
-  if (!provider) return null
-  const candidate = provider as unknown as { sendEmail?: unknown }
-  if (typeof candidate.sendEmail !== "function") return null
-  return provider as unknown as EmailTransportPort
+  return provider && "sendEmail" in provider
+    ? (provider as IntegrationProvider & EmailTransportPort)
+    : null
+}
+
+export type DefaultEmailServiceOptions = {
+  /** Who the audit log names when a call does not say so itself. Default: `user`. */
+  auditSource?: EmailAuditInput["source"]
 }
 
 /**
- * Process-wide email service for machine callers (the inbound webhook). The
- * HTTP handlers use their own lazily-built instance, or an injected fake.
+ * The email service over the real database, the connected providers and the
+ * event bus.
+ *
+ * Every module of this app that sends email for a workspace takes it from
+ * here. A copy of this wiring would sooner or later choose another mailbox,
+ * thread differently or miss the delivery news.
+ *
+ * Nothing is opened before the first call, so a route module may create one
+ * without touching the database at import time.
  */
-let moduleService: EmailService | null = null
-const resolveModuleService = (): EmailService => (moduleService ??= defaultService())
-
-function defaultService(): EmailService {
+export function createDefaultEmailService(options: DefaultEmailServiceOptions = {}): EmailService {
   const db = getDb()
   const repository = createEmailRepository()
   const integrations = createIntegrationsRepository()
   const registry = getIntegrationProviderRegistry()
 
-  /** Provider ids that declared `email.send`, resolved per call. */
-  const sendableProviderIds = (): Set<string> =>
-    new Set(registry.byCapability("email.send").map((provider) => provider.id))
-
   return createEmailService({
+    // A Message-ID must be unique in the whole world, and the name of this
+    // installation is what makes it so.
+    messageIdDomain: new URL(getEnv().APP_URL).hostname,
     threads: {
       list: (workspaceId, query) =>
         repository.searchThreads(db, {
@@ -141,20 +153,25 @@ function defaultService(): EmailService {
         repository.findThreadByMatch(db, workspaceId, match),
     },
     messages: {
+      // All or nothing: an email stored without its recipients would look
+      // like one that was written to nobody, and a retry would not repair it.
       create: (workspaceId, input, actorId) =>
-        repository.createMessage(
-          db,
-          workspaceId,
-          input as unknown as CreateEmailMessageInput,
-          actorId,
+        db.transaction((tx) =>
+          repository.createMessage(
+            tx,
+            workspaceId,
+            input as unknown as CreateEmailMessageInput,
+            actorId,
+          ),
         ),
-      update: (workspaceId, id, patch, actorId) =>
+      update: (workspaceId, id, patch, actorId, onlyIfStatus) =>
         repository.updateMessage(
           db,
           workspaceId,
           id,
           patch as unknown as UpdateEmailMessageInput,
           actorId,
+          onlyIfStatus,
         ),
       findById: (workspaceId, id) => repository.findMessageById(db, workspaceId, id),
       findByMessageId: (workspaceId, messageId) =>
@@ -162,34 +179,27 @@ function defaultService(): EmailService {
       findWithDetail: (workspaceId, id) => repository.findMessageWithDetail(db, workspaceId, id),
     },
     connections: {
+      // When nobody names a connection it is the oldest one: connecting a
+      // second account must not silently change whom everybody writes as.
       findSendable: async (workspaceId, connectionId) => {
-        const sendable = sendableProviderIds()
-        const toRecord = (row: {
-          id: string
-          providerId: string
-          status: string
-          config: Record<string, unknown>
-        }): EmailOutboundConnectionRecord | null => {
-          if (row.status !== "connected" || !sendable.has(row.providerId)) return null
-          return { id: row.id, providerId: row.providerId, config: row.config }
-        }
-        if (connectionId !== null && connectionId !== undefined) {
-          const row = await integrations.findConnectionById(db, workspaceId, connectionId)
-          return row ? toRecord(row) : null
-        }
-        // No connection named: the workspace's first connected email
-        // integration. Multi-mailbox routing (send-as, shared mailboxes) is
-        // P1 — the API already accepts an explicit connectionId for it.
-        const listed = await integrations.listConnections(db, {
-          workspaceId,
-          limit: 50,
-          status: "connected",
-        })
-        for (const row of listed.data) {
-          const record = toRecord(row)
-          if (record) return record
-        }
-        return null
+        const senders = new Map(
+          registry.byCapability("email.send").map((provider) => [provider.id, provider]),
+        )
+        const candidates = connectionId
+          ? [await integrations.findConnectionById(db, workspaceId, connectionId)]
+          : (
+              await integrations.listConnections(db, {
+                workspaceId,
+                status: "connected",
+                order: "asc",
+                limit: 200,
+              })
+            ).data
+        const used = pickIntegrationConnection(
+          candidates.filter((row) => row !== null),
+          senders,
+        )
+        return used ? { id: used.id, providerId: used.providerId, config: used.config } : null
       },
     },
     secrets: {
@@ -200,53 +210,56 @@ function defaultService(): EmailService {
     },
     transports: { get: (providerId) => emailTransportOf(registry.get(providerId)) },
     audit: async (input) => {
-      await writeAudit(db, { ...input, source: input.source ?? "user" })
+      await writeAudit(db, { ...input, source: input.source ?? options.auditSource ?? "user" })
     },
     events: getEventBus(),
   })
 }
 
+/** One service for the routes below and for the webhooks of every email provider. */
+let moduleService: EmailService | null = null
+const resolveModuleService = (): EmailService => (moduleService ??= createDefaultEmailService())
+
 /**
- * REGISTER THE EMAIL ADAPTER AT IMPORT TIME.
+ * Make email connectable: put its providers into the connector registry,
+ * which the integrations catalogue, the webhook endpoint and the service
+ * above all read.
  *
- * This is the pattern `packages/integrations/README.md` prescribes for
- * adapter modules, and it is the only module-scope statement in this file:
- * building the provider is pure, and the email service behind its webhook
- * handler (and therefore `getDb()`) resolves on the first delivery, not
- * here. Route construction stays side-effect free.
- *
- * `defineIntegrationProvider` validates the id and the capability list at
- * import time rather than on the first connect attempt. The cast bridges
- * the structural mirror in `@unsealed-crm/crm/src/integrations/types.ts` to the
- * canonical contract — identical shapes, see that file's header.
- *
- * INTEGRATOR: `defaultIntegrationProviders()` in
- * `apps/api/src/routes/modules/integrations.ts` still returns a hardcoded
- * list instead of the registry. That file's own header already specifies
- * the replacement now that `apps/api` declares `@unsealed-crm/integrations`:
- *
- * ```ts
- * return getIntegrationProviderRegistry().list()
- * ```
- *
- * Until that one line lands, this provider is registered but absent from
- * the catalogue, so an email connection cannot be created through the API
- * and inbound webhooks have nothing to resolve. That file belongs to the
- * integrations module, so this agent did not edit it.
+ * It runs at import time and is the only module-scope statement in this file.
+ * Building a provider is pure; the service behind its webhook handlers (and
+ * therefore `getDb()`) resolves on the first delivery.
  */
 function registerEmailProviders(): void {
   const registry = getIntegrationProviderRegistry()
-  const consoleProvider = createConsoleEmailProvider({
+  const handlers: EmailProviderHandlers = {
     onInboundEmail: (input) => resolveModuleService().receiveInboundEmail(input),
-  })
-  // Idempotent: a duplicate id means the module graph was evaluated twice
-  // (hot reload, a test importing this file alongside another), which is
-  // not worth crashing module load over.
-  if (registry.has(consoleProvider.id)) return
-  registry.register(defineIntegrationProvider(consoleProvider as unknown as IntegrationProvider))
+    onDeliveryUpdate: (input) => resolveModuleService().recordDelivery(input),
+  }
+  const providers = [
+    ...createEmailProviders({ handlers }),
+    // Simulated, so the registry leaves it out in production.
+    createConsoleEmailProvider({ onInboundEmail: handlers.onInboundEmail }),
+  ]
+  for (const provider of providers) {
+    // Idempotent: a known id means the module graph was evaluated twice (hot
+    // reload, a test importing this file alongside another), which is not
+    // worth crashing module load over.
+    if (!registry.has(provider.id)) registry.register(defineIntegrationProvider(provider))
+  }
 }
 
 registerEmailProviders()
+
+/**
+ * What leaves the API: the text of an email and never its HTML. The HTML is
+ * cleaned before it is stored, but it is still a stranger's markup, and no
+ * client renders it (see `emailMessageSchema`).
+ */
+function withoutHtml(detail: EmailMessageDetail): EmailMessageDetail {
+  const message = { ...detail.message }
+  delete message.bodyHtml
+  return { ...detail, message }
+}
 
 function serviceContextOf(c: Context<AppEnv>) {
   const session = c.get("session") as Session | null
@@ -323,7 +336,8 @@ export function createRoutes(deps: EmailRouteDeps = {}) {
 
   app.get("/threads/:id", requireSession(), async (c) => {
     try {
-      return c.json({ data: await service().getThread(serviceContextOf(c), c.req.param("id")) })
+      const detail = await service().getThread(serviceContextOf(c), c.req.param("id"))
+      return c.json({ data: { ...detail, messages: detail.messages.map(withoutHtml) } })
     } catch (err) {
       return mapError(c, err)
     }
@@ -360,7 +374,8 @@ export function createRoutes(deps: EmailRouteDeps = {}) {
 
   app.get("/messages/:id", requireSession(), async (c) => {
     try {
-      return c.json({ data: await service().getMessage(serviceContextOf(c), c.req.param("id")) })
+      const detail = await service().getMessage(serviceContextOf(c), c.req.param("id"))
+      return c.json({ data: withoutHtml(detail) })
     } catch (err) {
       return mapError(c, err)
     }
@@ -376,7 +391,7 @@ export function createRoutes(deps: EmailRouteDeps = {}) {
     async (c) => {
       try {
         const sent = await service().sendMessage(serviceContextOf(c), c.req.valid("json"))
-        return c.json({ data: sent }, 201)
+        return c.json({ data: withoutHtml(sent) }, 201)
       } catch (err) {
         return mapError(c, err)
       }

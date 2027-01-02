@@ -68,6 +68,34 @@ describe("integrations/registry", () => {
     expect(getIntegrationProviderRegistry().has("selfreg")).toBe(false)
   })
 
+  test("without simulated providers they are neither listed, found nor selected", () => {
+    const registry = createIntegrationProviderRegistry([], { allowSimulated: false })
+    expect(registry.register(makeProvider("pretend", { simulated: true }))).toBe(false)
+    expect(registry.replace(makeProvider("pretend", { simulated: true }))).toBe(false)
+    expect(registry.register(makeProvider("real"))).toBe(true)
+    expect(registry.list().map((p) => p.id)).toEqual(["real"])
+    expect(registry.get("pretend")).toBeNull()
+    expect(registry.byCapability("email.send").map((p) => p.id)).toEqual(["real"])
+  })
+
+  test("the default registry leaves simulated providers out in production only", () => {
+    const before = process.env.NODE_ENV
+    try {
+      for (const [environment, expected] of [
+        ["production", false],
+        ["development", true],
+      ] as const) {
+        process.env.NODE_ENV = environment
+        resetIntegrationProviderRegistry()
+        registerIntegrationProvider(makeProvider("pretend", { simulated: true }))
+        expect(getIntegrationProviderRegistry().has("pretend")).toBe(expected)
+      }
+    } finally {
+      process.env.NODE_ENV = before
+      resetIntegrationProviderRegistry()
+    }
+  })
+
   test("unregister and clear drop providers", () => {
     const registry = createIntegrationProviderRegistry([makeProvider("aa"), makeProvider("bb")])
     expect(registry.unregister("aa")).toBe(true)

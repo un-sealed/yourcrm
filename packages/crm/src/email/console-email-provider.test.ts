@@ -48,7 +48,15 @@ function makeDelivery(
     headers: {},
     rawBody,
     payload,
+    readSecret: async () => "dev-token",
   }
+}
+
+/** Where the provider says its signature is. */
+function signatureSpec(provider: ReturnType<typeof createConsoleEmailProvider>) {
+  const spec = provider.webhook
+  if (!spec || spec.scheme === "svix") throw new Error("expected a plain HMAC signature")
+  return spec
 }
 
 function inboundPayload(overrides: Record<string, unknown> = {}) {
@@ -75,36 +83,38 @@ describe("email/console-provider/contract", () => {
     // P0 is API-key only: OAuth is not implemented anywhere in this repo.
     expect(provider.authKind).toBe("api_key")
     expect(provider.webhook).toBeDefined()
+    // What keeps it out of production, see the registry.
+    expect(provider.simulated).toBe(true)
   })
 
   test("the webhook spec declares WHERE the signature is, and verifies nothing itself", () => {
     const provider = createConsoleEmailProvider({ log: false })
-    const spec = provider.webhook
-    expect(spec?.signatureHeader).toBe("x-unsealed-crm-signature")
-    expect(spec?.algorithm).toBe("sha256")
-    expect(spec?.signaturePrefix).toBe("sha256=")
+    const spec = signatureSpec(provider)
+    expect(spec.signatureHeader).toBe("x-unsealed-crm-signature")
+    expect(spec.algorithm).toBe("sha256")
+    expect(spec.signaturePrefix).toBe("sha256=")
     // The framework owns verification; this provider exposes no verifier.
     expect(Object.keys(provider)).not.toContain("verifySignature")
   })
 
   test("the framework's verifier accepts a body signed with the declared spec", () => {
     const provider = createConsoleEmailProvider({ log: false })
-    const spec = provider.webhook
+    const spec = signatureSpec(provider)
     const rawBody = JSON.stringify(inboundPayload())
     const signature = signIntegrationWebhookBody({
       secret: "webhook-secret-value",
       rawBody,
-      algorithm: spec?.algorithm ?? "sha256",
-      encoding: spec?.encoding,
-      prefix: spec?.signaturePrefix,
+      algorithm: spec.algorithm,
+      encoding: spec.encoding,
+      prefix: spec.signaturePrefix,
     })
     expect(() =>
       requireIntegrationWebhookSignature({
         secret: "webhook-secret-value",
         rawBody,
-        algorithm: spec?.algorithm ?? "sha256",
-        encoding: spec?.encoding,
-        prefix: spec?.signaturePrefix,
+        algorithm: spec.algorithm,
+        encoding: spec.encoding,
+        prefix: spec.signaturePrefix,
         signature,
       }),
     ).not.toThrow()
