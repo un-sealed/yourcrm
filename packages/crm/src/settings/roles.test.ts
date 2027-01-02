@@ -94,7 +94,7 @@ describe("settings/roles/owner-protection", () => {
       activeOwnerCount: 3,
     })
     expect(verdict.allowed).toBe(false)
-    expect(verdict.allowed === false && verdict.reason).toContain("only an owner")
+    expect(verdict.allowed === false && verdict.reason).toContain("Only an owner")
   })
 
   test("an owner may demote another owner while others remain", () => {

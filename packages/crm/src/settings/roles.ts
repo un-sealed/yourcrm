@@ -73,7 +73,8 @@ function denied(reason: string): RoleGuardVerdict {
 }
 
 /** Said when a change is refused because nobody could run the workspace afterwards. */
-export const LAST_OWNER_REASON = "this is the last owner — make somebody else an owner first"
+export const LAST_OWNER_REASON =
+  "A workspace can't lose its last owner. Make somebody else an owner first."
 
 export type RoleChangeAttempt = RoleGuardActor & {
   target: RoleGuardTarget
@@ -93,23 +94,23 @@ export function checkWorkspaceRoleChange(attempt: RoleChangeAttempt): RoleGuardV
   const { actorId, actorRole, target, nextRole, activeOwnerCount } = attempt
 
   if (!isWorkspaceMemberRoleName(nextRole)) {
-    return denied(`'${nextRole}' is not a workspace role`)
+    return denied(`'${nextRole}' is not a workspace role.`)
   }
 
   // 1. Self-escalation. No self role change at all: "raise" is the attack,
   //    and a self-demotion is the last-owner problem wearing a disguise.
   if (target.userId === actorId) {
-    return denied("you cannot change your own role — ask another owner")
+    return denied("You can't change your own role. Ask another owner.")
   }
 
   // 2. Owner protection: only an owner may re-rank an owner.
   if (target.role === "owner" && actorRole !== "owner") {
-    return denied("only an owner can change an owner's role")
+    return denied("Only an owner can change an owner's role.")
   }
 
   // 3. No granting above your own rank (an admin cannot mint an owner).
   if (workspaceRoleRank(nextRole) > workspaceRoleRank(actorRole)) {
-    return denied(`you cannot grant the '${nextRole}' role — it outranks yours`)
+    return denied(`You can't give somebody the role '${nextRole}', because it outranks yours.`)
   }
 
   // 4. The workspace must keep at least one live owner.
@@ -117,7 +118,7 @@ export function checkWorkspaceRoleChange(attempt: RoleChangeAttempt): RoleGuardV
     return denied(LAST_OWNER_REASON)
   }
 
-  if (target.role === nextRole) return denied(`this member is already '${nextRole}'`)
+  if (target.role === nextRole) return denied(`This person's role is '${nextRole}' already.`)
 
   return ALLOWED
 }
@@ -139,12 +140,12 @@ export function checkWorkspaceMemberActivation(attempt: MemberActivationAttempt)
   const { actorId, actorRole, target, active, activeOwnerCount } = attempt
 
   if (target.userId === actorId) {
-    return denied("you cannot deactivate or reactivate your own membership")
+    return denied("You can't deactivate or reactivate yourself.")
   }
 
   // Re-enabling an owner is as privileged as demoting one.
   if (target.role === "owner" && actorRole !== "owner") {
-    return denied("only an owner can deactivate or reactivate an owner")
+    return denied("Only an owner can deactivate or reactivate an owner.")
   }
 
   if (!active && target.role === "owner" && activeOwnerCount <= 1) {
@@ -152,7 +153,7 @@ export function checkWorkspaceMemberActivation(attempt: MemberActivationAttempt)
   }
 
   if (target.active === active) {
-    return denied(active ? "this member is already active" : "this member is already inactive")
+    return denied(active ? "This person is active already." : "This person is deactivated already.")
   }
 
   return ALLOWED
@@ -176,10 +177,10 @@ export type InviteRoleAttempt = RoleGuardActor & { role: string }
  */
 export function checkWorkspaceInviteRole(attempt: InviteRoleAttempt): RoleGuardVerdict {
   if (!isWorkspaceMemberRoleName(attempt.role)) {
-    return denied(`'${attempt.role}' is not a workspace role`)
+    return denied(`'${attempt.role}' is not a workspace role.`)
   }
   if (workspaceRoleRank(attempt.role) > workspaceRoleRank(attempt.actorRole)) {
-    return denied(`you cannot invite somebody as '${attempt.role}' — it outranks you`)
+    return denied(`You can't invite somebody as '${attempt.role}', because it outranks your role.`)
   }
   return ALLOWED
 }

@@ -165,8 +165,15 @@ function ScanCode({ setup }: { setup: Setup }) {
           Open an authenticator app on your phone, for example Google Authenticator or 1Password,
           and scan this picture.
         </p>
+        {/* Nobody can scan the phone they are holding. */}
+        <a
+          href={setup.url}
+          className="font-semibold text-ink-primary underline-offset-4 hover:underline sm:hidden"
+        >
+          The app is on this phone? Open it
+        </a>
         <p>You can&rsquo;t scan it? Type this key into the app instead:</p>
-        <CodeBlock className="w-full whitespace-pre-wrap break-all p-3 text-[13px]">
+        <CodeBlock className="w-full whitespace-pre-wrap p-3 text-[13px]">
           {setup.secret.match(/.{1,4}/g)?.join(" ")}
         </CodeBlock>
         <CopyButton text={setup.secret} label="Copy key" />

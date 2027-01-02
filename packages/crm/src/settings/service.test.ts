@@ -313,7 +313,7 @@ describe("settings/members/privilege-escalation", () => {
     const denial = await expectDenied(() =>
       service.changeMemberRole(ctxFor("admin", ADMIN_USER), "mem-owner", { role: "member" }),
     )
-    expect(denial.message).toContain("only an owner")
+    expect(denial.message).toContain("Only an owner")
     expect(fake.members.get("mem-owner")?.role).toBe("owner")
     expect(fake.audits).toHaveLength(0)
   })

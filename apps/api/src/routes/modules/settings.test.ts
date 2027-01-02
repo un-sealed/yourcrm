@@ -470,7 +470,7 @@ describe("api/settings/members — privilege escalation is blocked over HTTP", (
     const api = createApiClient({ app: makeTestApp(session, fixture) })
     const demote = await api.patch("/api/v1/settings/members/mem-owner/role", { role: "member" })
     expect(demote.status).toBe(403)
-    expect(demote.expectError("FORBIDDEN").error.message).toContain("only an owner")
+    expect(demote.expectError("FORBIDDEN").error.message).toContain("Only an owner")
     const off = await api.post("/api/v1/settings/members/mem-owner/deactivate")
     expect(off.status).toBe(403)
     expect(fixture.members.get("mem-owner")).toMatchObject({ role: "owner", active: true })

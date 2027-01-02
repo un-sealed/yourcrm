@@ -64,7 +64,7 @@ export function WorkspaceChooser() {
           ? "These are the workspaces you can open."
           : `Ask someone on your team to invite ${email}. Then open the link in that invitation.`}
       </AuthHeading>
-      <div className="mt-7 flex flex-col gap-3">
+      <div className="mt-7 flex flex-col gap-3 empty:hidden">
         {list.map((workspace) => (
           <div
             key={workspace.id}
