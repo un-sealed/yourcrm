@@ -114,7 +114,7 @@ export default function PrivacyPage() {
             Server logs: <Fact name="logRetention" />.
           </li>
           <li>
-            Records deleted in a workspace: hidden at once, removed for good after{" "}
+            Records and chats with Wax that somebody deletes: hidden at once, removed for good after{" "}
             <Fact name="trashRetention" />.
           </li>
           <li>
