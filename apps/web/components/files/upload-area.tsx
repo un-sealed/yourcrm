@@ -198,9 +198,10 @@ function UploadRow({
   const failed = item.state === "failed"
   const percent = Math.min(100, Math.floor((item.sentBytes / Math.max(1, item.sizeBytes)) * 100))
   return (
-    <li className="flex items-start gap-3 rounded-[16px] bg-surface-2 p-3">
+    // On a phone two buttons go below: next to them the reason would be one word wide.
+    <li className="flex flex-wrap items-start gap-3 rounded-[16px] bg-surface-2 p-3">
       <FileTypeTile mimeType={item.mimeType} fileName={item.fileName} size="sm" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-36 flex-1">
         <p className="truncate text-[13px] font-semibold text-ink-primary" title={item.fileName}>
           {item.fileName}
         </p>
@@ -228,7 +229,7 @@ function UploadRow({
           </>
         )}
       </div>
-      <div className="flex shrink-0 gap-1">
+      <div className="ml-auto flex shrink-0 gap-1">
         {failed && item.canRetry ? (
           <Button
             type="button"

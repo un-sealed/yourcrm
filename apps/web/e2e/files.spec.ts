@@ -259,6 +259,25 @@ test("a picture with an odd name can be looked at, saved, deleted and restored",
   await expect(row(card, name)).toBeVisible()
 })
 
+test("saving a file does not ask whether to leave a half-written reply", async ({ page }) => {
+  const { card } = await openPerson(page)
+  await choose(page, card, [text("agreed.txt")])
+  await expect(row(card, "agreed.txt")).toBeVisible()
+  // What a form with something unsaved does (`useUnsavedGuard`).
+  await page.evaluate(() =>
+    window.addEventListener("beforeunload", (event) => event.preventDefault()),
+  )
+  const asked: string[] = []
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type())
+    void dialog.accept()
+  })
+  const download = page.waitForEvent("download")
+  await card.getByRole("button", { name: "Download agreed.txt" }).click()
+  expect((await download).suggestedFilename()).toBe("agreed.txt")
+  expect(asked).toEqual([])
+})
+
 test("the Files page: add, find, delete for good", async ({ page }) => {
   // Longer than any column: the buttons of its row have to stay on the screen.
   const name = `contract ${crypto.randomUUID()} with all remarks of the legal department, final.txt`
@@ -282,6 +301,35 @@ test("the Files page: add, find, delete for good", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Delete for good" }).click()
   await expect(page.getByText("1 file deleted for good")).toBeVisible()
   await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0)
+})
+
+test("deleting everything on a later page leads back to the first one", async ({ page }) => {
+  const file = (id: string, fileName: string) => ({
+    id,
+    fileName,
+    mimeType: "text/plain",
+    sizeBytes: 1,
+    preview: null,
+    attachedTo: null,
+    createdAt: new Date().toISOString(),
+  })
+  let later = [file("later", "later.txt")]
+  await page.route(/\/api\/v1\/files\?/, (route) => {
+    const onLaterPage = new URL(route.request().url()).searchParams.has("cursor")
+    const data = onLaterPage ? later : [file("first", "first.txt")]
+    const nextCursor = onLaterPage ? null : "first"
+    return route.fulfill({ json: { data, pagination: { nextCursor, limit: 25 } } })
+  })
+  await page.route("**/api/v1/files/later", (route) => {
+    later = []
+    return route.fulfill({ json: { data: { deleted: true } } })
+  })
+  await page.goto("/app/files")
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("checkbox", { name: "Select later.txt" }).check()
+  await page.getByRole("button", { name: "Delete", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
+  await expect(page.getByRole("link", { name: "first.txt" })).toBeVisible()
 })
 
 test("a PDF is shown on its page, straight from the storage", async ({ page }) => {
@@ -342,7 +390,9 @@ test("an email carries the files that were attached", async ({ page }) => {
   expect(body.attachments).toEqual([{ fileId: expect.stringMatching(/^[0-9a-f-]{36}$/) }])
 })
 
-test("giving up an email also stops the files that are still on their way", async ({ page }) => {
+test("an email that is given up takes its files with it, also those still on their way", async ({
+  page,
+}) => {
   await page.goto("/app/email/new")
   const form = page.getByRole("form", { name: "Compose email" })
   await slowUploads(page, MB)
@@ -351,17 +401,18 @@ test("giving up an email also stops the files that are still on their way", asyn
     mimeType: "application/octet-stream",
     buffer: Buffer.alloc(8 * MB),
   }
-  await choose(page, form, [film])
+  await choose(page, form, [text("note.txt"), film])
+  await expect(form.getByRole("button", { name: "Remove note.txt" })).toBeVisible()
   await expect(form.getByRole("progressbar", { name: "Uploading film.bin" })).toBeVisible()
-  const [stopped] = await Promise.all([
-    page.waitForResponse((response) => response.request().method() === "DELETE"),
-    form.getByRole("button", { name: "Cancel", exact: true }).click(),
-  ])
-  expect([stopped.status(), stopped.url()]).toEqual([
-    200,
-    expect.stringContaining("/api/v1/files/uploads/"),
-  ])
+  const removed: number[] = []
+  page.on("response", (response) => {
+    const { pathname } = new URL(response.url())
+    if (response.request().method() !== "DELETE") return
+    if (pathname.startsWith("/api/v1/files/uploads/")) removed.push(response.status())
+  })
+  await form.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(page).toHaveURL(/\/app\/email$/)
+  await expect.poll(() => removed).toEqual([200, 200])
 })
 
 test("another company cannot open, change or delete it", async ({ page, browser }) => {
@@ -417,5 +468,22 @@ test.describe("on a phone", () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     )
     expect(wide).toBeLessThanOrEqual(0)
+
+    // The list of all files cuts the name as well, instead of hiding half of every card.
+    await page.goto("/app/files")
+    await expect(page.getByRole("checkbox", { name: `Select ${name}` }).first()).toBeInViewport({
+      ratio: 1,
+    })
+  })
+
+  test("the reason why an upload stopped has room next to the picture", async ({ page }) => {
+    const { card } = await openPerson(page)
+    await page.route(toStorage, (route) => route.abort())
+    await choose(page, card, [text("tunnel.txt")])
+    const reason = card.getByRole("alert")
+    await expect(reason).toBeVisible()
+    await expect(card.getByRole("button", { name: "Try tunnel.txt again" })).toBeInViewport()
+    // Four lines at most, not one word per line.
+    expect((await reason.boundingBox())?.height).toBeLessThan(80)
   })
 })

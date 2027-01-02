@@ -251,6 +251,13 @@ describe("config/env production", () => {
     expect(
       refused({ ...PRODUCTION, ...files, STORAGE_PUBLIC_ENDPOINT: "http://files.example.com" }),
     ).toEqual(["STORAGE_PUBLIC_ENDPOINT"])
+
+    // On the same server as the app. Healthy for us, and nowhere to be found for a browser.
+    const sameServer = { STORAGE_ENDPOINT: "http://localhost:9000" }
+    expect(refused({ ...PRODUCTION, ...sameServer })).toEqual(["STORAGE_ENDPOINT"])
+    expect(refused({ ...PRODUCTION, ...sameServer, ...files })).toEqual([])
+    const tryOut = { APP_URL: "http://localhost:3000" }
+    expect(refused({ ...PRODUCTION, ...sameServer, ...tryOut })).toEqual([])
   })
 
   test("refuses plain http and the development sign-in", () => {

@@ -18,10 +18,6 @@ queue.subscribe(() => {
   else window.removeEventListener("beforeunload", warnBeforeLeaving)
 })
 
-export function uploadsRunning(): boolean {
-  return queue.isBusy()
-}
-
 export type Uploads = {
   /** Waiting, running and failed ones. What has arrived goes to `onUploaded` instead. */
   items: readonly UploadItem[]

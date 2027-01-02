@@ -50,7 +50,8 @@ export function FileGrid({
     <div className="flex flex-col gap-4">
       <ul
         className={cn(
-          "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
+          // One column has to be named too: left alone it grows with the longest file name.
+          "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
           loading && "opacity-60",
         )}
         aria-busy={loading || undefined}

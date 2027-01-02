@@ -222,6 +222,8 @@ export default function FilesPage() {
     setSelectedIds([])
     setConfirmBulkDelete(false)
     setBulkWorking(false)
+    // This page may be empty now, and "No files yet" would be wrong.
+    setCursor(null)
     refreshFiles(client)
   }
 

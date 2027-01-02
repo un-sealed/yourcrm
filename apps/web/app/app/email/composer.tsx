@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useId, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { Button, Field, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { FileTypeTile } from "@/components/files/file-tile"
 import { formatBytes, type StoredFile } from "@/components/files/types"
@@ -93,16 +93,18 @@ export function EmailComposer({
     setAttached((files) => files.filter(({ id }) => id !== file.id))
     takeBackUpload(file.id)
   }
-  const cancel =
-    onCancel &&
-    (() => {
-      // While it is being sent, the files may belong to the email already.
-      if (!sending) {
-        attached.forEach(takeOut)
-        for (const { id } of uploads.items) uploads.cancel(id)
-      }
-      onCancel()
-    })
+  // The files wait for this one email. Once the form is gone, by Cancel, "Close reply" or a click
+  // on another page, nobody can send them any more.
+  const giveUpFiles = useRef(() => {})
+  useEffect(() => {
+    giveUpFiles.current = () => {
+      // While it is being sent, they may belong to the email already.
+      if (sending) return
+      for (const { id } of attached) takeBackUpload(id)
+      for (const { id } of uploads.items) uploads.cancel(id)
+    }
+  })
+  useEffect(() => () => giveUpFiles.current(), [])
 
   const dirty =
     to !== defaultTo ||
@@ -327,7 +329,7 @@ export function EmailComposer({
         {advanced}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onCancel ? (
-            <Button type="button" variant="ghost" onClick={cancel}>
+            <Button type="button" variant="ghost" onClick={onCancel}>
               Cancel
             </Button>
           ) : null}
@@ -360,7 +362,7 @@ export function EmailComposer({
       </FormCard>
       <FormActions>
         {onCancel ? (
-          <Button type="button" variant="ghost" onClick={cancel}>
+          <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
         ) : null}

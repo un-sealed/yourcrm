@@ -265,15 +265,19 @@ function productionProblems(source: EnvSource): Map<string, string> {
   if (
     storageAddress &&
     URL.canParse(storageAddress) &&
-    !isHttpsOrLoopback(storageAddress) &&
-    source.APP_URL?.startsWith("https:")
+    source.APP_URL?.startsWith("https:") &&
+    !isLoopbackUrl(source.APP_URL)
   ) {
-    problems.set(
-      storageForBrowsers,
+    const another =
       storageForBrowsers === "STORAGE_ENDPOINT"
-        ? "is not https. Browsers load files from it, so set STORAGE_PUBLIC_ENDPOINT to its https address"
-        : "must be an https address in production: browsers refuse to load files from it otherwise",
-    )
+        ? "Browsers load files from it, so set STORAGE_PUBLIC_ENDPOINT to its public https address"
+        : "Browsers load files from it, so it must be a public https address"
+    // Storage on this machine works for us and for /ready. A browser would look on its own machine.
+    if (isLoopbackUrl(storageAddress)) {
+      problems.set(storageForBrowsers, `only works on this server. ${another}`)
+    } else if (!isHttpsOrLoopback(storageAddress)) {
+      problems.set(storageForBrowsers, `is not https. ${another}`)
+    }
   }
 
   if (!source.APP_URL) {

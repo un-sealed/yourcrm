@@ -1,7 +1,6 @@
 import { toast } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { FileLink } from "./types"
-import { uploadsRunning } from "./use-uploads"
 
 /** Links are good for a few minutes only, so each one is asked for when it is needed. */
 function linkTo(id: string, kind: "download" | "preview"): Promise<FileLink> {
@@ -16,16 +15,20 @@ function complain(title: string, error: unknown): void {
   })
 }
 
+/** An upload is running, or something that was typed is not saved: then the browser asks first. */
+function leavingIsGuarded(): boolean {
+  return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+}
+
 export async function downloadFile(id: string): Promise<void> {
   try {
     const { url } = await linkTo(id, "download")
-    if (!uploadsRunning()) {
+    if (!leavingIsGuarded()) {
       // The storage answers with "save this", so the page stays where it is.
       window.location.assign(url)
       return
     }
-    // The browser takes that for leaving the page and would ask first, because an upload is
-    // still running. In a frame of its own it does not.
+    // The browser would take that for leaving the page. In a frame of its own it does not.
     const frame = document.createElement("iframe")
     frame.hidden = true
     frame.src = url
