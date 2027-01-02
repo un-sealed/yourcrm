@@ -81,6 +81,12 @@ export type SentryClientOptions = {
   maxInFlight?: number
   /** Ceiling per minute, so one outage cannot use up the whole quota. */
   maxPerMinute?: number
+  /**
+   * The share of that one kind of error may use. A few reports say as much as
+   * a hundred, and without this an error that keeps happening would crowd out
+   * the ones nobody knows about yet.
+   */
+  maxPerKind?: number
   /** Told why a report was lost. Never called with the DSN. */
   onProblem?: (reason: string) => void
 }
@@ -88,11 +94,12 @@ export type SentryClientOptions = {
 /** Sends events without ever throwing, blocking or slowing the caller. */
 export class SentryClient {
   private readonly inFlight = new Set<Promise<void>>()
-  private minute = { startedAt: 0, sent: 0 }
+  private minute = { startedAt: 0, sent: 0, perKind: new Map<string, number>() }
   private pausedUntil = 0
   private readonly timeoutMs: number
   private readonly maxInFlight: number
   private readonly maxPerMinute: number
+  private readonly maxPerKind: number
   private readonly onProblem: (reason: string) => void
 
   constructor(
@@ -100,18 +107,27 @@ export class SentryClient {
     options: SentryClientOptions = {},
   ) {
     this.timeoutMs = options.timeoutMs ?? 5_000
-    this.maxInFlight = options.maxInFlight ?? 10
+    // More than `maxPerKind`, or a burst of one kind would take every place.
+    this.maxInFlight = options.maxInFlight ?? 30
     this.maxPerMinute = options.maxPerMinute ?? 60
+    this.maxPerKind = options.maxPerKind ?? 10
     this.onProblem = options.onProblem ?? (() => undefined)
   }
 
-  /** True when the event was accepted for sending, not that it arrived. */
-  send(event: SentryEvent): boolean {
+  /**
+   * True when the event was accepted for sending, not that it arrived. `kind`
+   * says which errors count as the same one for `maxPerKind`.
+   */
+  send(event: SentryEvent, kind = ""): boolean {
     const now = Date.now()
     if (now < this.pausedUntil || this.inFlight.size >= this.maxInFlight) return false
-    if (now - this.minute.startedAt >= 60_000) this.minute = { startedAt: now, sent: 0 }
-    if (this.minute.sent >= this.maxPerMinute) return false
+    if (now - this.minute.startedAt >= 60_000) {
+      this.minute = { startedAt: now, sent: 0, perKind: new Map() }
+    }
+    const ofThisKind = this.minute.perKind.get(kind) ?? 0
+    if (this.minute.sent >= this.maxPerMinute || ofThisKind >= this.maxPerKind) return false
     this.minute.sent += 1
+    this.minute.perKind.set(kind, ofThisKind + 1)
 
     const request = this.post(event)
       .catch((err: unknown) => this.onProblem(err instanceof Error ? err.name : "unknown"))

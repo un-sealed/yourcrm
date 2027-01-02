@@ -31,7 +31,10 @@ export const RATE_LIMITS = {
   formSubmit: { maxAttempts: 30, windowMs: 10 * MINUTE },
   booking: { maxAttempts: 20, windowMs: 10 * MINUTE },
   clientErrorIp: { maxAttempts: 30, windowMs: MINUTE },
-  /** All callers together, so a flood cannot use up the error tracker's quota. */
+  /**
+   * All callers together, so a flood cannot fill the log. Far fewer go on to
+   * the error tracker: see `untrusted` in `@unsealed-crm/observability`.
+   */
   clientErrorTotal: { maxAttempts: 300, windowMs: MINUTE },
 } satisfies Record<string, RateLimitRule>
 

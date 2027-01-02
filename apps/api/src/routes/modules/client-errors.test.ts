@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { initObservability } from "@unsealed-crm/observability"
+import {
+  captureException,
+  flushObservability,
+  initObservability,
+} from "@unsealed-crm/observability"
 import { createApp } from "../../app"
 import { RATE_LIMITS } from "../../lib/rate-limit"
 
@@ -69,6 +73,37 @@ describe("api/modules/client-errors", () => {
     })
     expect(res.status).toBe(status)
     expect(logged()).toEqual([])
+  })
+
+  test("made-up reports do not keep our own errors from the error tracker", async () => {
+    const titles: string[] = []
+    const tracker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(req) {
+        const event = JSON.parse((await req.text()).split("\n")[2] ?? "{}")
+        titles.push(event.exception.values[0].type)
+        return new Response("{}")
+      },
+    })
+    try {
+      initObservability({
+        service: "api-test",
+        write: () => undefined,
+        sentryDsn: `http://key@127.0.0.1:${tracker.port}/1`,
+      })
+      const app = createApp()
+      for (let i = 0; i < 30; i += 1) {
+        expect((await report(app, { name: `Fake${i}`, message: "x" })).status).toBe(202)
+        await flushObservability()
+      }
+      captureException(new RangeError("ours"))
+      await flushObservability()
+      expect(titles).toContain("RangeError")
+      expect(titles.length).toBeLessThanOrEqual(11)
+    } finally {
+      await tracker.stop(true)
+    }
   })
 
   test("one visitor cannot flood it", async () => {

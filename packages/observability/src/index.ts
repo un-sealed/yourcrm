@@ -90,6 +90,11 @@ export type CaptureContext = LogFields & {
   msg?: string
   /** The process is about to stop because of this error. */
   fatal?: boolean
+  /**
+   * Somebody outside sent this, a browser for example, and may have made it
+   * up. All such reports with the same `msg` count as one kind of error.
+   */
+  untrusted?: boolean
 }
 
 /**
@@ -101,7 +106,7 @@ export type CaptureContext = LogFields & {
  */
 export function captureException(error: unknown, context: CaptureContext = {}): void {
   try {
-    const { msg = "unhandled_error", fatal = false, ...rest } = context
+    const { msg = "unhandled_error", fatal = false, untrusted = false, ...rest } = context
     const fields = scrub(rest) as LogFields
     const errors = describeError(error)
     const [err, ...causes] = errors
@@ -113,6 +118,12 @@ export function captureException(error: unknown, context: CaptureContext = {}): 
     })
 
     const { tags, extra } = splitContext(fields)
+    // Our own errors are the same when they start in the same place on the
+    // same route; a database error always starts inside the driver. Nothing in
+    // an untrusted report may decide that: made-up names would each count as a
+    // new kind and get round the limit.
+    const place = err?.frames?.split("\n", 1)[0] ?? err?.message
+    const kind = untrusted ? msg : [msg, fields.route, err?.type, place].join(" ")
     state.sentry?.send(
       buildSentryEvent({
         errors,
@@ -122,6 +133,7 @@ export function captureException(error: unknown, context: CaptureContext = {}): 
         release: state.release,
         environment: state.environment,
       }),
+      kind,
     )
   } catch (failure) {
     // The last resort, without the original error: it may be what cannot be

@@ -28,7 +28,9 @@ await flushObservability() // last, during shutdown
   what is written (`debug`, `info`, `warn`, `error`; default `info`).
 - **`captureException`** writes an `error` line with the stack and the causes. When `SENTRY_DSN` is
   set it also sends the error to Sentry, or to any server that speaks its protocol. It returns at
-  once and never throws. Reports are limited to 60 a minute per process.
+  once and never throws. Reports are limited to 60 a minute per process, and to 10 for one kind of
+  error, so that one which keeps happening does not hide the others. Pass `untrusted: true` for
+  anything a visitor could have made up: all of it together counts as one kind.
 - **Scrubbing** removes secrets and personal data from everything before it is written or sent: by
   field name (`password`, `email`, `token`, ...) and by pattern inside text. It is a safety net, not
   permission to log records. Pass ids.

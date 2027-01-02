@@ -80,6 +80,7 @@ export function createRoutes() {
       error.stack = stack ?? ""
       captureException(error, {
         msg: "client_error",
+        untrusted: true,
         source: "web",
         requestId: c.get("requestId"),
         path: path ? pathOnly(path) : undefined,

@@ -115,6 +115,40 @@ describe("observability/captureException", () => {
     }
   })
 
+  test("one error that keeps happening leaves room for the others", async () => {
+    init({ sentryDsn: dsn })
+    const fail = () => new Error("no connection")
+    for (let i = 0; i < 70; i += 1) {
+      captureException(fail(), { msg: "lookup_failed" })
+      await flushObservability()
+    }
+    // Every one is in the log, only the first few are worth a report.
+    expect(logs).toHaveLength(70)
+    expect(received).toHaveLength(10)
+    captureException(new TypeError("x is undefined"), { msg: "lookup_failed" })
+    captureException(fail(), { msg: "send_failed" })
+    captureException(fail(), { msg: "lookup_failed", route: "/people/:id" })
+    await flushObservability()
+    expect(received).toHaveLength(13)
+  })
+
+  test("reports from outside share one small allowance, whatever they call themselves", async () => {
+    init({ sentryDsn: dsn })
+    for (let i = 0; i < 70; i += 1) {
+      const madeUp = Object.assign(new Error("made up"), {
+        name: `Name${i}`,
+        stack: `at f${i} (a:1:1)`,
+      })
+      captureException(madeUp, { msg: "client_error", untrusted: true })
+      await flushObservability()
+    }
+    expect(received).toHaveLength(10)
+    expect(logs[0]).not.toHaveProperty("untrusted")
+    captureException(new Error("ours"))
+    await flushObservability()
+    expect(received).toHaveLength(11)
+  })
+
   test("only logs when there is no DSN", async () => {
     init()
     captureException(new Error("quiet"), { msg: "job_failed", fatal: true })
