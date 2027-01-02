@@ -33,7 +33,10 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { createAiServiceResolver, type AiRuntimeConfig } from "../../lib/ai-runtime"
+import {
+  createAiServiceResolver,
+  type AiRuntimeConfig,
+} from "@unsealed-crm/runtime/src/services/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 

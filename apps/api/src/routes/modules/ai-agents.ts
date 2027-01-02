@@ -19,7 +19,6 @@ import {
   AI_AGENT_STATUSES,
   AI_AGENT_TRIGGER_EVENTS,
   AI_AGENT_TRIGGER_TYPES,
-  type AiAgentRunJobRequest,
   type AiAgentService,
 } from "@unsealed-crm/crm/src/ai-agents"
 import {
@@ -43,12 +42,17 @@ import {
 import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { aiAgentRunJob } from "@unsealed-crm/workflows"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { createAiServiceResolver, type AiRuntimeConfig } from "../../lib/ai-runtime"
+import { enqueueJob } from "@unsealed-crm/runtime/src/queues"
+import {
+  createAiServiceResolver,
+  type AiRuntimeConfig,
+} from "@unsealed-crm/runtime/src/services/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 import { createDefaultAiGovernanceService } from "./ai-governance"
@@ -81,16 +85,12 @@ import { createDefaultAiGovernanceService } from "./ai-governance"
  *  1. MOUNTING. This module is not in the generated
  *     `routes/modules/index.ts` until the integrator runs
  *     `bun run gen:routes`.
- *  2. THE QUEUE. `apps/api` does not declare `bullmq`, and an agent may
- *     not edit `package.json`, so `defaultQueue()` logs the enqueue
- *     instead of performing it — the same documented gap automation and
- *     sequences report. Runs are recorded and idempotent either way; they
- *     simply are not executed until the four-line body below is restored
- *     and `registerAiAgentRunner(...)` is bound in the worker bootstrap.
- *  3. THE DISPATCHER. `subscribeAiAgentDispatcher` must be called once at
- *     boot from `apps/api/src/index.ts`, next to the automation one, or
- *     event-triggered agents never wake up. `subscribeAiAgentRuns()`
- *     below is the bound one-liner.
+ *  2. THE WORKER. Runs are queued as `ai.agent.run`, but nothing carries
+ *     them out yet: this composition has to move to `packages/runtime` and be
+ *     bound in `packages/runtime/src/jobs/index.ts`. Until then the worker
+ *     fails these jobs and says so.
+ *  3. THE DISPATCHER. Event-triggered agents wake up when their `dispatch`
+ *     is added to `packages/runtime/src/events/subscribers.ts`.
  */
 
 export const basePath = "/ai/agents"
@@ -110,37 +110,6 @@ class AiAgentsNotConfiguredError extends Error {
       "the AI provider is not configured (a system admin can add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL)",
     )
     this.name = "AiAgentsNotConfiguredError"
-  }
-}
-
-/**
- * Queue binding. The domain service only knows `AiAgentRunQueuePort`; the
- * job name, payload schema and deterministic job id live in
- * `apps/worker/src/jobs/ai-agent.ts`.
- *
- * Replace the body with, once `bullmq` is a declared dependency of
- * `@unsealed-crm/api`:
- *
- * ```ts
- * await getQueue(QueueNames.Ai).add(AI_AGENT_RUN_JOB_NAME, request, {
- *   jobId: aiAgentRunJobId(request),
- * })
- * ```
- */
-function defaultQueue() {
-  return {
-    enqueueAiAgentRun: async (request: AiAgentRunJobRequest): Promise<void> => {
-      console.log(
-        JSON.stringify({
-          level: "info",
-          msg: "ai_agent_run_enqueued",
-          job: "ai.agent.run",
-          jobId: `ai.agent.run:${request.workspaceId}:${request.agentId}:${request.triggerEventId}`,
-          runId: request.runId,
-          ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }),
-        }),
-      )
-    },
   }
 }
 
@@ -237,7 +206,11 @@ function defaultService(config: AiRuntimeConfig): AiAgentService {
       await writeAudit(db, { ...input, source: input.source ?? "ai" })
     },
     events: getEventBus(),
-    queue: defaultQueue(),
+    queue: {
+      enqueueAiAgentRun: async (request) => {
+        await enqueueJob(aiAgentRunJob, request)
+      },
+    },
     // PERMISSION INHERITANCE: the OWNER's role is read from memberships at
     // execution time, so a demotion or a removal takes effect on the very
     // next run.

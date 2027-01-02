@@ -129,6 +129,7 @@ function makeFakeService(options: { roles: Record<string, string> }) {
         workflowId: String(input.workflowId),
         status: String(input.status ?? "queued"),
         depth: Number(input.depth ?? 0),
+        attempts: 0,
       }
       runs.set(run.id, run)
       runByEvent.set(key, run.id)
@@ -145,9 +146,16 @@ function makeFakeService(options: { roles: Record<string, string> }) {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit), pagination: { nextCursor: null, limit } }
     },
-    updateRun: async (workspaceId, id, patch) => {
+    claimRun: async (workspaceId, id) => {
       const run = runs.get(id)
-      if (!run || run.workspaceId !== workspaceId) return null
+      if (!run || run.workspaceId !== workspaceId || run.status !== "queued") return null
+      const next = { ...run, status: "running", attempts: run.attempts + 1 }
+      runs.set(id, next)
+      return next
+    },
+    updateRun: async (workspaceId, id, attempt, patch) => {
+      const run = runs.get(id)
+      if (!run || run.workspaceId !== workspaceId || run.attempts !== attempt) return null
       const next = { ...run, ...patch, status: String(patch.status ?? run.status) }
       runs.set(id, next)
       return next

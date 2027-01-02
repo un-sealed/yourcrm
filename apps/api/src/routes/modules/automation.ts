@@ -1,38 +1,19 @@
 import { zValidator } from "@hono/zod-validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
-  createWorkflowAutomationService,
   createWorkflowSchema,
   describeWorkflowCatalogue,
   runWorkflowSchema,
-  subscribeWorkflowDispatcher,
   updateWorkflowSchema,
   workflowQuerySchema,
   workflowRunQuerySchema,
   workflowRunSchema,
   workflowSchema,
-  WORKFLOW_TARGET_UPDATED_EVENTS,
-  type WorkflowActionExecutorPort,
   type WorkflowAutomationService,
-  type WorkflowRunJobRequest,
 } from "@unsealed-crm/crm/src/automation"
-import { createTasksService } from "@unsealed-crm/crm/src/tasks"
-import type { TasksService } from "@unsealed-crm/crm/src/tasks"
-import { getDb, writeAudit } from "@unsealed-crm/database"
-import {
-  createAutomationRepository,
-  describeWorkflowTargets,
-  type CreateWorkflowInput,
-  type UpdateWorkflowInput,
-} from "@unsealed-crm/database/src/repositories/automation-repository"
-import { createTasksRepository } from "@unsealed-crm/database/src/repositories/tasks-repository"
-import type {
-  CreateTaskInput,
-  UpdateTaskInput,
-} from "@unsealed-crm/database/src/repositories/tasks-repository"
-import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
-import { createEvent, getEventBus } from "@unsealed-crm/events"
+import { describeWorkflowTargets } from "@unsealed-crm/database/src/repositories/automation-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { getAutomationService } from "@unsealed-crm/runtime/src/services/automation"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
@@ -47,29 +28,9 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * Thin HTTP layer only: zod validation at the boundary, session from the
  * auth middleware, then straight into the domain service. The interesting
  * parts — idempotency, permission inheritance and loop protection — all
- * live in `@unsealed-crm/crm/src/automation`; this file only BINDS them:
- *
- *   store            -> automation repository (migration 0190)
- *   audit            -> writeAudit
- *   events           -> the in-process event bus
- *   resolveActorRole -> the memberships table (the owner's LIVE role)
- *   queue            -> the workflow-run queue seam
- *   executor         -> the owning modules' own service/repository
- *                       contracts, so no business rule is duplicated here
- *
- * INTEGRATION NOTES (both are dependency blockers an agent may not fix,
- * because they require editing `package.json`):
- *
- *  1. `@unsealed-crm/worker` cannot import `@unsealed-crm/crm`/`@unsealed-crm/database`,
- *     and `@unsealed-crm/api` cannot import `bullmq` or `@unsealed-crm/workflows`.
- *     Until those deps are declared, `defaultQueue()` records the enqueue
- *     as a structured log line instead of pushing to BullMQ, and runs stay
- *     `queued`. Swapping in the real adapter is a four-line change in one
- *     function — nothing else moves.
- *  2. The dispatcher subscription belongs in the app bootstrap
- *     (`apps/api/src/index.ts`), not in this factory: route construction
- *     happens in tests that emit unrelated events on the shared bus.
- *     `subscribeAutomationDispatcher()` below is the one-line call.
+ * live in `@unsealed-crm/crm/src/automation`, and the service is put together in
+ * `@unsealed-crm/runtime`, because the worker uses the same one: it starts runs
+ * when events arrive and executes them.
  */
 
 export const basePath = "/automation"
@@ -80,234 +41,6 @@ const workflowRunListEnvelope = paginatedEnvelopeSchema(workflowRunSchema.passth
 
 export type AutomationRouteDeps = {
   service?: WorkflowAutomationService
-}
-
-/**
- * Queue binding. The domain service only knows `WorkflowRunQueuePort`; the
- * canonical job name, payload schema and deterministic job id live in
- * `@unsealed-crm/workflows` (`workflowRunJobPayloadSchema`, `workflowRunJobId`).
- *
- * Replace the body with, once `bullmq` + `@unsealed-crm/workflows` are declared
- * dependencies of `@unsealed-crm/api`:
- *
- * ```ts
- * await getQueue(QueueNames.Automation).add(WORKFLOW_RUN_JOB_NAME, request, {
- *   jobId: workflowRunJobId(request),
- * })
- * ```
- */
-function defaultQueue() {
-  return {
-    enqueueWorkflowRun: async (request: WorkflowRunJobRequest): Promise<void> => {
-      console.log(
-        JSON.stringify({
-          level: "info",
-          msg: "workflow_run_enqueued",
-          job: "automation.run",
-          jobId: `automation.run:${request.workspaceId}:${request.workflowId}:${request.triggerEventId}`,
-          runId: request.runId,
-          depth: request.depth,
-          ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }),
-        }),
-      )
-    },
-  }
-}
-
-function defaultTasksService(): TasksService {
-  const db = getDb()
-  const repository = createTasksRepository()
-  return createTasksService({
-    store: {
-      list: (workspaceId, query) => repository.search(db, { workspaceId, ...query }),
-      findById: (workspaceId, id) => repository.findById(db, workspaceId, id),
-      create: (workspaceId, input, actorId) =>
-        repository.create(db, workspaceId, input as unknown as CreateTaskInput, actorId),
-      update: (workspaceId, id, input, actorId) =>
-        repository.update(db, workspaceId, id, input as unknown as UpdateTaskInput, actorId),
-      softDelete: async (workspaceId, id, actorId) => {
-        await repository.softDelete(db, workspaceId, id, actorId)
-      },
-      restore: async (workspaceId, id) => {
-        await repository.restore(db, workspaceId, id)
-      },
-    },
-    audit: async (input) => {
-      await writeAudit(db, { ...input, source: input.source ?? "automation" })
-    },
-    events: getEventBus(),
-  })
-}
-
-/**
- * Action bindings. Every action reaches the owning module through that
- * module's own contract: `create_task` goes through the tasks DOMAIN
- * SERVICE (so it re-checks the owner's permission, validates and emits
- * `task.created` itself), and the record/tag/notification writes go
- * through the allowlisted repository helpers in
- * `automation-repository.ts`.
- *
- * Each write emits the owning module's event constant and an audit row
- * with `source: "automation"`, so an automated change is indistinguishable
- * from a hand edit downstream — except that it is attributable.
- */
-function defaultExecutor(): WorkflowActionExecutorPort {
-  const db = getDb()
-  const repository = createAutomationRepository()
-  const tasks = defaultTasksService()
-  const bus = getEventBus()
-
-  return {
-    createTask: async (ctx, input) => {
-      const task = await tasks.create(ctx, {
-        title: input.title,
-        description: input.description ?? null,
-        priority: input.priority ?? null,
-        dueDate: input.dueDate ?? null,
-        assigneeId: input.assigneeId ?? null,
-        ...(input.target?.entityType === "person" ? { personId: input.target.entityId } : {}),
-        ...(input.target?.entityType === "company" ? { companyId: input.target.entityId } : {}),
-        ...(input.target?.entityType === "deal" ? { dealId: input.target.entityId } : {}),
-      })
-      return { taskId: String(task.id) }
-    },
-
-    updateRecordField: async (ctx, target, field, value) => {
-      const updated = await repository.updateTargetField(
-        db,
-        ctx.workspaceId,
-        target,
-        field,
-        value,
-        ctx.actorId,
-      )
-      const eventName = WORKFLOW_TARGET_UPDATED_EVENTS[target.entityType]
-      if (eventName !== undefined) {
-        await bus.emit(
-          createEvent({
-            event: eventName,
-            workspaceId: ctx.workspaceId,
-            actorId: ctx.actorId,
-            actorType: "automation",
-            entityType: target.entityType,
-            entityId: target.entityId,
-            after: { [field]: value },
-            // Carries the cascade chain — see loop protection.
-            ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
-          }),
-        )
-      }
-      await writeAudit(db, {
-        workspaceId: ctx.workspaceId,
-        actorId: ctx.actorId,
-        action: "update",
-        object: target.entityType,
-        recordId: updated.recordId,
-        after: { [field]: value },
-        correlationId: ctx.correlationId ?? null,
-        source: "automation",
-      })
-      return updated
-    },
-
-    addTag: async (ctx, target, tag) => {
-      const result = await repository.attachTagByName(db, ctx.workspaceId, target, tag, ctx.actorId)
-      await writeAudit(db, {
-        workspaceId: ctx.workspaceId,
-        actorId: ctx.actorId,
-        action: "tag",
-        object: target.entityType,
-        recordId: target.entityId,
-        after: { tag },
-        correlationId: ctx.correlationId ?? null,
-        source: "automation",
-      })
-      return result
-    },
-
-    notify: async (ctx, input) => {
-      const result = await repository.createNotification(db, ctx.workspaceId, input, ctx.actorId)
-      return result
-    },
-  }
-}
-
-function defaultService(): WorkflowAutomationService {
-  const db = getDb()
-  const repository = createAutomationRepository()
-  return createWorkflowAutomationService({
-    store: {
-      list: (workspaceId, query) =>
-        repository.search(db, {
-          workspaceId,
-          limit: query.limit,
-          cursor: query.cursor,
-          order: query.order,
-          query: query.query,
-          status: query.status,
-          triggerEvent: query.triggerEvent,
-        }),
-      findById: (workspaceId, id) => repository.findById(db, workspaceId, id),
-      create: (workspaceId, input, actorId) =>
-        repository.create(db, workspaceId, input as unknown as CreateWorkflowInput, actorId),
-      update: (workspaceId, id, input, actorId) =>
-        repository.update(db, workspaceId, id, input as unknown as UpdateWorkflowInput, actorId),
-      softDelete: async (workspaceId, id, actorId) => {
-        await repository.softDelete(db, workspaceId, id, actorId)
-      },
-      restore: async (workspaceId, id) => {
-        await repository.restore(db, workspaceId, id)
-      },
-      listEnabledByTrigger: (workspaceId, triggerEvent) =>
-        repository.listEnabledByTrigger(db, workspaceId, triggerEvent),
-      markWorkflowRan: async (workspaceId, id) => {
-        await repository.markWorkflowRan(db, workspaceId, id)
-      },
-      createRun: (workspaceId, input) =>
-        repository.createRun(db, workspaceId, {
-          workflowId: String(input.workflowId),
-          triggerEventId: String(input.triggerEventId),
-          triggerEvent: String(input.triggerEvent),
-          entityType: (input.entityType as string | null) ?? null,
-          entityId: (input.entityId as string | null) ?? null,
-          triggerPayload: input.triggerPayload,
-          status: (input.status as string | null) ?? null,
-          depth: Number(input.depth ?? 0),
-          parentRunId: (input.parentRunId as string | null) ?? null,
-          actorId: (input.actorId as string | null) ?? null,
-          correlationId: (input.correlationId as string | null) ?? null,
-          error: (input.error as string | null) ?? null,
-        }),
-      findRunById: (workspaceId, id) => repository.findRunById(db, workspaceId, id),
-      listRuns: (workspaceId, query) =>
-        repository.searchRuns(db, {
-          workspaceId,
-          limit: query.limit,
-          cursor: query.cursor,
-          order: query.order,
-          workflowId: query.workflowId,
-          status: query.status,
-        }),
-      updateRun: (workspaceId, id, patch) => repository.updateRun(db, workspaceId, id, patch),
-      claimRunStep: (workspaceId, input) => repository.claimRunStep(db, workspaceId, input),
-      completeRunStep: (workspaceId, id, patch) =>
-        repository.completeRunStep(db, workspaceId, id, patch),
-      listRunSteps: (workspaceId, runId) => repository.listRunSteps(db, workspaceId, runId),
-    },
-    audit: async (input) => {
-      await writeAudit(db, { ...input, source: input.source ?? "user" })
-    },
-    events: getEventBus(),
-    queue: defaultQueue(),
-    executor: defaultExecutor(),
-    // PERMISSION INHERITANCE: the owner's role is read from memberships at
-    // run time, so a demotion or removal takes effect on the next run.
-    resolveActorRole: async (workspaceId, actorId) => {
-      const memberships = await listMembershipsForUser(db, actorId)
-      const membership = memberships.find((m) => m.workspaceId === workspaceId)
-      return membership ? (membership.role ?? "viewer") : null
-    },
-  })
 }
 
 function serviceContextOf(c: Context<AppEnv>) {
@@ -366,7 +99,7 @@ export function createRoutes(deps: AutomationRouteDeps = {}) {
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
   let cached: WorkflowAutomationService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  const service = () => (cached ??= getAutomationService())
 
   // Static segments first: `/catalogue` and `/runs` must not be swallowed
   // by `/:id`.
@@ -526,31 +259,6 @@ export function createRoutes(deps: AutomationRouteDeps = {}) {
   })
 
   return app
-}
-
-/**
- * Bootstrap hook: connect the in-process event bus to the dispatcher so
- * domain events actually fire workflows. Call it ONCE from
- * `apps/api/src/index.ts`; route factories must not subscribe (see the
- * file header).
- */
-export function subscribeAutomationDispatcher(service?: WorkflowAutomationService): () => void {
-  // Resolve the service lazily, on first dispatched event — NOT at boot.
-  // A default parameter of `defaultService()` evaluates immediately, which
-  // calls getDb() during module bootstrap and crashes the API before it can
-  // serve anything. Every other module defers construction the same way.
-  let resolved: WorkflowAutomationService | undefined = service
-  const lazy = new Proxy({} as WorkflowAutomationService, {
-    get(_t, prop: string | symbol) {
-      resolved ??= defaultService()
-      return Reflect.get(resolved as object, prop, resolved)
-    },
-  })
-  return subscribeWorkflowDispatcher(getEventBus(), lazy, (err) => {
-    console.error(
-      JSON.stringify({ level: "error", msg: "automation_dispatch_failed", err: String(err) }),
-    )
-  })
 }
 
 export const openApiPaths = {
