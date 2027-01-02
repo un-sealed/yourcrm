@@ -75,6 +75,8 @@ export const CommunicationEvents = {
   EmailReceived: "email.received",
   EmailSent: "email.sent",
   EmailBounced: "email.bounced",
+  /** The recipient marked an email as spam. Nobody should write to them again. */
+  EmailComplained: "email.complained",
   EmailThreadLinked: "email.thread_linked",
   MessageReceived: "message.received",
   MessageSent: "message.sent",

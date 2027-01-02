@@ -651,12 +651,13 @@ describe("unified-inbox/events", () => {
 
   test("the text of the last message stays out of every event", async () => {
     const { service, store } = makeService()
-    const find = store.find
-    store.find = async (...args) => {
-      const item = await find(...args)
+    const findItem = store.findItem
+    store.findItem = async (...args) => {
+      const item = await findItem(...args)
       return item === null ? null : { ...item, preview: "my salary is 5000" }
     }
-    await service.assign(adminCtx(), ref, { assigneeId: MEMBER })
+    const item = await service.assign(adminCtx(), ref, { assigneeId: MEMBER })
+    expect(item.preview).toContain("salary")
     expect(names()).toEqual(["conversation.assigned"])
     expect(JSON.stringify(events.events)).not.toContain("salary")
   })
