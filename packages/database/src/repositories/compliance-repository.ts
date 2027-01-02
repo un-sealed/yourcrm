@@ -96,6 +96,9 @@ function toAuditRow({
   }
 }
 
+/** A name is optional, so somebody without one is shown by their email address. */
+const actorName = sql<string | null>`coalesce(${users.name}, ${users.email})`
+
 /**
  * Who did it, by name, as long as they are or once were a member of the same
  * workspace. User ids belong to no workspace, so the id alone must not be
@@ -144,7 +147,7 @@ export function createAuditLogReader() {
         )
       }
       const rows = await db
-        .select({ event: auditEvents, actorName: users.name })
+        .select({ event: auditEvents, actorName })
         .from(auditEvents)
         .leftJoin(users, actorKnownHere(db))
         .where(and(...conditions))
@@ -159,7 +162,7 @@ export function createAuditLogReader() {
       id: string,
     ): Promise<AuditEventReadRow | null> {
       const rows = await db
-        .select({ event: auditEvents, actorName: users.name })
+        .select({ event: auditEvents, actorName })
         .from(auditEvents)
         .leftJoin(users, actorKnownHere(db))
         .where(and(eq(auditEvents.id, id), eq(auditEvents.workspaceId, workspaceId)))
