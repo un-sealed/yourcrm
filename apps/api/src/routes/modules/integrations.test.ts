@@ -275,6 +275,23 @@ describe("api/integrations", () => {
     })
   })
 
+  test("wrong settings come back as sentences, each with its field", async () => {
+    const api = createApiClient({ app: makeTestApp(session, smtpService()), session: owner })
+    const res = await api.post("/api/v1/integrations", { ...smtpBody(), config: { port: "x" } })
+    expect(res.status).toBe(400)
+    const { error } = res.expectError("VALIDATION_ERROR")
+    expect(error.message).toBe(
+      "Enter the name of the mail server, such as smtp.example.com. " +
+        "Enter a port number, usually 587. " +
+        "Enter the address to send from, such as hello@example.com.",
+    )
+    expect(Object.keys((error.details as { fieldErrors: object }).fieldErrors)).toEqual([
+      "host",
+      "port",
+      "fromAddress",
+    ])
+  })
+
   test("a password never follows a changed mail server on its own", async () => {
     const api = createApiClient({ app: makeTestApp(session, smtpService()), session: owner })
     const created = await api.post("/api/v1/integrations", smtpBody())

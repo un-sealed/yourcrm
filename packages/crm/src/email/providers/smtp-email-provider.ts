@@ -55,6 +55,9 @@ const SUBMISSION_PORT = 587
 
 const RESOLVE_TIMEOUT_MS = 10_000
 
+const NO_SERVER_NAME = "Enter the name of the mail server, such as smtp.example.com."
+const NO_PORT = "Enter a port number, usually 587."
+
 const PUBLIC_SERVER_ONLY =
   "We could not find a public mail server with that name. Check the server name."
 
@@ -64,17 +67,21 @@ export function smtpEmailConfigSchema(production: boolean) {
   return z
     .object({
       host: z
-        .string()
+        .string({ message: NO_SERVER_NAME })
         .trim()
         .toLowerCase()
-        .max(253)
-        .regex(
-          /^[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_])?$/,
-          "Enter a server name, such as smtp.example.com.",
-        ),
-      port: z.coerce.number().int("Enter a port number.").min(1).max(65_535).optional(),
-      security: z.enum(["starttls", "tls", "none"]).optional(),
-      username: z.string().trim().max(320).optional(),
+        .max(253, NO_SERVER_NAME)
+        .regex(/^[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_])?$/, NO_SERVER_NAME),
+      port: z.coerce
+        .number({ message: NO_PORT })
+        .int(NO_PORT)
+        .min(1, NO_PORT)
+        .max(65_535, NO_PORT)
+        .optional(),
+      security: z
+        .enum(["starttls", "tls", "none"], { message: "Choose how the connection is encrypted." })
+        .optional(),
+      username: z.string().trim().max(320, "The username is too long.").optional(),
       ...emailSenderConfigShape,
     })
     .superRefine((config, ctx) => {

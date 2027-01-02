@@ -188,8 +188,11 @@ function mapError(c: Context<AppEnv>, err: unknown) {
     return c.json(errorEnvelope("FORBIDDEN", err.message, requestId), 403)
   }
   if (err instanceof z.ZodError) {
+    // The body itself was checked before the service saw it. What is left are
+    // the provider's settings, and a provider words each problem for the admin.
+    const problems = new Set(err.issues.map((issue) => issue.message))
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", [...problems].join(" "), requestId, err.flatten()),
       400,
     )
   }

@@ -4,12 +4,14 @@ import { z } from "zod"
 
 /** What every email provider asks for, who the email comes from, and shared wording. */
 
-const mailAddress = z.string().trim().toLowerCase().email("Enter an email address.").max(320)
+/** The admin reads `problem` whatever is wrong with the address, also when it is missing. */
+const mailAddress = (problem: string) =>
+  z.string({ message: problem }).trim().toLowerCase().email(problem).max(320, problem)
 
 export const emailSenderConfigShape = {
-  fromAddress: mailAddress,
-  fromName: z.string().trim().max(255).optional(),
-  replyToAddress: mailAddress.optional(),
+  fromAddress: mailAddress("Enter the address to send from, such as hello@example.com."),
+  fromName: z.string().trim().max(255, "The sender name is too long.").optional(),
+  replyToAddress: mailAddress("The address for replies is not an email address.").optional(),
 }
 
 export const EMAIL_SENDER_CONFIG_FIELDS: readonly IntegrationConfigField[] = [
