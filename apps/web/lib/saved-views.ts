@@ -55,10 +55,7 @@ export function useSavedViews<View extends { id: string }>(
     setViews(next)
     if (!userId || !workspaceId) return
     try {
-      window.localStorage.setItem(
-        viewsKey(key, { userId, workspaceId }),
-        JSON.stringify(next),
-      )
+      window.localStorage.setItem(viewsKey(key, { userId, workspaceId }), JSON.stringify(next))
     } catch {
       // Private mode etc: views stay in memory until the page is left.
     }

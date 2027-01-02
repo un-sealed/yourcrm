@@ -25,12 +25,7 @@ const SESSION_CHECK_TIMEOUT_MS = 8_000
  * "no_workspace" is somebody who is signed in but was removed from the workspace they were in, or
  * left it. "unknown" means only the browser can tell, see `receivesSessionCookie`.
  */
-export type SessionStatus =
-  | "signed_in"
-  | "no_workspace"
-  | "signed_out"
-  | "unavailable"
-  | "unknown"
+export type SessionStatus = "signed_in" | "no_workspace" | "signed_out" | "unavailable" | "unknown"
 
 export function isSignedIn(status: SessionStatus): boolean {
   return status === "signed_in" || status === "no_workspace"

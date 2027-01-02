@@ -13,6 +13,7 @@ import {
   TextField,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { CopyButton } from "@/components/copy-button"
 import { Card, CardHeader, Monogram } from "@/components/page"
 import { CodeBlock, InsetHead, InsetRow, InsetTable, Notice, Td, Th, Tr } from "./admin-kit"
 import {
@@ -22,6 +23,7 @@ import {
   inviteStateTone,
   memberStatusLabel,
   roleTone,
+  type IssuedInvite,
   type Paginated,
   type WorkspaceInvite,
   type WorkspaceMember,
@@ -36,10 +38,11 @@ import {
  * API, and this component shows the server's refusal verbatim instead of
  * guessing why it failed.
  *
- * An invite link is shown EXACTLY ONCE, right after it is minted: the
- * server stores only a hash, so nobody (including this page, on reload) can
- * ever display it again. That is why it gets a copy affordance rather than
- * a quiet toast.
+ * Invitations are mailed, and then nobody here gets to see the link. Only
+ * when mail is not set up or fails does the API hand it out, EXACTLY ONCE:
+ * the server stores only a hash, so nobody (including this page, on reload)
+ * can ever display it again. That is why it gets a copy affordance rather
+ * than a quiet toast.
  */
 
 type Props = {
@@ -61,7 +64,7 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
   const [pending, setPending] = useState<Pending>(null)
   const [inviteEmail, setInviteEmail] = useState("")
   const [inviteRole, setInviteRole] = useState("member")
-  const [issuedLink, setIssuedLink] = useState<{ email: string; token: string } | null>(null)
+  const [issued, setIssued] = useState<IssuedInvite | null>(null)
   const [search, setSearch] = useState("")
 
   const load = useCallback(async () => {
@@ -125,11 +128,12 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
     setActionError(null)
     setBusyId("invite")
     try {
-      const created = await apiFetch<WorkspaceInvite & { token: string }>(
-        "/api/v1/settings/invites",
-        { method: "POST", body: { email: inviteEmail, role: inviteRole } },
+      setIssued(
+        await apiFetch<IssuedInvite>("/api/v1/settings/invites", {
+          method: "POST",
+          body: { email: inviteEmail, role: inviteRole },
+        }),
       )
-      setIssuedLink({ email: created.email, token: created.token })
       setInviteEmail("")
       await load()
     } catch (err) {
@@ -143,11 +147,11 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
     setBusyId(invite.id)
     setActionError(null)
     try {
-      const rotated = await apiFetch<WorkspaceInvite & { token: string }>(
-        `/api/v1/settings/invites/${invite.id}/resend`,
-        { method: "POST" },
+      setIssued(
+        await apiFetch<IssuedInvite>(`/api/v1/settings/invites/${invite.id}/resend`, {
+          method: "POST",
+        }),
       )
-      setIssuedLink({ email: rotated.email, token: rotated.token })
       await load()
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "The invitation could not be resent.")
@@ -161,6 +165,8 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
     setActionError(null)
     try {
       await apiFetch(`/api/v1/settings/invites/${invite.id}`, { method: "DELETE" })
+      // Its link does not work any more, so it must not be passed on.
+      setIssued((shown) => (shown?.id === invite.id ? null : shown))
       await load()
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "The invitation could not be revoked.")
@@ -289,7 +295,7 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
         <CardHeader
           id="invites-heading"
           title="Invitations"
-          subtitle="Invite a teammate by email. Links expire if they are not accepted."
+          subtitle="Invite a teammate by email. An invitation is for one address and works once."
         />
 
         <form
@@ -320,26 +326,8 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
           </Button>
         </form>
 
-        {issuedLink !== null ? (
-          <div
-            role="status"
-            className="mt-4 flex flex-col gap-2 rounded-[16px] bg-volt-soft p-4 ring-1 ring-inset ring-border"
-          >
-            <p className="text-sm font-semibold text-ink-primary">
-              Invitation link for {issuedLink.email} — copy it now.
-            </p>
-            <p className="text-xs text-ink-secondary">
-              Only a hash is stored, so this link cannot be shown again. Resend to mint a new one.
-            </p>
-            <CodeBlock className="break-all bg-surface-1 p-3">
-              {`/signup?invite=${issuedLink.token}`}
-            </CodeBlock>
-            <div>
-              <Button size="sm" variant="ghost" onClick={() => setIssuedLink(null)}>
-                Dismiss
-              </Button>
-            </div>
-          </div>
+        {issued !== null ? (
+          <InviteResult invite={issued} onDismiss={() => setIssued(null)} />
         ) : null}
 
         <div className="mt-4">
@@ -363,7 +351,11 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
                           {invite.email}
                         </div>
                         <div className="text-xs text-ink-muted">
-                          {invite.role} · expires {formatSettingsTimestamp(invite.expiresAt)}
+                          {invite.role} ·{" "}
+                          {invite.emailedAt !== null
+                            ? `emailed ${formatSettingsTimestamp(invite.emailedAt)}`
+                            : "link not emailed"}{" "}
+                          · expires {formatSettingsTimestamp(invite.expiresAt)}
                         </div>
                       </div>
                     </div>
@@ -400,14 +392,49 @@ export function MembersSection({ actorRole, actorUserId }: Props) {
         title={pending?.next === true ? "Reactivate this member?" : "Deactivate this member?"}
         description={
           pending?.next === true
-            ? `${pending.member.email} will be able to sign in again.`
-            : `${pending?.member.email ?? "This member"} will lose access immediately. Their records, teams and audit history are kept.`
+            ? `${pending.member.email} can open this workspace again. API keys they made before stay switched off.`
+            : `${pending?.member.email ?? "This member"} loses access at once. Their records, teams and history are kept. API keys they made and invitations they sent stop working, and do not come back if you reactivate them.`
         }
         confirmLabel={pending?.next === true ? "Reactivate" : "Deactivate"}
         danger={pending?.next !== true}
         loading={busyId !== null}
         onConfirm={() => pending !== null && void setActive(pending.member, pending.next)}
       />
+    </div>
+  )
+}
+
+/** What became of the invitation that was just sent. */
+function InviteResult({ invite, onDismiss }: { invite: IssuedInvite; onDismiss: () => void }) {
+  if (invite.token === undefined) {
+    return (
+      <Notice tone="success" className="mt-4">
+        We emailed an invitation to {invite.email}.
+      </Notice>
+    )
+  }
+  // Behind the "#", which browsers never send, so it ends up in no log.
+  const link = `${window.location.origin}/invite#${invite.token}`
+  return (
+    <div
+      role="status"
+      className="mt-4 flex flex-col gap-2 rounded-[16px] bg-volt-soft p-4 ring-1 ring-inset ring-border"
+    >
+      <p className="text-sm font-semibold text-ink-primary">
+        {invite.emailFailed
+          ? `We couldn't email ${invite.email}. Send them this link yourself.`
+          : `Email is not set up here. Send this link to ${invite.email} yourself.`}
+      </p>
+      <p className="text-xs text-ink-secondary">
+        We can&rsquo;t show it again. If you lose it, resend the invitation to get a new one.
+      </p>
+      <CodeBlock className="whitespace-pre-wrap break-all bg-surface-1 p-3">{link}</CodeBlock>
+      <div className="flex gap-2">
+        <CopyButton text={link} label="Copy link" />
+        <Button size="sm" variant="ghost" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </div>
     </div>
   )
 }

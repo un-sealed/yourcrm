@@ -64,7 +64,16 @@ export type WorkspaceInvite = {
   acceptedAt: string | null
   revokedAt: string | null
   createdAt: string
-  /** Present ONLY in the create/resend response — never in a listing. */
+  /** When we last mailed it. Null when somebody has to pass the link on. */
+  emailedAt: string | null
+}
+
+/** Answer to creating or resending an invitation. */
+export type IssuedInvite = WorkspaceInvite & {
+  delivery: "email" | "link"
+  /** Mail is set up, but this one did not go out. */
+  emailFailed: boolean
+  /** Only when it was not mailed, and only in this answer. */
   token?: string
 }
 

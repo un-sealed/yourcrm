@@ -62,13 +62,7 @@ export function ResetPasswordForm() {
           </AuthHeading>
           <form className="mt-7 flex flex-col gap-4" onSubmit={onSubmit}>
             {/* Tells a password manager which account the new password is for. */}
-            <input
-              type="email"
-              autoComplete="username"
-              value={link.data.email}
-              readOnly
-              hidden
-            />
+            <input type="email" autoComplete="username" value={link.data.email} readOnly hidden />
             <Field label="New password" htmlFor="reset-password">
               <TextField
                 id="reset-password"

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { checkSession, receivesSessionCookie } from "./session"
+import { checkSession, isSignedIn, receivesSessionCookie } from "./session"
 
 type Sent = { url: string; headers: Headers }
 
@@ -17,6 +17,13 @@ async function check(answer: () => Response | Promise<Response>, clientAddress?:
 }
 
 describe("web/session check", () => {
+  test("somebody in no workspace is signed in all the same", async () => {
+    const { status } = await check(() => Response.json({ data: { user: {}, workspaceId: null } }))
+    expect(status).toBe("no_workspace")
+    expect(isSignedIn(status)).toBe(true)
+    expect(isSignedIn("signed_out")).toBe(false)
+  })
+
   test("a valid session is signed in", async () => {
     const { status, sent } = await check(() => Response.json({ data: { user: {} } }), "203.0.113.7")
     expect(status).toBe("signed_in")

@@ -25,10 +25,13 @@ import { WorkspaceSection } from "./workspace-section"
  * unless you are one, never remove the last owner), so a hand-crafted
  * request gets the same 403 this UI would have prevented.
  *
+ * What belongs to the person and not to the workspace (password, two-step
+ * sign-in, sessions) is on `./account`, which is open to every role.
+ *
  * NOT IN P0 (spec 40 §3, reported rather than stubbed): SAML/OIDC SSO, SCIM
- * provisioning, TOTP/passkey MFA, IP allowlists and encryption-key rotation.
- * Each needs its own table and a hook in the login path; a disabled toggle
- * for them here would suggest a control that does not exist.
+ * provisioning, passkeys, IP allowlists and encryption-key rotation. Each
+ * needs its own table and a hook in the login path; a disabled toggle for
+ * them here would suggest a control that does not exist.
  */
 
 type Me = {

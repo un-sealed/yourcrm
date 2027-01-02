@@ -29,7 +29,10 @@ export function VerifyEmail() {
     setPending(true)
     try {
       setConfirmed(
-        await apiFetch<EmailLink>("/api/v1/auth/email/confirm", { method: "POST", body: { token } }),
+        await apiFetch<EmailLink>("/api/v1/auth/email/confirm", {
+          method: "POST",
+          body: { token },
+        }),
       )
       forgetLinkToken()
     } catch (error) {
@@ -48,7 +51,10 @@ export function VerifyEmail() {
             {confirmed.change ? "From now on you log in with " : "Thank you. You're all set with "}
             <span className="font-semibold text-ink-primary">{confirmed.email}</span>.
           </AuthHeading>
-          <Link href={HOME_PATH} className={buttonVariants({ size: "lg", className: "mt-7 w-full" })}>
+          <Link
+            href={HOME_PATH}
+            className={buttonVariants({ size: "lg", className: "mt-7 w-full" })}
+          >
             Continue
           </Link>
         </div>

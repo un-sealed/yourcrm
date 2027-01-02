@@ -19,6 +19,7 @@ export type CurrentUser = {
   workspaceId: string | null
   /** Role in the active workspace (owner/admin/member/viewer). */
   workspaceRole: WorkspaceRole
+  workspaceCount: number
   /** The address is not confirmed yet, and this installation can send the link for it. */
   needsEmailConfirmation: boolean
   canCreateWorkspace: boolean
@@ -55,6 +56,7 @@ export function useCurrentUser() {
           isSystemAdmin: res.data.user.systemRole === "system_admin",
           workspaceId: res.data.workspaceId ?? null,
           workspaceRole: roleFromMemberships(res.data.memberships, res.data.workspaceId),
+          workspaceCount: res.data.memberships?.length ?? 0,
           needsEmailConfirmation: res.data.needsEmailConfirmation === true,
           canCreateWorkspace: res.data.canCreateWorkspace === true,
         }
