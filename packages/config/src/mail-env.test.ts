@@ -85,9 +85,9 @@ describe("config/mail-env: startup checks", () => {
   })
 
   test("MAIL_TRANSPORT without its credentials is refused", () => {
-    expect(() =>
-      loadEnv({ MAIL_TRANSPORT: "resend", EMAIL_FROM: "hello@example.com" }),
-    ).toThrow(/RESEND_API_KEY: required/)
+    expect(() => loadEnv({ MAIL_TRANSPORT: "resend", EMAIL_FROM: "hello@example.com" })).toThrow(
+      /RESEND_API_KEY: required/,
+    )
     __resetEnvCache()
     expect(() => loadEnv({ MAIL_TRANSPORT: "smtp", EMAIL_FROM: "hello@example.com" })).toThrow(
       /SMTP_HOST: required/,

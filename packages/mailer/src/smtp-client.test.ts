@@ -185,7 +185,8 @@ describe("mailer/smtp-client: what the server answers", () => {
   test("a pool reuses one connection and close() lets it go", async () => {
     const server = await serve({ certificate, login })
     const client = clientFor(server, { auth: login, pool: true })
-    for (let i = 0; i < 3; i += 1) await client.send({ ...message, messageId: `m${i}@example.test` })
+    for (let i = 0; i < 3; i += 1)
+      await client.send({ ...message, messageId: `m${i}@example.test` })
     client.close()
     expect(server.messages).toHaveLength(3)
     expect(server.connections).toBe(1)

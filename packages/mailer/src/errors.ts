@@ -18,10 +18,16 @@ export class MailNotConfiguredError extends Error {
 export class MailSendError extends Error {
   readonly code = "MAIL_SEND_FAILED"
   readonly retryable: boolean
+  /** How long to wait before trying again, when the mail service said so. */
+  readonly retryAfterSeconds: number | null
 
-  constructor(message: string, options: { retryable: boolean; cause?: unknown }) {
+  constructor(
+    message: string,
+    options: { retryable: boolean; retryAfterSeconds?: number | null; cause?: unknown },
+  ) {
     super(message, { cause: options.cause })
     this.name = "MailSendError"
     this.retryable = options.retryable
+    this.retryAfterSeconds = options.retryAfterSeconds ?? null
   }
 }

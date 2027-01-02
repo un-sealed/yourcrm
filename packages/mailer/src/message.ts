@@ -69,6 +69,11 @@ export function formatMailbox(mailbox: Mailbox): string {
   return `${plain ? name : `"${name.replace(/["\\]/g, "\\$&")}"`} <${mailbox.address}>`
 }
 
+/** The part after the `@`, which every address that got through `parseMailbox` has. */
+export function domainOf(mailbox: Mailbox): string {
+  return mailbox.address.slice(mailbox.address.lastIndexOf("@") + 1).toLowerCase()
+}
+
 /** The key becomes an HTTP header, so one that is too long or not plain ASCII is hashed. */
 function safeKey(key: string): string {
   return PLAIN_KEY.test(key) ? key : createHash("sha256").update(key).digest("hex")

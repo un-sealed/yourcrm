@@ -30,5 +30,10 @@ export type MailTransport = {
 
 export type Mailer = {
   readonly transport: MailTransport
+  /**
+   * Whether mail really leaves this server (Resend or SMTP). When it does
+   * not, offer another way: show the link to copy, skip the confirmation.
+   */
+  readonly delivers: boolean
   send(email: SystemEmail): Promise<SendResult>
 }

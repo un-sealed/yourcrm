@@ -27,6 +27,11 @@ export type SmtpClientOptions = {
   security: SmtpSecurity
   /** The name the certificate must carry. Needed when `host` is an address. */
   serverName?: string
+  /**
+   * The name we introduce ourselves with, a domain we send for. Left out, it
+   * is the machine's own name, which then shows up in every `Received` header.
+   */
+  clientName?: string
   auth?: { user: string; pass: string } | null
   /** Keep connections open between messages. Call `close()` when done. */
   pool?: boolean
@@ -121,6 +126,7 @@ export function createSmtpClient(options: SmtpClientOptions): SmtpClient {
   const connection = {
     host: options.host,
     port: options.port,
+    ...(options.clientName ? { name: options.clientName } : {}),
     secure: options.security === "tls",
     requireTLS: options.security === "starttls",
     connectionTimeout: timeouts.connectMs,
