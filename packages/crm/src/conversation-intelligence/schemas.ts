@@ -122,14 +122,14 @@ export const ingestCallTranscriptSchema = z
     const hasSegments = value.segments !== undefined && value.segments.length > 0
     if (!hasText && !hasSegments) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["text"],
         message: "a transcript needs either text or at least one segment",
       })
     }
     if (value.source === "provider" && (value.providerId ?? "") === "") {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["providerId"],
         message: "a provider transcript must name the provider that produced it",
       })

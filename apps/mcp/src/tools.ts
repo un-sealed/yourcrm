@@ -244,7 +244,7 @@ const searchSchema: McpJsonSchema = {
 const proposeCreateArgs = z
   .object({
     objectType: z.string().trim().min(1).max(64),
-    values: z.record(z.unknown()),
+    values: z.record(z.string(), z.unknown()),
     rationale: z.string().trim().min(1).max(4000),
     expiresInMinutes: z.number().int().min(1).optional(),
   })
@@ -254,8 +254,8 @@ const proposeUpdateArgs = z
   .object({
     objectType: z.string().trim().min(1).max(64),
     recordId: z.string().trim().min(1).max(128),
-    before: z.record(z.unknown()),
-    after: z.record(z.unknown()),
+    before: z.record(z.string(), z.unknown()),
+    after: z.record(z.string(), z.unknown()),
     rationale: z.string().trim().min(1).max(4000),
     expiresInMinutes: z.number().int().min(1).optional(),
   })

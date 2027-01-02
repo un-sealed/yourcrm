@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
 
 /**
  * Calendar zod schemas. Services validate inputs with these; API routes
@@ -62,12 +62,12 @@ export const createCalendarEventSchema = z
 
 export type CreateCalendarEventInput = z.infer<typeof createCalendarEventSchema>
 
-export const updateCalendarEventSchema = z
-  .object({
+export const updateCalendarEventSchema = patchSchema(
+  z.object({
     ...calendarEventFields,
-    attendees: z.array(calendarAttendeeInputSchema).max(50).optional(),
-  })
-  .partial()
+    attendees: z.array(calendarAttendeeInputSchema).max(50),
+  }),
+)
   .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
   .refine(
     (value) =>

@@ -13,7 +13,7 @@ import {
 import { getDb } from "@unsealed-crm/database"
 import { createAiConnectionsRepository } from "@unsealed-crm/database/src/repositories/ai-connections-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope } from "@unsealed-crm/validation"
+import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import type { AppEnv } from "../../hono-env"
@@ -118,7 +118,7 @@ export function createRoutes(deps: SystemAiRouteDeps = {}) {
     "/",
     requireSession(),
     zValidator("json", createAiConnectionSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -135,7 +135,7 @@ export function createRoutes(deps: SystemAiRouteDeps = {}) {
     "/activate",
     requireSession(),
     zValidator("json", activateAiConnectionSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -151,7 +151,7 @@ export function createRoutes(deps: SystemAiRouteDeps = {}) {
     "/models",
     requireSession(),
     zValidator("json", probeAiEndpointSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -168,7 +168,7 @@ export function createRoutes(deps: SystemAiRouteDeps = {}) {
     "/test",
     requireSession(),
     zValidator("json", probeAiEndpointSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -183,7 +183,7 @@ export function createRoutes(deps: SystemAiRouteDeps = {}) {
     "/:id",
     requireSession(),
     zValidator("json", updateAiConnectionSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {

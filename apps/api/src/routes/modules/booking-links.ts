@@ -32,7 +32,7 @@ import type {
 } from "@unsealed-crm/database/src/repositories/calendar-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -217,7 +217,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId, validationDetails(err)),
       400,
     )
   }
@@ -305,7 +305,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid query parameters",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -330,7 +330,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -371,7 +371,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid query parameters",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -406,7 +406,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -432,7 +432,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -480,7 +480,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -510,7 +510,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid query parameters",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -540,7 +540,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
