@@ -27,6 +27,9 @@ import {
  *     rows must be untouched,
  *  3. as the VICTIM: the call must reach the rows. Without this a call with
  *     bad arguments would look safe.
+ * Functions that take an input make 1 and 2 once more with the stranger's own
+ * records as parents. Otherwise the check of the parent would refuse the call
+ * and hide that the row itself is not checked.
  * The stranger has rows too, and they name the victim's ids wherever no
  * foreign key forbids it, as if somebody had guessed them.
  *
@@ -163,7 +166,17 @@ const FIRST: Readonly<Record<string, string>> = {
 }
 
 type AnyFunction = (...args: unknown[]) => unknown
-type Target = { name: string; parameters: string[]; run: AnyFunction; table: string | null }
+type Target = {
+  name: string
+  parameters: string[]
+  run: AnyFunction
+  table: string | null
+  /** The input names the caller's own records instead of the victim's. */
+  ownParents: boolean
+}
+
+/** Takes the workspace inside its input. */
+const WORKSPACE_IN_INPUT = ["Portal.createMagicLink", "Portal.createSession"]
 
 describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
   let database: ScratchDatabase
@@ -185,7 +198,7 @@ describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
     await insertApp(admin, NOBODY, "not-installed")
     await insertTenantRows(admin, STRANGER, VICTIM.recordId)
     for (const target of targets) {
-      before.set(target.name, (await call(target, STRANGER.workspaceId)).answer)
+      before.set(label(target), (await call(target, STRANGER.workspaceId)).answer)
     }
     await insertTenantRows(admin, VICTIM)
   }, 120_000)
@@ -201,7 +214,7 @@ describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
     target: Target,
     workspaceId: string,
   ): Promise<{ answer: string; changed: string[] }> {
-    const args = target.parameters.map((name) => argumentFor(target.name, name, workspaceId))
+    const args = target.parameters.map((name) => argumentFor(target, name, workspaceId))
     let answer = ""
     let changed: string[] = []
     const undo = new Error("undo")
@@ -240,16 +253,18 @@ describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
     const leaks: string[] = []
     for (const target of targets) {
       const { answer, changed } = await call(target, STRANGER.workspaceId)
-      const expected = before.get(target.name)
-      if (answer !== expected) leaks.push(`${target.name} answers ${answer}, before: ${expected}`)
-      if (changed.length > 0) leaks.push(`${target.name} changes ${changed.join(", ")}`)
+      const expected = before.get(label(target))
+      if (answer !== expected) leaks.push(`${label(target)} answers ${answer}, before: ${expected}`)
+      if (changed.length > 0) leaks.push(`${label(target)} changes ${changed.join(", ")}`)
     }
     expect(leaks).toEqual([])
+    // Finding no functions would pass too.
+    expect(targets.length).toBeGreaterThan(500)
   }, 120_000)
 
   test("the same calls reach the rows when their owner makes them", async () => {
     const withoutEffect: string[] = []
-    for (const target of targets) {
+    for (const target of targets.filter(({ ownParents }) => !ownParents)) {
       const { answer, changed } = await call(target, VICTIM.workspaceId)
       if (changed.length > 0) continue
       const nothing = (await call(target, NOBODY)).answer
@@ -293,13 +308,15 @@ async function findTargets(): Promise<Target[]> {
         // Without a workspace to limit it to, a function is one of the
         // exceptions that tenant-isolation.test.ts lists with the reason.
         const limited = parameters.some((name) => /^(workspaceId|opts|params|scope)$/.test(name))
-        if (!limited) continue
-        found.push({
+        if (!limited && !WORKSPACE_IN_INPUT.includes(`${path}.${name}`)) continue
+        const target = {
           name: `${path}.${name}`,
           parameters,
           run: (member as AnyFunction).bind(repository),
           table,
-        })
+        }
+        found.push({ ...target, ownParents: false })
+        if (parameters.some(isInput)) found.push({ ...target, ownParents: true })
       } else if (isRepository(member)) {
         add(`${path}.${name}`, member)
       }
@@ -316,6 +333,14 @@ async function findTargets(): Promise<Target[]> {
     }
   }
   return found
+}
+
+function label({ name, ownParents }: Target): string {
+  return ownParents ? `${name} (own parents)` : name
+}
+
+function isInput(parameter: string): boolean {
+  return /^(input|patch)$/.test(parameter)
 }
 
 function isRepository(member: unknown): member is object {
@@ -348,10 +373,21 @@ function parametersOf(fn: AnyFunction): string[] {
 }
 
 /** What a parameter with this name is given: the victim's ids and texts, in the caller's workspace. */
-function argumentFor(target: string, name: string, workspaceId: string): unknown {
-  const given = ARGUMENTS[target]?.[name]
+function argumentFor(target: Target, name: string, workspaceId: string): unknown {
+  const given = ARGUMENTS[target.name]?.[name]
   if (typeof given === "function") return given(workspaceId)
-  if (/^(input|patch)$/.test(name)) return { ...everyField(), ...(given as object) }
+  if (isInput(name)) {
+    const fields = { ...everyField(), ...(given as object) }
+    // Only the parameter decides the workspace, whatever the input says.
+    const inInput = WORKSPACE_IN_INPUT.includes(target.name) ? workspaceId : VICTIM.workspaceId
+    const parent = target.ownParents ? STRANGER.recordId : id
+    return {
+      ...Object.fromEntries(
+        Object.entries(fields).map(([key, value]) => [key, value === id ? parent : value]),
+      ),
+      workspaceId: inInput,
+    }
+  }
   if (given !== undefined) return given
   if (name === "workspaceId") return workspaceId
   if (name === "scope") return { workspaceId, kind: "own", actorId: id, ...everyFilter() }

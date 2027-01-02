@@ -176,6 +176,8 @@ function valueFor(column: Column, tenant: Tenant, foreignId: string): unknown {
   if (column.type === "text" || column.type === "character varying") {
     return column.hasDefault ? undefined : (column.allowed ?? tenant.text)
   }
+  // Amounts too, or a total over somebody else's rows would still be zero.
+  if (/^(numeric|bigint|integer|smallint)$/.test(column.type) && !column.hasDefault) return 1
   if (!column.required) return undefined
   switch (column.type) {
     case "jsonb":

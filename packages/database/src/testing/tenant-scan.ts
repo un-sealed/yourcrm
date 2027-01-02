@@ -202,7 +202,10 @@ function isScoped(
     seen.add(node)
     if (ts.isCallExpression(node)) {
       if (/^(eq|inArray)$/.test(node.expression.getText())) {
-        if (node.arguments.some((argument) => argument.getText() === column)) return true
+        // Compared with something else: a column always equals itself.
+        if (node.arguments.filter((argument) => argument.getText() === column).length === 1) {
+          return true
+        }
       } else if (helperCompares(node, table, column, declarations)) {
         return true
       }

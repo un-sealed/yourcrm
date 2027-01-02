@@ -175,6 +175,13 @@ describe("tenant isolation/scanner", () => {
     expect(unscoped(source)).toEqual([])
   })
 
+  test("does not accept a column that is compared with itself", () => {
+    const list = (db: string) => `const list = (db, workspaceId) => ${db}`
+    expect(
+      unscoped(list("db.select().from(deals).where(eq(deals.workspaceId, deals.workspaceId))")),
+    ).toEqual(["list: select deals"])
+  })
+
   test("sees through a cast of the table", () => {
     const find = (where: string) =>
       `const find = (db, table, workspaceId, id) =>
