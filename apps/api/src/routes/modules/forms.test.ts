@@ -17,7 +17,7 @@ import {
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
-import { createRoutes, resetSubmitRateLimits } from "./forms"
+import { createRoutes } from "./forms"
 
 type StoredForm = BaseRecord & {
   name: string
@@ -151,7 +151,6 @@ describe("api/forms", () => {
     ctx = makeServiceContext({ session: owner })
     session = { current: owner }
     service = makeFakeService()
-    resetSubmitRateLimits()
   })
 
   test("unauthenticated staff requests get UNAUTHORIZED", async () => {
@@ -251,5 +250,6 @@ describe("api/forms", () => {
     const limited = await api.post("/api/v1/forms/does-not-exist/submit", { values: {} })
     expect(limited.status).toBe(429)
     limited.expectError("RATE_LIMITED")
+    expect(Number(limited.headers.get("retry-after"))).toBeWithin(1, 601)
   })
 })

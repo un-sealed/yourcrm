@@ -34,17 +34,17 @@ async function viewerStore(): Promise<{ store: AuthStore; viewerToken: string }>
   return { store, viewerToken: login.token }
 }
 
-function testApp(store: AuthStore) {
+function testApp(store: AuthStore, allowDevSession?: boolean) {
   const app = new Hono<AppEnv>()
   app.use("*", async (c, next) => {
     c.set("requestId", "test-request")
     await next()
   })
-  app.use("*", auth(store))
+  app.use("*", auth(store, allowDevSession))
   app.get("/me", requireSession(), (c) => {
     const session = c.get("session")
     return c.json({
-      data: { user: session?.user, workspaceId: session?.workspaceId },
+      data: { user: session?.user, workspaceId: session?.workspaceId, via: session?.via },
     })
   })
   return app
@@ -57,8 +57,9 @@ describe("api/middleware/auth", () => {
       headers: { cookie: `unsealed_crm_session=${viewerToken}` },
     })
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { data: { user: { email: string } } }
+    const body = (await res.json()) as { data: { user: { email: string }; via: string } }
     expect(body.data.user.email).toBe("viewer@unsealed.local")
+    expect(body.data.via).toBe("cookie")
   })
 
   test("bearer tokens authenticate API clients", async () => {
@@ -67,6 +68,7 @@ describe("api/middleware/auth", () => {
       headers: { authorization: `Bearer ${viewerToken}` },
     })
     expect(res.status).toBe(200)
+    expect(((await res.json()) as { data: { via: string } }).data.via).toBe("bearer")
   })
 
   test("revoked sessions are rejected with 401", async () => {
@@ -76,6 +78,41 @@ describe("api/middleware/auth", () => {
       headers: { cookie: `unsealed_crm_session=${viewerToken}` },
     })
     expect(res.status).toBe(401)
+  })
+
+  test("x-dev-session works only when it was switched on", async () => {
+    const store = createMemoryAuthStore()
+    const status = async (allowed: boolean | undefined, value = "1") =>
+      (await testApp(store, allowed).request("/me", { headers: { "x-dev-session": value } })).status
+    expect(await status(undefined)).toBe(401)
+    expect(await status(false)).toBe(401)
+    expect(await status(true)).toBe(200)
+    expect(await status(true, "0")).toBe(401)
+  })
+
+  test("a real session wins over x-dev-session", async () => {
+    const { store, viewerToken } = await viewerStore()
+    const res = await testApp(store, true).request("/me", {
+      headers: { cookie: `unsealed_crm_session=${viewerToken}`, "x-dev-session": "1" },
+    })
+    const body = (await res.json()) as { data: { user: { email: string } } }
+    expect(body.data.user.email).toBe("viewer@unsealed.local")
+  })
+
+  test("a database that does not answer is 503, never 'signed out'", async () => {
+    const { store, viewerToken } = await viewerStore()
+    const failing: AuthStore = {
+      ...store,
+      findSessionByTokenHash: () => Promise.reject(new Error("connect ECONNREFUSED")),
+    }
+    // Not even the development header may paper over it.
+    const res = await testApp(failing, true).request("/me", {
+      headers: { cookie: `unsealed_crm_session=${viewerToken}`, "x-dev-session": "1" },
+    })
+    expect(res.status).toBe(503)
+    const { error } = (await res.json()) as { error: { code: string; requestId: string } }
+    expect(error.code).toBe("SERVICE_UNAVAILABLE")
+    expect(error.requestId).toBe("test-request")
   })
 
   test("missing sessions still return 401 (no DB required)", async () => {

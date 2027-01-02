@@ -1,6 +1,9 @@
 import type { Context } from "hono"
-import type { AppEnv } from "../hono-env"
+import { HTTPException } from "hono/http-exception"
+import type { ContentfulStatusCode } from "hono/utils/http-status"
+import { captureException, scrubText } from "@unsealed-crm/observability"
 import { errorEnvelope } from "@unsealed-crm/validation"
+import type { AppEnv } from "../hono-env"
 
 /** Centralized error shape. All errors leave the API in this envelope. */
 export function notFound(c: Context<AppEnv>) {
@@ -10,23 +13,74 @@ export function notFound(c: Context<AppEnv>) {
   )
 }
 
+/** The last stop for anything a route did not handle itself. */
 export function internalError(c: Context, err: unknown) {
-  console.error(
-    JSON.stringify({
-      level: "error",
-      msg: "unhandled_error",
-      requestId: requestIdOf(c),
-      err: String(err),
-    }),
-  )
-  const message = process.env.NODE_ENV === "production" ? "Internal server error" : String(err)
+  // The caller's mistake, found by Hono before our own validation ran: a body
+  // that is not JSON, for example. Not worth an error report.
+  if (err instanceof HTTPException && err.status < 500) {
+    const code = CLIENT_ERROR_CODES[err.status] ?? "BAD_REQUEST"
+    return c.json(
+      errorEnvelope(code, err.message || "Bad request", requestIdOf(c)),
+      err.status as ContentfulStatusCode,
+    )
+  }
+
+  captureException(err, {
+    requestId: requestIdOf(c),
+    method: c.req.method,
+    // The pattern, not the address: `/people/:id` groups errors, and some
+    // addresses contain tokens.
+    route: c.req.routePath,
+  })
+  if (isUnavailable(err)) return serviceUnavailable(c)
+
+  const message =
+    process.env.NODE_ENV === "production" ? "Internal server error" : scrubText(String(err))
   return c.json(errorEnvelope("INTERNAL_ERROR", message, requestIdOf(c)), 500)
 }
 
-function requestIdOf(c: Context<AppEnv>): string | undefined {
-  try {
-    return (c.get as (k: string) => string | undefined)("requestId")
-  } catch {
-    return undefined
+/**
+ * 503: the request was fine, something it needs is down. Clients must be
+ * able to tell this from 401, or an outage looks like being signed out.
+ */
+export function serviceUnavailable(c: Context) {
+  return c.json(
+    errorEnvelope(
+      "SERVICE_UNAVAILABLE",
+      "The service is temporarily unavailable. Please try again in a moment.",
+      requestIdOf(c),
+    ),
+    503,
+  )
+}
+
+const CLIENT_ERROR_CODES: Record<number, string> = {
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  413: "PAYLOAD_TOO_LARGE",
+  415: "UNSUPPORTED_MEDIA_TYPE",
+  429: "RATE_LIMITED",
+}
+
+/**
+ * Failures to reach a server at all: network errors, the Postgres driver's
+ * own codes, and SQLSTATEs for "shutting down", "starting up", "too many
+ * connections" and broken connections.
+ */
+const UNAVAILABLE_CODE =
+  /^(ECONN|EPIPE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|CONNECT_TIMEOUT|CONNECTION_|08|57P0|53300)/
+
+function isUnavailable(err: unknown): boolean {
+  // Drizzle wraps the driver's error, so look at the causes too.
+  for (let current = err, depth = 0; current instanceof Error && depth < 5; depth++) {
+    const { code } = current as { code?: unknown }
+    if (typeof code === "string" && UNAVAILABLE_CODE.test(code)) return true
+    current = current.cause
   }
+  return false
+}
+
+function requestIdOf(c: Context): string | undefined {
+  return c.get("requestId") as string | undefined
 }

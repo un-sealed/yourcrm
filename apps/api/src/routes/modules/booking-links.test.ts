@@ -24,7 +24,7 @@ import {
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
-import { createRoutes, resetBookRateLimits } from "./booking-links"
+import { createRoutes } from "./booking-links"
 
 /**
  * Hermetic API test: mirrors `people.test.ts` / `forms.test.ts` — the route
@@ -340,7 +340,6 @@ describe("api/booking-links management", () => {
   let ctx: ReturnType<typeof makeServiceContext>
 
   beforeEach(() => {
-    resetBookRateLimits()
     const owner = makeSession({ role: "owner" })
     ctx = makeServiceContext({ session: owner })
     session = { current: owner }
@@ -413,7 +412,6 @@ describe("api/booking-links public surface", () => {
   let ctx: ReturnType<typeof makeServiceContext>
 
   beforeEach(async () => {
-    resetBookRateLimits()
     clock = freezeTime("2026-06-01T00:00:00.000Z")
     const owner = makeSession({ role: "owner" })
     ctx = makeServiceContext({ session: owner })

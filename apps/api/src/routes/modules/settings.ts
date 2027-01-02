@@ -46,7 +46,7 @@ import type { Context } from "hono"
 import { z } from "zod"
 import { ZodError } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { requireSession } from "../../middleware/auth"
+import { denyApiKeys, requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
@@ -260,6 +260,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.patch(
     "/workspace",
     requireSession(),
+    denyApiKeys(),
     zValidator("json", workspaceSettingsPatchSchema, onInvalid("request body")),
     async (c) => {
       try {
@@ -276,6 +277,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.get(
     "/members",
     requireSession(),
+    denyApiKeys(),
     zValidator("query", workspaceMemberQuerySchema, onInvalid("query parameters")),
     async (c) => {
       try {
@@ -289,6 +291,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.patch(
     "/members/:membershipId/role",
     requireSession(),
+    denyApiKeys(),
     zValidator("json", workspaceMemberRolePatchSchema, onInvalid("request body")),
     async (c) => {
       try {
@@ -304,7 +307,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     },
   )
 
-  app.post("/members/:membershipId/deactivate", requireSession(), async (c) => {
+  app.post("/members/:membershipId/deactivate", requireSession(), denyApiKeys(), async (c) => {
     try {
       const member = await settings().setMemberActive(
         serviceContextOf(c),
@@ -317,7 +320,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     }
   })
 
-  app.post("/members/:membershipId/reactivate", requireSession(), async (c) => {
+  app.post("/members/:membershipId/reactivate", requireSession(), denyApiKeys(), async (c) => {
     try {
       const member = await settings().setMemberActive(
         serviceContextOf(c),
@@ -335,6 +338,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.get(
     "/invites",
     requireSession(),
+    denyApiKeys(),
     zValidator("query", workspaceInviteQuerySchema, onInvalid("query parameters")),
     async (c) => {
       try {
@@ -348,6 +352,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   app.post(
     "/invites",
     requireSession(),
+    denyApiKeys(),
     zValidator("json", workspaceInviteCreateSchema, onInvalid("request body")),
     async (c) => {
       try {
@@ -360,7 +365,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     },
   )
 
-  app.post("/invites/:id/resend", requireSession(), async (c) => {
+  app.post("/invites/:id/resend", requireSession(), denyApiKeys(), async (c) => {
     try {
       const resent = await settings().resendInvite(serviceContextOf(c), c.req.param("id"))
       return c.json({ data: { ...resent.invite, token: resent.token } })
@@ -369,7 +374,7 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     }
   })
 
-  app.delete("/invites/:id", requireSession(), async (c) => {
+  app.delete("/invites/:id", requireSession(), denyApiKeys(), async (c) => {
     try {
       return c.json({ data: await settings().revokeInvite(serviceContextOf(c), c.req.param("id")) })
     } catch (err) {

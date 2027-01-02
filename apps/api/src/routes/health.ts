@@ -1,18 +1,20 @@
+import { sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { createMiddleware } from "hono/factory"
-import type { AppEnv } from "../hono-env"
-import { sql } from "drizzle-orm"
-import { Redis } from "ioredis"
 import { getDb } from "@unsealed-crm/database"
+import { logger } from "@unsealed-crm/observability"
 import { StorageService, storageConfigFromEnv } from "@unsealed-crm/storage"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { getEnv } from "../env"
+import type { AppEnv } from "../hono-env"
+import { getRedis } from "../lib/redis"
+import { isShuttingDown } from "../lib/shutdown"
 
-export type CheckResult = { ok: boolean; latencyMs?: number; error?: string; note?: string }
-
+/** Shown when no RELEASE_VERSION was set at build or deploy time. */
 const API_VERSION = "0.1.0"
 
-/** How long a single readiness dependency check may take before it counts as failed. */
-const READY_TIMEOUT_MS = 2000
+/** How long a single readiness check may take before it counts as failed. */
+const READY_TIMEOUT_MS = 2_000
 
 /** Queue names mirror `QueueNames` in apps/worker/src/queues.ts (source of truth). */
 const KNOWN_QUEUES = [
@@ -23,98 +25,126 @@ const KNOWN_QUEUES = [
 ] as const
 
 // ---------------------------------------------------------------------------
-// Dependency checks (readiness only — never called from /health or /metrics)
+// Readiness: can this process do its job right now?
 // ---------------------------------------------------------------------------
 
-/** Race a probe against a timeout. Errors and timeouts become generic strings (never secrets). */
-async function withTimeout<T>(label: string, ms: number, probe: () => Promise<T>): Promise<T> {
+/** Each resolves when its dependency works and rejects when it does not. */
+export type ReadinessProbes = Record<
+  "database" | "redis" | "storage" | "worker",
+  () => Promise<unknown>
+>
+type CheckName = keyof ReadinessProbes
+
+/** Without these no request can be answered. The rest only degrades. */
+const CRITICAL: ReadonlySet<CheckName> = new Set(["database", "redis"])
+
+/** Written by the worker every few seconds (see docs/operations.md). */
+const WORKER_HEARTBEAT_KEY = "unsealed-crm:worker:heartbeat"
+const WORKER_STALE_MS = 60_000
+
+/** Throws unless `raw` is a heartbeat from the last minute. */
+export function assertFreshHeartbeat(raw: string | null, now = Date.now()): void {
+  if (raw === null) throw new Error("no heartbeat")
+  const { at } = JSON.parse(raw) as { at?: string | number }
+  const ageMs = now - new Date(at ?? NaN).getTime()
+  if (!(ageMs <= WORKER_STALE_MS)) throw new Error("heartbeat is stale")
+}
+
+function connectedRedis() {
+  const redis = getRedis()
+  if (!redis) throw new Error("not connected")
+  return redis
+}
+
+const liveProbes: ReadinessProbes = {
+  database: () => getDb().execute(sql`SELECT 1`),
+  redis: async () => connectedRedis().ping(),
+  storage: () => new StorageService(storageConfigFromEnv(getEnv())).healthcheck(READY_TIMEOUT_MS),
+  worker: async () => assertFreshHeartbeat(await connectedRedis().get(WORKER_HEARTBEAT_KEY)),
+}
+
+async function withTimeout(ms: number, probe: () => Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      probe(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms)
-      }),
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms)
+  })
+  await Promise.race([probe(), timeout]).finally(() => clearTimeout(timer))
+}
+
+export type Readiness = {
+  status: "ok" | "degraded" | "unavailable"
+  checks: Record<string, { ok: boolean }>
+}
+
+/**
+ * Runs the probes for `/ready` and `/metrics`.
+ *
+ * Anyone can call `/ready`, so a burst of calls shares one round of probes,
+ * and the answer only says WHAT is down. WHY goes to the log, once per change.
+ */
+export function createReadiness(probes: ReadinessProbes = liveProbes) {
+  const shareForMs = 1_000
+  const wasUp = new Map<string, boolean>()
+  let latest: { at: number; result: Promise<Readiness> } | undefined
+
+  async function check(name: CheckName): Promise<boolean> {
+    const start = Date.now()
+    let error: unknown
+    const ok = await withTimeout(READY_TIMEOUT_MS, probes[name]).then(
+      () => true,
+      (err: unknown) => {
+        error = err
+        return false
+      },
+    )
+    depGauges.set(`${name}_up`, ok ? 1 : 0)
+    if (ok) depGauges.set(`${name}_latency_ms`, Date.now() - start)
+    if (!ok && wasUp.get(name) !== false) logger.warn("dependency_down", { name, error })
+    if (ok && wasUp.get(name) === false) logger.info("dependency_up", { name })
+    wasUp.set(name, ok)
+    return ok
+  }
+
+  async function runAll(): Promise<Readiness> {
+    const names = Object.keys(probes) as CheckName[]
+    const results = await Promise.all(names.map(check))
+    const down = names.filter((_, i) => !results[i])
+    return {
+      status: down.some((name) => CRITICAL.has(name))
+        ? "unavailable"
+        : down.length > 0
+          ? "degraded"
+          : "ok",
+      checks: Object.fromEntries(names.map((name, i) => [name, { ok: results[i] === true }])),
+    }
+  }
+
+  return function readiness(): Promise<Readiness> {
+    if (!latest || Date.now() - latest.at > shareForMs) {
+      latest = { at: Date.now(), result: runAll() }
+    }
+    return latest.result
   }
 }
-
-function toCheckResult(error: unknown): CheckResult {
-  const message = error instanceof Error ? error.message : "unreachable"
-  // Never leak connection details: only timeout signals pass through, everything else is generic.
-  return { ok: false, error: message.includes("timeout") ? "timeout" : "unreachable" }
-}
-
-/** Database check goes through the shared @unsealed-crm/database client — never a raw connection. */
-async function checkDatabase(url: string): Promise<CheckResult> {
-  const start = Date.now()
-  try {
-    await withTimeout("database", READY_TIMEOUT_MS, () => getDb(url).execute(sql`SELECT 1`))
-    return { ok: true, latencyMs: Date.now() - start }
-  } catch (error) {
-    return toCheckResult(error)
-  }
-}
-
-async function checkRedis(url: string): Promise<CheckResult> {
-  const start = Date.now()
-  const redis = new Redis(url, { lazyConnect: true, connectTimeout: 1500, maxRetriesPerRequest: 0 })
-  // Health probes must never crash the process on connection failure.
-  redis.on("error", () => undefined)
-  try {
-    await withTimeout("redis", READY_TIMEOUT_MS, () => redis.ping())
-    return { ok: true, latencyMs: Date.now() - start }
-  } catch (error) {
-    return toCheckResult(error)
-  } finally {
-    redis.disconnect()
-  }
-}
-
-async function checkStorage(): Promise<CheckResult> {
-  const start = Date.now()
-  try {
-    const env = getEnv()
-    const svc = new StorageService(storageConfigFromEnv(env))
-    // NOTE: StorageService.healthcheck() presigns without network I/O, so this
-    // proves configuration/credentials are valid, not a live bucket round-trip.
-    // A HeadBucket round-trip belongs in @unsealed-crm/storage (see runbook gap note).
-    await withTimeout("storage", READY_TIMEOUT_MS, () => svc.healthcheck())
-    return { ok: true, latencyMs: Date.now() - start }
-  } catch (error) {
-    return toCheckResult(error)
-  }
-}
-
-export type QueueDepths = { ok: boolean; depth?: Record<string, number>; error?: string }
 
 /**
  * Best-effort queue depth read straight from the BullMQ Redis keys
- * (`bull:<queue>:wait` + `:active` list lengths). Never throws; a failure
- * here is reported, not fatal, so observability can never break readiness.
+ * (`bull:<queue>:wait` + `:active` list lengths). A failure leaves the last
+ * known values: metrics must stay readable while Redis is down.
  */
-async function checkQueueDepths(url: string): Promise<QueueDepths> {
-  const redis = new Redis(url, { lazyConnect: true, connectTimeout: 1500, maxRetriesPerRequest: 0 })
-  redis.on("error", () => undefined)
+async function updateQueueDepths(): Promise<void> {
+  const redis = getRedis()
+  if (!redis) return
   try {
-    const depth = await withTimeout("queues", READY_TIMEOUT_MS, async () => {
-      const out: Record<string, number> = {}
-      for (const queue of KNOWN_QUEUES) {
-        const [wait, active] = await Promise.all([
-          redis.llen(`bull:${queue}:wait`),
-          redis.llen(`bull:${queue}:active`),
-        ])
-        out[queue] = wait + active
-      }
-      return out
-    })
-    return { ok: true, depth }
+    for (const queue of KNOWN_QUEUES) {
+      const [wait, active] = await Promise.all([
+        redis.llen(`bull:${queue}:wait`),
+        redis.llen(`bull:${queue}:active`),
+      ])
+      queueGauges.set(queue, wait + active)
+    }
   } catch {
-    return { ok: false, error: "unreachable" }
-  } finally {
-    redis.disconnect()
+    // Redis being down is already visible in `unsealed_crm_dependency_up`.
   }
 }
 
@@ -124,8 +154,10 @@ async function checkQueueDepths(url: string): Promise<QueueDepths> {
 
 type RequestKey = `${string} ${string} ${number}`
 
-const requestCounts = new Map<RequestKey, number>()
-const requestDurations = new Map<RequestKey, number[]>()
+/** `buckets[i]` counts requests that took at most `DURATION_BUCKETS_MS[i]`. */
+type Durations = { buckets: number[]; sumMs: number; count: number }
+
+const requestDurations = new Map<RequestKey, Durations>()
 const depGauges = new Map<string, number>()
 const queueGauges = new Map<string, number>()
 
@@ -134,15 +166,9 @@ const PROCESS_START = Date.now()
 
 /** Test helper: clear all recorded observations. */
 export function resetMetrics(): void {
-  requestCounts.clear()
   requestDurations.clear()
   depGauges.clear()
   queueGauges.clear()
-}
-
-function setDepGauge(name: string, check: CheckResult): void {
-  depGauges.set(`${name}_up`, check.ok ? 1 : 0)
-  if (check.latencyMs !== undefined) depGauges.set(`${name}_latency_ms`, check.latencyMs)
 }
 
 /** `METRICS_ENABLED=1|true` exposes /metrics. Default off: scrapers opt in, the internet opts out. */
@@ -161,7 +187,7 @@ export function renderMetrics(): string {
 
   lines.push("# HELP unsealed_crm_http_requests_total Total HTTP requests by route and status.")
   lines.push("# TYPE unsealed_crm_http_requests_total counter")
-  for (const [key, count] of [...requestCounts.entries()].sort()) {
+  for (const [key, { count }] of [...requestDurations.entries()].sort()) {
     const sep1 = key.indexOf(" ")
     const sep2 = key.lastIndexOf(" ")
     const method = key.slice(0, sep1)
@@ -174,27 +200,21 @@ export function renderMetrics(): string {
 
   lines.push("# HELP unsealed_crm_http_request_duration_ms HTTP request duration in milliseconds.")
   lines.push("# TYPE unsealed_crm_http_request_duration_ms histogram")
-  for (const [key, samples] of [...requestDurations.entries()].sort()) {
+  for (const [key, { buckets, sumMs, count }] of [...requestDurations.entries()].sort()) {
     const sep1 = key.indexOf(" ")
     const sep2 = key.lastIndexOf(" ")
     const method = key.slice(0, sep1)
     const route = key.slice(sep1 + 1, sep2)
     const status = key.slice(sep2 + 1)
     const labels = `method="${escapeLabel(method)}",route="${escapeLabel(route)}",status="${status}"`
-    const sorted = [...samples].sort((a, b) => a - b)
-    let cumulative = 0
-    for (const bucket of DURATION_BUCKETS_MS) {
-      while (cumulative < sorted.length && (sorted[cumulative] ?? Infinity) <= bucket) {
-        cumulative += 1
-      }
+    for (const [i, bucket] of DURATION_BUCKETS_MS.entries()) {
       lines.push(
-        `unsealed_crm_http_request_duration_ms_bucket{${labels},le="${bucket}"} ${cumulative}`,
+        `unsealed_crm_http_request_duration_ms_bucket{${labels},le="${bucket}"} ${buckets[i]}`,
       )
     }
-    lines.push(`unsealed_crm_http_request_duration_ms_bucket{${labels},le="+Inf"} ${sorted.length}`)
-    const sum = sorted.reduce((acc, v) => acc + v, 0)
-    lines.push(`unsealed_crm_http_request_duration_ms_sum{${labels}} ${sum}`)
-    lines.push(`unsealed_crm_http_request_duration_ms_count{${labels}} ${sorted.length}`)
+    lines.push(`unsealed_crm_http_request_duration_ms_bucket{${labels},le="+Inf"} ${count}`)
+    lines.push(`unsealed_crm_http_request_duration_ms_sum{${labels}} ${sumMs}`)
+    lines.push(`unsealed_crm_http_request_duration_ms_count{${labels}} ${count}`)
   }
 
   lines.push(
@@ -239,30 +259,32 @@ export function renderMetrics(): string {
     "# HELP unsealed_crm_db_pool_max_connections Configured postgres pool size (see database client).",
   )
   lines.push("# TYPE unsealed_crm_db_pool_max_connections gauge")
-  lines.push("unsealed_crm_db_pool_max_connections 10")
+  lines.push(`unsealed_crm_db_pool_max_connections ${process.env.DATABASE_POOL_MAX || 10}`)
 
   return `${lines.join("\n")}\n`
 }
 
 /**
  * Records request count + duration by route and status. Mounted globally in
- * app.ts; safe to leave on when /metrics is disabled (memory-bounded: one
- * entry per method/route/status triple plus capped duration samples).
+ * app.ts; safe to leave on when /metrics is disabled, because memory is
+ * bounded: a few numbers per method, route pattern and status.
  */
-const MAX_SAMPLES_PER_KEY = 1024
-
 export function metricsMiddleware() {
   return createMiddleware<AppEnv>(async (c, next) => {
     const start = Date.now()
     await next()
-    const method = c.req.method
-    const route = c.req.routePath ?? c.req.path
-    const status = c.res.status
-    const key: RequestKey = `${method} ${route} ${status}`
-    requestCounts.set(key, (requestCounts.get(key) ?? 0) + 1)
-    const samples = requestDurations.get(key) ?? []
-    if (samples.length < MAX_SAMPLES_PER_KEY) samples.push(Date.now() - start)
-    requestDurations.set(key, samples)
+    const durationMs = Date.now() - start
+    const key: RequestKey = `${c.req.method} ${c.req.routePath ?? c.req.path} ${c.res.status}`
+    let durations = requestDurations.get(key)
+    if (!durations) {
+      durations = { buckets: DURATION_BUCKETS_MS.map(() => 0), sumMs: 0, count: 0 }
+      requestDurations.set(key, durations)
+    }
+    for (const [i, bucket] of DURATION_BUCKETS_MS.entries()) {
+      if (durationMs <= bucket) durations.buckets[i]! += 1
+    }
+    durations.sumMs += durationMs
+    durations.count += 1
   })
 }
 
@@ -270,85 +292,45 @@ export function metricsMiddleware() {
 // Routes
 // ---------------------------------------------------------------------------
 
-function envelope(
-  c: { get: (key: "requestId") => string },
-  status: "ok" | "degraded",
-  checks: Record<string, CheckResult | (QueueDepths & { ok: boolean })>,
-) {
-  return {
-    status,
-    version: API_VERSION,
-    requestId: c.get("requestId") ?? undefined,
-    checks,
-    time: new Date().toISOString(),
-  }
-}
-
 /**
- * GET /health — cheap liveness probe. Touches NO dependency (no DB, Redis, or
- * S3 calls) so load balancers and the web status card get an answer even
- * during an outage. Shape matches the original endpoint: { status, version,
- * requestId, checks, time } with the same check keys; per-dependency truth
- * lives at /ready.
+ * GET /health — cheap liveness probe: the process is up and answering.
+ * Touches NO dependency, so a database outage does not make an orchestrator
+ * restart a process that is fine. The truth about dependencies is at /ready.
  */
 export function healthRoutes() {
   const app = new Hono<AppEnv>()
 
-  app.get("/", (c) => {
-    const note = "liveness only — live dependency status at /ready"
-    return c.json(
-      envelope(c, "ok", {
-        database: { ok: true, note },
-        redis: { ok: true, note },
-        storage: { ok: true, note },
-        // Worker reachability is reported by the worker itself (Phase 0:
-        // verified manually via `bun run dev` + Redis ping).
-        worker: { ok: true, note: "see apps/worker" },
-      }),
-    )
-  })
+  app.get("/", (c) =>
+    c.json({
+      status: "ok",
+      version: getEnv().RELEASE_VERSION ?? API_VERSION,
+      // The web status card lists whatever it finds here.
+      checks: { api: { ok: true } },
+      requestId: c.get("requestId"),
+      time: new Date().toISOString(),
+    }),
+  )
 
   return app
 }
 
 /**
- * GET /ready — readiness probe. Checks Postgres, Redis and S3/MinIO with a
- * short timeout, in parallel. Always answers 200 with per-dependency status;
- * degrades (`status: "degraded"`) instead of throwing when something is down.
+ * GET /ready — should this process get traffic?
+ *
+ * - 503 `shutting_down`: stopping, send requests elsewhere.
+ * - 503 `unavailable`: Postgres or Redis does not answer.
+ * - 200 `degraded`: file storage or the worker is down. Most of the product
+ *   still works, so taking the API out as well would only make it worse.
+ * - 200 `ok`
  */
-export function readyRoutes() {
+export function readyRoutes(readiness = createReadiness()) {
   const app = new Hono<AppEnv>()
 
   app.get("/", async (c) => {
-    const env = getEnv()
-    const [database, redis, storage, queues] = await Promise.all([
-      checkDatabase(env.DATABASE_URL),
-      checkRedis(env.REDIS_URL),
-      checkStorage(),
-      checkQueueDepths(env.REDIS_URL),
-    ])
-
-    setDepGauge("database", database)
-    setDepGauge("redis", redis)
-    setDepGauge("storage", storage)
-    if (queues.ok && queues.depth) {
-      for (const [queue, depth] of Object.entries(queues.depth)) queueGauges.set(queue, depth)
-    }
-
-    const allOk = database.ok && redis.ok && storage.ok && queues.ok
-    return c.json(
-      envelope(c, allOk ? "ok" : "degraded", {
-        database,
-        redis,
-        storage,
-        worker: { ok: true, note: "see apps/worker" } as CheckResult,
-        queues: {
-          ok: queues.ok,
-          ...(queues.depth ? { depth: queues.depth } : {}),
-          ...(queues.error ? { error: queues.error } : {}),
-        },
-      }),
-    )
+    const rest = { requestId: c.get("requestId"), time: new Date().toISOString() }
+    if (isShuttingDown()) return c.json({ status: "shutting_down", checks: {}, ...rest }, 503)
+    const { status, checks } = await readiness()
+    return c.json({ status, checks, ...rest }, status === "unavailable" ? 503 : 200)
   })
 
   return app
@@ -358,23 +340,21 @@ export function readyRoutes() {
  * GET /metrics — Prometheus text exposition. Gated behind METRICS_ENABLED
  * (default off); disabled answers 404 so the endpoint is never public
  * by accident. See docs/operations.md.
+ *
+ * Dependencies are probed on every scrape, so their gauges are current even
+ * when nothing else calls /ready.
  */
-export function metricsRoutes() {
+export function metricsRoutes(readiness = createReadiness()) {
   const app = new Hono<AppEnv>()
 
-  app.get("/", (c) => {
+  app.get("/", async (c) => {
     if (!isMetricsEnabled()) {
       return c.json(
-        {
-          error: {
-            code: "NOT_FOUND",
-            message: "No route for GET /metrics",
-            requestId: c.get("requestId") ?? undefined,
-          },
-        },
+        errorEnvelope("NOT_FOUND", "No route for GET /metrics", c.get("requestId")),
         404,
       )
     }
+    await Promise.all([readiness(), updateQueueDepths()])
     return c.text(renderMetrics(), 200, { "content-type": "text/plain; version=0.0.4" })
   })
 

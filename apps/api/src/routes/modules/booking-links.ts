@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { roleInWorkspace, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   bookingAvailabilityQuerySchema,
   bookingLinkQuerySchema,
@@ -37,6 +37,8 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rateLimitAddressOf } from "../../lib/client-ip"
+import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -73,6 +75,7 @@ const publicBookingEnvelope = z.object({ data: publicBookingSchema })
 
 export type BookingLinksRouteDeps = {
   service?: BookingLinksService
+  bookingLimiter?: RateLimiter
 }
 
 function defaultService(): BookingLinksService {
@@ -224,46 +227,6 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   throw err
 }
 
-// -- Public booking rate limiting (per slug + caller IP, sliding window). ---
-// Same shape as `./forms.ts`'s `checkSubmitRateLimit` — kept local to this
-// module rather than shared because the two windows/limits differ and a
-// premature shared abstraction isn't worth it for two call sites.
-const BOOK_WINDOW_MS = 10 * 60 * 1000
-const BOOK_MAX_PER_WINDOW = 20
-const bookHits = new Map<string, number[]>()
-
-function bookRateKey(slug: string, ip: string): string {
-  return `${slug}:${ip}`
-}
-
-export function checkBookRateLimit(slug: string, ip: string, now = Date.now()): boolean {
-  const key = bookRateKey(slug, ip)
-  const cutoff = now - BOOK_WINDOW_MS
-  const hits = (bookHits.get(key) ?? []).filter((at) => at > cutoff)
-  if (hits.length >= BOOK_MAX_PER_WINDOW) {
-    bookHits.set(key, hits)
-    return false
-  }
-  hits.push(now)
-  bookHits.set(key, hits)
-  if (bookHits.size > 10000) {
-    for (const [k, v] of bookHits) {
-      if (v.every((at) => at <= cutoff)) bookHits.delete(k)
-    }
-  }
-  return true
-}
-
-export function resetBookRateLimits(): void {
-  bookHits.clear()
-}
-
-function callerIp(c: Context<AppEnv>): string {
-  const forwarded = c.req.header("x-forwarded-for")
-  const first = forwarded?.split(",")[0]?.trim()
-  return first && first !== "" ? first : "unknown"
-}
-
 /** Public booking DTO: the invitee's own submission — never another booking's details. */
 function toPublicBooking(booking: Record<string, unknown>) {
   return {
@@ -285,6 +248,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
   // request fails loudly instead of crashing route setup).
   let cached: BookingLinksService | null = deps.service ?? null
   const service = () => (cached ??= defaultService())
+  const bookingLimiter = deps.bookingLimiter ?? createRateLimiter("booking")
 
   // -- Public endpoints (no session) -----------------------------------------
   app.get("/public/:slug", async (c) => {
@@ -339,15 +303,12 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
     async (c) => {
       try {
         const slug = c.req.param("slug")
-        const ip = callerIp(c)
-        if (!checkBookRateLimit(slug, ip)) {
-          return c.json(
-            errorEnvelope(
-              "RATE_LIMITED",
-              "Too many booking attempts. Please try again later.",
-              c.get("requestId") as string | undefined,
-            ),
-            429,
+        const budget = await bookingLimiter.consume(`${slug}:${rateLimitAddressOf(c)}`)
+        if (!budget.allowed) {
+          return tooManyRequests(
+            c,
+            budget.retryAfterMs,
+            "Too many booking attempts. Please try again later.",
           )
         }
         const booking = await service().submitBooking(slug, c.req.valid("json"), {
