@@ -1,5 +1,4 @@
 import { and, eq, gte, ilike, isNull, lte, or, type SQL } from "drizzle-orm"
-import postgres from "postgres"
 import type { Database } from "../client"
 import { workspaces } from "../schema/core"
 import {
@@ -15,6 +14,7 @@ import {
   type NewBookingAvailabilityRule,
   type NewBookingLink,
 } from "../schema/booking-links"
+import { isUniqueViolation } from "../postgres-errors"
 import { createBaseRepository } from "./base-repository"
 
 /**
@@ -30,11 +30,6 @@ export class BookingSlotTakenError extends Error {
     super(`booking.create: the slot starting at ${startsAt.toISOString()} was just taken`)
     this.name = "BookingSlotTakenError"
   }
-}
-
-/** Postgres SQLSTATE 23505 = unique_violation. */
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof postgres.PostgresError && err.code === "23505"
 }
 
 export type CreateBookingLinkInput = {

@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { deals, isDealStage, type Deal, type NewDeal } from "../schema/deals"
 import { createBaseRepository, ownedBy } from "./base-repository"
+import { keyset } from "./keyset"
 
 export type CreateDealInput = {
   name: string
@@ -245,12 +246,19 @@ export function createDealsRepository() {
               ? deals.expectedCloseDate
               : deals.createdAt
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const ordering = opts.order === "asc" ? asc(sortColumn) : desc(sortColumn)
+      const inWorkspace = eq(deals.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [sortColumn],
+        id: deals.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
       const rows = await db
         .select()
         .from(deals)
-        .where(and(eq(deals.workspaceId, opts.workspaceId), isNull(deals.deletedAt), ...conditions))
-        .orderBy(ordering)
+        .where(and(inWorkspace, isNull(deals.deletedAt), page.after, ...conditions))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = (hasMore ? rows.slice(0, limit) : rows) as Deal[]

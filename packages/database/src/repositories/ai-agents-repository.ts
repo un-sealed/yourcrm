@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   aiAgentRuns,
@@ -10,6 +10,7 @@ import {
   type AiAgentRun,
 } from "../schema/ai-agents"
 import { createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /**
  * AI agents repository (spec 36-ai-agents, P0). Tables in
@@ -435,17 +436,23 @@ export function createAiAgentsRepository() {
 
     async searchRuns(db: Database, opts: AiAgentRunSearchOptions) {
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const conditions: SQL[] = [eq(aiAgentRuns.workspaceId, opts.workspaceId)]
+      const inWorkspace = eq(aiAgentRuns.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [aiAgentRuns.createdAt],
+        id: aiAgentRuns.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
+      const conditions: SQL[] = [inWorkspace]
       if (opts.agentId) conditions.push(eq(aiAgentRuns.agentId, opts.agentId))
       if (opts.status)
         conditions.push(eq(aiAgentRuns.status, validateAiAgentRunStatus(opts.status)))
-      const ordering =
-        opts.order === "asc" ? asc(aiAgentRuns.createdAt) : desc(aiAgentRuns.createdAt)
       const rows = await db
         .select()
         .from(aiAgentRuns)
-        .where(and(...conditions))
-        .orderBy(ordering)
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

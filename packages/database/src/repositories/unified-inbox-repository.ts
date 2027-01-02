@@ -144,6 +144,9 @@ export function inboxItemKey(channel: InboxChannel, sourceId: string): string {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** ISO 8601, or the same with a space the way Postgres prints it. */
+const TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:\d{2}){0,2})$/
 
 function assertUuid(value: string, field: string): string {
   if (!UUID_RE.test(value)) throw new Error(`inbox: ${field} must be a uuid`)
@@ -153,16 +156,22 @@ function assertUuid(value: string, field: string): string {
 /**
  * Keyset cursor over `(sortAt, sourceId)` — the exact pair the stream orders
  * by, so resuming a page cannot drop or repeat an item even when two sources
- * share a timestamp. Opaque to clients (base64url of `<iso>|<uuid>`).
+ * share a timestamp. Opaque to clients (base64url of `<time>|<uuid>`).
+ *
+ * The time is the text Postgres returned, down to the microsecond: a `Date`
+ * stops at milliseconds, and the next page would skip everything else that
+ * was written in the same transaction. Not looked up by id like the other
+ * lists do (`keyset.ts`), because a conversation moves to the top when a new
+ * message arrives and would take the page boundary with it.
  */
-export function encodeInboxCursor(sortAt: Date, sourceId: string): string {
-  const raw = `${sortAt.toISOString()}|${sourceId}`
+export function encodeInboxCursor(sortAt: Date | string, sourceId: string): string {
+  const raw = `${typeof sortAt === "string" ? sortAt : sortAt.toISOString()}|${sourceId}`
   return btoa(raw).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
 }
 
 export function decodeInboxCursor(
   cursor?: string | null,
-): { sortAt: Date; sourceId: string } | null {
+): { sortAt: Date; exactSortAt: string; sourceId: string } | null {
   if (cursor === null || cursor === undefined || cursor === "") return null
   let raw: string
   try {
@@ -172,12 +181,17 @@ export function decodeInboxCursor(
   }
   const at = raw.indexOf("|")
   if (at < 0) throw new InvalidInboxCursorError("cursor is not a valid cursor token")
-  const sortAt = new Date(raw.slice(0, at))
+  const exactSortAt = raw.slice(0, at)
+  const sortAt = new Date(exactSortAt)
   const sourceId = raw.slice(at + 1)
-  if (Number.isNaN(sortAt.getTime()) || !UUID_RE.test(sourceId)) {
+  if (
+    !TIMESTAMP_RE.test(exactSortAt) ||
+    Number.isNaN(sortAt.getTime()) ||
+    !UUID_RE.test(sourceId)
+  ) {
     throw new InvalidInboxCursorError("cursor is not a valid cursor token")
   }
-  return { sortAt, sourceId }
+  return { sortAt, exactSortAt, sourceId }
 }
 
 /** Collapse whitespace and cut to {@link INBOX_PREVIEW_MAX_LENGTH}. */
@@ -357,10 +371,10 @@ function branchConditions(shape: BranchShape, opts: InboxListOptions): SQL[] | n
   const cursor = decodeInboxCursor(opts.cursor)
   if (cursor) {
     const comparator = sql.raw(opts.order === "asc" ? ">" : "<")
-    // Bound as an ISO string with an explicit cast: `db.execute` runs raw SQL,
-    // so drizzle applies no column encoder and a bare Date never reaches the
+    // Bound as text with an explicit cast: `db.execute` runs raw SQL, so
+    // drizzle applies no column encoder and a bare Date never reaches the
     // wire protocol as a timestamp.
-    const at = cursor.sortAt.toISOString()
+    const at = cursor.exactSortAt
     conditions.push(
       sql`(${sortAt} ${comparator} ${at}::timestamptz
         OR (${sortAt} = ${at}::timestamptz AND t.id ${comparator} ${cursor.sourceId}::uuid))`,
@@ -494,7 +508,7 @@ export function createUnifiedInboxRepository() {
     db: Database,
     opts: InboxListOptions,
     fetch: number,
-  ): Promise<InboxItemRow[]> {
+  ): Promise<Record<string, unknown>[]> {
     const wanted = INBOX_CHANNELS.filter((channel) => opts.channels.includes(channel))
     const branches = wanted
       .map((channel) => ({ channel, query: branchQuery(BRANCHES[channel], opts, fetch) }))
@@ -519,7 +533,7 @@ export function createUnifiedInboxRepository() {
       ORDER BY "sortAt" ${direction}, "sourceId" ${direction}
       LIMIT ${fetch}`
     const raw = (await db.execute(statement)) as unknown as Record<string, unknown>[]
-    return (Array.isArray(raw) ? raw : []).map(toInboxItemRow)
+    return Array.isArray(raw) ? raw : []
   }
 
   return {
@@ -541,13 +555,20 @@ export function createUnifiedInboxRepository() {
       const limit = Math.min(Math.max(opts.limit ?? INBOX_DEFAULT_LIMIT, 1), INBOX_MAX_LIMIT)
       const rows = await runStream(db, opts, limit + 1)
       const hasMore = rows.length > limit
-      const page = hasMore ? rows.slice(0, limit) : rows
+      const page = rows.slice(0, limit).map(toInboxItemRow)
       await enrichEmailRows(db, opts.workspaceId, page)
       const last = page[page.length - 1]
+      const exactSortAt = rows[page.length - 1]?.sortAt
       return {
         data: page,
         pagination: {
-          nextCursor: hasMore && last ? encodeInboxCursor(last.sortAt, last.sourceId) : null,
+          nextCursor:
+            hasMore && last
+              ? encodeInboxCursor(
+                  typeof exactSortAt === "string" ? exactSortAt : last.sortAt,
+                  last.sourceId,
+                )
+              : null,
           limit,
         },
       }
@@ -572,8 +593,9 @@ export function createUnifiedInboxRepository() {
         { workspaceId, channels: [channel], scope, sourceId, order: "desc" },
         1,
       )
-      const found = rows[0]
-      if (!found) return null
+      const [raw] = rows
+      if (!raw) return null
+      const found = toInboxItemRow(raw)
       await enrichEmailRows(db, workspaceId, [found])
       return found
     },

@@ -111,17 +111,15 @@ export function createWorkspaceTeamRepository() {
       opts: SettingsListOptions & { query?: string } = {},
     ): Promise<SettingsPage<WorkspaceTeamRecordRow>> {
       const limit = clampSettingsLimit(opts.limit)
-      const conditions: SQL[] = [
-        eq(workspaceTeams.workspaceId, workspaceId),
-        isNull(workspaceTeams.deletedAt),
-      ]
+      const inWorkspace = eq(workspaceTeams.workspaceId, workspaceId)
+      const conditions: (SQL | undefined)[] = [inWorkspace, isNull(workspaceTeams.deletedAt)]
       if (opts.query) {
         conditions.push(sql`${workspaceTeams.name} ILIKE ${`%${opts.query.trim()}%`}`)
       }
       const cursor = decodeSettingsCursor(opts.cursor)
       if (cursor) {
         conditions.push(
-          settingsKeysetCondition(workspaceTeams.createdAt, workspaceTeams.id, cursor),
+          settingsKeysetCondition(workspaceTeams.createdAt, workspaceTeams.id, cursor, inWorkspace),
         )
       }
       const rows = await db

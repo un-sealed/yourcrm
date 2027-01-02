@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto"
 import postgres from "postgres"
+import { runMigrations } from "../migrate"
 
 /**
  * Throw-away databases for the integration tests.
@@ -27,6 +28,13 @@ export async function createScratchDatabase(): Promise<ScratchDatabase> {
     url: url.toString(),
     drop: () => asAdmin((sql) => sql`DROP DATABASE IF EXISTS ${sql(name)} WITH (FORCE)`),
   }
+}
+
+/** A scratch database with every migration applied. */
+export async function createMigratedDatabase(): Promise<ScratchDatabase> {
+  const database = await createScratchDatabase()
+  await runMigrations(database.url, { log: () => {} })
+  return database
 }
 
 async function asAdmin(work: (sql: postgres.Sql) => Promise<unknown>): Promise<void> {

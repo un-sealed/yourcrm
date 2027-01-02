@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, count, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   isSalesSequenceEnrollmentStatus,
@@ -22,6 +22,7 @@ import {
   type SalesSequenceStepRun,
 } from "../schema/sequences"
 import { createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /**
  * Sales sequences repository (spec 47-sales-engagement, P0).
@@ -473,15 +474,18 @@ export function createSalesSequencesRepository() {
         const reason = validateSalesSequenceExitReason(opts.exitReason)
         if (reason !== null) conditions.push(eq(salesSequenceEnrollments.exitReason, reason))
       }
+      const page = keyset({
+        by: [salesSequenceEnrollments.createdAt],
+        id: salesSequenceEnrollments.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: eq(salesSequenceEnrollments.workspaceId, opts.workspaceId),
+      })
       const rows = await db
         .select()
         .from(salesSequenceEnrollments)
-        .where(and(...conditions))
-        .orderBy(
-          opts.order === "asc"
-            ? asc(salesSequenceEnrollments.createdAt)
-            : desc(salesSequenceEnrollments.createdAt),
-        )
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

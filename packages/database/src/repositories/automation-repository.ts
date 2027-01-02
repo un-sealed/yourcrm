@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { notifications } from "../schema/system"
 import { tags } from "../schema/tags"
@@ -26,6 +26,7 @@ import { createLeadsRepository } from "./leads-repository"
 import { createPeopleRepository } from "./people-repository"
 import { createTagsRepository, normalizeTagName } from "./tags-repository"
 import { createTasksRepository } from "./tasks-repository"
+import { keyset } from "./keyset"
 
 /**
  * Workflow automation repository (spec 25-automation, P0).
@@ -522,7 +523,15 @@ export function createAutomationRepository() {
 
     async searchRuns(db: Database, opts: WorkflowRunSearchOptions) {
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const conditions: SQL[] = [eq(workflowRuns.workspaceId, opts.workspaceId)]
+      const inWorkspace = eq(workflowRuns.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [workflowRuns.createdAt],
+        id: workflowRuns.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
+      const conditions: SQL[] = [inWorkspace]
       if (opts.workflowId) conditions.push(eq(workflowRuns.workflowId, opts.workflowId))
       if (opts.status) {
         if (!isWorkflowRunStatus(opts.status)) {
@@ -533,8 +542,8 @@ export function createAutomationRepository() {
       const rows = await db
         .select()
         .from(workflowRuns)
-        .where(and(...conditions))
-        .orderBy(opts.order === "asc" ? asc(workflowRuns.createdAt) : desc(workflowRuns.createdAt))
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

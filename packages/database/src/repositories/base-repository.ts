@@ -1,10 +1,12 @@
-import { and, asc, desc, eq, isNull, or, type SQL } from "drizzle-orm"
+import { and, eq, isNull, or, type SQL } from "drizzle-orm"
 import type { PgColumn, PgTableWithColumns } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
+import { keyset } from "./keyset"
 
 export type ListOptions = {
   workspaceId: string
   limit?: number
+  /** `nextCursor` of the previous page. */
   cursor?: string
   order?: "asc" | "desc"
   /** Extra AND conditions (filters) supplied by the domain service. */
@@ -51,17 +53,19 @@ export function createBaseRepository(table: BaseTable) {
 
     async list(db: Database, opts: ListOptions) {
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const ordering = opts.order === "asc" ? asc(table.createdAt) : desc(table.createdAt)
-      const conditions: SQL[] = [
-        eq(table.workspaceId, opts.workspaceId),
-        isNull(table.deletedAt),
-        ...(opts.where ?? []),
-      ]
+      const inWorkspace = eq(table.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [table.createdAt],
+        id: table.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
       const rows = await db
         .select()
         .from(table)
-        .where(and(...conditions))
-        .orderBy(ordering)
+        .where(and(inWorkspace, isNull(table.deletedAt), page.after, ...(opts.where ?? [])))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

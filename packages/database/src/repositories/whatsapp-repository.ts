@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm"
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   isWhatsAppConversationStatus,
@@ -18,6 +18,7 @@ import {
   type WhatsAppTemplateRow,
 } from "../schema/whatsapp"
 import { createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /* -------------------------------------------------------------------------
  * Phone normalisation
@@ -389,19 +390,22 @@ export function createWhatsAppRepository() {
       opts: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
     ) {
       const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
-      const ordering =
-        opts.order === "desc" ? desc(whatsappMessages.createdAt) : asc(whatsappMessages.createdAt)
+      const inConversation = and(
+        eq(whatsappMessages.conversationId, conversationId),
+        eq(whatsappMessages.workspaceId, workspaceId),
+      )
+      const page = keyset({
+        by: [whatsappMessages.createdAt],
+        id: whatsappMessages.id,
+        order: opts.order ?? "asc",
+        cursor: opts.cursor,
+        within: inConversation,
+      })
       const rows = await db
         .select()
         .from(whatsappMessages)
-        .where(
-          and(
-            eq(whatsappMessages.conversationId, conversationId),
-            eq(whatsappMessages.workspaceId, workspaceId),
-            isNull(whatsappMessages.deletedAt),
-          ),
-        )
-        .orderBy(ordering)
+        .where(and(inConversation, isNull(whatsappMessages.deletedAt), page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

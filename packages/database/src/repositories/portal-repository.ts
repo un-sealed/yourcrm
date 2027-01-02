@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, sum, type SQL } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNull, or, sql, sum, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
 import { invoiceLineItems, invoices, payments } from "../schema/invoices"
@@ -10,6 +10,7 @@ import {
   type PortalSessionRow,
 } from "../schema/portal"
 import { quoteLineItems, quotes } from "../schema/quotes"
+import { keyset } from "./keyset"
 
 /**
  * Customer portal repository (spec 45-customer-portal, P0).
@@ -73,7 +74,10 @@ export class InvalidPortalCursorError extends Error {
   }
 }
 
-/** Keyset cursor over `(created_at, id)` — stable under concurrent inserts. */
+/**
+ * Keyset cursor over `(created_at, id)` — stable under concurrent inserts.
+ * Only the id decides where the next page starts, see `keyset.ts`.
+ */
 export function encodePortalCursor(createdAt: Date, id: string): string {
   const raw = `${createdAt.toISOString()}|${id}`
   return btoa(raw).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
@@ -297,22 +301,6 @@ export type PortalPage<T> = {
 
 function pageLimit(limit?: number): number {
   return Math.min(Math.max(limit ?? 25, 1), PORTAL_LIST_MAX_LIMIT)
-}
-
-/** Keyset predicate for `(created_at, id)` in the requested direction. */
-function cursorCondition(
-  createdAtColumn: PgColumn,
-  idColumn: PgColumn,
-  cursor: { createdAt: Date; id: string } | null,
-  order: "asc" | "desc",
-): SQL | null {
-  if (!cursor) return null
-  const compare = order === "asc" ? gt : lt
-  const after = or(
-    compare(createdAtColumn, cursor.createdAt),
-    and(eq(createdAtColumn, cursor.createdAt), compare(idColumn, cursor.id)),
-  )
-  return after ?? null
 }
 
 function nextCursorOf<T extends { id: string; createdAt: Date }>(
@@ -655,13 +643,13 @@ export function createPortalRepository() {
         inArray(invoices.status, [...PORTAL_VISIBLE_INVOICE_STATUSES]),
       ]
       if (opts.status) conditions.push(eq(invoices.status, opts.status))
-      const keyset = cursorCondition(
-        invoices.createdAt,
-        invoices.id,
-        decodePortalCursor(opts.cursor),
+      const page = keyset({
+        by: [invoices.createdAt],
+        id: invoices.id,
         order,
-      )
-      if (keyset) conditions.push(keyset)
+        cursor: decodePortalCursor(opts.cursor)?.id,
+        within: invoiceScope(scope),
+      })
 
       const rows = await db
         .select({
@@ -670,11 +658,8 @@ export function createPortalRepository() {
           paidCents: invoicePaidCentsSql,
         })
         .from(invoices)
-        .where(and(...conditions))
-        .orderBy(
-          order === "asc" ? asc(invoices.createdAt) : desc(invoices.createdAt),
-          order === "asc" ? asc(invoices.id) : desc(invoices.id),
-        )
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
 
       const hasMore = rows.length > limit
@@ -775,22 +760,19 @@ export function createPortalRepository() {
         inArray(quotes.status, [...PORTAL_VISIBLE_QUOTE_STATUSES]),
       ]
       if (opts.status) conditions.push(eq(quotes.status, opts.status))
-      const keyset = cursorCondition(
-        quotes.createdAt,
-        quotes.id,
-        decodePortalCursor(opts.cursor),
+      const page = keyset({
+        by: [quotes.createdAt],
+        id: quotes.id,
         order,
-      )
-      if (keyset) conditions.push(keyset)
+        cursor: decodePortalCursor(opts.cursor)?.id,
+        within: quoteScope(scope),
+      })
 
       const rows = await db
         .select({ ...portalQuoteColumns, subtotalCents: quoteSubtotalCentsSql })
         .from(quotes)
-        .where(and(...conditions))
-        .orderBy(
-          order === "asc" ? asc(quotes.createdAt) : desc(quotes.createdAt),
-          order === "asc" ? asc(quotes.id) : desc(quotes.id),
-        )
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
 
       const hasMore = rows.length > limit

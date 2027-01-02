@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, test } from "bun:test"
+import { DrizzleQueryError } from "drizzle-orm"
 import postgres from "postgres"
 import type { Database } from "../client"
 import type { Booking, BookingLink } from "../schema/booking-links"
@@ -60,7 +61,8 @@ function mockDbRejecting(err: unknown): Database {
   return proxy as unknown as Database
 }
 
-function makePostgresUniqueViolation(): postgres.PostgresError {
+/** What a query really rejects with: drizzle's wrapper around the driver's error. */
+function makePostgresUniqueViolation(): DrizzleQueryError {
   const err = Object.create(postgres.PostgresError.prototype) as postgres.PostgresError
   Object.assign(err, {
     name: "PostgresError",
@@ -68,7 +70,7 @@ function makePostgresUniqueViolation(): postgres.PostgresError {
     code: "23505",
     constraint_name: "bookings_link_start_uidx",
   })
-  return err
+  return new DrizzleQueryError("insert into bookings ...", [], err)
 }
 
 function makeLink(overrides: Partial<BookingLink> = {}): BookingLink {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, type SQL } from "drizzle-orm"
+import { and, asc, eq, isNull, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   aiActionApprovals,
@@ -15,6 +15,7 @@ import {
   type AiPolicy,
 } from "../schema/ai-governance"
 import { createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /**
  * AI governance repository (spec 38-ai-governance, P0) — migration 0350.
@@ -367,7 +368,15 @@ export function createAiGovernanceRepository() {
 
     async searchRequests(db: Database, opts: AiActionRequestSearchOptions) {
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const conditions: SQL[] = [eq(aiActionRequests.workspaceId, opts.workspaceId)]
+      const inWorkspace = eq(aiActionRequests.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [aiActionRequests.createdAt],
+        id: aiActionRequests.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
+      const conditions: SQL[] = [inWorkspace]
       if (opts.status !== undefined) {
         conditions.push(eq(aiActionRequests.status, validateAiActionStatus(opts.status)))
       }
@@ -382,10 +391,8 @@ export function createAiGovernanceRepository() {
       const rows = await db
         .select()
         .from(aiActionRequests)
-        .where(and(...conditions))
-        .orderBy(
-          opts.order === "asc" ? asc(aiActionRequests.createdAt) : desc(aiActionRequests.createdAt),
-        )
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows
