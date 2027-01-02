@@ -1,5 +1,6 @@
-import { AutomationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { AutomationEvents, createEvent, cutText, getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
+import { ZodError } from "zod"
 import {
   assertWorkflowActionAllowed,
   assertWorkflowActorResolved,
@@ -125,8 +126,35 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null
 }
 
+/** Why it failed, for the run history. People read it there. */
 function errorMessage(err: unknown): string {
+  // Its own message is a list of problems as JSON.
+  if (err instanceof ZodError) {
+    return err.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")
+  }
   return err instanceof Error ? err.message : String(err)
+}
+
+/** What tasks and notifications accept. */
+const MAX_TITLE_LENGTH = 255
+const MAX_TEXT_LENGTH = 10_000
+
+/**
+ * A title with the record filled in. A short template can become a long title
+ * that way, or an empty one.
+ */
+function renderTitle(template: string, record: Record<string, unknown>): string {
+  const title = renderWorkflowTemplate(template, record).trim()
+  if (title === "") {
+    throw new WorkflowActionError(
+      `The title "${template}" is empty for this record, because the fields in it have no value.`,
+    )
+  }
+  return cutText(title, MAX_TITLE_LENGTH)
+}
+
+function renderText(template: string, record: Record<string, unknown>): string {
+  return cutText(renderWorkflowTemplate(template, record), MAX_TEXT_LENGTH)
 }
 
 export function createWorkflowAutomationService(deps: WorkflowAutomationServiceDeps) {
@@ -328,8 +356,14 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
    * Nothing here writes to a business record.
    */
   async function dispatch(event: WorkflowTriggerEnvelope): Promise<WorkflowDispatchResult> {
+    return startRuns(event, await deps.store.listEnabledByTrigger(event.workspaceId, event.event))
+  }
+
+  async function startRuns(
+    event: WorkflowTriggerEnvelope,
+    candidates: WorkflowRecord[],
+  ): Promise<WorkflowDispatchResult> {
     const { depth, parentRunId } = await resolveCascade(event)
-    const candidates = await deps.store.listEnabledByTrigger(event.workspaceId, event.event)
     const matched = candidates.filter((workflow) => matchesWorkflowTrigger(workflow, event))
     const decisions: WorkflowDispatchDecision[] = []
 
@@ -408,8 +442,11 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
 
   /**
    * Manual test run (spec 25 §3). Builds a synthetic envelope from the
-   * workflow's own trigger and dispatches it, so a test run is the
-   * production path — same conditions, same permissions, same queue.
+   * workflow's own trigger, so a test run is the production path — same
+   * conditions, same permissions, same queue.
+   *
+   * Only this workflow runs, also when it is not enabled yet. Others with the
+   * same trigger must not react to something that did not happen.
    */
   async function runNow(
     ctx: WorkflowAutomationServiceContext,
@@ -439,7 +476,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       after: { triggerEventId: envelope.eventId, manual: true },
       correlationId: ctx.correlationId,
     })
-    return dispatch(envelope)
+    return startRuns(envelope, [workflow])
   }
 
   /* ------------------------------- execution ------------------------------ */
@@ -496,6 +533,9 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         action: "read",
       })
     } catch (err) {
+      // Anything else, such as a database that is away, says nothing about
+      // their rights. The run stays claimed and the reconciler brings it back.
+      if (!(err instanceof PermissionDeniedError)) throw err
       return finishRun(run, "failed", 0, errorMessage(err))
     }
 
@@ -638,9 +678,8 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     switch (action.type) {
       case "create_task": {
         const created = await deps.executor.createTask(actorCtx, {
-          title: renderWorkflowTemplate(action.title, record),
-          description:
-            action.description == null ? null : renderWorkflowTemplate(action.description, record),
+          title: renderTitle(action.title, record),
+          description: action.description == null ? null : renderText(action.description, record),
           priority: action.priority ?? null,
           dueDate: action.dueInDays == null ? null : dueDateIn(action.dueInDays),
           assigneeId: action.assigneeId ?? actorCtx.actorId,
@@ -671,8 +710,8 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         const notified = await deps.executor.notify(actorCtx, {
           userId: action.userId ?? actorCtx.actorId,
           type: "automation",
-          title: renderWorkflowTemplate(action.title, record),
-          body: action.body == null ? null : renderWorkflowTemplate(action.body, record),
+          title: renderTitle(action.title, record),
+          body: action.body == null ? null : renderText(action.body, record),
         })
         return notified.notificationId === null
           ? // The person decides what reaches them and when. That is not a failure.

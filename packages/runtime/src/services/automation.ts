@@ -1,5 +1,6 @@
 import {
   createWorkflowAutomationService,
+  WorkflowActionError,
   WORKFLOW_TARGET_UPDATED_EVENTS,
   type WorkflowActionExecutorPort,
   type WorkflowAutomationService,
@@ -10,7 +11,9 @@ import {
   type CreateWorkflowInput,
   type UpdateWorkflowInput,
 } from "@unsealed-crm/database/src/repositories/automation-repository"
+import { databaseErrorCode, isQueryError } from "@unsealed-crm/database/src/postgres-errors"
 import { createEvent, getEventBus } from "@unsealed-crm/events"
+import { captureException } from "@unsealed-crm/observability"
 import { automationRunJob } from "@unsealed-crm/workflows"
 import { enqueueJob } from "../queues"
 import { lazyService } from "./lazy"
@@ -112,6 +115,35 @@ function defaultExecutor(): WorkflowActionExecutorPort {
   }
 }
 
+/**
+ * Why an action failed is shown in the run history and sent to webhooks. What
+ * the database says about a failed query is SQL: that belongs in our log.
+ */
+export function withReadableErrors(
+  executor: WorkflowActionExecutorPort,
+): WorkflowActionExecutorPort {
+  const readable = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work
+    } catch (err) {
+      if (!isQueryError(err)) throw err
+      captureException(err, { msg: "workflow_action_failed" })
+      // Class 22 and 23: the value itself was refused. All else is our trouble.
+      throw new WorkflowActionError(
+        /^2[23]/.test(databaseErrorCode(err) ?? "")
+          ? "A value in this step was not accepted. Check the person, the dates and the field it sets."
+          : "Something went wrong on our side, so this step was not finished.",
+      )
+    }
+  }
+  return {
+    createTask: (...args) => readable(executor.createTask(...args)),
+    updateRecordField: (...args) => readable(executor.updateRecordField(...args)),
+    addTag: (...args) => readable(executor.addTag(...args)),
+    notify: (...args) => readable(executor.notify(...args)),
+  }
+}
+
 export function createDefaultAutomationService(): WorkflowAutomationService {
   const db = getDb()
   const repository = createAutomationRepository()
@@ -185,7 +217,7 @@ export function createDefaultAutomationService(): WorkflowAutomationService {
         await enqueueJob(automationRunJob, request)
       },
     },
-    executor: defaultExecutor(),
+    executor: withReadableErrors(defaultExecutor()),
     // PERMISSION INHERITANCE: the owner's role is read from memberships at
     // run time, so a demotion or removal takes effect on the next run.
     resolveActorRole: currentRoleOf,

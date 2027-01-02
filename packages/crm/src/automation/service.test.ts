@@ -517,6 +517,66 @@ describe("automation/execution", () => {
     expect(h.calls.createTask[0]?.title).toBe("Call Grace")
   })
 
+  test("a test run starts this workflow only, also before it is enabled", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES, driveInline: true })
+    const tested = seedWorkflow(h, { name: "New idea", status: "disabled" })
+    seedWorkflow(h, {
+      name: "In use",
+      actions: [{ type: "notify", userId: "colleague_1", title: "New: {{firstName}}" }],
+    })
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "admin_1", role: "admin" })
+    const result = await h.service.runNow(admin, tested.id, { sample: { firstName: "Grace" } })
+    expect(result.decisions.map((decision) => decision.workflowId)).toEqual([tested.id])
+    expect(h.calls.createTask.map((task) => task.title)).toEqual(["Call Grace"])
+    expect(h.calls.notify).toEqual([])
+  })
+
+  test("a filled-in title may be too long for a task, and is cut", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES, driveInline: true })
+    seedWorkflow(h, {
+      actions: [
+        { type: "create_task", title: "{{firstName}}" },
+        { type: "notify", title: "{{firstName}}" },
+      ],
+    })
+    await h.service.dispatch(personCreated({ after: { firstName: `${"a".repeat(254)}😀` } }))
+    expect(h.calls.createTask[0]?.title).toBe("a".repeat(254))
+    expect(h.calls.notify[0]?.title).toBe("a".repeat(254))
+  })
+
+  test("the run history says in words why a step could not work", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES, driveInline: true })
+    const reasonOf = async (action: unknown) => {
+      const workflow = seedWorkflow(h, { actions: [action] })
+      const { decisions } = await h.service.dispatch(personCreated())
+      const runId = decisions.find((decision) => decision.workflowId === workflow.id)?.runId
+      return String(h.runs.get(String(runId))?.error)
+    }
+    expect(await reasonOf({ type: "create_task", title: "{{nickname}}" })).toBe(
+      'The title "{{nickname}}" is empty for this record, because the fields in it have no value.',
+    )
+    expect(await reasonOf({ type: "create_task" })).toMatch(/^title: [^{[]+$/)
+  })
+
+  test("a database that is away while rights are looked up does not fail the run", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    const service = createWorkflowAutomationService({
+      store: h.store,
+      audit: async () => {},
+      events: { emit: async () => {} },
+      queue: { enqueueWorkflowRun: async () => {} },
+      executor: createFakeExecutor().executor,
+      resolveActorRole: async () => {
+        throw new Error("Failed query: select ... from memberships")
+      },
+    })
+    seedWorkflow(h)
+    const runId = String((await service.dispatch(personCreated())).decisions[0]?.runId)
+    await expect(service.executeRun(WS, runId)).rejects.toThrow("Failed query")
+    // The reconciler looks for these, and the run starts again.
+    expect(h.runs.get(runId)?.status).toBe("running")
+  })
+
   test("a member cannot fire a manual run (automation admin only)", async () => {
     const h = makeHarness({ roles: ADMIN_ROLES })
     const workflow = seedWorkflow(h)

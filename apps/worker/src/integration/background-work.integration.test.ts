@@ -251,6 +251,48 @@ describe.skipIf(!TEST_DATABASE_URL || !TEST_REDIS_URL)("background work", () => 
     TIMEOUT_MS,
   )
 
+  test.each([
+    ["a picture", () => new Response(new Uint8Array([71, 73, 70, 56, 0, 1, 0]))],
+    ["an emoji where we stop reading", () => new Response(`${"a".repeat(511)}😀`)],
+  ] as const)(
+    "a server that answers with %s has accepted the webhook",
+    async (_answer, respond) => {
+      // Postgres refuses to store such an answer as it is.
+      receiver.answer(respond)
+      try {
+        const person = await createPerson("Accepted")
+        await eventually(async () =>
+          expect(await deliveriesFor(person.id)).toMatchObject([
+            { status: "succeeded", attemptCount: 1, lastStatusCode: 200 },
+          ]),
+        )
+      } finally {
+        receiver.answer()
+      }
+    },
+    TIMEOUT_MS,
+  )
+
+  test(
+    "a step the database refuses is explained in words",
+    async () => {
+      const { id } = await admin.post<{ id: string }>(apis[0], "/automation", {
+        name: "Unknown owner",
+        triggerEvent: "company.created",
+        actions: [{ type: "update_field", field: "ownerId", value: "nobody" }],
+      })
+      await admin.post(apis[0], `/automation/${id}/enable`)
+      const company = await admin.post<{ id: string }>(apis[0], "/companies", { name: "Acme" })
+      const [run] = await eventually(async () => {
+        const runs = await runsFor(company.id)
+        expect(runs).toMatchObject([{ status: "failed" }])
+        return runs
+      })
+      expect(run!.error).toStartWith("A value in this step was not accepted.")
+    },
+    TIMEOUT_MS,
+  )
+
   test.each(["stopped", "hanging"] as const)(
     "while Redis is %s requests work and stay fast, and the events arrive later",
     async (state) => {
