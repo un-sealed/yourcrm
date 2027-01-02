@@ -21,7 +21,7 @@ usage() { sed -n '4,5s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 say() { echo "$(date -u +%H:%M:%S) $*"; }
 fail() { echo "deploy: $*" >&2; exit 1; }
 
-version= prefix=${IMAGE_PREFIX:-} backup=1 rollback=
+version='' prefix=${IMAGE_PREFIX:-} backup=1 rollback=''
 while [ $# -gt 0 ]; do
   case $1 in
     --images) prefix=${2:?--images needs a value}; shift ;;

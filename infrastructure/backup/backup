@@ -253,6 +253,11 @@ load() {
   say "$(wc -l < /tmp/expected) tables with $(awk -F '\t' '{ n += $2 } END { print n + 0 }' /tmp/expected) rows, all as in the backup"
 }
 
+# The scratch database goes, however the test ends.
+test_ended() {
+  drop "$scratch" || true
+  job_failed "$1"
+}
 command_test() {
   lock
   job test
@@ -262,7 +267,7 @@ command_test() {
   scratch=${database}_restore_test
   step="restoring $name into a scratch database"
   say "$step"
-  trap 'code=$?; drop "$scratch" || true; job_failed $code' EXIT
+  trap 'test_ended $?' EXIT
   load "$name" "$scratch"
   drop "$scratch"
 

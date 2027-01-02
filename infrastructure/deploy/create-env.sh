@@ -22,7 +22,7 @@ fail() { echo "create-env.sh: $*" >&2; exit 1; }
 here=$(cd "$(dirname "$0")/.." && pwd)
 template=$here/env.production.example
 output=$here/env.production
-domain= files= profiles= http_port= https_port=
+domain='' files='' profiles='' http_port='' https_port=''
 
 while [ $# -gt 0 ]; do
   case $1 in

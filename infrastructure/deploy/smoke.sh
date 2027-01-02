@@ -12,8 +12,8 @@
 # Needs curl. Exits 1 when a check fails.
 set -eu
 
-base= write=1 wait_for=60
-here= cacert=
+base='' write=1 wait_for=60
+here='' cacert=''
 while [ $# -gt 0 ]; do
   case $1 in
     --read-only) write= ;;
