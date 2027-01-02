@@ -135,11 +135,6 @@ export async function startFakeResendServer(
     }
     const received = /^\/emails\/receiving\/(.+)$/.exec(url.pathname)?.[1]
     if (received && options.received?.[received]) return reply(200, options.received[received])
-    const sent = state.emails.find((email) => url.pathname === `/emails/${email.id}`)
-    if (sent) {
-      // Resend assigns its own Message-ID, whatever the sender asked for.
-      return reply(200, { id: sent.id, message_id: `<${sent.id}@mail.resend.test>` })
-    }
     return refuse(404, "not_found", "Not found")
   }
 

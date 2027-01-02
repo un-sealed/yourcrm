@@ -1,5 +1,11 @@
 import type { ServiceContext } from "../index"
+import type { IntegrationProviderPort } from "../integrations"
 import type { AuditWriter, EventEmitter } from "../ports"
+import type {
+  EmailAttachmentInput,
+  EmailDeliveryUpdateInput,
+  InboundEmailMessageInput,
+} from "./schemas"
 import type { EmailThreadLookupPort } from "./threading"
 
 /**
@@ -25,10 +31,10 @@ import type { EmailThreadLookupPort } from "./threading"
  *                            returned)
  *   EmailTransportCatalog -> the provider adapter that actually sends
  *
- * The console provider (`console-email-provider.ts`) implements both
- * `IntegrationProviderPort` (lifecycle + inbound webhook) and
- * `EmailTransportPort` (outbound), so one registered object covers the whole
- * round trip with no real credentials.
+ * Every email provider (`./providers/`, and `console-email-provider.ts` for
+ * development) implements both `IntegrationProviderPort` (lifecycle +
+ * inbound webhook) and `EmailTransportPort` (outbound), so one registered
+ * object covers the whole round trip: {@link EmailProvider}.
  */
 
 /* ------------------------------- records ------------------------------ */
@@ -166,11 +172,24 @@ export type EmailTransportAddress = {
   name?: string | null
 }
 
-/** What the adapter is asked to put on the wire. */
+/** A file that travels with an email, or an image its HTML shows with `cid:`. */
+export type EmailTransportAttachment = {
+  fileName: string
+  contentType: string
+  content: Uint8Array
+  contentId?: string | null
+}
+
+/** What the adapter is asked to put on the wire. Message-IDs have no angle brackets. */
 export type EmailTransportSendInput = {
-  /** Our RFC 5322 Message-ID for this send, already normalised. */
+  /**
+   * Our Message-ID for this send. A provider that assigns its own must put
+   * this one into `References`, because a reply carries those along and that
+   * is how it finds its conversation.
+   */
   messageId: string
   inReplyTo: string | null
+  /** The conversation so far, oldest first, ending with `inReplyTo`. */
   referenceIds: string[]
   subject: string
   from: EmailTransportAddress
@@ -180,6 +199,13 @@ export type EmailTransportSendInput = {
   replyTo: EmailTransportAddress | null
   bodyText: string
   bodyHtml: string | null
+  /** Extra headers, such as `List-Unsubscribe`. */
+  headers?: Readonly<Record<string, string>>
+  attachments?: readonly EmailTransportAttachment[]
+  /** The id of our `email_messages` row, which a provider can hand back in its webhooks. */
+  emailMessageId?: string
+  /** The same for every try of this one email. Only some providers can use it. */
+  idempotencyKey?: string
 }
 
 /**
@@ -199,15 +225,36 @@ export type EmailTransportSendResult = {
   /** `queued` when the provider accepted it for later delivery. */
   status?: "sent" | "queued"
   sentAt?: Date | null
+  /** Recipients the provider refused at once, while it took the email for the others. */
+  rejected?: readonly string[]
 }
 
-/** Outbound half of an email provider adapter. */
+/** Outbound half of an email provider adapter. Throw `EmailTransportError` to fail. */
 export type EmailTransportPort = {
   readonly id: string
+  /**
+   * The provider recognises a repeated `idempotencyKey` for a day, so an
+   * interrupted send can be tried again without a second email.
+   */
+  readonly idempotentSends?: boolean
   sendEmail(
     input: EmailTransportSendInput,
     ctx: EmailTransportContext,
   ): Promise<EmailTransportSendResult>
+}
+
+/** Lifecycle, webhook and sending on one object, as the connector registry holds it. */
+export type EmailProvider = IntegrationProviderPort & EmailTransportPort
+
+/**
+ * What a provider calls when its verified webhook brings news. Both are
+ * methods of the email service.
+ */
+export type EmailProviderHandlers = {
+  onInboundEmail: (input: InboundEmailMessageInput) => Promise<unknown>
+  onDeliveryUpdate: (
+    input: EmailDeliveryUpdateInput,
+  ) => Promise<{ status: "updated" | "ignored"; detail?: string }>
 }
 
 /** Read side of the transport registry, keyed by provider id. */
@@ -261,4 +308,17 @@ export type EmailServiceDeps = {
    * deterministic; the default is `<uuid>@<sender domain>`.
    */
   newMessageId?: (input: { workspaceId: string; fromAddress: string }) => string
+  /**
+   * The right side of Message-IDs made from an idempotency key: the host of
+   * APP_URL. It has to stay the same when a workspace changes its sender
+   * between two tries, or the second would not recognise the first.
+   */
+  messageIdDomain?: string
+  /**
+   * Reads the bytes of an attachment from storage. It must check that the
+   * object belongs to the workspace, because `storageKey` comes from the
+   * caller. Without it an email with attachments is refused instead of
+   * leaving without them.
+   */
+  loadAttachment?: (workspaceId: string, attachment: EmailAttachmentInput) => Promise<Uint8Array>
 }

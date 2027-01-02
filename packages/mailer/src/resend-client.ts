@@ -65,11 +65,6 @@ export type ResendClient = {
   ): Promise<{ id: string | null }>
   /** Needs a key with full access; a sending-only key fails with kind `restricted`. */
   listDomains(): Promise<ResendDomain[]>
-  /**
-   * The Message-ID a sent email really went out with, which Resend assigns.
-   * Null while it is still being sent. Needs a key with full access.
-   */
-  findMessageId(emailId: string): Promise<string | null>
   /** Needs a key with full access. */
   getReceivedEmail(emailId: string): Promise<ResendReceivedEmail>
 }
@@ -102,6 +97,12 @@ export class ResendApiError extends Error {
   readonly retryable: boolean
   /** How long to wait before the next try, when Resend said so or the quota tells. */
   readonly retryAfterSeconds: number | null
+  /**
+   * Resend may have taken the email: its answer got lost, or an earlier try
+   * with the same idempotency key is the one it knows. Only the same key
+   * with the same email is safe to send again.
+   */
+  readonly maybeDelivered: boolean
 
   constructor(input: {
     kind: ResendFailureKind
@@ -110,6 +111,7 @@ export class ResendApiError extends Error {
     detail?: string | null
     retryable: boolean
     retryAfterSeconds?: number | null
+    maybeDelivered?: boolean
     cause?: unknown
   }) {
     const facts = [input.status, input.errorName].filter(Boolean).join(" ")
@@ -121,6 +123,7 @@ export class ResendApiError extends Error {
     this.detail = input.detail ?? null
     this.retryable = input.retryable
     this.retryAfterSeconds = input.retryAfterSeconds ?? null
+    this.maybeDelivered = input.maybeDelivered ?? false
   }
 }
 
@@ -171,7 +174,12 @@ export function createResendClient(options: ResendClientOptions): ResendClient {
       headers = response.headers
       body = await response.text()
     } catch (cause) {
-      throw new ResendApiError({ kind: "unavailable", retryable: true, cause })
+      throw new ResendApiError({
+        kind: "unavailable",
+        retryable: true,
+        maybeDelivered: !neverConnected(cause),
+        cause,
+      })
     }
     const json = parseJson(body)
     if (status >= 200 && status < 300) return json
@@ -236,11 +244,6 @@ export function createResendClient(options: ResendClientOptions): ResendClient {
       return domains
     },
 
-    async findMessageId(emailId) {
-      const answer = await request("GET", `/emails/${encodeURIComponent(emailId)}`)
-      return textField(answer, "message_id")
-    },
-
     async getReceivedEmail(emailId) {
       // `cid` keeps inline images as references. The default would return
       // them inside the HTML, which makes a photo part of the stored body.
@@ -258,6 +261,16 @@ export function createResendClient(options: ResendClientOptions): ResendClient {
       return { html: textField(answer, "html"), text: textField(answer, "text"), headers }
     },
   }
+}
+
+/** What Bun and Node call the failures that happen before a request is sent. */
+const NEVER_CONNECTED =
+  /^(?:ConnectionRefused|FailedToOpenSocket|ECONNREFUSED|ENOTFOUND|EAI_\w+|ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT|\w*CERT\w*)$/
+
+function neverConnected(error: unknown): boolean {
+  return [objectField(error, "code"), objectField(objectField(error, "cause"), "code")].some(
+    (code) => typeof code === "string" && NEVER_CONNECTED.test(code),
+  )
 }
 
 /** Resend's documented errors, sorted by what the caller can do about them. */
@@ -291,10 +304,26 @@ function toResendError(status: number, headers: Headers, json: unknown): ResendA
       kind: "unavailable",
       retryable: true,
       retryAfterSeconds: retryAfter(headers),
+      // 503 turns the request away at the door. The others can also mean that
+      // something broke behind the point where the email was accepted.
+      maybeDelivered: status !== 503,
     })
   }
   if (errorName === "concurrent_idempotent_requests" || errorName === "resource_locked") {
-    return new ResendApiError({ ...facts, kind: "unavailable", retryable: true })
+    return new ResendApiError({
+      ...facts,
+      kind: "unavailable",
+      retryable: true,
+      maybeDelivered: true,
+    })
+  }
+  if (errorName === "invalid_idempotent_request") {
+    return new ResendApiError({
+      ...facts,
+      kind: "invalid",
+      retryable: false,
+      maybeDelivered: true,
+    })
   }
   if (errorName === "restricted_api_key" && status === 401) {
     return new ResendApiError({ ...facts, kind: "restricted", retryable: false })

@@ -137,7 +137,12 @@ describe("mailer/resend-client: what went wrong", () => {
     {
       name: "a bad field",
       failure: { status: 422, name: "validation_error", message: "Invalid `to` field" },
-      expected: { kind: "invalid", retryable: false },
+      expected: { kind: "invalid", retryable: false, maybeDelivered: false },
+    },
+    {
+      name: "a key that was used for another email",
+      failure: { status: 409, name: "invalid_idempotent_request" },
+      expected: { kind: "invalid", retryable: false, maybeDelivered: true },
     },
     {
       name: "too many requests",
@@ -152,12 +157,23 @@ describe("mailer/resend-client: what went wrong", () => {
     {
       name: "the same email still on its way",
       failure: { status: 409, name: "concurrent_idempotent_requests" },
-      expected: { kind: "unavailable", retryable: true },
+      expected: { kind: "unavailable", retryable: true, maybeDelivered: true },
     },
     {
       name: "a failing service that does not answer with JSON",
       failure: { status: 502 },
-      expected: { kind: "unavailable", retryable: true, status: 502, errorName: null },
+      expected: {
+        kind: "unavailable",
+        retryable: true,
+        maybeDelivered: true,
+        status: 502,
+        errorName: null,
+      },
+    },
+    {
+      name: "a service that takes nothing at the moment",
+      failure: { status: 503, name: "service_unavailable" },
+      expected: { kind: "unavailable", retryable: true, maybeDelivered: false },
     },
   ]
   for (const { name, failure, expected } of cases) {
@@ -183,9 +199,16 @@ describe("mailer/resend-client: what went wrong", () => {
     expect(await failureOf(client.sendEmail(email))).toMatchObject({
       kind: "unavailable",
       retryable: true,
+      maybeDelivered: true,
     })
-    const closed = createResendClient({ apiKey: "re_full", baseUrl: "http://127.0.0.1:1" })
-    expect(await failureOf(closed.sendEmail(email))).toMatchObject({ kind: "unavailable" })
+    for (const baseUrl of ["http://127.0.0.1:1", "http://no-such-host.invalid"]) {
+      const closed = createResendClient({ apiKey: "re_full", baseUrl })
+      expect(await failureOf(closed.sendEmail(email))).toMatchObject({
+        kind: "unavailable",
+        retryable: true,
+        maybeDelivered: false,
+      })
+    }
   })
 
   test("the key does not follow a redirect", async () => {
@@ -235,12 +258,6 @@ describe("mailer/resend-client: reading", () => {
     expect(await failureOf(wrong.listDomains())).toMatchObject({ kind: "key" })
   })
 
-  test("the Message-ID Resend gave a sent email", async () => {
-    const { client } = await serve()
-    const { id } = await client.sendEmail(email)
-    expect(await client.findMessageId(id ?? "")).toBe(`<${id}@mail.resend.test>`)
-  })
-
   test("a received email: bodies, and header names in lower case", async () => {
     const received = {
       in_1: { html: "<p>Hi</p>", text: "", headers: { "In-Reply-To": "<a@b.test>", n: 4 } },
@@ -256,7 +273,9 @@ describe("mailer/resend-client: reading", () => {
 
   test("an id cannot reach another address of the API", async () => {
     const { server, client } = await serve()
-    await failureOf(client.findMessageId("../domains?x="))
-    expect(server.requests[0]?.path).toBe("/emails/..%2Fdomains%3Fx%3D")
+    await failureOf(client.getReceivedEmail("../../domains?x="))
+    expect(server.requests[0]?.path).toBe(
+      "/emails/receiving/..%2F..%2Fdomains%3Fx%3D?html_format=cid",
+    )
   })
 })

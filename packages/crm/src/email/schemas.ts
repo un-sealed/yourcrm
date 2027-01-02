@@ -102,6 +102,26 @@ export const inboundEmailMessageSchema = z.object({
 
 export type InboundEmailMessageInput = z.infer<typeof inboundEmailMessageSchema>
 
+/** What became of an email after the provider took it, from a verified webhook. */
+export const emailDeliveryUpdateSchema = z.object({
+  workspaceId: emailRecordIdSchema,
+  connectionId: emailRecordIdSchema,
+  /** Our own id of the message, which the provider carried along. */
+  emailMessageId: emailRecordIdSchema,
+  providerMessageId: z.string().trim().max(255).nullish(),
+  /**
+   * `complained`: it arrived and the recipient marked it as spam. `failed`:
+   * the provider gave up before it contacted the recipient's server.
+   */
+  status: z.enum(["delivered", "bounced", "failed", "complained"]),
+  /** A bounce that will happen again, because the address does not work. */
+  permanent: z.boolean().default(false),
+  /** One plain sentence for the person who wrote the email. */
+  reason: z.string().trim().max(500).nullish(),
+})
+
+export type EmailDeliveryUpdateInput = z.input<typeof emailDeliveryUpdateSchema>
+
 export const emailThreadStatusSchema = z.enum(["open", "archived"])
 
 /** Link a thread to CRM records, retitle it, or archive it. */
