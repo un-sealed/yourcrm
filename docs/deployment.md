@@ -108,8 +108,8 @@ docker buildx bake -f infrastructure/docker/bake.hcl --load
 2. Make yourself a system admin, who sees every workspace's usage and sets up the assistant:
    `./infrastructure/deploy/compose.sh run --rm admin grant you@example.com`
 3. Log out and use "Forgot password?". The email must arrive.
-4. With monitoring, send a test alert:
-   `./infrastructure/deploy/compose.sh exec alertmanager amtool alert add Test --annotation=summary="This is a test" --alertmanager.url=http://127.0.0.1:9093`
+4. With monitoring, send a test alert. It arrives after half a minute:
+   `./infrastructure/deploy/compose.sh exec alertmanager amtool alert add Test --annotation='summary="This is a test"' --alertmanager.url=http://127.0.0.1:9093`
 5. Look at the backups: `./infrastructure/deploy/compose.sh run --rm backup status`
 6. Should strangers not be able to sign up? Set `SIGNUP_MODE=invite_only`, then run
    `./infrastructure/deploy/compose.sh up -d`.
