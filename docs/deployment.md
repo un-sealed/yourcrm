@@ -147,7 +147,8 @@ Ubuntu installs security updates by itself. Docker comes from its own source: up
 
 It makes a backup, downloads the images, updates the database and only then restarts the programs.
 Visitors notice a pause of a few seconds at most, because Caddy holds their requests meanwhile. Then it
-checks the site from outside. If anything fails, the previous version comes back by itself.
+checks the site from outside. If anything fails, the previous version comes back by itself. Only a new
+version of Caddy itself, which is rare, closes the door for about a second.
 
 Going back changes the programs, not the data. Changes to the database only ever add things, so the
 version before works with a newer database. To get deleted data back you need a backup.
