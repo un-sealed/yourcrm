@@ -227,7 +227,7 @@ async function applyFile(
  * to the server, so no lost connection can come between them and record a
  * file whose changes were rolled back. (Not `sql.begin()`: when the
  * connection drops during a transaction the driver writes the rollback to
- * the closed socket, which takes the whole process down.)
+ * the closed socket and throws where no caller can catch it.)
  */
 async function applyInTransaction(sql: postgres.Sql, file: MigrationFile): Promise<void> {
   try {

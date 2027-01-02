@@ -19,6 +19,13 @@ export const envSchema = z.object({
     .string()
     .min(1, "DATABASE_URL is required")
     .default("postgres://unsealed_crm:unsealed_crm_dev@localhost:5442/unsealed_crm"),
+  /**
+   * Connections each process may open. All processes together have to stay
+   * below the server's `max_connections`.
+   */
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  /** A statement that runs longer is cancelled. 0 = no limit. */
+  DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
 
   STORAGE_ENDPOINT: z.string().min(1).default("http://localhost:9000"),
