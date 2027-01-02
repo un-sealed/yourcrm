@@ -383,6 +383,12 @@ function mayBeBlank(def: ReportFieldDef): boolean {
 }
 
 function likeCondition(def: ReportFieldDef, value: unknown, path: string, shape: string): SQL {
+  // "In January" as a date containing "2027-01" is a fair try, but no query Postgres can run.
+  if (def.type !== "text" && def.type !== "select") {
+    throw new ReportDefinitionError(
+      `${path}: only texts can be matched in part, and '${def.name}' is a ${def.type}; compare it with gte, lte or between`,
+    )
+  }
   const text = escapeLikePattern(String(coerceScalar(def, value, path)))
   // The pattern is built in JS and bound as a parameter — never inlined.
   const pattern = shape.replace("{}", () => text)

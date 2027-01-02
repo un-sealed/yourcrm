@@ -340,6 +340,9 @@ describe("reports/planner", () => {
     expect(() => compileReportFilter(person, condition("firstName", "like", "x"))).toThrow(
       /unsupported operator/,
     )
+    expect(() => compileReportFilter(person, condition("createdAt", "contains", "2027"))).toThrow(
+      "only texts can be matched in part, and 'createdAt' is a date",
+    )
     expect(compileReportFilter(person, null)).toBeUndefined()
     expect(
       compileReportFilter(person, { type: "group", id: "root", combinator: "and", children: [] }),
