@@ -76,7 +76,7 @@ export function requireMcpSession(caller: McpSession): Session {
 }
 
 /** The caller's role in the active workspace, from the session only. */
-export function mcpCallerRole(session: Session): WorkspaceRole {
+export function mcpCallerRole(session: Session): WorkspaceRole | "none" {
   return roleInWorkspace(session)
 }
 

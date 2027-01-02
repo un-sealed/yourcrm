@@ -1,5 +1,5 @@
 import { createMiddleware } from "hono/factory"
-import type { RateLimiter, Session, WorkspaceRole } from "@unsealed-crm/auth"
+import { isWorkspaceRole, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   looksLikePublicApiKey,
   publicApiKeyHint,
@@ -61,17 +61,6 @@ export function limitToCreator(
   }
 }
 
-const WORKSPACE_ROLES: readonly WorkspaceRole[] = ["owner", "admin", "member", "viewer"]
-
-/**
- * Narrow the stored role string. An unrecognised value degrades to
- * `viewer` rather than throwing: a row that somehow holds a bad role must
- * fail closed (least privilege), not fail open and not 500 the request.
- */
-function toWorkspaceRole(role: string): WorkspaceRole {
-  return WORKSPACE_ROLES.includes(role as WorkspaceRole) ? (role as WorkspaceRole) : "viewer"
-}
-
 /**
  * Build the session a key acts as.
  *
@@ -82,9 +71,12 @@ function toWorkspaceRole(role: string): WorkspaceRole {
  *
  * Audit rows name that person, and next to them the key: `publicApiKeyAuth()`
  * runs the request inside `withAuditApiKey()`.
+ *
+ * A role we do not know gives no membership, as for a person, and the key is
+ * refused everything.
  */
 export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
-  const role = toWorkspaceRole(key.role)
+  const { role } = key
   const actorId = key.createdBy ?? key.id
   return {
     user: {
@@ -92,7 +84,7 @@ export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
       email: `${key.id}@api-key.invalid`,
       name: `API key: ${key.name}`,
     },
-    memberships: [{ workspaceId: key.workspaceId, role }],
+    memberships: isWorkspaceRole(role) ? [{ workspaceId: key.workspaceId, role }] : [],
     workspaceId: key.workspaceId,
     via: "api_key",
     ...(key.expiresAt === null ? {} : { expiresAt: key.expiresAt.toISOString() }),

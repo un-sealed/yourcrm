@@ -138,7 +138,7 @@ describe("api/leads", () => {
     const res = await api.post("/api/v1/leads", { firstName: "Nope" })
     expect(res.status).toBe(403)
     const err = res.expectError("FORBIDDEN")
-    expect(err.error.message).toContain("create")
+    expect(err.error.message).toContain("Viewers cannot do this")
   })
 
   test("qualify and convert round-trip through statuses", async () => {

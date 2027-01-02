@@ -641,7 +641,7 @@ describe("automation/permission-inheritance", () => {
     // The executor is never reached: the denial happens before the action.
     expect(h.calls.createTask).toHaveLength(0)
     expect(run?.status).toBe("failed")
-    expect(String(run?.error)).toContain("cannot 'create'")
+    expect(String(run?.error)).toContain("Viewers cannot do this.")
 
     const steps = await h.store.listRunSteps(WS, runId)
     expect(steps[0]?.status).toBe("failed")

@@ -352,7 +352,7 @@ describe("api/automation", () => {
     session.current = makeSession({ role: "viewer", workspaceId: ctx.workspaceId })
     const res = await client().post("/api/v1/automation", DEFINITION)
     expect(res.status).toBe(403)
-    expect(res.expectError("FORBIDDEN").error.message).toContain("create")
+    expect(res.expectError("FORBIDDEN").error.message).toContain("Viewers cannot do this")
   })
 
   test("a member cannot enable a workflow but can disable one", async () => {
@@ -461,7 +461,7 @@ describe("api/automation", () => {
     expect(viewerOwned.performed).toHaveLength(0)
     const run = [...viewerOwned.runs.values()][0]
     expect(run?.status).toBe("failed")
-    expect(String(run?.error)).toContain("cannot 'create'")
+    expect(String(run?.error)).toContain("Viewers cannot do this.")
 
     const api = createApiClient({ app: makeTestApp(session, viewerOwned.service) })
     const detail = await api.get(`/api/v1/automation/runs/${run?.id}`)

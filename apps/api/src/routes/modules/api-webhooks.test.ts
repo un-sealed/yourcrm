@@ -477,10 +477,8 @@ describe("api/api-webhooks/api-key-auth", () => {
     expect(built.user.name).toBe("API key: CI")
     expect(built.expiresAt).toBe("2030-01-01T00:00:00.000Z")
 
-    // An unrecognised stored role fails closed, to viewer.
-    expect(sessionFromPublicApiKey({ ...resolved, role: "superuser" }).memberships[0]?.role).toBe(
-      "viewer",
-    )
+    // A stored role we do not know gives no membership, so the policy refuses the key everything.
+    expect(sessionFromPublicApiKey({ ...resolved, role: "superuser" }).memberships).toEqual([])
     // No issuer left: fall back to the key's own (uuid) id.
     expect(sessionFromPublicApiKey({ ...resolved, createdBy: null }).user.id).toBe("key_1")
   })

@@ -22,7 +22,7 @@ export type PermissionAction = (typeof PERMISSION_ACTIONS)[number]
 export type PermissionContext = {
   workspaceId: string
   actorId: string
-  /** Workspace role, resolved by @unsealed-crm/auth. */
+  /** Workspace role, resolved by @unsealed-crm/auth. Missing or unknown: refused. */
   role?: "owner" | "admin" | "member" | "viewer" | string
   object?: string
   recordId?: string
@@ -35,12 +35,15 @@ export type PermissionDecision = {
   reason?: string
 }
 
-const ROLE_RANK: Record<string, number> = {
-  owner: 100,
-  admin: 80,
-  member: 40,
-  viewer: 10,
-}
+const ROLE_RANK = new Map<string | undefined, number>([
+  ["owner", 100],
+  ["admin", 80],
+  ["member", 40],
+  ["viewer", 10],
+])
+
+/** The lowest rank that runs a workspace: admins, and owners above them. */
+const ADMIN_RANK = 80
 
 const MIN_RANK: Record<PermissionAction, number> = {
   read: 10,
@@ -58,15 +61,32 @@ const MIN_RANK: Record<PermissionAction, number> = {
 /**
  * Foundation policy: role-rank gate. Domain packages may add
  * object/record/field-level policies on top, never instead of this call.
+ *
+ * A role that is missing or not one of the four is refused everything, also
+ * reading: it means that the caller has no valid membership, and somebody
+ * without one must not see the workspace.
+ *
+ * The reasons are shown as they are, to the person who was refused and in
+ * the history of a workflow or agent that was. So they are plain sentences,
+ * and they say who may do it instead of addressing "you".
  */
 export function checkPermission(ctx: PermissionContext): PermissionDecision {
   if (!ctx.workspaceId || !ctx.actorId) {
-    return { allowed: false, reason: "missing workspace or actor" }
+    return { allowed: false, reason: "Sign in to a workspace to do this." }
   }
-  const rank = ROLE_RANK[ctx.role ?? "viewer"] ?? 10
+  const rank = ROLE_RANK.get(ctx.role)
+  if (rank === undefined) {
+    return { allowed: false, reason: "Only members of this workspace can do this." }
+  }
   const required = MIN_RANK[ctx.action]
   if (rank >= required) return { allowed: true }
-  return { allowed: false, reason: `role '${ctx.role}' cannot '${ctx.action}'` }
+  return {
+    allowed: false,
+    reason:
+      required >= ADMIN_RANK
+        ? "Only an admin or owner can do this."
+        : "Viewers cannot do this. Ask an admin or owner for more rights.",
+  }
 }
 
 export class PermissionDeniedError extends Error {
@@ -75,7 +95,7 @@ export class PermissionDeniedError extends Error {
     readonly ctx: PermissionContext,
     reason?: string,
   ) {
-    super(reason ?? `Forbidden: cannot ${ctx.action}${ctx.object ? ` on ${ctx.object}` : ""}`)
+    super(reason ?? "You do not have permission to do this.")
     this.name = "PermissionDeniedError"
   }
 }

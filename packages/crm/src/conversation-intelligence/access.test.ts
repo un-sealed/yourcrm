@@ -58,12 +58,10 @@ describe("conversation-intelligence/access", () => {
     })
   })
 
-  test("an unknown role is treated as a viewer, never as an owner", () => {
+  test("an unknown role reads nothing, and neither does a context without an actor", () => {
     const ctx = makeServiceContext({ role: "definitely-not-a-role" })
     expect(conversationPermission(ctx, "read").role).toBe("definitely-not-a-role")
-    // `read` sits at viewer rank, so an unknown role still reads …
-    expect(canReadConversationSubjectType(ctx, "email_thread")).toBe(true)
-    // … but a context with no actor is refused outright.
+    expect(canReadConversationSubjectType(ctx, "email_thread")).toBe(false)
     const anonymous = makeServiceContext({ actorId: "" })
     expect(canReadConversationSubjectType(anonymous, "email_thread")).toBe(false)
     expect(readableConversationSubjectTypes(anonymous, registryFor("email_thread"))).toEqual([])

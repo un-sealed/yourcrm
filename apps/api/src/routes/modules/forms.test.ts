@@ -200,7 +200,7 @@ describe("api/forms", () => {
     const res = await api.post("/api/v1/forms", { name: "Nope" })
     expect(res.status).toBe(403)
     const err = res.expectError("FORBIDDEN")
-    expect(err.error.message).toContain("create")
+    expect(err.error.message).toContain("Viewers cannot do this")
   })
 
   test("update, delete and restore round-trip", async () => {
