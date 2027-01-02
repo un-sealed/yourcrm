@@ -1,13 +1,23 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
+import { AI_PROVIDER_ERROR_MESSAGES, AiProviderError } from "@unsealed-crm/ai"
 import {
-  AiProviderRequestError,
+  FAKE_AI_API_KEY,
+  FAKE_AI_LEAKY_MESSAGE,
+  FAKE_AI_MODEL,
+  startFakeAiProvider,
+  type FakeAiProvider,
+  type FakeAiProviderOptions,
+} from "@unsealed-crm/testing"
+import type { AiProviderMessage } from "../types"
+import {
   createOpenAiCompatibleAiProvider,
   type OpenAiCompatibleAiProviderConfig,
 } from "./openai-compatible-ai-provider"
 
 /**
  * Hermetic provider tests: every call goes through an injected fake
- * `fetch`. Nothing here touches the network, and the fake key below is the
+ * `fetch`, or to the fake endpoint of `@unsealed-crm/testing` inside this
+ * process. Nothing here touches the network, and the fake key below is the
  * only credential this repository ever sees.
  */
 
@@ -61,6 +71,12 @@ function bodyOf(call: Recorded | undefined): Record<string, unknown> {
   return JSON.parse(String(call?.init.body ?? "{}")) as Record<string, unknown>
 }
 
+async function failureOf(pending: Promise<unknown>): Promise<AiProviderError> {
+  const error = await pending.catch((err: unknown) => err)
+  expect(error).toBeInstanceOf(AiProviderError)
+  return error as AiProviderError
+}
+
 describe("ai-assistant/openai-compatible-provider", () => {
   test("posts to /chat/completions with the User-Agent every gateway checks", async () => {
     const { provider, calls } = makeProvider(() => jsonResponse(completionBody()))
@@ -78,22 +94,23 @@ describe("ai-assistant/openai-compatible-provider", () => {
   })
 
   test("a missing user agent or key is refused at construction", () => {
-    expect(() =>
-      createOpenAiCompatibleAiProvider({
-        baseUrl: "https://gateway.test/v1",
-        apiKey: FAKE_KEY,
-        model: "m",
-        userAgent: "  ",
+    const base = { baseUrl: "https://gateway.test/v1", apiKey: FAKE_KEY, model: "m" }
+    const build = (config: OpenAiCompatibleAiProviderConfig) =>
+      failureOf(
+        (async () => {
+          createOpenAiCompatibleAiProvider(config)
+        })(),
+      )
+    return Promise.all([
+      build({ ...base, userAgent: "  " }).then((error) => {
+        expect(error.code).toBe("AI_PROVIDER_NOT_CONFIGURED")
+        expect(error.detail).toContain("userAgent is required")
       }),
-    ).toThrow("userAgent is required")
-    expect(() =>
-      createOpenAiCompatibleAiProvider({
-        baseUrl: "https://gateway.test/v1",
-        apiKey: "",
-        model: "m",
-        userAgent: "ua",
+      build({ ...base, apiKey: "", userAgent: "ua" }).then((error) => {
+        expect(error.code).toBe("AI_PROVIDER_NOT_CONFIGURED")
+        expect(error.detail).toContain("apiKey is required")
       }),
-    ).toThrow("apiKey is required")
+    ])
   })
 
   test("tool definitions and tool results map onto the wire format", async () => {
@@ -190,23 +207,20 @@ describe("ai-assistant/openai-compatible-provider", () => {
     expect(completion.text).toBe("four")
   })
 
-  test("gives up after the bounded retry", async () => {
+  test("gives up after the bounded retries", async () => {
     const { provider, calls } = makeProvider(() => jsonResponse({ error: "boom" }, 503))
     await expect(provider.complete([{ role: "user", content: "x" }])).rejects.toMatchObject({
       code: "AI_PROVIDER_UNAVAILABLE",
       status: 503,
     })
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
   })
 
   test("does not retry an authorisation failure", async () => {
     const { provider, calls } = makeProvider(() =>
       jsonResponse({ error: "unauthorized client detected" }, 401),
     )
-    const error = (await provider
-      .complete([{ role: "user", content: "x" }])
-      .catch((err: unknown) => err)) as AiProviderRequestError
-    expect(error).toBeInstanceOf(AiProviderRequestError)
+    const error = await failureOf(provider.complete([{ role: "user", content: "x" }]))
     expect(error.code).toBe("AI_PROVIDER_UNAUTHORIZED")
     expect(error.retryable).toBe(false)
     expect(calls).toHaveLength(1)
@@ -220,43 +234,74 @@ describe("ai-assistant/openai-compatible-provider", () => {
     expect(calls).toHaveLength(2)
   })
 
-  /** The rule that matters most: a key can never travel in an error. */
-  test("the api key never appears in an error message, even when echoed back", async () => {
-    const { provider } = makeProvider(() =>
-      jsonResponse({ error: `bad key ${FAKE_KEY} rejected` }, 400),
+  test("a long Retry-After fails at once instead of keeping a person waiting", async () => {
+    const { provider, calls } = makeProvider(
+      () =>
+        new Response("{}", {
+          status: 429,
+          headers: { "retry-after": "3600" },
+        }) as unknown as Response,
     )
-    const error = (await provider
-      .complete([{ role: "user", content: "x" }])
-      .catch((err: unknown) => err)) as AiProviderRequestError
-    expect(error.message).not.toContain(FAKE_KEY)
-    expect(error.message).toContain("[redacted]")
+    const error = await failureOf(provider.complete([{ role: "user", content: "x" }]))
+    expect(error.code).toBe("AI_PROVIDER_RATE_LIMITED")
+    expect(calls).toHaveLength(1)
+  })
+
+  /** The rule that matters most: a key can never travel in an error. */
+  test("the api key never appears in an error, even when echoed back", async () => {
+    const { provider } = makeProvider(() =>
+      jsonResponse(
+        { error: `bad key ${FAKE_KEY} rejected, upstream key sk-upstream-abcdefghijkl` },
+        400,
+      ),
+    )
+    const error = await failureOf(provider.complete([{ role: "user", content: "x" }]))
+    expect(error.detail).toContain("[redacted]")
+    expect(error.detail).not.toContain(FAKE_KEY)
+    expect(error.detail).not.toContain("sk-upstream")
+    expect(String(error)).not.toContain(FAKE_KEY)
+  })
+
+  /** The owner's rule: only system admins may see which provider is used. */
+  test("what the endpoint said is in the detail, never in the message", async () => {
+    for (const status of [400, 401, 402, 403, 404, 408, 429, 500, 503]) {
+      const { provider } = makeProvider(() =>
+        jsonResponse({ error: { message: FAKE_AI_LEAKY_MESSAGE } }, status),
+      )
+      const error = await failureOf(provider.complete([{ role: "user", content: "x" }]))
+      expect(error.message).toBe(AI_PROVIDER_ERROR_MESSAGES[error.code])
+      expect(error.detail).toContain(FAKE_AI_LEAKY_MESSAGE)
+      expect(error.detail).toContain(String(status))
+      expect(error.status).toBe(status)
+    }
   })
 
   test("a transport failure is wrapped, redacted and retried", async () => {
     const { provider, calls } = makeProvider(() => {
       throw new Error(`connect ECONNREFUSED with ${FAKE_KEY}`)
     })
-    const error = (await provider
-      .complete([{ role: "user", content: "x" }])
-      .catch((err: unknown) => err)) as AiProviderRequestError
-    expect(calls).toHaveLength(2)
+    const error = await failureOf(provider.complete([{ role: "user", content: "x" }]))
+    expect(calls).toHaveLength(3)
     expect(error.code).toBe("AI_PROVIDER_UNAVAILABLE")
-    expect(error.message).not.toContain(FAKE_KEY)
+    expect(error.message).toBe(AI_PROVIDER_ERROR_MESSAGES.AI_PROVIDER_UNAVAILABLE)
+    expect(error.detail).toContain("ECONNREFUSED")
+    expect(error.detail).not.toContain(FAKE_KEY)
   })
 
-  test("a slow provider times out with a typed error", async () => {
-    const { provider } = makeProvider(
+  test("a slow provider times out with a typed error and is not asked twice", async () => {
+    const { provider, calls } = makeProvider(
       async (call) =>
         new Promise<Response>((_resolve, reject) => {
           call.init.signal?.addEventListener("abort", () => {
             reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
           })
         }),
-      { timeoutMs: 5, maxRetries: 0 },
+      { timeoutMs: 5 },
     )
     await expect(provider.complete([{ role: "user", content: "x" }])).rejects.toMatchObject({
       code: "AI_PROVIDER_TIMEOUT",
     })
+    expect(calls).toHaveLength(1)
   })
 
   test("a caller abort cancels the call", async () => {
@@ -274,7 +319,61 @@ describe("ai-assistant/openai-compatible-provider", () => {
       signal: controller.signal,
     })
     controller.abort()
-    await expect(pending).rejects.toMatchObject({ code: "AI_PROVIDER_TIMEOUT" })
+    await expect(pending).rejects.toMatchObject({ code: "AI_PROVIDER_CANCELLED" })
+  })
+
+  test("a caller that is already gone never reaches the endpoint", async () => {
+    const { provider, calls } = makeProvider(() => jsonResponse(completionBody()))
+    const error = await failureOf(
+      provider.complete([{ role: "user", content: "x" }], { signal: AbortSignal.abort() }),
+    )
+    expect(error.code).toBe("AI_PROVIDER_CANCELLED")
+    expect(calls).toHaveLength(0)
+  })
+
+  test("a caller leaving during the wait before a retry stops the retry", async () => {
+    const controller = new AbortController()
+    const { provider, calls } = makeProvider(
+      () => {
+        setTimeout(() => {
+          controller.abort()
+        }, 5)
+        return jsonResponse({ error: "busy" }, 503)
+      },
+      { retryDelayMs: 5_000 },
+    )
+    const error = await failureOf(
+      provider.complete([{ role: "user", content: "x" }], { signal: controller.signal }),
+    )
+    expect(error.code).toBe("AI_PROVIDER_CANCELLED")
+    expect(calls).toHaveLength(1)
+  })
+
+  test("a caller's own deadline reads as a timeout, not as a cancellation", async () => {
+    const { provider } = makeProvider(
+      async (call) =>
+        new Promise<Response>((_resolve, reject) => {
+          call.init.signal?.addEventListener("abort", () => {
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
+          })
+        }),
+    )
+    const error = await failureOf(
+      provider.complete([{ role: "user", content: "x" }], { signal: AbortSignal.timeout(5) }),
+    )
+    expect(error.code).toBe("AI_PROVIDER_TIMEOUT")
+  })
+
+  test("an HTML page or an error inside a 200 is an invalid response with a detail", async () => {
+    const html = makeProvider(() => new Response("<html>sign in</html>"))
+    const page = await failureOf(html.provider.complete([{ role: "user", content: "x" }]))
+    expect(page.code).toBe("AI_PROVIDER_INVALID_RESPONSE")
+    expect(page.detail).toContain("sign in")
+
+    const wrapped = makeProvider(() => jsonResponse({ error: { message: "no credits" } }))
+    const error = await failureOf(wrapped.provider.complete([{ role: "user", content: "x" }]))
+    expect(error.code).toBe("AI_PROVIDER_INVALID_RESPONSE")
+    expect(error.detail).toContain("no credits")
   })
 
   test("a response with no choices is an invalid-response error", async () => {
@@ -284,12 +383,57 @@ describe("ai-assistant/openai-compatible-provider", () => {
     })
   })
 
-  test("usage is reported as zeros rather than undefined when absent", async () => {
+  test("usage is estimated when the endpoint reports none, so it still counts", async () => {
     const { provider } = makeProvider(() =>
       jsonResponse({ choices: [{ message: { content: "hi" }, finish_reason: "stop" }] }),
     )
+    const { usage } = await provider.complete([{ role: "user", content: "x".repeat(4_000) }])
+    expect(usage.promptTokens).toBeGreaterThanOrEqual(1_000)
+    expect(usage.completionTokens).toBeGreaterThan(0)
+    expect(usage.totalTokens).toBe(usage.promptTokens + usage.completionTokens)
+  })
+
+  test("characters Postgres cannot store are dropped from text and arguments", async () => {
+    const { provider } = makeProvider(() =>
+      jsonResponse(
+        completionBody({
+          choices: [
+            {
+              message: {
+                content: "a\u0000b",
+                tool_calls: [{ id: "c", function: { name: "t", arguments: '{"q":"x\\u0000y"}' } }],
+              },
+            },
+          ],
+        }),
+      ),
+    )
     const completion = await provider.complete([{ role: "user", content: "x" }])
-    expect(completion.usage).toEqual({ promptTokens: 0, completionTokens: 0, totalTokens: 0 })
+    expect(completion.text).toBe("ab")
+    expect(completion.toolCalls[0]?.arguments).toEqual({ q: "xy" })
+  })
+
+  test("a model that wants max_completion_tokens gets it, and is remembered", async () => {
+    const { provider, calls } = makeProvider(
+      (call) =>
+        "max_tokens" in bodyOf(call)
+          ? jsonResponse(
+              {
+                error: {
+                  message:
+                    "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+                },
+              },
+              400,
+            )
+          : jsonResponse(completionBody()),
+      { maxOutputTokens: 64 },
+    )
+    await provider.complete([{ role: "user", content: "x" }])
+    await provider.complete([{ role: "user", content: "y" }])
+    expect(calls).toHaveLength(3)
+    expect(bodyOf(calls[1]).max_completion_tokens).toBe(64)
+    expect(bodyOf(calls[2]).max_completion_tokens).toBe(64)
   })
 
   test("temperature and max tokens are forwarded when configured", async () => {
@@ -303,5 +447,125 @@ describe("ai-assistant/openai-compatible-provider", () => {
     expect(body.temperature).toBe(0.2)
     expect(body.max_tokens).toBe(512)
     expect(body.stream).toBe(false)
+  })
+})
+
+/* -------------------- reasoning models, over real HTTP -------------------- */
+
+/**
+ * The tool loop every AI feature runs: ask, run the tools, hand the turn
+ * back, ask again. This is what fails when reasoning is dropped.
+ */
+describe("ai-assistant/openai-compatible-provider reasoning", () => {
+  let fake: FakeAiProvider | null = null
+
+  afterEach(async () => {
+    await fake?.stop()
+    fake = null
+  })
+
+  function connect(options: FakeAiProviderOptions) {
+    fake = startFakeAiProvider(options)
+    const provider = createOpenAiCompatibleAiProvider({
+      baseUrl: fake.baseUrl,
+      apiKey: FAKE_AI_API_KEY,
+      model: FAKE_AI_MODEL,
+      userAgent: "unsealed-crm-test/1.0",
+      retryDelayMs: 0,
+    })
+    return { fake, provider }
+  }
+
+  const tools = ["crm_describe_objects", "crm_query"].map((name) => ({
+    name,
+    description: name,
+    parameters: { type: "object" },
+  }))
+
+  async function runLoop(
+    provider: ReturnType<typeof createOpenAiCompatibleAiProvider>,
+    options: { keepReasoning?: boolean } = {},
+  ) {
+    const messages: AiProviderMessage[] = [{ role: "user", content: "How many deals?" }]
+    for (let step = 0; step < 6; step += 1) {
+      const completion = await provider.completeWithTools(messages, tools)
+      if (completion.toolCalls.length === 0) return { completion, steps: step + 1 }
+      messages.push({
+        role: "assistant",
+        content: completion.text,
+        toolCalls: completion.toolCalls,
+        ...(options.keepReasoning === false || completion.reasoningContent === undefined
+          ? {}
+          : { reasoningContent: completion.reasoningContent }),
+      })
+      for (const call of completion.toolCalls) {
+        messages.push({ role: "tool", content: "7", toolCallId: call.id, name: call.name })
+      }
+    }
+    throw new Error("the loop did not finish")
+  }
+
+  test("a multi-step loop works when the model wants its reasoning back", async () => {
+    const { fake: server, provider } = connect({ dialect: "thinking" })
+    const { completion, steps } = await runLoop(provider)
+    expect(steps).toBe(3)
+    expect(completion.text).toContain("7")
+    expect(completion.text).not.toContain("SECRET THOUGHTS")
+    const replayed = server.requests[2]?.messages.filter((m) => m.role === "assistant") ?? []
+    expect(replayed.map((turn) => turn.reasoning_content)).toEqual([
+      "SECRET THOUGHTS",
+      "SECRET THOUGHTS",
+    ])
+  })
+
+  test("dropping the reasoning is what that model refuses (the bug this fixes)", async () => {
+    const { provider } = connect({ dialect: "thinking" })
+    const error = await failureOf(runLoop(provider, { keepReasoning: false }))
+    expect(error.status).toBe(400)
+    expect(error.detail).toContain("reasoning_content")
+    expect(error.message).not.toContain("reasoning")
+  })
+
+  test("an ordinary model never sees the field, even behind a strict validator", async () => {
+    const { fake: server, provider } = connect({ dialect: "strict" })
+    const { steps } = await runLoop(provider)
+    expect(steps).toBe(3)
+    expect(server.requests).toHaveLength(3)
+    expect(JSON.stringify(server.requests)).not.toContain("reasoning_content")
+  })
+
+  test("a model that sends reasoning but refuses it back is served without it", async () => {
+    const { fake: server, provider } = connect({ dialect: "thinking_strict" })
+    expect((await runLoop(provider)).steps).toBe(3)
+    // One refusal, then remembered: 3 steps plus the single repeat.
+    expect(server.requests).toHaveLength(4)
+  })
+
+  test("when rephrasing does not help, the first refusal is reported", async () => {
+    const { provider } = connect({
+      dialect: "thinking",
+      reply: (request) =>
+        request.messages.length > 1
+          ? { text: "unreachable" }
+          : { toolCalls: [{ name: "crm_query", arguments: {} }] },
+    })
+    const first = await provider.completeWithTools([{ role: "user", content: "x" }], tools)
+    const call = first.toolCalls[0]
+    if (!call) throw new Error("expected a tool call")
+    const error = await failureOf(
+      provider.completeWithTools(
+        [
+          { role: "user", content: "x" },
+          // One turn kept its reasoning and one lost it: refused both ways.
+          { role: "assistant", content: "", toolCalls: [call], reasoningContent: "kept" },
+          { role: "tool", content: "1", toolCallId: call.id, name: call.name },
+          { role: "assistant", content: "", toolCalls: [call] },
+          { role: "tool", content: "1", toolCallId: call.id, name: call.name },
+        ],
+        tools,
+      ),
+    )
+    expect(error.status).toBe(400)
+    expect(error.detail).toContain("must be passed back")
   })
 })

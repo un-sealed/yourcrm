@@ -52,15 +52,10 @@ export type {
   UpdateAiConversationInput,
 } from "./schemas"
 export {
-  AI_PROVIDER_ERROR_CODE_VALUES,
-  AiProviderRequestError,
   OPENAI_COMPATIBLE_AI_PROVIDER_ID,
   createOpenAiCompatibleAiProvider,
 } from "./providers/openai-compatible-ai-provider"
-export type {
-  AiProviderErrorCodeValue,
-  OpenAiCompatibleAiProviderConfig,
-} from "./providers/openai-compatible-ai-provider"
+export type { OpenAiCompatibleAiProviderConfig } from "./providers/openai-compatible-ai-provider"
 export {
   STUB_AI_MODEL,
   STUB_AI_PROVIDER_ID,

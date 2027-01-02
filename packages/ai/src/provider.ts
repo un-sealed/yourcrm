@@ -89,7 +89,11 @@ export type AiToolDefinition = {
   parameters: Record<string, unknown>
 }
 
-/** Token accounting for one call. Always present; zeros when unreported. */
+/**
+ * Token accounting for one call. Always present: when the endpoint reports
+ * nothing, the implementation estimates it from the text, so that a silent
+ * endpoint cannot slip under a spend limit.
+ */
 export type AiUsage = {
   promptTokens: number
   completionTokens: number
@@ -155,6 +159,8 @@ export type AiProvider = {
 export const AI_PROVIDER_ERROR_CODES = [
   "AI_PROVIDER_UNAVAILABLE",
   "AI_PROVIDER_TIMEOUT",
+  /** The caller went away (closed the page), so the call was stopped. */
+  "AI_PROVIDER_CANCELLED",
   "AI_PROVIDER_UNAUTHORIZED",
   "AI_PROVIDER_RATE_LIMITED",
   "AI_PROVIDER_INVALID_RESPONSE",
@@ -171,6 +177,7 @@ export type AiProviderErrorCode = (typeof AI_PROVIDER_ERROR_CODES)[number]
 export const AI_PROVIDER_ERROR_MESSAGES: Record<AiProviderErrorCode, string> = {
   AI_PROVIDER_UNAVAILABLE: "Wax is unavailable right now. Please try again in a few minutes.",
   AI_PROVIDER_TIMEOUT: "Wax took too long to answer. Please try again.",
+  AI_PROVIDER_CANCELLED: "Wax was stopped before it could answer.",
   AI_PROVIDER_UNAUTHORIZED: "Wax is unavailable right now. Please try again in a few minutes.",
   AI_PROVIDER_RATE_LIMITED: "Wax is busy right now. Please try again in a minute.",
   AI_PROVIDER_INVALID_RESPONSE: "Wax could not finish that answer. Please try again.",

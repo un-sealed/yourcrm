@@ -1,3 +1,18 @@
+export {
+  FAKE_AI_API_KEY,
+  FAKE_AI_LEAKY_MESSAGE,
+  FAKE_AI_MODEL,
+  startFakeAiProvider,
+} from "./ai-provider"
+export type {
+  FakeAiBehaviour,
+  FakeAiDialect,
+  FakeAiMessage,
+  FakeAiProvider,
+  FakeAiProviderOptions,
+  FakeAiReply,
+  FakeAiRequest,
+} from "./ai-provider"
 export { createApiClient, decodeTestSession, encodeTestSession, TEST_SESSION_HEADER } from "./api"
 export type {
   ApiClientOptions,
