@@ -190,7 +190,7 @@ export type AiProviderErrorOptions = {
    * What really happened, for the server log and system admins. Must already
    * be redacted by the thrower: this class does no redaction of its own, so
    * that exactly one place (the provider) is responsible for never letting a
-   * key escape.
+   * key, or what the endpoint quotes of a private conversation, escape.
    */
   detail?: string | null
   /** HTTP status when the failure came from a response. */

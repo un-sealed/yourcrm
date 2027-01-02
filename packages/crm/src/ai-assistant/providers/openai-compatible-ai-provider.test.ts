@@ -264,6 +264,52 @@ describe("ai-assistant/openai-compatible-provider", () => {
     expect(String(error)).not.toContain(FAKE_KEY)
   })
 
+  /** Chats are private, also from whoever reads the server log. */
+  test("what a refusal quotes of the conversation is cut out of the detail", async () => {
+    const conversation: AiProviderMessage[] = [
+      { role: "system", content: "You are Wax. Answer questions about this workspace." },
+      { role: "user", content: "Fire Bob on Monday?" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "c1", name: "crm_query", arguments: { search: "Bob Miller, payroll" } }],
+        reasoningContent: "They want to dismiss an employee, so look him up first.",
+      },
+      {
+        role: "tool",
+        toolCallId: "c1",
+        name: "crm_query",
+        content: '{"rows":[{"name":"Bob Miller","salary":51000}]}',
+      },
+    ]
+    for (const status of [200, 400, 401, 422, 429, 500]) {
+      const { provider } = makeProvider(({ init }) => {
+        const sent = JSON.parse(String(init.body)) as { messages: unknown[] }
+        // Newest first, so that none is saved by the limit on a detail.
+        const input = sent.messages.slice(1).reverse()
+        return jsonResponse({ error: { message: "max 4096 tokens", input } }, status)
+      })
+      const error = await failureOf(provider.completeWithTools(conversation, []))
+      expect(error.detail).toContain("max 4096 tokens")
+      expect(error.detail).toContain("[redacted]")
+      for (const word of ["Bob", "Monday", "51000", "dismiss", "payroll"]) {
+        expect(error.detail).not.toContain(word)
+      }
+    }
+  })
+
+  test("an answer that arrives in a form we cannot read is described, not quoted", async () => {
+    const stream = 'data: {"choices":[{"delta":{"content":"Bob earns 51000"}}]}'
+    const { provider } = makeProvider(
+      () => new Response(stream, { headers: { "content-type": "text/event-stream" } }),
+    )
+    const error = await failureOf(provider.complete([{ role: "user", content: "x" }]))
+    expect(error.code).toBe("AI_PROVIDER_INVALID_RESPONSE")
+    expect(error.detail).toBe(
+      `answered without JSON: text/event-stream, ${String(stream.length)} characters`,
+    )
+  })
+
   /** The owner's rule: only system admins may see which provider is used. */
   test("what the endpoint said is in the detail, never in the message", async () => {
     for (const status of [400, 401, 402, 403, 404, 408, 429, 500, 503]) {

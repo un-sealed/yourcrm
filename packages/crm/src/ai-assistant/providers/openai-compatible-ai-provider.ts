@@ -1,5 +1,6 @@
 import { AiProviderError, type AiProviderErrorOptions } from "@unsealed-crm/ai"
 import { redactIntegrationSecrets } from "../../integrations/service"
+import { withoutQuotes } from "../quotes"
 import { wellFormed } from "../text"
 import type {
   AiCompleteOptions,
@@ -39,6 +40,10 @@ import type {
  * an error response, which gateways sometimes echo credentials into — passes
  * `redact` first. Nothing here logs, and no caller ever receives the key back.
  *
+ * Endpoints also quote the request they refuse. That is somebody's private
+ * chat or the model's reasoning, so quotations are cut from everything the
+ * endpoint says (see `quotes.ts`).
+ *
  * ## Failure handling
  *
  * Failures that cost nothing and may pass (network drop, 408, 429, 5xx) are
@@ -71,6 +76,8 @@ const DEFAULT_RETRY_DELAY_MS = 500
 /** A longer `Retry-After` than this is not worth keeping a person waiting. */
 const MAX_RETRY_DELAY_MS = 10_000
 const DETAIL_MAX_CHARS = 500
+/** How much of an error body is read: quotations are cut before it is shortened. */
+const SAID_MAX_CHARS = 2_000
 /** An audit row has 64 characters for its action, `tool.<name>`. Our own names are far shorter. */
 const TOOL_NAME_MAX_CHARS = 59
 /** Rule of thumb for English text and JSON, used only when usage is missing. */
@@ -139,6 +146,19 @@ function toWireMessage(message: AiProviderMessage, dialect: Dialect): Record<str
     return { role: "tool", tool_call_id: message.toolCallId, content }
   }
   return { role: message.role, content }
+}
+
+/** Everything in a request that somebody wrote, looked up or thought. */
+function textsOf(messages: readonly AiProviderMessage[]): string[] {
+  return messages.flatMap((message) =>
+    message.role === "assistant"
+      ? [
+          message.content,
+          message.reasoningContent ?? "",
+          ...(message.toolCalls ?? []).map((call) => JSON.stringify(call.arguments)),
+        ]
+      : [message.content],
+  )
 }
 
 function toWireTool(tool: AiProviderToolDefinition): Record<string, unknown> {
@@ -332,6 +352,7 @@ export function createOpenAiCompatibleAiProvider(
   /** One HTTP round-trip: the parsed body, or why there is none. */
   async function attempt(
     body: string,
+    clean: (said: string) => string,
     signal: AbortSignal | undefined,
   ): Promise<{ payload: unknown } | AttemptFailure> {
     const before = stopped(signal)
@@ -362,11 +383,17 @@ export function createOpenAiCompatibleAiProvider(
         signal: controller.signal,
       })
       const text = await response.text()
-      if (!response.ok) return refused(response, text)
+      if (!response.ok) return refused(response, clean(text))
       try {
         return { payload: JSON.parse(text) as unknown }
       } catch {
-        return failure("AI_PROVIDER_INVALID_RESPONSE", `answered without JSON: ${text}`)
+        // A web page says what is wrong. Anything else may be the answer
+        // itself, sent as a stream for example, and that is private.
+        const type = response.headers.get("content-type") ?? "no content type"
+        const said = text.trimStart().startsWith("<")
+          ? clean(text)
+          : `${type}, ${String(text.length)} characters`
+        return failure("AI_PROVIDER_INVALID_RESPONSE", `answered without JSON: ${said}`)
       }
     } catch (err) {
       const usage = estimateUsage(body.length, 0)
@@ -388,10 +415,11 @@ export function createOpenAiCompatibleAiProvider(
 
   async function attemptWithRetries(
     body: string,
+    clean: (said: string) => string,
     signal: AbortSignal | undefined,
   ): Promise<{ payload: unknown } | AttemptFailure> {
     for (let retry = 0; ; retry += 1) {
-      const result = await attempt(body, signal)
+      const result = await attempt(body, clean, signal)
       if ("payload" in result) return result
       const { error, retryAfterMs } = result
       const waitMs = retryAfterMs ?? retryDelayMs * 4 ** retry
@@ -436,6 +464,9 @@ export function createOpenAiCompatibleAiProvider(
       outputLimit: maxOutputTokens !== undefined,
     }
 
+    /** The endpoint's own words, without what it quotes of this request. */
+    const clean = (said: string) => withoutQuotes(said.slice(0, SAID_MAX_CHARS), textsOf(messages))
+
     const original = dialects.get(model) ?? DEFAULT_DIALECT
     let dialect = original
     let firstRefusal: AiProviderError | null = null
@@ -449,10 +480,10 @@ export function createOpenAiCompatibleAiProvider(
         ...(maxOutputTokens === undefined ? {} : { [current.outputLimitField]: maxOutputTokens }),
         ...(tools.length === 0 ? {} : { tools: tools.map(toWireTool), tool_choice: "auto" }),
       })
-      const result = await attemptWithRetries(body, opts?.signal)
+      const result = await attemptWithRetries(body, clean, opts?.signal)
       if ("payload" in result) {
         if (firstRefusal !== null) dialects.set(model, dialect)
-        return toCompletion(result.payload, model, body.length, Date.now() - startedAt)
+        return toCompletion(result.payload, model, body.length, Date.now() - startedAt, clean)
       }
       const next = otherDialect(result.error, dialect, original, sent)
       // When rephrasing did not help, the first refusal is the real reason.
@@ -470,12 +501,13 @@ export function createOpenAiCompatibleAiProvider(
     requestedModel: string,
     sentChars: number,
     latencyMs: number,
+    clean: (said: string) => string,
   ): AiCompletionResult {
     const root = (payload ?? {}) as Record<string, unknown>
     const choices = Array.isArray(root.choices) ? root.choices : []
     if (choices.length === 0) {
       // Some gateways answer 200 with an `error` object instead of choices.
-      const said = root.error === undefined ? "no choices" : JSON.stringify(root.error)
+      const said = root.error === undefined ? "no choices" : clean(JSON.stringify(root.error))
       throw failure("AI_PROVIDER_INVALID_RESPONSE", `answered without a choice: ${said}`).error
     }
     const first = (choices[0] ?? {}) as Record<string, unknown>
