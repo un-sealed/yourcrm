@@ -53,6 +53,11 @@ import {
   openApiPaths as callingOpenApiPaths,
 } from "./calling"
 import {
+  basePath as clientErrorsBasePath,
+  createRoutes as createClientErrorsRoutes,
+  openApiPaths as clientErrorsOpenApiPaths,
+} from "./client-errors"
+import {
   basePath as companiesBasePath,
   createRoutes as createCompaniesRoutes,
   openApiPaths as companiesOpenApiPaths,
@@ -268,6 +273,11 @@ export const moduleRoutes: ModuleDefinition[] = [
     openApiPaths: calendarOpenApiPaths,
   },
   { path: callingBasePath, createRoutes: createCallingRoutes, openApiPaths: callingOpenApiPaths },
+  {
+    path: clientErrorsBasePath,
+    createRoutes: createClientErrorsRoutes,
+    openApiPaths: clientErrorsOpenApiPaths,
+  },
   {
     path: companiesBasePath,
     createRoutes: createCompaniesRoutes,

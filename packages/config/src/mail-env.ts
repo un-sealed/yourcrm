@@ -22,24 +22,6 @@ export type MailEnv = {
 }
 
 /**
- * `${SMTP_HOST:-}` in a compose file arrives as an empty string and means
- * "not set". Without this an empty SMTP_PORT would become port 0.
- */
-export function unsetWhenBlank(value: unknown): unknown {
-  return typeof value === "string" && value.trim() === "" ? undefined : value
-}
-
-/** `SMTP_SECURE=yes` must be an error, not a silent `false`. */
-export function booleanFlag(value: unknown): unknown {
-  const unset = unsetWhenBlank(value)
-  if (typeof unset !== "string") return unset
-  const text = unset.trim().toLowerCase()
-  if (text === "true" || text === "1") return true
-  if (text === "false" || text === "0") return false
-  return unset
-}
-
-/**
  * MAIL_TRANSPORT wins; otherwise the credentials that are present decide.
  * Production with nothing configured is `disabled`, never `console`: a mail
  * printed to a log looks sent to the person waiting for it.
@@ -51,7 +33,7 @@ export function selectMailTransport(env: MailEnv): MailTransportId {
   return env.NODE_ENV === "production" ? "disabled" : "console"
 }
 
-/** Everything that would stop the selected transport from sending, in `loadEnv()`'s error format. */
+/** Everything that would stop the selected transport from sending, as `NAME: problem`. */
 export function mailEnvProblems(env: MailEnv): string[] {
   const transport = selectMailTransport(env)
   if (transport !== "resend" && transport !== "smtp") return []

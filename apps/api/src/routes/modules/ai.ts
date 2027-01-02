@@ -28,7 +28,7 @@ import {
 } from "@unsealed-crm/database/src/repositories/reports-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -243,7 +243,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     requireSession(),
     zValidator("query", aiConversationQuerySchema, (result, c) => {
       if (!result.success) {
-        return invalidBody(c, "Invalid query parameters", result.error.flatten())
+        return invalidBody(c, "Invalid query parameters", validationDetails(result.error))
       }
     }),
     async (c) => {
@@ -263,7 +263,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     requireSession(),
     zValidator("json", createAiConversationSchema.optional(), (result, c) => {
       if (!result.success) {
-        return invalidBody(c, "Invalid request body", result.error.flatten())
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
       }
     }),
     async (c) => {
@@ -294,7 +294,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     requireSession(),
     zValidator("json", updateAiConversationSchema, (result, c) => {
       if (!result.success) {
-        return invalidBody(c, "Invalid request body", result.error.flatten())
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
       }
     }),
     async (c) => {
@@ -328,7 +328,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
     requireSession(),
     zValidator("json", askAiSchema, (result, c) => {
       if (!result.success) {
-        return invalidBody(c, "Invalid request body", result.error.flatten())
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
       }
     }),
     async (c) => {

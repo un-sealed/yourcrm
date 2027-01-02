@@ -110,9 +110,8 @@ present, must be `{ nextCursor, limit }`); `expectError(code?)` asserts
 accepting `{ session, requestId, headers, expectedStatus }` overrides.
 
 The client sends the exact session fixture as `x-test-session`
-(base64url JSON; see `encodeTestSession`/`decodeTestSession`) plus
-`x-dev-session: 1` for the current foundation auth hook. Test apps that
-need role-accurate sessions should honor `x-test-session`:
+(base64url JSON; see `encodeTestSession`/`decodeTestSession`). The real auth
+middleware ignores it, so a test app has to read it:
 
 ```ts
 import { decodeTestSession } from "@unsealed-crm/testing"

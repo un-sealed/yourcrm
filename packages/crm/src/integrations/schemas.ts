@@ -39,7 +39,7 @@ export const connectIntegrationSchema = z.object({
   providerId: providerIdSchema,
   displayName: z.string().trim().min(1).max(255),
   /** Non-secret provider settings; re-validated by the provider's schema. */
-  config: z.record(z.unknown()).default({}),
+  config: z.record(z.string(), z.unknown()).default({}),
   /** An API key, token or password. Only the provider knows what a good one looks like. */
   apiKey: z.string().min(1).max(4096),
   webhookSecret: z.string().min(16).max(512).optional(),
@@ -51,7 +51,7 @@ export type ConnectIntegrationInput = z.infer<typeof connectIntegrationSchema>
 export const updateIntegrationConnectionSchema = z
   .object({
     displayName: z.string().trim().min(1).max(255),
-    config: z.record(z.unknown()),
+    config: z.record(z.string(), z.unknown()),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
@@ -90,7 +90,7 @@ export const integrationConnectionSchema = z.object({
   status: z.string(),
   authKind: z.string(),
   externalAccountId: z.string().nullable().optional(),
-  config: z.record(z.unknown()).nullable().optional(),
+  config: z.record(z.string(), z.unknown()).nullable().optional(),
   connectedAt: z.unknown(),
   disconnectedAt: z.unknown(),
   lastHealthCheckAt: z.unknown(),

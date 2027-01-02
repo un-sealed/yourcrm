@@ -37,15 +37,25 @@ describe("config/mail-env: which transport", () => {
   })
 })
 
+/** Everything production needs besides mail. */
+const PRODUCTION = {
+  NODE_ENV: "production",
+  APP_URL: "https://crm.example.com",
+  DATABASE_URL: "postgres://crm:a-long-private-password@db:5432/crm",
+  STORAGE_ACCESS_KEY: "AKIAEXAMPLE",
+  STORAGE_SECRET_KEY: "storage-secret-value",
+  ENCRYPTION_KEY: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+}
+
 describe("config/mail-env: startup checks", () => {
   test("production boots with no mail settings at all", () => {
-    const env = loadEnv({ NODE_ENV: "production" })
+    const env = loadEnv(PRODUCTION)
     expect(selectMailTransport(env)).toBe("disabled")
   })
 
   test("blank values from a compose file mean not set", () => {
     const env = loadEnv({
-      NODE_ENV: "production",
+      ...PRODUCTION,
       MAIL_TRANSPORT: "",
       EMAIL_FROM: "",
       RESEND_API_KEY: "",
@@ -61,13 +71,19 @@ describe("config/mail-env: startup checks", () => {
   })
 
   test("a real transport without EMAIL_FROM stops the boot and says why", () => {
-    expect(() => loadEnv({ NODE_ENV: "production", RESEND_API_KEY: "re_x" })).toThrow(
-      /EMAIL_FROM: required to send email with resend/,
+    expect(() => loadEnv({ ...PRODUCTION, RESEND_API_KEY: "re_x" })).toThrow(
+      /^Invalid environment configuration:\n- EMAIL_FROM: required to send email with resend$/,
     )
     __resetEnvCache()
-    expect(() => loadEnv({ NODE_ENV: "production", SMTP_HOST: "smtp.example.com" })).toThrow(
+    expect(() => loadEnv({ ...PRODUCTION, SMTP_HOST: "smtp.example.com" })).toThrow(
       /EMAIL_FROM: required to send email with smtp/,
     )
+  })
+
+  test("is reported together with everything else that is missing", () => {
+    expect(() =>
+      loadEnv({ ...PRODUCTION, DATABASE_URL: undefined, RESEND_API_KEY: "re_x" }),
+    ).toThrow(/- DATABASE_URL: is required.*\n- EMAIL_FROM: required/)
   })
 
   test("development may point at a mail catcher without naming a sender", () => {

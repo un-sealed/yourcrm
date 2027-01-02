@@ -3,15 +3,16 @@ import {
   AuthError,
   buildSessionCookie,
   clearSessionCookie,
-  createLoginRateLimiters,
   loginSchema,
   loginUser,
   logoutUser,
+  RateLimitedError,
   signupSchema,
   signupUser,
   SESSION_COOKIE_NAME,
   type AuthStore,
   type LoginRateLimiters,
+  type RateLimiter,
   type Session,
 } from "@unsealed-crm/auth"
 import { getDb } from "@unsealed-crm/database"
@@ -33,12 +34,16 @@ import {
   touchLastLogin,
   touchSession,
 } from "@unsealed-crm/database/src/schema/auth"
-import { errorEnvelope } from "@unsealed-crm/validation"
+import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { getCookie } from "hono/cookie"
+import { createMiddleware } from "hono/factory"
+import { getEnv } from "../../env"
 import type { AppEnv } from "../../hono-env"
-import { requireSession } from "../../middleware/auth"
+import { rateLimitAddressOf } from "../../lib/client-ip"
+import { createRateLimiter, createSharedLoginLimiters, tooManyRequests } from "../../lib/rate-limit"
+import { denyApiKeys, requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
@@ -57,7 +62,12 @@ export const basePath = "/auth"
 export type AuthRouteDeps = {
   store?: AuthStore
   limiters?: LoginRateLimiters
+  signupLimiter?: RateLimiter
+  /** Who may sign up. Defaults to SIGNUP_MODE. */
+  signupMode?: SignupMode
 }
+
+type SignupMode = ReturnType<typeof getEnv>["SIGNUP_MODE"]
 
 /** Drizzle-backed `AuthStore`. Never called at factory time (see below). */
 function defaultStore(): AuthStore {
@@ -132,14 +142,8 @@ function defaultStore(): AuthStore {
   }
 }
 
-function callerIp(c: Context<AppEnv>): string {
-  const forwarded = c.req.header("x-forwarded-for")
-  const first = forwarded?.split(",")[0]?.trim()
-  return first && first !== "" ? first : "unknown"
-}
-
 function requestMetaOf(c: Context<AppEnv>) {
-  return { ip: callerIp(c), userAgent: c.req.header("user-agent") ?? null }
+  return { ip: rateLimitAddressOf(c), userAgent: c.req.header("user-agent") ?? null }
 }
 
 /** Shape returned to the client for login/signup/me: user + active workspace. */
@@ -184,10 +188,31 @@ function statusForAuthError(err: AuthError): 400 | 401 | 403 | 409 | 429 | 500 {
 
 function mapError(c: Context<AppEnv>, err: unknown) {
   const requestId = c.get("requestId") as string | undefined
+  if (err instanceof RateLimitedError) return tooManyRequests(c, err.retryAfterMs, err.message)
   if (err instanceof AuthError) {
     return c.json(errorEnvelope(err.code, err.message, requestId), statusForAuthError(err))
   }
   throw err
+}
+
+const SIGNUP_REFUSALS = {
+  invite_only: {
+    code: "SIGNUP_INVITE_ONLY",
+    message: "You need an invitation to join. Ask someone on your team to invite you.",
+  },
+  closed: { code: "SIGNUP_CLOSED", message: "New sign-ups are closed." },
+}
+
+/** 403 unless anyone may create a workspace. Runs before the form is read. */
+function requireOpenSignup(mode: () => SignupMode) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const current = mode()
+    if (current !== "open") {
+      const { code, message } = SIGNUP_REFUSALS[current]
+      return c.json(errorEnvelope(code, message, c.get("requestId")), 403)
+    }
+    await next()
+  })
 }
 
 export function createRoutes(deps: AuthRouteDeps = {}) {
@@ -196,9 +221,10 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
   // registry and full-app tests mount every module without a live Postgres.
   let cachedStore: AuthStore | null = deps.store ?? null
   const store = () => (cachedStore ??= defaultStore())
-  // In-memory limiter state must persist across requests, not be rebuilt
-  // per-request; it never touches the database so it is safe to build here.
-  const limiters = deps.limiters ?? createLoginRateLimiters()
+  // Limiter state must persist across requests, not be rebuilt per-request;
+  // building one opens no connection, so it is safe to do here.
+  const limiters = deps.limiters ?? createSharedLoginLimiters()
+  const signupLimiter = deps.signupLimiter ?? createRateLimiter("signup")
 
   app.post(
     "/login",
@@ -209,7 +235,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -228,6 +254,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
 
   app.post(
     "/signup",
+    requireOpenSignup(() => deps.signupMode ?? getEnv().SIGNUP_MODE),
     zValidator("json", signupSchema, (result, c) => {
       if (!result.success) {
         return c.json(
@@ -235,13 +262,15 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
       }
     }),
     async (c) => {
+      const budget = await signupLimiter.consume(rateLimitAddressOf(c))
+      if (!budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
       try {
         const result = await signupUser(store(), c.req.valid("json"), requestMetaOf(c))
         setSessionCookie(c, result.token)
@@ -252,14 +281,14 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
     },
   )
 
-  app.post("/logout", async (c) => {
+  app.post("/logout", denyApiKeys(), async (c) => {
     const token = getCookie(c, SESSION_COOKIE_NAME)
     await logoutUser(store(), token)
     c.header("set-cookie", clearSessionCookie())
     return c.json({ data: { loggedOut: true } })
   })
 
-  app.get("/me", requireSession(), (c) => {
+  app.get("/me", requireSession(), denyApiKeys(), (c) => {
     const session = c.get("session") as Session
     return c.json({ data: sessionPayload(session) })
   })

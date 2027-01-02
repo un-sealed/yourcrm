@@ -33,7 +33,7 @@ import {
 } from "@unsealed-crm/database/src/repositories/whatsapp-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -250,7 +250,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, validationDetails(err)),
       400,
     )
   }
@@ -289,7 +289,8 @@ export function createRoutes(deps: WhatsAppRouteDeps = {}) {
     "/conversations",
     requireSession(),
     zValidator("query", whatsAppConversationQuerySchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten(), "Invalid query parameters")
+      if (!result.success)
+        return invalidBody(c, validationDetails(result.error), "Invalid query parameters")
     }),
     async (c) => {
       try {
@@ -304,7 +305,7 @@ export function createRoutes(deps: WhatsAppRouteDeps = {}) {
     "/conversations",
     requireSession(),
     zValidator("json", createWhatsAppConversationSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -332,7 +333,7 @@ export function createRoutes(deps: WhatsAppRouteDeps = {}) {
     "/conversations/:id",
     requireSession(),
     zValidator("json", updateWhatsAppConversationSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -364,7 +365,8 @@ export function createRoutes(deps: WhatsAppRouteDeps = {}) {
     "/conversations/:id/messages",
     requireSession(),
     zValidator("query", whatsAppMessageQuerySchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten(), "Invalid query parameters")
+      if (!result.success)
+        return invalidBody(c, validationDetails(result.error), "Invalid query parameters")
     }),
     async (c) => {
       try {
@@ -389,7 +391,7 @@ export function createRoutes(deps: WhatsAppRouteDeps = {}) {
     "/conversations/:id/messages",
     requireSession(),
     zValidator("json", sendWhatsAppMessageSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -419,7 +421,7 @@ export function createRoutes(deps: WhatsAppRouteDeps = {}) {
     "/templates",
     requireSession(),
     zValidator("json", createWhatsAppTemplateSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, result.error.flatten())
+      if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
     async (c) => {
       try {

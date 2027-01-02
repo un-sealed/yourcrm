@@ -19,7 +19,7 @@ import type {
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { StorageService, storageConfigFromEnv } from "@unsealed-crm/storage"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -152,7 +152,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid query parameters",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -178,7 +178,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -222,7 +222,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -248,7 +248,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )

@@ -10,7 +10,9 @@ import { buildOpenApiDocument } from "../openapi/document"
 export function openApiRoutes() {
   const app = new Hono<AppEnv>()
 
-  app.get("/openapi.json", (c) => c.json(buildOpenApiDocument()))
+  // Built once: it only depends on the code, and it walks every schema.
+  let document: ReturnType<typeof buildOpenApiDocument> | undefined
+  app.get("/openapi.json", (c) => c.json((document ??= buildOpenApiDocument())))
 
   return app
 }

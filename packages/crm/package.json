@@ -20,13 +20,13 @@
     "@unsealed-crm/validation": "workspace:*",
     "@unsealed-crm/workflows": "workspace:*",
     "sanitize-html": "^2.19.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/sanitize-html": "^2.16.2",
     "@unsealed-crm/testing": "workspace:*",
-    "eslint": "^9.34.0",
+    "eslint": "^9.39.5",
     "typescript": "^5.9.2"
   }
 }

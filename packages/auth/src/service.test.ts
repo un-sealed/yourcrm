@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -125,6 +125,99 @@ describe("auth/service login", () => {
     ).catch((e: unknown) => e)
     expect((limited as { code?: string }).code).toBe("RATE_LIMITED")
     expect((limited as { status?: number }).status).toBe(429)
+    // The account's window began with the first attempt, 11 ms earlier.
+    expect((limited as { retryAfterMs?: number }).retryAfterMs).toBe(10 * 60 * 1000 - 11)
+  })
+
+  test("the limit recovers, and a correct password clears earlier mistakes", async () => {
+    const { store } = await seededStore()
+    const limiters = createLoginRateLimiters()
+    const attempt = (password: string, now: number) =>
+      loginUser(
+        store,
+        { email: "ada@unsealed.local", password },
+        { ip: "10.0.0.9" },
+        limiters,
+        now,
+      ).then(
+        () => "ok",
+        (e: unknown) => (e as { code?: string }).code,
+      )
+    const now = Date.now()
+    for (let i = 0; i < 9; i++) await attempt("wrong", now)
+    expect(await attempt("CorrectHorse123!", now)).toBe("ok")
+    for (let i = 0; i < 10; i++) expect(await attempt("wrong", now)).toBe("INVALID_CREDENTIALS")
+    expect(await attempt("CorrectHorse123!", now)).toBe("RATE_LIMITED")
+    expect(await attempt("CorrectHorse123!", now + 10 * 60 * 1000)).toBe("ok")
+  })
+
+  test("a blocked address does not use up the account's attempts", async () => {
+    const { store } = await seededStore()
+    const limiters = createLoginRateLimiters()
+    const now = Date.now()
+    for (let i = 0; i < 30; i++) await limiters.perIp.consume("ip:10.0.0.10", now)
+    for (let i = 0; i < 15; i++) {
+      await loginUser(
+        store,
+        { email: "ada@unsealed.local", password: "wrong" },
+        { ip: "10.0.0.10" },
+        limiters,
+        now,
+      ).catch(() => undefined)
+    }
+    const fromElsewhere = await loginUser(
+      store,
+      { email: "ada@unsealed.local", password: "CorrectHorse123!" },
+      { ip: "10.0.0.11" },
+      limiters,
+      now,
+    )
+    expect(fromElsewhere.session.user.email).toBe("ada@unsealed.local")
+  })
+
+  test("an unknown email costs the same work as a wrong password", async () => {
+    const { store, userId } = await seededStore()
+    // Counts the expensive and the observable steps instead of timing them:
+    // a stopwatch assertion would be flaky on a busy machine.
+    const verify = spyOn(Bun.password, "verify")
+    const lookups = spyOn(store, "getPasswordHash")
+    try {
+      const workFor = async (email: string) => {
+        verify.mockClear()
+        lookups.mockClear()
+        await loginUser(store, { email, password: "nope" }, { ip: "10.0.0.12" }).catch(() => null)
+        return {
+          verifications: verify.mock.calls.length,
+          lookups: lookups.mock.calls.length,
+          // Same algorithm and cost settings, whatever the salt and digest.
+          cost: String(verify.mock.calls[0]?.[1]).split("$").slice(0, 4).join("$"),
+        }
+      }
+      const wrongPassword = await workFor("ada@unsealed.local")
+      expect(wrongPassword).toEqual({
+        verifications: 1,
+        lookups: 1,
+        cost: expect.stringMatching(/^\$argon2id\$v=19\$m=\d+,t=\d+,p=\d+$/),
+      })
+      expect(await workFor("nobody@unsealed.local")).toEqual(wrongPassword)
+      expect(lookups.mock.calls[0]?.[0]).not.toBe(userId)
+    } finally {
+      verify.mockRestore()
+      lookups.mockRestore()
+    }
+  })
+
+  test("an account without a password cannot be signed in to", async () => {
+    const store = createMemoryAuthStore({
+      users: [{ id: "user_sso", email: "sso@unsealed.local", name: "No Password" }],
+      memberships: [{ userId: "user_sso", workspaceId: "ws_1", role: "member" }],
+    })
+    const err: unknown = await loginUser(
+      store,
+      { email: "sso@unsealed.local", password: "anything" },
+      { ip: "10.0.0.13" },
+    ).catch((e: unknown) => e)
+    expect((err as { code?: string }).code).toBe("INVALID_CREDENTIALS")
   })
 })
 

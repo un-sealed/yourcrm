@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { roleInWorkspace, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   createFormsService,
   createFormSchema,
@@ -26,11 +26,13 @@ import type {
 } from "@unsealed-crm/database/src/repositories/forms-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { clientIpOf, rateLimitAddressOf } from "../../lib/client-ip"
+import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -62,6 +64,7 @@ const submissionListEnvelope = paginatedEnvelopeSchema(formSubmissionSchema.pass
 
 export type FormsRouteDeps = {
   service?: FormsService
+  submitLimiter?: RateLimiter
 }
 
 function defaultService(): FormsService {
@@ -157,7 +160,12 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid submission values", requestId, err.flatten()),
+      errorEnvelope(
+        "VALIDATION_ERROR",
+        "Invalid submission values",
+        requestId,
+        validationDetails(err),
+      ),
       400,
     )
   }
@@ -165,44 +173,6 @@ function mapError(c: Context<AppEnv>, err: unknown) {
     return c.json(errorEnvelope("VALIDATION_ERROR", err.message, requestId), 400)
   }
   throw err
-}
-
-// -- Public submit rate limiting (per form + caller IP, sliding window). ----
-const SUBMIT_WINDOW_MS = 10 * 60 * 1000
-const SUBMIT_MAX_PER_WINDOW = 30
-const submitHits = new Map<string, number[]>()
-
-function submitRateKey(formId: string, ip: string): string {
-  return `${formId}:${ip}`
-}
-
-export function checkSubmitRateLimit(formId: string, ip: string, now = Date.now()): boolean {
-  const key = submitRateKey(formId, ip)
-  const cutoff = now - SUBMIT_WINDOW_MS
-  const hits = (submitHits.get(key) ?? []).filter((at) => at > cutoff)
-  if (hits.length >= SUBMIT_MAX_PER_WINDOW) {
-    submitHits.set(key, hits)
-    return false
-  }
-  hits.push(now)
-  submitHits.set(key, hits)
-  // Opportunistic prune so the map cannot grow without bound.
-  if (submitHits.size > 10000) {
-    for (const [k, v] of submitHits) {
-      if (v.every((at) => at <= cutoff)) submitHits.delete(k)
-    }
-  }
-  return true
-}
-
-export function resetSubmitRateLimits(): void {
-  submitHits.clear()
-}
-
-function callerIp(c: Context<AppEnv>): string {
-  const forwarded = c.req.header("x-forwarded-for")
-  const first = forwarded?.split(",")[0]?.trim()
-  return first && first !== "" ? first : "unknown"
 }
 
 function sha256Hex(value: string): string {
@@ -224,6 +194,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   // request fails loudly instead of crashing route setup).
   let cached: FormsService | null = deps.service ?? null
   const service = () => (cached ??= defaultService())
+  const submitLimiter = deps.submitLimiter ?? createRateLimiter("formSubmit")
 
   // -- Public embed endpoints (no session) ---------------------------------
   app.get("/public/:publicId", async (c) => {
@@ -244,7 +215,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid submission body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -253,19 +224,19 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
     async (c) => {
       try {
         const formId = c.req.param("id")
-        const ip = callerIp(c)
-        if (!checkSubmitRateLimit(formId, ip)) {
-          return c.json(
-            errorEnvelope(
-              "RATE_LIMITED",
-              "Too many submissions. Please try again later.",
-              c.get("requestId") as string | undefined,
-            ),
-            429,
+        // Postgres accepts a uuid in capitals, without dashes and in braces.
+        // Count the digits alone, or every spelling would be a fresh budget.
+        const sameForm = formId.toLowerCase().replace(/[^0-9a-f]/g, "")
+        const budget = await submitLimiter.consume(`${sameForm}:${rateLimitAddressOf(c)}`)
+        if (!budget.allowed) {
+          return tooManyRequests(
+            c,
+            budget.retryAfterMs,
+            "Too many submissions. Please try again later.",
           )
         }
         const submission = await service().submit(formId, c.req.valid("json"), {
-          ipHash: sha256Hex(`${formId}:${ip}`),
+          ipHash: sha256Hex(`${formId}:${clientIpOf(c)}`),
           userAgent: c.req.header("user-agent")?.slice(0, 500),
           correlationId: c.get("requestId") as string | undefined,
         })
@@ -287,7 +258,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid query parameters",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -322,7 +293,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -348,7 +319,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -397,7 +368,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -427,7 +398,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -467,7 +438,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid request body",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )
@@ -498,7 +469,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
             "VALIDATION_ERROR",
             "Invalid query parameters",
             c.req.header("x-request-id") ?? undefined,
-            result.error.flatten(),
+            validationDetails(result.error),
           ),
           400,
         )

@@ -2,16 +2,22 @@ import { defineConfig } from "@playwright/test"
 
 import { MEMBER_STATE } from "./e2e/auth-state"
 
+/** Specs about people who are not signed in. */
+const SIGNED_OUT_SPECS = [/portal\.spec\.ts/, /signed-out\.spec\.ts/, /server-settings\.spec\.ts/]
+
+/**
+ * Runs against servers that are already up: the API and the web app, with a
+ * seeded database. `server-settings.spec.ts` also starts copies of the built
+ * web app itself, so run `bun run build` before the suite.
+ */
 export default defineConfig({
   testDir: "./e2e",
   timeout: 30_000,
   retries: 0,
+  forbidOnly: Boolean(process.env.CI),
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
   },
-  // Phase 0 assumes `bun run dev` (or start) is already running, plus the API
-  // on :4000 — CI will start them (see Phase 0b CI agent). No webServer block
-  // yet so local runs stay explicit: `bun run dev & bunx playwright test`.
   projects: [
     // Signs in once and writes the session to disk.
     { name: "setup", testMatch: /auth\.setup\.ts/ },
@@ -22,15 +28,11 @@ export default defineConfig({
       name: "member",
       dependencies: ["setup"],
       use: { storageState: MEMBER_STATE },
-      testIgnore: [/auth\.setup\.ts/, /portal\.spec\.ts/],
+      testIgnore: [/auth\.setup\.ts/, ...SIGNED_OUT_SPECS],
     },
 
-    // The customer portal is deliberately exercised signed out: its specs
-    // assert that a visitor with no session is bounced and shown no data.
-    // Handing it the member session would test the opposite of the point.
-    {
-      name: "anonymous",
-      testMatch: /portal\.spec\.ts/,
-    },
+    // Specs that assert what a visitor without a session gets to see. Handing
+    // them the member session would test the opposite of the point.
+    { name: "anonymous", testMatch: SIGNED_OUT_SPECS },
   ],
 })

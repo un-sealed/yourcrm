@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
 
 /**
  * Booking Links zod schemas. Services validate inputs with these; API
@@ -57,10 +57,10 @@ export const createBookingLinkSchema = z.object({
 
 export type CreateBookingLinkInput = z.infer<typeof createBookingLinkSchema>
 
-export const updateBookingLinkSchema = z
-  .object({ ...bookingLinkFields })
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
+export const updateBookingLinkSchema = patchSchema(z.object({ ...bookingLinkFields })).refine(
+  (value) => Object.keys(value).length > 0,
+  { message: "patch must not be empty" },
+)
 
 export type UpdateBookingLinkInput = z.infer<typeof updateBookingLinkSchema>
 

@@ -1,16 +1,13 @@
-import { z } from "zod"
-
-const clientEnvSchema = z.object({
-  NEXT_PUBLIC_API_URL: z.string().url().default("http://localhost:4000"),
-  NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
-})
-
-export type ClientEnv = z.infer<typeof clientEnvSchema>
-
-/** Validated browser-safe env (NEXT_PUBLIC_* only — never secrets). */
-export function getClientEnv(): ClientEnv {
-  return clientEnvSchema.parse({
-    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
-    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
-  })
+/**
+ * Where the browser sends API calls: "" for the page's own origin, the normal case.
+ *
+ * The server side of that origin passes `/api/*` on to the API (the reverse proxy in production,
+ * `app/api/[...path]/route.ts` otherwise). One build therefore works on any domain, the session
+ * cookie stays first-party and no CORS is involved.
+ *
+ * NEXT_PUBLIC_API_URL is only for installations that publish the API on an origin of its own.
+ * Next copies it into the bundle while building, so it cannot differ per environment.
+ */
+export function publicApiUrl(): string {
+  return (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "")
 }

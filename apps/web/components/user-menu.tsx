@@ -1,10 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { useQueryClient } from "@tanstack/react-query"
-import { Menu, MenuItem, MenuSeparator, cn } from "@unsealed-crm/ui"
-import { getClientEnv } from "@/lib/env"
+import { Menu, MenuItem, MenuSeparator, cn, toast } from "@unsealed-crm/ui"
+import { apiFetchRaw } from "@/lib/api-client"
+import { cancelSignOut, expectSignOut } from "@/lib/session-expiry"
 import type { PermissionAction } from "@/lib/workspace-access"
 import { useCurrentUser, useWorkspaceAccess } from "@/lib/use-me"
 
@@ -14,19 +13,24 @@ import { useCurrentUser, useWorkspaceAccess } from "@/lib/use-me"
  * chip collapses to the avatar alone; the name moves into its label.
  */
 export function UserMenu() {
-  const router = useRouter()
-  const queryClient = useQueryClient()
   const me = useCurrentUser()
   const access = useWorkspaceAccess()
+
   async function signOut() {
-    const { NEXT_PUBLIC_API_URL } = getClientEnv()
-    await fetch(`${NEXT_PUBLIC_API_URL}/api/v1/auth/logout`, {
-      method: "POST",
-      credentials: "include",
-    })
-    queryClient.removeQueries({ queryKey: ["me"] })
-    router.push("/login")
-    router.refresh()
+    expectSignOut()
+    try {
+      await apiFetchRaw("/api/v1/auth/logout", { method: "POST" })
+    } catch {
+      cancelSignOut()
+      toast({
+        title: "You are still signed in",
+        description: "Signing out didn't work. Check your connection and try again.",
+        tone: "error",
+      })
+      return
+    }
+    // A full page load, so that no record this person had open stays in the tab's memory.
+    window.location.assign("/login")
   }
 
   if (me.isPending) {
@@ -35,6 +39,18 @@ export function UserMenu() {
         aria-label="Loading account"
         className="h-11 w-11 animate-pulse rounded-full bg-surface-1 lg:w-48"
       />
+    )
+  }
+
+  if (me.isError) {
+    return (
+      <button
+        type="button"
+        onClick={() => void me.refetch()}
+        className="flex h-11 items-center rounded-pill bg-surface-1 px-4 text-sm font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+      >
+        Reload account
+      </button>
     )
   }
 
