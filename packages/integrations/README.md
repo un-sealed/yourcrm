@@ -80,11 +80,17 @@ Rules for adapter authors:
 
 Secrets are sealed with AES-256-GCM (key derived from `ENCRYPTION_KEY` via
 HKDF-SHA256) in `packages/database/src/repositories/integrations-repository.ts`
-before they reach SQL. `integration_credentials` has no plaintext column. The
-only path back to plaintext is `readCredentialSecret()`, used by the domain
-service to feed a provider hook. Every API response carries a masked hint
-(`sk-…4f2a`) and nothing more, and not even that for a provider that sets
-`secretIsPassword`.
+before they reach SQL. The only path back to plaintext is
+`readCredentialSecret()`, used by the domain service to feed a provider hook.
+Every API response carries a masked hint (`sk-…4f2a`) and nothing more.
+
+The hint is stored readable. That is fine for a random key, but of a password
+it would be most of it, so a provider whose secret is one sets
+`secretIsPassword` and its hint is only dots.
+
+Connecting, changing and checking a connection log in at a server the caller
+names, so the API allows each person 30 of them in ten minutes
+(`connectionCheck` in `apps/api/src/lib/rate-limit.ts`).
 
 ## Not in P0
 
