@@ -181,7 +181,7 @@ describe("ai-agents/validation", () => {
   test("a run counter cannot be negative", async () => {
     const repository = createAiAgentsRepository()
     await expect(
-      repository.updateRun(mockDb([[makeRun()]]), WS, RUN_ID, { totalTokens: -1 }),
+      repository.updateRun(mockDb([[makeRun()]]), WS, RUN_ID, "running", { totalTokens: -1 }),
     ).rejects.toThrow(/non-negative/)
   })
 })

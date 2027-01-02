@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, ilike, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   aiAgentRuns,
@@ -30,6 +30,9 @@ import { createBaseRepository } from "./base-repository"
  *    redelivery. The domain service uses that flag to decide whether to
  *    enqueue, which is why a redelivered event never runs an agent — or
  *    spends its tokens — twice.
+ *  - `updateRun` changes a run only while it is in the state the caller
+ *    names. Starting, renewing, finishing and recovering a run are all that
+ *    one conditional UPDATE, so two workers can never both do it.
  *  - `listEnabledByTrigger` enforces "off" in SQL. A disabled agent is
  *    never returned to the dispatcher, so it cannot be run by a branch
  *    somebody forgot.
@@ -86,8 +89,14 @@ export type CreateAiAgentRunInput = {
   error?: string | null
 }
 
+/** The state a run must be in for an update to apply. See `updateRun`. */
+export type AiAgentRunGuard = "queued" | "running" | "abandoned"
+
 export type UpdateAiAgentRunInput = {
   status?: string
+  /** Hold the run for this long from now, by the database clock. */
+  leaseSeconds?: number
+  actorId?: string | null
   actorRole?: string | null
   steps?: number
   toolCallCount?: number
@@ -117,6 +126,12 @@ export type AiAgentSearchOptions = {
   triggerType?: string
   triggerEvent?: string
 }
+
+/** A run nobody is working on, with what its job needs. */
+export type StuckAiAgentRun = Pick<
+  AiAgentRun,
+  "id" | "workspaceId" | "agentId" | "triggerEventId" | "correlationId" | "status"
+>
 
 export type AiAgentRunSearchOptions = {
   workspaceId: string
@@ -204,6 +219,11 @@ function counter(value: number | undefined, field: string): number | undefined {
 
 export function createAiAgentsRepository() {
   const base = createBaseRepository(aiAgents)
+  /** The process that worked on it stopped renewing its lease. */
+  const abandoned = and(
+    eq(aiAgentRuns.status, "running"),
+    or(isNull(aiAgentRuns.leaseExpiresAt), lte(aiAgentRuns.leaseExpiresAt, sql`NOW()`)),
+  )
 
   function toAgentValues(
     input: UpdateAiAgentRecordInput,
@@ -439,13 +459,28 @@ export function createAiAgentsRepository() {
       if (opts.agentId) conditions.push(eq(aiAgentRuns.agentId, opts.agentId))
       if (opts.status)
         conditions.push(eq(aiAgentRuns.status, validateAiAgentRunStatus(opts.status)))
-      const ordering =
-        opts.order === "asc" ? asc(aiAgentRuns.createdAt) : desc(aiAgentRuns.createdAt)
+      const ascending = opts.order === "asc"
+      if (opts.cursor) {
+        // The row the previous page ended on, whatever page size it had.
+        const last = db
+          .select({ createdAt: aiAgentRuns.createdAt })
+          .from(aiAgentRuns)
+          .where(
+            and(eq(aiAgentRuns.id, opts.cursor), eq(aiAgentRuns.workspaceId, opts.workspaceId)),
+          )
+        const beyond = ascending ? gt : lt
+        const after = or(
+          beyond(aiAgentRuns.createdAt, sql`(${last})`),
+          and(eq(aiAgentRuns.createdAt, sql`(${last})`), beyond(aiAgentRuns.id, opts.cursor)),
+        )
+        if (after) conditions.push(after)
+      }
+      const direction = ascending ? asc : desc
       const rows = await db
         .select()
         .from(aiAgentRuns)
         .where(and(...conditions))
-        .orderBy(ordering)
+        .orderBy(direction(aiAgentRuns.createdAt), direction(aiAgentRuns.id))
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows
@@ -456,14 +491,60 @@ export function createAiAgentsRepository() {
       }
     },
 
+    /**
+     * Runs nobody is working on, oldest first and across workspaces: queued
+     * for longer than `queuedForSeconds` (the job was lost), or running with a
+     * lease that passed (the worker died). For the recovery job: hand each to
+     * the service's `executeRun`, which starts the first kind and closes the
+     * second.
+     */
+    async listStuckRuns(
+      db: Database,
+      opts: { queuedForSeconds: number; limit: number },
+    ): Promise<StuckAiAgentRun[]> {
+      return db
+        .select({
+          id: aiAgentRuns.id,
+          workspaceId: aiAgentRuns.workspaceId,
+          agentId: aiAgentRuns.agentId,
+          triggerEventId: aiAgentRuns.triggerEventId,
+          correlationId: aiAgentRuns.correlationId,
+          status: aiAgentRuns.status,
+        })
+        .from(aiAgentRuns)
+        .where(
+          or(
+            and(
+              eq(aiAgentRuns.status, "queued"),
+              lte(
+                aiAgentRuns.createdAt,
+                sql`NOW() - ${opts.queuedForSeconds} * INTERVAL '1 second'`,
+              ),
+            ),
+            abandoned,
+          ),
+        )
+        .orderBy(asc(aiAgentRuns.createdAt))
+        .limit(Math.min(Math.max(opts.limit, 1), 500))
+    },
+
+    /** Null when the run is not in the state `when` says, or not there. */
     async updateRun(
       db: Database,
       workspaceId: string,
       id: string,
+      when: AiAgentRunGuard,
       patch: UpdateAiAgentRunInput,
     ): Promise<AiAgentRun | null> {
       const values: Record<string, unknown> = { updatedAt: new Date() }
-      if (patch.status !== undefined) values.status = validateAiAgentRunStatus(patch.status)
+      if (patch.status !== undefined) {
+        values.status = validateAiAgentRunStatus(patch.status)
+        if (patch.status !== "running") values.leaseExpiresAt = null
+      }
+      if (patch.leaseSeconds !== undefined) {
+        values.leaseExpiresAt = sql`NOW() + ${patch.leaseSeconds} * INTERVAL '1 second'`
+      }
+      if (patch.actorId !== undefined) values.actorId = patch.actorId
       if (patch.actorRole !== undefined) values.actorRole = patch.actorRole
       if (patch.steps !== undefined) values.steps = counter(patch.steps, "steps")
       if (patch.toolCallCount !== undefined) {
@@ -495,7 +576,13 @@ export function createAiAgentsRepository() {
       const rows = await db
         .update(aiAgentRuns)
         .set(values)
-        .where(and(eq(aiAgentRuns.id, id), eq(aiAgentRuns.workspaceId, workspaceId)))
+        .where(
+          and(
+            eq(aiAgentRuns.id, id),
+            eq(aiAgentRuns.workspaceId, workspaceId),
+            when === "abandoned" ? abandoned : eq(aiAgentRuns.status, when),
+          ),
+        )
         .returning()
       return rows[0] ?? null
     },
