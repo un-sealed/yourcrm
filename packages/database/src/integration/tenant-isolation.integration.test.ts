@@ -73,7 +73,9 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "AiUsage.countRequest": { input: { month: MONTH, windowSeconds: 300 } },
   "AiUsage.readWorkspace": { month: MONTH },
   "AiUsage.setLimit": { monthlyTokenLimit: 5 },
-  "ApiWebhooks.createApiKey": { input: { role: "member", rawKey: "new-a", lastFour: "1234" } },
+  "ApiWebhooks.createApiKey": {
+    input: { role: "member", scope: "api", rawKey: "new-a", lastFour: "1234" },
+  },
   "ApiWebhooks.createDeliveryIfAbsent": {
     input: { subscriptionId: id, eventId: id, eventName: text, body: text, maxAttempts: 1 },
   },

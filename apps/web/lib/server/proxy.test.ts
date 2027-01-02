@@ -65,11 +65,15 @@ describe("web/proxy", () => {
   })
 
   test("runs for every page, but not for files", () => {
-    for (const url of ["/", "/login", "/app/deals?x=1", "/forms/a", "/apiary"]) {
+    for (const url of ["/", "/login", "/app/deals?x=1", "/forms/a", "/apiary", "/mcp-guide"]) {
       expect(runsFor({ config, url })).toBe(true)
     }
     for (const url of ["/_next/static/a.js", "/icons/icon.svg", "/sw.js", "/offline.html"]) {
       expect(runsFor({ config, url })).toBe(false)
     }
+  })
+
+  test("leaves the address for AI assistants to the API", () => {
+    expect(runsFor({ config, url: "/mcp" })).toBe(false)
   })
 })

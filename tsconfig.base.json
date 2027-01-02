@@ -39,6 +39,7 @@
       "@unsealed-crm/agents": ["./packages/agents/src"],
       "@unsealed-crm/workflows": ["./packages/workflows/src"],
       "@unsealed-crm/integrations": ["./packages/integrations/src"],
+      "@unsealed-crm/mcp": ["./packages/mcp/src"],
       "@unsealed-crm/ui": ["./packages/ui/src"]
     }
   },
