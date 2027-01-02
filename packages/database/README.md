@@ -8,11 +8,82 @@ Shared database access layer — the ONLY place postgres connections are created
   `BaseRecord` column contract every business table spreads in.
 - `src/repositories/` — `createBaseRepository()` gives domain repos
   workspace scoping, soft-delete filtering and cursor pagination.
-- `migrations/*.sql` — applied in order by `src/migrate.ts`
-  (`bun run db:migrate`). Transaction-safe, recorded in `schema_migrations`.
-- `src/seed.ts` — deterministic demo data (`bun run db:seed`,
-  `SEED_RESET=1` removes it).
-- `drizzle.config.ts` — `bun run db:generate` (drizzle-kit) for later agents.
+- `migrations/*.sql` — applied in order by `src/migrate.ts`.
+- `src/seed.ts`, `src/seed-demo.ts` — deterministic demo data
+  (`bun run db:seed`, then `bun run db:seed:demo`; with `SEED_RESET=1` they
+  delete their rows first). They create accounts with a published password
+  and refuse to run when `NODE_ENV=production`.
+- `drizzle.config.ts` — settings for drizzle-kit. Migrations are written by
+  hand: `db:generate` knows none of them and would emit every table as new.
+
+## Migrations
+
+`bun run db:migrate` applies what is missing, `--status` lists every file,
+`--dry-run` shows what would be applied. Exit code 0 means the database is as
+described. It is safe to run during a deploy: two runs at once take turns,
+each file is applied completely or not at all, and a statement that cannot get
+its table lock within 3 seconds steps back and tries again, so it never holds
+up the site. Tools and tests call `runMigrations(url, options)` or
+`readMigrationStatus(url)` from `@unsealed-crm/database/src/migrate`.
+
+- **Never edit a file that is merged.** Its checksum is stored when it is
+  applied, and a changed file stops every later run. Write a new file.
+- Use the next free slot (`0450_name.sql`); only add, never drop or rename
+  what the running release still uses: it keeps running until the new one has
+  started.
+- On a table with many rows use `CREATE INDEX CONCURRENTLY` and
+  `NOT VALID` + `VALIDATE CONSTRAINT`. Both need the line
+  `-- migrate:no-transaction` in the file, which runs it statement by
+  statement; every statement must then be safe to run twice. See
+  `0440_production_hardening.sql`.
+- Change `src/schema/` in the same commit. A test compares the two.
+
+Migrations need a direct connection, or a pooler in session mode: the lock
+that makes runs take turns is lost in transaction mode.
+
+## Connections
+
+Every process has one pool: at most `DATABASE_POOL_MAX` connections (10), idle
+ones are closed after a minute, and a statement is cancelled after
+`DATABASE_STATEMENT_TIMEOUT_MS` (30000, 0 = no limit). `pg_stat_activity` shows
+who is connected as `unsealed-crm-api`, `unsealed-crm-worker` and so on
+(`PGAPPNAME` overrides the name). Call `closeDb()` on shutdown after the last
+request or job: it lets running and queued queries finish, for 5 seconds at
+most. Migrations use a connection of their own without the statement timeout.
+
+## Rules for repositories
+
+- **Every statement names its workspace**, also when the code around it has
+  just checked the record, and also in joins. `src/tenant-isolation.test.ts`
+  reads all statements and fails on one that does not; the few that cannot are
+  listed there with the reason.
+- **Check an id from the input before storing it as a reference**: a foreign
+  key accepts a row of another workspace. `assertReference()` wants a live
+  record, `assertSameWorkspace()` also takes a deleted one. Both throw
+  `ReferenceNotFoundError` (`code: "NOT_FOUND"`), which the API answers
+  with 404.
+- **Page with `keyset()`** (`src/repositories/keyset.ts`). `nextCursor` is the
+  id of the last row; the sort order needs an index that ends in `id`.
+- drizzle wraps what the driver throws: ask `isUniqueViolation(err)` or
+  `databaseErrorCode(err)` (`src/postgres-errors.ts`), not `instanceof`.
+- `bigint` columns come back as text from `db.execute(...)`; through the schema
+  (`mode: "number"`) they are numbers.
+
+## Tests
+
+`bun test` needs no services. `TEST_DATABASE_URL=postgres://... bun run
+test:integration` runs the tests in `src/integration` against a real server
+(with the variable set, `bun test` includes them). Every suite creates a
+database of its own there and drops it, so the role needs the `CREATEDB` right
+and existing data is never touched. They cover the migration runner, the pool, paging, the seeds, that the schema equals the migrations,
+and that no repository function lets one workspace read or change another's
+rows. A new repository function is included by itself; if the test says it has
+no effect, tell it how to call the function in `ARGUMENTS`.
+
+`scripts/volume.sql` fills an empty database with realistic volume (200k
+people, 1M activities) to measure a query or a migration before it ships.
+
+## Extensions
 
 pgvector / pg_trgm are enabled in `0000_extensions.sql` for future AI
 retrieval and fuzzy search. Domain tables (people, companies, leads, …)

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, ilike, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   aiAgentRuns,
@@ -9,7 +9,8 @@ import {
   type AiAgent,
   type AiAgentRun,
 } from "../schema/ai-agents"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /**
  * AI agents repository (spec 36-ai-agents, P0). Tables in
@@ -403,26 +404,29 @@ export function createAiAgentsRepository() {
       workspaceId: string,
       input: CreateAiAgentRunInput,
     ): Promise<{ run: AiAgentRun; created: boolean }> {
+      const values = {
+        workspaceId,
+        agentId: input.agentId,
+        triggerType: validateAiAgentTriggerType(input.triggerType),
+        triggerEvent: input.triggerEvent ?? null,
+        triggerEventId: input.triggerEventId,
+        triggerPayload: input.triggerPayload ?? null,
+        input: input.input ?? null,
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        actorId: input.actorId ?? null,
+        actorRole: input.actorRole ?? null,
+        status: validateAiAgentRunStatus(input.status ?? "queued"),
+        depth: input.depth ?? 0,
+        parentRunId: input.parentRunId ?? null,
+        correlationId: input.correlationId ?? null,
+        error: input.error ?? null,
+      }
+      await assertSameWorkspace(db, aiAgents, workspaceId, input.agentId, "agent")
+      await assertSameWorkspace(db, aiAgentRuns, workspaceId, input.parentRunId, "agent run")
       const inserted = await db
         .insert(aiAgentRuns)
-        .values({
-          workspaceId,
-          agentId: input.agentId,
-          triggerType: validateAiAgentTriggerType(input.triggerType),
-          triggerEvent: input.triggerEvent ?? null,
-          triggerEventId: input.triggerEventId,
-          triggerPayload: input.triggerPayload ?? null,
-          input: input.input ?? null,
-          entityType: input.entityType ?? null,
-          entityId: input.entityId ?? null,
-          actorId: input.actorId ?? null,
-          actorRole: input.actorRole ?? null,
-          status: validateAiAgentRunStatus(input.status ?? "queued"),
-          depth: input.depth ?? 0,
-          parentRunId: input.parentRunId ?? null,
-          correlationId: input.correlationId ?? null,
-          error: input.error ?? null,
-        })
+        .values(values)
         .onConflictDoNothing({ target: [aiAgentRuns.agentId, aiAgentRuns.triggerEventId] })
         .returning()
       const created = inserted[0]
@@ -455,32 +459,23 @@ export function createAiAgentsRepository() {
 
     async searchRuns(db: Database, opts: AiAgentRunSearchOptions) {
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const conditions: SQL[] = [eq(aiAgentRuns.workspaceId, opts.workspaceId)]
+      const inWorkspace = eq(aiAgentRuns.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [aiAgentRuns.createdAt],
+        id: aiAgentRuns.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
+      const conditions: SQL[] = [inWorkspace]
       if (opts.agentId) conditions.push(eq(aiAgentRuns.agentId, opts.agentId))
       if (opts.status)
         conditions.push(eq(aiAgentRuns.status, validateAiAgentRunStatus(opts.status)))
-      const ascending = opts.order === "asc"
-      if (opts.cursor) {
-        // The row the previous page ended on, whatever page size it had.
-        const last = db
-          .select({ createdAt: aiAgentRuns.createdAt })
-          .from(aiAgentRuns)
-          .where(
-            and(eq(aiAgentRuns.id, opts.cursor), eq(aiAgentRuns.workspaceId, opts.workspaceId)),
-          )
-        const beyond = ascending ? gt : lt
-        const after = or(
-          beyond(aiAgentRuns.createdAt, sql`(${last})`),
-          and(eq(aiAgentRuns.createdAt, sql`(${last})`), beyond(aiAgentRuns.id, opts.cursor)),
-        )
-        if (after) conditions.push(after)
-      }
-      const direction = ascending ? asc : desc
       const rows = await db
         .select()
         .from(aiAgentRuns)
-        .where(and(...conditions))
-        .orderBy(direction(aiAgentRuns.createdAt), direction(aiAgentRuns.id))
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

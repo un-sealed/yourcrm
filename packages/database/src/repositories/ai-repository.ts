@@ -12,7 +12,7 @@ import {
   type NewAiMessage,
   type NewAiRun,
 } from "../schema/ai"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * AI assistant repository (spec 34-ai-assistant, P0). Tables in
@@ -303,10 +303,15 @@ export function createAiRepository() {
       input: AppendAiMessageInput,
       actorId?: string,
     ): Promise<AiMessage> {
-      const rows = await db
-        .insert(aiMessages)
-        .values(toAiMessageValues(workspaceId, input, actorId))
-        .returning()
+      const values = toAiMessageValues(workspaceId, input, actorId)
+      await assertSameWorkspace(
+        db,
+        aiConversations,
+        workspaceId,
+        input.conversationId,
+        "conversation",
+      )
+      const rows = await db.insert(aiMessages).values(values).returning()
       const created = rows[0]
       if (!created) throw new AiRepositoryError("ai.message: insert returned no row")
       return created
@@ -318,10 +323,15 @@ export function createAiRepository() {
       input: RecordAiRunInput,
       actorId?: string,
     ): Promise<AiRun> {
-      const rows = await db
-        .insert(aiRuns)
-        .values(toAiRunValues(workspaceId, input, actorId))
-        .returning()
+      const values = toAiRunValues(workspaceId, input, actorId)
+      await assertSameWorkspace(
+        db,
+        aiConversations,
+        workspaceId,
+        input.conversationId,
+        "conversation",
+      )
+      const rows = await db.insert(aiRuns).values(values).returning()
       const created = rows[0]
       if (!created) throw new AiRepositoryError("ai.run: insert returned no row")
       return created

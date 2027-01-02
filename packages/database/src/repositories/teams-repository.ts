@@ -10,6 +10,7 @@ import {
   type SettingsListOptions,
   type SettingsPage,
 } from "./settings-repository"
+import { assertSameWorkspace } from "./base-repository"
 
 /**
  * Teams persistence (spec 41, P0).
@@ -111,17 +112,15 @@ export function createWorkspaceTeamRepository() {
       opts: SettingsListOptions & { query?: string } = {},
     ): Promise<SettingsPage<WorkspaceTeamRecordRow>> {
       const limit = clampSettingsLimit(opts.limit)
-      const conditions: SQL[] = [
-        eq(workspaceTeams.workspaceId, workspaceId),
-        isNull(workspaceTeams.deletedAt),
-      ]
+      const inWorkspace = eq(workspaceTeams.workspaceId, workspaceId)
+      const conditions: (SQL | undefined)[] = [inWorkspace, isNull(workspaceTeams.deletedAt)]
       if (opts.query) {
         conditions.push(sql`${workspaceTeams.name} ILIKE ${`%${opts.query.trim()}%`}`)
       }
       const cursor = decodeSettingsCursor(opts.cursor)
       if (cursor) {
         conditions.push(
-          settingsKeysetCondition(workspaceTeams.createdAt, workspaceTeams.id, cursor),
+          settingsKeysetCondition(workspaceTeams.createdAt, workspaceTeams.id, cursor, inWorkspace),
         )
       }
       const rows = await db
@@ -283,7 +282,13 @@ export function createWorkspaceTeamRepository() {
           workspaceRole: memberships.role,
         })
         .from(workspaceTeamMembers)
-        .leftJoin(memberships, eq(memberships.id, workspaceTeamMembers.membershipId))
+        .leftJoin(
+          memberships,
+          and(
+            eq(memberships.id, workspaceTeamMembers.membershipId),
+            eq(memberships.workspaceId, workspaceId),
+          ),
+        )
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(
           and(
@@ -328,6 +333,7 @@ export function createWorkspaceTeamRepository() {
       teamRole: string,
       actorId?: string,
     ): Promise<WorkspaceTeamMemberRecordRow | null> {
+      await assertSameWorkspace(db, workspaceTeams, workspaceId, teamId, "team")
       const rows = await db
         .insert(workspaceTeamMembers)
         .values({

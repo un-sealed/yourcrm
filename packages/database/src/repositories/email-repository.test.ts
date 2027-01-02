@@ -24,6 +24,9 @@ const THREAD_ID = "22222222-2222-4222-8222-222222222222"
 const MESSAGE_ID = "33333333-3333-4333-8333-333333333333"
 const MIGRATION = new URL("../../migrations/0210_email.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every query builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -198,12 +201,16 @@ describe("email/repository", () => {
     const message = makeMessage()
     const participant = { id: "p1", emailMessageId: MESSAGE_ID }
     const attachment = { id: "a1", emailMessageId: MESSAGE_ID }
-    const result = await repo.createMessage(mockDb([[message], [participant], [attachment]]), WS, {
-      threadId: THREAD_ID,
-      direction: "inbound",
-      participants: [{ role: "from", address: "Ada@Example.com" }],
-      attachments: [{ fileName: "q3.pdf", storageKey: "s3://bucket/q3.pdf" }],
-    })
+    const result = await repo.createMessage(
+      mockDb([PARENT, [message], [participant], [attachment]]),
+      WS,
+      {
+        threadId: THREAD_ID,
+        direction: "inbound",
+        participants: [{ role: "from", address: "Ada@Example.com" }],
+        attachments: [{ fileName: "q3.pdf", storageKey: "s3://bucket/q3.pdf" }],
+      },
+    )
     expect(result.message).toBe(message)
     expect(result.participants).toHaveLength(1)
     expect(result.attachments).toHaveLength(1)
@@ -219,7 +226,7 @@ describe("email/repository", () => {
   test("createMessage rejects an invalid participant address", async () => {
     const repo = createEmailRepository()
     await expect(
-      repo.createMessage(mockDb([[makeMessage()]]), WS, {
+      repo.createMessage(mockDb([PARENT, [makeMessage()]]), WS, {
         threadId: THREAD_ID,
         direction: "inbound",
         participants: [{ role: "to", address: "nope" }],

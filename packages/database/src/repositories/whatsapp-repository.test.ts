@@ -13,6 +13,9 @@ const CONNECTION_ID = "22222222-2222-4222-8222-222222222222"
 const CONVERSATION_ID = "33333333-3333-4333-8333-333333333333"
 const MIGRATION = new URL("../../migrations/0220_whatsapp.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -184,7 +187,7 @@ describe("whatsapp/messages", () => {
   test("createMessage inserts and returns the row", async () => {
     const repo = createWhatsAppRepository()
     const row = makeMessage()
-    const result = await repo.createMessage(mockDb([[row]]), WS, {
+    const result = await repo.createMessage(mockDb([PARENT, [row]]), WS, {
       conversationId: CONVERSATION_ID,
       direction: "outbound",
       body: "Hello",
@@ -209,7 +212,7 @@ describe("whatsapp/messages", () => {
   test("recordInboundMessage inserts a new row when the provider message id is unseen", async () => {
     const repo = createWhatsAppRepository()
     const inserted = makeMessage({ direction: "inbound", providerMessageId: "wamid.new" })
-    const db = mockDb([[], [inserted]])
+    const db = mockDb([[], PARENT, [inserted]])
     const result = await repo.recordInboundMessage(db, WS, {
       conversationId: CONVERSATION_ID,
       direction: "inbound",

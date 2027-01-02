@@ -10,7 +10,7 @@ import {
   type CallRow,
   type NewCallRow,
 } from "../schema/calling"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * E.164 phone normalisation, applied on every write.
@@ -343,6 +343,7 @@ export function createCallingRepository() {
       },
       actorId?: string,
     ): Promise<CallRecordingRow> {
+      await assertSameWorkspace(db, calls, workspaceId, input.callId, "call")
       const rows = await db
         .insert(callRecordings)
         .values({

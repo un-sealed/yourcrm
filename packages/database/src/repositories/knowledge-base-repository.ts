@@ -9,7 +9,7 @@ import {
   type NewKbArticle,
   type NewKbCategory,
 } from "../schema/knowledge-base"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Knowledge Base repositories (spec 22-knowledge-base, P0).
@@ -178,19 +178,18 @@ export function createKbArticleRepository() {
       if (!isKbArticleStatus(status)) {
         throw new Error("knowledge-base: status must be one of draft, published, archived")
       }
-      const rows = await db
-        .insert(kbArticles)
-        .values({
-          workspaceId,
-          title: normalizeName(input.title, "title"),
-          slug: input.slug,
-          body: input.body ?? "",
-          categoryId: input.categoryId ?? null,
-          authorId: input.authorId ?? actorId ?? null,
-          status,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        title: normalizeName(input.title, "title"),
+        slug: input.slug,
+        body: input.body ?? "",
+        categoryId: input.categoryId ?? null,
+        authorId: input.authorId ?? actorId ?? null,
+        status,
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      }
+      await assertSameWorkspace(db, kbCategories, workspaceId, input.categoryId, "category")
+      const rows = await db.insert(kbArticles).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("knowledge-base.articles.create: insert returned no rows")
       return row
@@ -251,9 +250,11 @@ export function createKbArticleRepository() {
       input: UpdateKbArticleInput,
       actorId?: string,
     ): Promise<KbArticle | null> {
+      const values = { ...toArticleValues(input, actorId), updatedAt: new Date() }
+      await assertSameWorkspace(db, kbCategories, workspaceId, input.categoryId, "category")
       const rows = await db
         .update(kbArticles)
-        .set({ ...toArticleValues(input, actorId), updatedAt: new Date() })
+        .set(values)
         .where(
           and(
             eq(kbArticles.id, id),

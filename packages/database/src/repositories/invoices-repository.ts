@@ -11,7 +11,7 @@ import {
   type NewInvoice,
   type Payment,
 } from "../schema/invoices"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 export type CreateLineItemInput = {
   description: string
@@ -283,20 +283,19 @@ export function createInvoicesRepository() {
           "invoices.recordPayment: method must be one of cash, card, bank_transfer, upi, other",
         )
       }
-      const rows = await db
-        .insert(payments)
-        .values({
-          workspaceId,
-          invoiceId,
-          amountCents: input.amountCents,
-          currency: normalizeCurrency(input.currency ?? undefined),
-          method,
-          paidAt: normalizeDate(input.paidAt ?? undefined, "paidAt"),
-          reference: input.reference?.trim() || null,
-          notes: input.notes ?? null,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        invoiceId,
+        amountCents: input.amountCents,
+        currency: normalizeCurrency(input.currency ?? undefined),
+        method,
+        paidAt: normalizeDate(input.paidAt ?? undefined, "paidAt"),
+        reference: input.reference?.trim() || null,
+        notes: input.notes ?? null,
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      }
+      await assertSameWorkspace(db, invoices, workspaceId, invoiceId, "invoice")
+      const rows = await db.insert(payments).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("invoices.recordPayment: insert returned no rows")
       return row

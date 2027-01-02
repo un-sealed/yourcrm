@@ -1,5 +1,6 @@
 import { isNull } from "drizzle-orm"
 import {
+  bigint,
   date,
   index,
   integer,
@@ -87,7 +88,7 @@ export const invoiceLineItems = pgTable(
       .references(() => invoices.id, { onDelete: "cascade" }),
     description: text("description").notNull(),
     quantity: integer("quantity").notNull().default(1),
-    unitAmountCents: integer("unit_amount_cents").notNull().default(0),
+    unitAmountCents: bigint("unit_amount_cents", { mode: "number" }).notNull().default(0),
     position: integer("position").notNull().default(0),
   },
   (t) => [
@@ -107,7 +108,7 @@ export const payments = pgTable(
     invoiceId: uuid("invoice_id")
       .notNull()
       .references(() => invoices.id, { onDelete: "cascade" }),
-    amountCents: integer("amount_cents").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
     currency: varchar("currency", { length: 8 }).notNull().default("USD"),
     method: varchar("method", { length: 32 }).notNull().default("other"),
     paidAt: date("paid_at"),

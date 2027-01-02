@@ -165,9 +165,10 @@ function makeBookingLinksStore() {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit).map(asBooking), pagination: { nextCursor: null, limit } }
     },
-    listActiveBookingsInRange: async (bookingLinkId, fromUtc, toUtc) => {
+    listActiveBookingsInRange: async (workspaceId, bookingLinkId, fromUtc, toUtc) => {
       const out: BookingBusyInterval[] = []
       for (const b of bookings.values()) {
+        if (b.workspaceId !== workspaceId) continue
         if (b.bookingLinkId !== bookingLinkId || b.status !== "confirmed" || b.deletedAt) continue
         const s = new Date(b.startsAt)
         const e = new Date(b.endsAt)

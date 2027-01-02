@@ -19,6 +19,9 @@ const RUN_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 const OWNER_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const MIGRATION = new URL("../../migrations/0400_ai_agents.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: builder calls return the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -202,7 +205,7 @@ describe("ai-agents/repository", () => {
   test("createRun reports `created: false` when the unique index rejects a redelivery", async () => {
     const repository = createAiAgentsRepository()
     // Insert returns no rows (conflict), then the existing row comes back.
-    const db = mockDb([[], [makeRun()]])
+    const db = mockDb([PARENT, [], [makeRun()]])
     const result = await repository.createRun(db, WS, {
       agentId: AGENT_ID,
       triggerType: "event",
@@ -215,7 +218,7 @@ describe("ai-agents/repository", () => {
 
   test("createRun reports `created: true` for a first delivery", async () => {
     const repository = createAiAgentsRepository()
-    const result = await repository.createRun(mockDb([[makeRun()]]), WS, {
+    const result = await repository.createRun(mockDb([PARENT, [makeRun()]]), WS, {
       agentId: AGENT_ID,
       triggerType: "manual",
       triggerEventId: "manual:1",
@@ -226,7 +229,7 @@ describe("ai-agents/repository", () => {
   test("a conflict with no row is a loud failure, never a silent second run", async () => {
     const repository = createAiAgentsRepository()
     await expect(
-      repository.createRun(mockDb([[], []]), WS, {
+      repository.createRun(mockDb([PARENT, [], []]), WS, {
         agentId: AGENT_ID,
         triggerType: "event",
         triggerEventId: "evt-1",

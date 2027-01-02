@@ -1,9 +1,12 @@
 export {
   createIntegrationsService,
   IntegrationConnectFailedError,
+  IntegrationAlreadyConnectedError,
   IntegrationConnectionNotFoundError,
   IntegrationOAuthNotSupportedError,
   IntegrationProviderNotRegisteredError,
+  IntegrationSecretRequiredError,
+  IntegrationWebhookBusyError,
   IntegrationWebhookHandlerError,
   IntegrationWebhookNotSupportedError,
   integrationWebhookPath,
@@ -16,13 +19,31 @@ export type {
   IntegrationWebhookIngestResult,
 } from "./service"
 
+export {
+  INTEGRATION_CHANNELS,
+  integrationChannelReason,
+  integrationChannels,
+  pickIntegrationConnection,
+} from "./channels"
+export type {
+  IntegrationChannel,
+  IntegrationChannels,
+  IntegrationChannelState,
+  IntegrationChannelStatus,
+} from "./channels"
+
+export { toStorable } from "./storable"
+
 export { IntegrationEvents } from "./event-names"
 export type { IntegrationEventName } from "./event-names"
 
 export {
   IntegrationSignatureError,
+  requireIntegrationWebhookAuthentic,
   requireIntegrationWebhookSignature,
+  signIntegrationSvixWebhook,
   signIntegrationWebhookBody,
+  verifyIntegrationSvixSignature,
   verifyIntegrationWebhookSignature,
 } from "./webhook-signature"
 export type {
@@ -33,6 +54,9 @@ export type {
 
 export {
   connectIntegrationSchema,
+  integrationChannelsSchema,
+  integrationChannelStateSchema,
+  integrationConfigFieldSchema,
   integrationConnectionQuerySchema,
   integrationConnectionSchema,
   integrationConnectionStatusSchema,

@@ -1,4 +1,4 @@
-import { and, eq, ilike, isNull, sql, type SQL } from "drizzle-orm"
+import { and, eq, getTableColumns, ilike, isNull, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { people } from "../schema/people"
 import {
@@ -17,7 +17,7 @@ import {
 } from "../schema/marketing"
 import { compileReportFilter, resolveReportObject } from "./reports-repository"
 import type { ReportFilterTree } from "../schema/reports"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Marketing / Campaigns repository (spec 24-marketing, P0). Migration
@@ -349,18 +349,17 @@ export function createMarketingCampaignsRepository() {
       input: CreateMarketingCampaignInput,
       actorId?: string,
     ): Promise<MarketingCampaign> {
-      const rows = await db
-        .insert(campaigns)
-        .values({
-          ...toCampaignValues(input, actorId),
-          workspaceId,
-          name: input.name.trim(),
-          subject: input.subject.trim(),
-          segmentId: input.segmentId,
-          status: "draft",
-          ...(actorId === undefined ? {} : { createdBy: actorId }),
-        })
-        .returning()
+      const values = {
+        ...toCampaignValues(input, actorId),
+        workspaceId,
+        name: input.name.trim(),
+        subject: input.subject.trim(),
+        segmentId: input.segmentId,
+        status: "draft",
+        ...(actorId === undefined ? {} : { createdBy: actorId }),
+      }
+      await assertSameWorkspace(db, marketingSegments, workspaceId, input.segmentId, "segment")
+      const rows = await db.insert(campaigns).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("campaigns.create: insert returned no rows")
       return row
@@ -405,9 +404,11 @@ export function createMarketingCampaignsRepository() {
       input: UpdateMarketingCampaignInput,
       actorId?: string,
     ): Promise<MarketingCampaign | null> {
+      const values = { ...toCampaignValues(input, actorId), updatedAt: new Date() }
+      await assertSameWorkspace(db, marketingSegments, workspaceId, input.segmentId, "segment")
       const rows = await db
         .update(campaigns)
-        .set({ ...toCampaignValues(input, actorId), updatedAt: new Date() })
+        .set(values)
         .where(
           and(
             eq(campaigns.id, id),
@@ -545,6 +546,24 @@ export function buildClaimBatchStatement(params: {
   `
 }
 
+/**
+ * Rows of the hand-written `RETURNING *` in the shape Drizzle's own queries
+ * have: the driver answers with `person_id` and with timestamps as text.
+ */
+function toRecipients(rows: Iterable<Record<string, unknown>>): MarketingCampaignRecipient[] {
+  const columns = Object.entries(getTableColumns(campaignRecipients))
+  return Array.from(
+    rows,
+    (row) =>
+      Object.fromEntries(
+        columns.map(([key, column]) => {
+          const value = row[column.name] ?? null
+          return [key, value === null ? null : column.mapFromDriverValue(value)]
+        }),
+      ) as MarketingCampaignRecipient,
+  )
+}
+
 export function createMarketingRecipientsRepository() {
   return {
     async prepareRecipients(
@@ -563,35 +582,33 @@ export function createMarketingRecipientsRepository() {
       db: Database,
       params: { workspaceId: string; campaignId: string; limit: number },
     ): Promise<MarketingCampaignRecipient[]> {
-      const raw = (await db.execute(buildClaimBatchStatement(params))) as unknown as Record<
-        string,
-        unknown
-      >[]
-      return raw as unknown as MarketingCampaignRecipient[]
+      return toRecipients(await db.execute(buildClaimBatchStatement(params)))
     },
 
     async markSent(
       db: Database,
+      workspaceId: string,
       id: string,
       emailMessageId: string | null,
     ): Promise<MarketingCampaignRecipient | null> {
       const rows = await db
         .update(campaignRecipients)
         .set({ status: "sent", sentAt: new Date(), emailMessageId, updatedAt: new Date() })
-        .where(eq(campaignRecipients.id, id))
+        .where(and(eq(campaignRecipients.id, id), eq(campaignRecipients.workspaceId, workspaceId)))
         .returning()
       return rows[0] ?? null
     },
 
     async markFailed(
       db: Database,
+      workspaceId: string,
       id: string,
       reason: string,
     ): Promise<MarketingCampaignRecipient | null> {
       const rows = await db
         .update(campaignRecipients)
         .set({ status: "failed", failedReason: reason.slice(0, 4000), updatedAt: new Date() })
-        .where(eq(campaignRecipients.id, id))
+        .where(and(eq(campaignRecipients.id, id), eq(campaignRecipients.workspaceId, workspaceId)))
         .returning()
       return rows[0] ?? null
     },

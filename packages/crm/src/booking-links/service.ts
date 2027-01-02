@@ -308,7 +308,12 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     fromUtc: Date,
     toUtc: Date,
   ): Promise<BookingBusyInterval[]> {
-    const ownBookings = await deps.store.listActiveBookingsInRange(bookingLink.id, fromUtc, toUtc)
+    const ownBookings = await deps.store.listActiveBookingsInRange(
+      bookingLink.workspaceId,
+      bookingLink.id,
+      fromUtc,
+      toUtc,
+    )
     const ctx = ownerCtx(bookingLink)
     const ownerId = str(bookingLink, "ownerId")
     const busyFromCalendar: BookingBusyInterval[] = []

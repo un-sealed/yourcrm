@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   emailAncestorIds,
   emailParticipantKey,
+  emailReplyReferences,
   normalizeEmailAddress,
   normalizeEmailMessageId,
   normalizeEmailSubject,
@@ -54,8 +55,9 @@ function makeLookup(
 }
 
 describe("email/threading/normalisation", () => {
-  test("message ids lose angle brackets, whitespace and case", () => {
-    expect(normalizeEmailMessageId(" <ABC.123@Example.COM> ")).toBe("abc.123@example.com")
+  // The other side compares these ids exactly when we send them back.
+  test("message ids lose angle brackets and whitespace, and keep their case", () => {
+    expect(normalizeEmailMessageId(" <ABC.123@Example.COM> ")).toBe("ABC.123@Example.COM")
     expect(normalizeEmailMessageId("abc@example.com")).toBe("abc@example.com")
   })
 
@@ -67,11 +69,11 @@ describe("email/threading/normalisation", () => {
 
   test("reference chains parse from a raw header, oldest first, deduped", () => {
     const header = "<a@x.com> <B@x.com>\r\n\t<a@x.com> <c@x.com>"
-    expect(parseEmailReferenceChain(header)).toEqual(["a@x.com", "b@x.com", "c@x.com"])
+    expect(parseEmailReferenceChain(header)).toEqual(["a@x.com", "B@x.com", "c@x.com"])
   })
 
   test("reference chains also accept a pre-split array", () => {
-    expect(parseEmailReferenceChain(["<A@x.com>", "b@x.com"])).toEqual(["a@x.com", "b@x.com"])
+    expect(parseEmailReferenceChain(["<A@x.com>", "b@x.com"])).toEqual(["A@x.com", "b@x.com"])
     expect(parseEmailReferenceChain(null)).toEqual([])
   })
 
@@ -113,6 +115,35 @@ describe("email/threading/normalisation", () => {
     expect(
       emailAncestorIds({ inReplyTo: "<b@x.com>", references: ["<root@x.com>", "<b@x.com>"] }),
     ).toEqual(["b@x.com", "root@x.com"])
+  })
+})
+
+describe("email/threading/reply headers", () => {
+  test("a reply lists the chain of its parent, then the parent", () => {
+    expect(
+      emailReplyReferences({
+        messageId: "C@x.com",
+        inReplyTo: "b@x.com",
+        referenceIds: ["a@x.com", "b@x.com"],
+      }),
+    ).toEqual(["a@x.com", "b@x.com", "C@x.com"])
+  })
+
+  test("a parent without References still has the message it answered", () => {
+    expect(
+      emailReplyReferences({ messageId: "b@x.com", inReplyTo: "a@x.com", referenceIds: [] }),
+    ).toEqual(["a@x.com", "b@x.com"])
+    expect(
+      emailReplyReferences({ messageId: "b@x.com", inReplyTo: null, referenceIds: [] }),
+    ).toEqual(["b@x.com"])
+  })
+
+  test("a long chain keeps its start and its latest ids", () => {
+    const referenceIds = Array.from({ length: 60 }, (_, i) => `m${i}@x.com`)
+    const chain = emailReplyReferences({ messageId: "last@x.com", inReplyTo: null, referenceIds })
+    expect(chain).toHaveLength(20)
+    expect(chain[0]).toBe("m0@x.com")
+    expect(chain.slice(-2)).toEqual(["m59@x.com", "last@x.com"])
   })
 })
 
@@ -229,6 +260,18 @@ describe("email/threading/resolution", () => {
     })
     expect(resolved.threadId).toBe("thread-current")
     expect(resolved.matchedAncestorId).toBe("parent@example.com")
+  })
+
+  test("an id matches although its case was changed on the way", async () => {
+    // Ours are lower case. Theirs are kept as they wrote them.
+    const { lookup } = makeLookup([
+      { messageId: "ours@example.com", threadId: "thread-1" },
+      { messageId: "CAF+Theirs@mail.example.com", threadId: "thread-2" },
+    ])
+    const resolve = (inReplyTo: string) =>
+      resolveEmailThread(lookup, { workspaceId: WS, subject: null, inReplyTo, addresses: [] })
+    expect((await resolve("<OURS@Example.com>")).threadId).toBe("thread-1")
+    expect((await resolve("<CAF+Theirs@mail.example.com>")).threadId).toBe("thread-2")
   })
 
   test("references still match when In-Reply-To was dropped", async () => {

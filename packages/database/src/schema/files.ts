@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm"
-import { index, integer, pgTable, text, uuid, varchar } from "drizzle-orm/pg-core"
+import { isNull, sql } from "drizzle-orm"
+import { bigint, index, pgTable, text, uuid, varchar } from "drizzle-orm/pg-core"
 import { baseColumns, ownerColumn, workspaceColumn } from "./base"
 
 /**
@@ -32,7 +32,7 @@ export const files = pgTable(
     ...ownerColumn,
     fileName: varchar("file_name", { length: 255 }).notNull(),
     mimeType: varchar("mime_type", { length: 128 }),
-    sizeBytes: integer("size_bytes").notNull().default(0),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
     storageKey: text("storage_key").notNull(),
     subjectType: varchar("subject_type", { length: 64 }),
     subjectId: uuid("subject_id"),
@@ -40,6 +40,7 @@ export const files = pgTable(
   },
   (t) => [
     index("files_workspace_idx").on(t.workspaceId),
+    index("files_created_idx").on(t.workspaceId, t.createdAt, t.id).where(isNull(t.deletedAt)),
     index("files_subject_idx").on(t.subjectType, t.subjectId),
     index("files_mime_idx").on(t.workspaceId, t.mimeType),
     index("files_name_idx").on(t.workspaceId, sql`lower(${t.fileName})`),

@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm"
+import { isNull, sql } from "drizzle-orm"
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -107,6 +108,9 @@ export const calls = pgTable(
   },
   (t) => [
     index("calls_workspace_idx").on(t.workspaceId),
+    index("calls_inbox_idx")
+      .on(t.workspaceId, sql`COALESCE(${t.startedAt}, ${t.createdAt})`, t.id)
+      .where(isNull(t.deletedAt)),
     index("calls_status_idx").on(t.workspaceId, t.status),
     index("calls_direction_idx").on(t.workspaceId, t.direction),
     index("calls_owner_idx").on(t.workspaceId, t.ownerId),
@@ -137,7 +141,7 @@ export const callRecordings = pgTable(
     /** Storage key (`@unsealed-crm/storage`) or provider-hosted URL. Never bytes. */
     url: text("url").notNull(),
     durationSeconds: integer("duration_seconds"),
-    sizeBytes: integer("size_bytes"),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
   },
   (t) => [
     index("call_recordings_workspace_idx").on(t.workspaceId),

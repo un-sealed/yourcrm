@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm"
+import { isNotNull, sql } from "drizzle-orm"
 import {
   bigint,
   check,
@@ -226,6 +226,7 @@ export const aiAgentRuns = pgTable(
   (t) => [
     index("ai_agent_runs_workspace_idx").on(t.workspaceId),
     index("ai_agent_runs_agent_idx").on(t.agentId, t.createdAt),
+    index("ai_agent_runs_parent_idx").on(t.parentRunId).where(isNotNull(t.parentRunId)),
     index("ai_agent_runs_status_idx").on(t.workspaceId, t.status, t.createdAt),
     // Usage and cost rollups: by workspace, by owner, over time.
     index("ai_agent_runs_usage_idx").on(t.workspaceId, t.actorId, t.createdAt),

@@ -139,6 +139,9 @@ describe("unified-inbox/cursor", () => {
     expect(() => decodeInboxCursor(encodeInboxCursor(new Date(), "nope"))).toThrow(
       InvalidInboxCursorError,
     )
+    expect(() => decodeInboxCursor(encodeInboxCursor("March 1, 2026", CALL))).toThrow(
+      InvalidInboxCursorError,
+    )
   })
 
   test("cursors are url-safe (no +, / or = to escape in a query string)", () => {
@@ -349,7 +352,8 @@ describe("unified-inbox/stream sql", () => {
 
 describe("unified-inbox/paging", () => {
   test("fetches limit + 1 and returns a keyset cursor from the last kept row", async () => {
-    const older = new Date("2026-03-01T09:00:00Z")
+    // The driver returns timestamps as text. All six digits have to survive.
+    const older = "2026-03-01 09:00:00.123456+00"
     const rows = [
       streamRow({ sortAt: new Date("2026-03-01T10:00:00Z") }),
       streamRow({ sourceId: THREAD, sortAt: older }),
@@ -363,7 +367,8 @@ describe("unified-inbox/paging", () => {
     expect(result.data).toHaveLength(2)
     expect(result.pagination.limit).toBe(2)
     expect(decodeInboxCursor(result.pagination.nextCursor)).toEqual({
-      sortAt: older,
+      sortAt: new Date("2026-03-01T09:00:00.123Z"),
+      exactSortAt: older,
       sourceId: THREAD,
     })
   })

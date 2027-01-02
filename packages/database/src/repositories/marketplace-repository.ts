@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, type SQL } from "drizzle-orm"
+import { and, eq, isNull, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   appInstallations,
@@ -8,7 +8,8 @@ import {
   type AppScopeGrantRow,
   type MarketplaceAppRow,
 } from "../schema/marketplace"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /**
  * Marketplace / Plugin SDK repository (spec 49-marketplace-sdk, P0).
@@ -61,13 +62,19 @@ export function createMarketplaceRepository() {
       const limit = Math.min(Math.max(query.limit ?? 25, 1), 200)
       const conditions: SQL[] = [isNull(marketplaceApps.deletedAt)]
       if (query.status) conditions.push(eq(marketplaceApps.status, assertAppStatus(query.status)))
-      const ordering =
-        query.order === "asc" ? asc(marketplaceApps.createdAt) : desc(marketplaceApps.createdAt)
+      const page = keyset({
+        by: [marketplaceApps.createdAt],
+        id: marketplaceApps.id,
+        order: query.order ?? "desc",
+        cursor: query.cursor,
+        // The catalogue belongs to the installation, not to a workspace.
+        within: undefined,
+      })
       const rows = await db
         .select()
         .from(marketplaceApps)
-        .where(and(...conditions))
-        .orderBy(ordering)
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows
@@ -227,6 +234,13 @@ export function createMarketplaceRepository() {
       actorId?: string,
     ): Promise<AppScopeGrantRow[]> {
       if (scopes.length === 0) return []
+      await assertSameWorkspace(
+        db,
+        appInstallations,
+        workspaceId,
+        installationId,
+        "app installation",
+      )
       const rows = await db
         .insert(appScopeGrants)
         .values(

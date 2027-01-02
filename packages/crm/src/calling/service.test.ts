@@ -527,6 +527,7 @@ describe("calling/service", () => {
             status,
             occurredAt,
           },
+          readSecret: async () => null,
         })
       await deliver("completed", "2026-01-01T00:00:10.000Z")
       await deliver("ringing", "2026-01-01T00:00:01.000Z")

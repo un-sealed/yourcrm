@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm"
+import { isNull, sql } from "drizzle-orm"
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -125,6 +126,12 @@ export const emailThreads = pgTable(
   },
   (t) => [
     index("email_threads_workspace_idx").on(t.workspaceId),
+    index("email_threads_created_idx")
+      .on(t.workspaceId, t.createdAt, t.id)
+      .where(isNull(t.deletedAt)),
+    index("email_threads_inbox_idx")
+      .on(t.workspaceId, sql`COALESCE(${t.lastMessageAt}, ${t.createdAt})`, t.id)
+      .where(isNull(t.deletedAt)),
     index("email_threads_recent_idx").on(t.workspaceId, t.lastMessageAt),
     index("email_threads_status_idx").on(t.workspaceId, t.status),
     // The subject fallback lookup: exactly this three-column prefix.
@@ -259,7 +266,7 @@ export const emailAttachments = pgTable(
       .references(() => emailMessages.id, { onDelete: "cascade" }),
     fileName: varchar("file_name", { length: 255 }).notNull(),
     mimeType: varchar("mime_type", { length: 128 }),
-    sizeBytes: integer("size_bytes").notNull().default(0),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
     /** Object key in @unsealed-crm/storage. Null until the bytes are fetched. */
     storageKey: text("storage_key"),
     /** RFC 2392 Content-ID for inline images. */

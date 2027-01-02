@@ -1,3 +1,4 @@
+import { IntegrationProviderError } from "@unsealed-crm/integrations"
 import { z } from "zod"
 import type { IntegrationProviderPort, IntegrationWebhookHandlerResult } from "./types"
 
@@ -12,8 +13,8 @@ import type { IntegrationProviderPort, IntegrationWebhookHandlerResult } from ".
  *     webhook spec, and nothing else.
  *
  * It performs no network I/O, so it is safe to register in every
- * environment. Vendor adapters that do talk to an API belong in
- * `packages/integrations/src/providers/`.
+ * environment. For an adapter that does talk to a vendor, see
+ * `../email/providers/resend-email-provider.ts`.
  */
 
 export const genericWebhookConfigSchema = z.object({
@@ -51,8 +52,27 @@ export function createGenericWebhookIntegrationProvider(
     capabilities: ["automation.webhook"],
     authKind: "api_key",
     configSchema: genericWebhookConfigSchema,
+    configFields: [
+      {
+        name: "note",
+        label: "Note",
+        kind: "text",
+        required: false,
+        help: "What this address is for.",
+      },
+      {
+        name: "allowedEventTypes",
+        label: "Event types",
+        kind: "list",
+        required: false,
+        help: "Only accept these. Leave it empty to accept everything.",
+      },
+    ],
     secretLabel: "Shared token",
+    secretHelp: "At least 16 characters that only you and the sender know.",
     webhook: {
+      setupHelp:
+        "Have the sender POST JSON to this address, signed with the webhook secret in the X-Unsealed-CRM-Signature header.",
       signatureHeader: "x-unsealed-crm-signature",
       algorithm: "sha256",
       encoding: "hex",
@@ -75,7 +95,7 @@ export function createGenericWebhookIntegrationProvider(
     },
     connect: async ({ secret }) => {
       if (!secret || secret.length < 16) {
-        throw new Error("shared token must be at least 16 characters")
+        throw new IntegrationProviderError("The shared token needs at least 16 characters.")
       }
       return { scopes: ["automation.webhook"] }
     },
@@ -83,6 +103,6 @@ export function createGenericWebhookIntegrationProvider(
     healthCheck: async ({ secret }) =>
       secret
         ? { status: "connected" }
-        : { status: "error", message: "no shared token stored for this connection" },
+        : { status: "error", message: "This connection has no shared token." },
   }
 }

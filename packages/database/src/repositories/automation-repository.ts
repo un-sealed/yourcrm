@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { notifications } from "../schema/system"
 import { tags } from "../schema/tags"
@@ -19,13 +19,14 @@ import {
   type WorkflowRun,
   type WorkflowRunStep,
 } from "../schema/automation"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import { createCompaniesRepository } from "./companies-repository"
 import { createDealsRepository } from "./deals-repository"
 import { createLeadsRepository } from "./leads-repository"
 import { createPeopleRepository } from "./people-repository"
 import { createTagsRepository, normalizeTagName } from "./tags-repository"
 import { createTasksRepository } from "./tasks-repository"
+import { keyset } from "./keyset"
 
 /**
  * Workflow automation repository (spec 25-automation, P0).
@@ -472,24 +473,27 @@ export function createAutomationRepository() {
       if (!isWorkflowRunStatus(status)) {
         throw new WorkflowDefinitionError(`unknown run status '${String(status)}'`)
       }
+      const values = {
+        workspaceId,
+        workflowId: input.workflowId,
+        triggerEventId: input.triggerEventId,
+        triggerEvent: validateTriggerEvent(input.triggerEvent),
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        triggerPayload: input.triggerPayload ?? null,
+        status,
+        depth: input.depth ?? 0,
+        parentRunId: input.parentRunId ?? null,
+        actorId: input.actorId ?? null,
+        actorRole: input.actorRole ?? null,
+        correlationId: input.correlationId ?? null,
+        error: input.error ?? null,
+      }
+      await assertSameWorkspace(db, workflows, workspaceId, input.workflowId, "workflow")
+      await assertSameWorkspace(db, workflowRuns, workspaceId, input.parentRunId, "workflow run")
       const inserted = await db
         .insert(workflowRuns)
-        .values({
-          workspaceId,
-          workflowId: input.workflowId,
-          triggerEventId: input.triggerEventId,
-          triggerEvent: validateTriggerEvent(input.triggerEvent),
-          entityType: input.entityType ?? null,
-          entityId: input.entityId ?? null,
-          triggerPayload: input.triggerPayload ?? null,
-          status,
-          depth: input.depth ?? 0,
-          parentRunId: input.parentRunId ?? null,
-          actorId: input.actorId ?? null,
-          actorRole: input.actorRole ?? null,
-          correlationId: input.correlationId ?? null,
-          error: input.error ?? null,
-        })
+        .values(values)
         .onConflictDoNothing({ target: [workflowRuns.workflowId, workflowRuns.triggerEventId] })
         .returning()
       const created = inserted[0]
@@ -522,7 +526,15 @@ export function createAutomationRepository() {
 
     async searchRuns(db: Database, opts: WorkflowRunSearchOptions) {
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const conditions: SQL[] = [eq(workflowRuns.workspaceId, opts.workspaceId)]
+      const inWorkspace = eq(workflowRuns.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [workflowRuns.createdAt],
+        id: workflowRuns.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
+      const conditions: SQL[] = [inWorkspace]
       if (opts.workflowId) conditions.push(eq(workflowRuns.workflowId, opts.workflowId))
       if (opts.status) {
         if (!isWorkflowRunStatus(opts.status)) {
@@ -533,8 +545,8 @@ export function createAutomationRepository() {
       const rows = await db
         .select()
         .from(workflowRuns)
-        .where(and(...conditions))
-        .orderBy(opts.order === "asc" ? asc(workflowRuns.createdAt) : desc(workflowRuns.createdAt))
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows
@@ -579,6 +591,7 @@ export function createAutomationRepository() {
       if (!Number.isInteger(input.stepIndex) || input.stepIndex < 0) {
         throw new WorkflowDefinitionError("stepIndex must be a non-negative integer")
       }
+      await assertSameWorkspace(db, workflowRuns, workspaceId, input.runId, "workflow run")
       const inserted = await db
         .insert(workflowRunSteps)
         .values({

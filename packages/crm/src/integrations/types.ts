@@ -1,128 +1,51 @@
+import type {
+  IntegrationAuthKind,
+  IntegrationConfigSchema,
+  IntegrationConnectInput,
+  IntegrationConnectionStatus,
+  IntegrationConnectResult,
+  IntegrationCredentialKind,
+  IntegrationHealthResult,
+  IntegrationProvider,
+  IntegrationProviderContext,
+  IntegrationWebhookDelivery,
+  IntegrationWebhookOutcome,
+  IntegrationWebhookSpec,
+} from "@unsealed-crm/integrations"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Integrations framework ports (spec 31-integrations, P0).
  *
- * ## The mirrored provider contract — read this first
+ * The provider contract itself belongs to `@unsealed-crm/integrations`; the
+ * aliases below are the names this package uses for it.
  *
- * `IntegrationProviderPort` below is a STRUCTURAL MIRROR of
- * `IntegrationProvider` in `packages/integrations/src/provider.ts`. It is not
- * a second connector model: it is the same model, restated so this package
- * can reference it.
- *
- * Why: bun workspaces symlink only *declared* dependencies, and
- * `packages/crm/package.json` does not declare `@unsealed-crm/integrations`, so
- * `import ... from "@unsealed-crm/integrations"` does not resolve here (verified —
- * TS2307). Editing package.json is outside this agent's scope, so the gap is
- * reported as a blocker to the integrator. This is the same pattern
- * `../ports.ts` already uses for `WriteAuditInput`.
- *
- * When the dependency is wired, this whole block collapses to:
- *
- * ```ts
- * import type { IntegrationProvider } from "@unsealed-crm/integrations"
- * export type IntegrationProviderPort = IntegrationProvider
- * ```
- *
- * and nothing else in this module changes — the shapes are identical today.
- *
- * ## Everything else here is a store port
- *
- * `@unsealed-crm/crm` has no database dependency, so the service talks to the
- * structural stores below. `apps/api` adapts
- * `@unsealed-crm/database/src/repositories/integrations-repository` to them; tests
- * satisfy them with in-memory fakes.
+ * Everything else here is a store port: `@unsealed-crm/crm` has no database
+ * dependency, so the service talks to the structural stores below. `apps/api`
+ * adapts `@unsealed-crm/database/src/repositories/integrations-repository` to
+ * them; tests satisfy them with in-memory fakes.
  */
 
 /* ------------------------------ provider ------------------------------ */
 
-/** Mirror of `IntegrationConfigSchema`. Any zod schema satisfies it. */
-export type IntegrationConfigSchemaPort = {
-  parse(value: unknown): unknown
-}
-
-export type IntegrationConnectionStatusValue = "connected" | "disconnected" | "error"
-
-export type IntegrationAuthKindValue = "api_key" | "oauth2"
-
-export type IntegrationCredentialKindValue = "api_key" | "webhook_secret" | "oauth_tokens"
-
-export type IntegrationProviderRuntimeContext = {
-  workspaceId: string
-  connectionId: string
-  config: Record<string, unknown>
-  /** Decrypted secret, in memory for this call only. Never log or persist. */
-  secret: string | null
-}
-
-export type IntegrationConnectHookInput = IntegrationProviderRuntimeContext & {
-  displayName: string
-}
-
-export type IntegrationConnectHookResult = {
-  externalAccountId?: string | null
-  displayName?: string | null
-  scopes?: readonly string[]
-  config?: Record<string, unknown>
-}
-
-export type IntegrationHealthHookResult = {
-  status: IntegrationConnectionStatusValue
-  message?: string | null
-}
-
-export type IntegrationWebhookDeliveryInput = {
-  workspaceId: string
-  connectionId: string
-  providerId: string
-  /** The connection's non-secret config — handlers need it for routing. */
-  config: Record<string, unknown>
-  providerEventId: string
-  eventType: string | null
-  headers: Readonly<Record<string, string>>
-  rawBody: string
-  payload: unknown
-}
-
-export type IntegrationWebhookHandlerResult = {
-  status: "processed" | "ignored"
-  eventType?: string | null
-  detail?: string | null
-}
-
-export type IntegrationWebhookSpecPort = {
-  signatureHeader: string
-  algorithm: "sha1" | "sha256" | "sha512"
-  encoding?: "hex" | "base64"
-  signaturePrefix?: string
-  eventIdHeader?: string
-  extractEventId?: (payload: unknown, headers: Readonly<Record<string, string>>) => string | null
-  extractEventType?: (payload: unknown, headers: Readonly<Record<string, string>>) => string | null
-  handle: (delivery: IntegrationWebhookDeliveryInput) => Promise<IntegrationWebhookHandlerResult>
-}
-
-/** Structural mirror of `IntegrationProvider` — see the header. */
-export type IntegrationProviderPort = {
-  readonly id: string
-  readonly displayName: string
-  readonly description?: string
-  readonly category: string
-  readonly capabilities: readonly string[]
-  readonly authKind: IntegrationAuthKindValue
-  readonly configSchema: IntegrationConfigSchemaPort
-  readonly secretLabel?: string
-  readonly docsUrl?: string
-  readonly webhook?: IntegrationWebhookSpecPort
-  connect(input: IntegrationConnectHookInput): Promise<IntegrationConnectHookResult>
-  disconnect(ctx: IntegrationProviderRuntimeContext): Promise<void>
-  healthCheck(ctx: IntegrationProviderRuntimeContext): Promise<IntegrationHealthHookResult>
-}
+export type IntegrationConfigSchemaPort = IntegrationConfigSchema
+export type IntegrationConnectionStatusValue = IntegrationConnectionStatus
+export type IntegrationAuthKindValue = IntegrationAuthKind
+export type IntegrationCredentialKindValue = IntegrationCredentialKind
+export type IntegrationProviderRuntimeContext = IntegrationProviderContext
+export type IntegrationConnectHookInput = IntegrationConnectInput
+export type IntegrationConnectHookResult = IntegrationConnectResult
+export type IntegrationHealthHookResult = IntegrationHealthResult
+export type IntegrationWebhookDeliveryInput = IntegrationWebhookDelivery
+export type IntegrationWebhookHandlerResult = IntegrationWebhookOutcome
+export type IntegrationWebhookSpecPort = IntegrationWebhookSpec
+export type IntegrationProviderPort = IntegrationProvider
 
 /**
  * Read side of the connector registry. `IntegrationProviderRegistry` from
- * `@unsealed-crm/integrations` satisfies this exactly, so the composition root
- * passes the registry straight in once the dependency is declared.
+ * `@unsealed-crm/integrations` satisfies it, so a composition root can pass
+ * the registry straight in.
  */
 export type IntegrationProviderCatalogPort = {
   get(providerId: string): IntegrationProviderPort | null
@@ -215,6 +138,8 @@ export type IntegrationCredentialStore = {
       connectionId: string
       kind: IntegrationCredentialKindValue
       secret: string
+      /** Kept readable next to the sealed secret. Left out, it is the masked secret. */
+      hint?: string
       scopes?: readonly string[]
       expiresAt?: Date | null
     },
@@ -240,7 +165,11 @@ export type IntegrationCredentialStore = {
 
 export type IntegrationWebhookStore = {
   /** Idempotency probe on the provider event id. */
-  find(connectionId: string, providerEventId: string): Promise<IntegrationWebhookEventRecord | null>
+  find(
+    workspaceId: string,
+    connectionId: string,
+    providerEventId: string,
+  ): Promise<IntegrationWebhookEventRecord | null>
   record(
     workspaceId: string,
     input: {

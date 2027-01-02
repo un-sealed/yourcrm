@@ -318,7 +318,9 @@ export function createDashboardsRepository() {
           updatedAt: new Date(),
           ...(actorId === undefined ? {} : { updatedBy: actorId }),
         })
-        .where(eq(dashboardWidgets.id, widgetId))
+        .where(
+          and(eq(dashboardWidgets.id, widgetId), eq(dashboardWidgets.workspaceId, workspaceId)),
+        )
         .returning()
       return rows[0] ?? null
     },
@@ -388,7 +390,9 @@ export function createDashboardsRepository() {
           updatedAt: new Date(),
           ...(actorId === undefined ? {} : { updatedBy: actorId }),
         })
-        .where(eq(dashboardWidgets.id, widgetId))
+        .where(
+          and(eq(dashboardWidgets.id, widgetId), eq(dashboardWidgets.workspaceId, workspaceId)),
+        )
         .returning()
       return rows[0] ?? null
     },

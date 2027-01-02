@@ -15,13 +15,16 @@
     "@unsealed-crm/ai": "workspace:*",
     "@unsealed-crm/events": "workspace:*",
     "@unsealed-crm/integrations": "workspace:*",
+    "@unsealed-crm/mailer": "workspace:*",
     "@unsealed-crm/permissions": "workspace:*",
     "@unsealed-crm/validation": "workspace:*",
     "@unsealed-crm/workflows": "workspace:*",
+    "sanitize-html": "^2.19.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "@types/sanitize-html": "^2.16.2",
     "@unsealed-crm/testing": "workspace:*",
     "eslint": "^9.39.5",
     "typescript": "^5.9.2"

@@ -173,8 +173,14 @@ function defaultService(): BookingLinksService {
           order: query.order,
           status: query.status,
         }),
-      listActiveBookingsInRange: async (bookingLinkId, fromUtc, toUtc) => {
-        const rows = await repository.listActiveBookingsInRange(db, bookingLinkId, fromUtc, toUtc)
+      listActiveBookingsInRange: async (workspaceId, bookingLinkId, fromUtc, toUtc) => {
+        const rows = await repository.listActiveBookingsInRange(
+          db,
+          workspaceId,
+          bookingLinkId,
+          fromUtc,
+          toUtc,
+        )
         return rows.map((r) => ({ startAt: r.startsAt, endAt: r.endsAt }))
       },
       createBooking: (workspaceId, bookingLinkId, input) =>

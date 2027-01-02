@@ -1,202 +1,287 @@
+import sanitizeHtml, { type Attributes, type IOptions } from "sanitize-html"
+
 /**
- * Inbound-HTML handling (spec 14-email §17, P0).
+ * Email HTML (spec 14-email §17).
  *
- * THE POSTURE: inbound email bodies are attacker-controlled. The web UI
- * therefore renders the TEXT part only — it never calls
- * `dangerouslySetInnerHTML`, so there is no HTML injection surface in the
- * browser at all. These functions exist so the two things that DO touch
- * provider HTML are safe:
+ * THE POSTURE: whoever can send us an email decides what is in it. The app
+ * shows the TEXT of a message and never its HTML, so nothing in the browser
+ * depends on this file today. It makes the two things that do touch the HTML
+ * safe:
  *
- * - `emailHtmlToText()` derives the text we render when the provider sent
- *   `text/html` and no `text/plain` alternative. Script/style bodies are
- *   dropped before tags are stripped, so `<script>alert(1)</script>` becomes
- *   nothing rather than the literal string `alert(1)`.
- * - `sanitizeEmailHtml()` scrubs the copy stored in `email_messages.body_html`.
- *   That column is kept for a future rich renderer and is NOT part of any
- *   API response today; storing it pre-scrubbed means a later renderer
- *   cannot inherit today's raw payload.
+ * - `sanitizeEmailHtml()` cleans the copy in `email_messages.body_html`, and
+ *   the HTML of every email we send. A view that shows it later starts from
+ *   a clean copy. It should still put it into a sandboxed frame.
+ * - `emailHtmlToText()` derives the text when an email only has HTML.
  *
- * WHAT IS REMOVED
- * 1. Comments (`<!-- … -->`), including conditional comments.
- * 2. Dangerous elements *with their contents*: script, style, iframe, frame,
- *    frameset, object, embed, applet, link, meta, base, form, svg, math,
- *    noscript, template. Then any orphan open/close tag of the same names.
- * 3. Every `on*` event-handler attribute (`onclick`, `onerror`, …).
- * 4. Script-bearing URL schemes (`javascript:`, `vbscript:`, `data:`,
- *    `file:`) in any attribute value — neutralised to `#`.
- * 5. `style`, `srcdoc`, `formaction`, `xlink:href` and `xmlns:*` attributes:
- *    CSS can reach script (`expression()`, `url(javascript:)`) and the rest
- *    are direct execution vectors.
+ * HOW: a parser takes the markup apart and only what is listed below is
+ * written again, with every value escaped. Nothing is searched for and cut
+ * out. That is also the answer to "mutation XSS", where markup is harmless
+ * until a browser repairs it: those tricks need an element whose content is
+ * not parsed as HTML (`style`, `noscript`, `textarea`, `svg`, `math`, …), and
+ * none of them is ever written.
  *
- * This is an allow-nothing-dangerous scrubber, not a full HTML5 parser. It
- * is the second line of defence; the first is "we render text". If a rich
- * HTML view is ever built, swap this for a real sanitiser library (a
- * dependency this agent may not add — reported as a blocker) and keep both.
+ * IMAGES ON OTHER SERVERS tell the sender when and where an email was opened.
+ * In mail we receive they are parked: the address moves to `data-remote-src`,
+ * so nothing loads until somebody asks for it. Images inside the email
+ * (`cid:` and small `data:` ones) stay.
  */
 
-/** Elements whose entire subtree is dropped. */
-const EMAIL_UNSAFE_ELEMENTS = [
-  "script",
-  "style",
-  "iframe",
-  "frame",
-  "frameset",
-  "object",
-  "embed",
-  "applet",
-  "link",
-  "meta",
-  "base",
-  "form",
-  "svg",
-  "math",
-  "noscript",
-  "template",
-] as const
+const TEXT_TAGS = [
+  ...["a", "abbr", "b", "big", "br", "cite", "code", "del", "em", "font", "i", "ins", "kbd", "q"],
+  ...["s", "samp", "small", "span", "strike", "strong", "sub", "sup", "tt", "u"],
+]
+const BLOCK_TAGS = [
+  ...["address", "blockquote", "center", "dd", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5"],
+  ...["h6", "hr", "li", "ol", "p", "pre", "table", "tr", "ul"],
+]
+const TABLE_PARTS = ["caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead"]
 
-/** URL schemes that can execute. Matched after stripping whitespace/entities. */
-const EMAIL_UNSAFE_URL_SCHEMES = ["javascript:", "vbscript:", "data:", "file:"] as const
+/**
+ * Dropped together with what is in them. All other unknown elements lose
+ * only their tags, so that an email never disappears because of its wrapper.
+ */
+const DROPPED_WITH_CONTENT = [
+  ...["applet", "audio", "iframe", "math", "noembed", "noframes", "noscript", "object", "option"],
+  ...["script", "style", "svg", "template", "textarea", "title", "video", "xmp"],
+]
 
-const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g
-const EVENT_HANDLER_ATTR_RE = /\son[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
-const UNSAFE_ATTR_RE =
-  /\s(?:style|srcdoc|formaction|background|xlink:href|xmlns(?::[a-z0-9_-]+)?)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
-const ATTR_VALUE_RE = /(\s[a-z0-9_:-]+\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>]+))/gi
-const TAG_RE = /<\/?[a-z!][^>]*>/gi
-
-/** Strip unsafe elements *and* their contents, then any orphan tags. */
-function dropUnsafeElements(html: string): string {
-  let out = html.replace(HTML_COMMENT_RE, "")
-  for (const tag of EMAIL_UNSAFE_ELEMENTS) {
-    out = out.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, "gi"), "")
-    out = out.replace(new RegExp(`<\\/?${tag}\\b[^>]*>`, "gi"), "")
-  }
-  return out
+const ALLOWED_ATTRIBUTES: Record<string, string[]> = {
+  "*": ["align", "bgcolor", "dir", "height", "lang", "style", "title", "valign", "width"],
+  a: ["href", "rel", "target"],
+  col: ["span"],
+  colgroup: ["span"],
+  font: ["color", "face", "size"],
+  img: ["alt", "data-remote-src", "src"],
+  li: ["value"],
+  ol: ["start", "type"],
+  table: ["border", "cellpadding", "cellspacing"],
+  td: ["colspan", "rowspan"],
+  th: ["colspan", "rowspan"],
 }
 
 /**
- * True when a URL value resolves to an executable scheme. Whitespace, NUL
- * and HTML entities are stripped first because `java&#115;cript:` and
- * `java\tscript:` both execute in a browser.
+ * Inline styles are how emails are laid out. These properties cannot load
+ * anything and cannot put the email on top of the page around it.
  */
+const SAFE_STYLES = [
+  ...["background", "background-color", "color", "opacity"],
+  ...["font-size", "font-style", "font-weight", "letter-spacing", "line-height"],
+  ...["text-align", "text-decoration", "text-indent", "text-transform", "vertical-align"],
+  ...["direction", "overflow-wrap", "white-space", "word-break", "word-wrap"],
+  ...["height", "max-height", "max-width", "min-height", "min-width", "overflow", "width"],
+  ...["clear", "display", "float", "list-style-type", "table-layout"],
+  ...["margin", "margin-bottom", "margin-left", "margin-right", "margin-top"],
+  ...["padding", "padding-bottom", "padding-left", "padding-right", "padding-top"],
+  ...["border", "border-bottom", "border-left", "border-right", "border-top"],
+  ...["border-collapse", "border-color", "border-radius", "border-spacing", "border-style"],
+  "border-width",
+]
+
+const STYLE_TOKEN =
+  "(?:(?:\\d{1,5}|\\d{0,5}\\.\\d{1,5})(?:px|pt|em|rem|ex|ch|%)?|#[\\da-f]{3,8}|(?:rgb|hsl)a?\\([\\d\\s.,%/]{1,60}\\)|[a-z][a-z-]{1,30})"
+/** One to four sizes, colours or keywords. No `url()`, no functions, no negative sizes. */
+const SAFE_STYLE_VALUE = new RegExp(`^${STYLE_TOKEN}(?:\\s+${STYLE_TOKEN}){0,3}$`, "i")
+
+/**
+ * Deeper than any real email, and well below the 512 levels at which
+ * browsers start to move elements around.
+ */
+const NESTING_LIMIT = 250
+
+const SAFE_IMAGE_DATA = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z\d+/=\s]+$/i
+
+/** Nothing relative: in the app that would be a link to ourselves. */
+const LINK_PROTOCOLS = ["http:", "https:", "mailto:", "tel:"]
+
+/** Control characters, except for line breaks and tabs. Postgres cannot store the first of them. */
+const CONTROL_CHARACTERS = /[^\P{Cc}\n\t]/gu
+
+export type EmailHtmlOptions = {
+  /**
+   * `park` is for mail we receive, and the default: images on other servers
+   * do not load. `keep` is for mail we send.
+   */
+  remoteImages?: "park" | "keep"
+}
+
+/** True unless the value is a whole web, mail or phone address. */
 export function isUnsafeEmailUrl(value: string): boolean {
-  const decoded = value.replace(/&#x?[0-9a-f]+;?/gi, (entity) => {
-    const hex = /^&#x/i.test(entity)
-    const digits = entity.replace(/^&#x?/i, "").replace(/;$/, "")
-    const code = Number.parseInt(digits, hex ? 16 : 10)
-    return Number.isFinite(code) ? String.fromCharCode(code) : ""
-  })
-  // Drop every space and control character by code point rather than with a
-  // control-character regex: `java\tscript:` and `java\0script:` both
-  // execute, and a `no-control-regex` lint suppression is not allowed here.
-  let collapsed = ""
-  for (const char of decoded) {
-    const code = char.codePointAt(0) ?? 0
-    if (code <= 0x20 || code === 0x7f) continue
-    collapsed += char
+  return protocolOf(value, LINK_PROTOCOLS) === null
+}
+
+/** Read the way a browser reads it, so that hidden characters cannot hide a scheme. */
+function protocolOf(value: string, allowed: readonly string[]): string | null {
+  try {
+    const { protocol } = new URL(value)
+    return allowed.includes(protocol) ? protocol : null
+  } catch {
+    return null
   }
-  collapsed = collapsed.toLowerCase()
-  return EMAIL_UNSAFE_URL_SCHEMES.some((scheme) => collapsed.startsWith(scheme))
 }
 
-/** Replace script-bearing attribute values with `#`, keep the rest verbatim. */
-function neutralizeUnsafeUrls(html: string): string {
-  return html.replace(ATTR_VALUE_RE, (match, prefix: string, _raw, dq, sq, bare) => {
-    const value: string = dq ?? sq ?? bare ?? ""
-    if (!isUnsafeEmailUrl(value)) return match
-    return `${prefix}"#"`
-  })
+function without(attributes: Attributes, names: readonly string[]): Attributes {
+  return Object.fromEntries(Object.entries(attributes).filter(([name]) => !names.includes(name)))
 }
 
-/**
- * Sanitised copy of a provider HTML body. Returns null for empty input.
- * The result is still HTML — it is stored, never handed to the browser in
- * P0 (see the header).
- */
-export function sanitizeEmailHtml(html: string | null | undefined): string | null {
-  if (typeof html !== "string" || html.trim().length === 0) return null
-  let out = dropUnsafeElements(html)
-  out = out.replace(EVENT_HANDLER_ATTR_RE, "")
-  out = out.replace(UNSAFE_ATTR_RE, "")
-  out = neutralizeUnsafeUrls(out)
-  return out.trim().length === 0 ? null : out
+function linkAttributes(attributes: Attributes): Attributes {
+  const rest = without(attributes, ["href", "target", "rel"])
+  const href = attributes.href ?? ""
+  const protocol = protocolOf(href, LINK_PROTOCOLS)
+  if (protocol === null) return rest
+  return protocol.startsWith("http")
+    ? { ...rest, href, target: "_blank", rel: "noopener noreferrer" }
+    : { ...rest, href }
 }
 
-const HTML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-  "#39": "'",
-  "#x27": "'",
-  "#x2f": "/",
-  "#47": "/",
-}
-
-function decodeHtmlEntities(value: string): string {
-  return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, name: string) => {
-    const known = HTML_ENTITIES[name.toLowerCase()]
-    if (known !== undefined) return known
-    if (name.startsWith("#")) {
-      const hex = /^#x/i.test(name)
-      const code = Number.parseInt(name.replace(/^#x?/i, ""), hex ? 16 : 10)
-      // Only decode printable BMP characters: never resurrect control chars.
-      if (Number.isFinite(code) && code >= 0x20 && code <= 0xffff) {
-        return String.fromCharCode(code)
-      }
+function imageAttributes(attributes: Attributes, remoteImages: "park" | "keep"): Attributes {
+  const rest = without(attributes, ["src", "data-remote-src"])
+  // An email that was cleaned before comes back with its images parked.
+  for (const address of [attributes.src, attributes["data-remote-src"]]) {
+    const value = address?.trim() ?? ""
+    if (/^cid:[^\s<>"']+$/i.test(value) || SAFE_IMAGE_DATA.test(value))
+      return { ...rest, src: value }
+    if (protocolOf(value, ["http:", "https:"])) {
+      return { ...rest, [remoteImages === "keep" ? "src" : "data-remote-src"]: value }
     }
-    return match
-  })
+  }
+  return rest
 }
 
-/** Tags that imply a line break when flattening HTML to text. */
-const BLOCK_BREAK_RE =
-  /<\s*\/?\s*(?:br|p|div|tr|li|ul|ol|table|h[1-6]|blockquote|pre|section|article|hr)\b[^>]*>/gi
+function htmlOptions(remoteImages: "park" | "keep"): IOptions {
+  return {
+    allowedTags: [...TEXT_TAGS, ...BLOCK_TAGS, ...TABLE_PARTS, "img"],
+    nonTextTags: DROPPED_WITH_CONTENT,
+    allowedAttributes: ALLOWED_ATTRIBUTES,
+    allowedStyles: {
+      "*": {
+        ...Object.fromEntries(SAFE_STYLES.map((property) => [property, [SAFE_STYLE_VALUE]])),
+        "font-family": [/^[\w\s,'"-]{1,200}$/],
+      },
+    },
+    // Checked again by the library, after the functions below did it.
+    allowedSchemes: ["http", "https", "mailto", "tel"],
+    allowedSchemesByTag: { img: ["http", "https", "cid", "data"] },
+    allowProtocolRelative: false,
+    nestingLimit: NESTING_LIMIT,
+    transformTags: {
+      a: (tagName, attribs) => ({ tagName, attribs: linkAttributes(attribs) }),
+      img: (tagName, attribs) => ({ tagName, attribs: imageAttributes(attribs, remoteImages) }),
+    },
+    exclusiveFilter: ({ tag, attribs }) => {
+      // A link that leads nowhere is only its text, an image that shows nothing is nothing.
+      if (tag === "a") return attribs.href ? false : "excludeTag"
+      return tag === "img" && !attribs.src && !attribs["data-remote-src"] && !attribs.alt
+    },
+  }
+}
 
-/**
- * Private-use sentinel standing in for "a block boundary was here". Adjacent
- * block tags (`</div><p>`) must collapse to ONE line break, while a blank
- * line the author actually typed must survive — marking boundaries first and
- * collapsing runs of markers afterwards is what tells the two apart.
- */
-const BLOCK_MARKER = ""
-const BLOCK_MARKER_RUN_RE = new RegExp(`(?:[ \\t]*${BLOCK_MARKER}[ \\t]*)+`, "g")
+const PARK_IMAGES = htmlOptions("park")
+const KEEP_IMAGES = htmlOptions("keep")
 
-/**
- * Flatten an HTML body to readable plain text. Used when the provider sent
- * no `text/plain` alternative; the result is what the API returns and the
- * UI renders (React escapes it, so it can contain any characters safely).
- */
-export function emailHtmlToText(html: string | null | undefined): string {
-  if (typeof html !== "string" || html.length === 0) return ""
-  let out = dropUnsafeElements(html.split(BLOCK_MARKER).join(""))
-  out = out.replace(BLOCK_BREAK_RE, BLOCK_MARKER)
-  out = out.replace(TAG_RE, "")
-  out = out.replace(BLOCK_MARKER_RUN_RE, "\n")
-  out = decodeHtmlEntities(out)
-  out = out.replace(/\r\n?/g, "\n")
-  out = out
-    .split("\n")
-    .map((line) => line.replace(/[ \t ]+/g, " ").trim())
-    .join("\n")
-  out = out.replace(/\n{3,}/g, "\n\n")
-  return out.trim()
+/** A clean copy of an email's HTML. Null when nothing is left. */
+export function sanitizeEmailHtml(
+  html: string | null | undefined,
+  options: EmailHtmlOptions = {},
+): string | null {
+  if (typeof html !== "string") return null
+  const clean = sanitizeHtml(
+    html.replace(CONTROL_CHARACTERS, ""),
+    options.remoteImages === "keep" ? KEEP_IMAGES : PARK_IMAGES,
+  )
+    // Entities like `&#8;` bring new ones in.
+    .replace(CONTROL_CHARACTERS, "")
+    .trim()
+  return clean === "" ? null : clean
 }
 
 /**
- * The body text to store and serve: the provider's text part when there is
- * one, otherwise a flattened rendering of its HTML.
+ * Stand-ins while HTML is turned into text, from the range Unicode leaves to
+ * private use: the edge of a block, and a line break somebody asked for.
+ */
+const BLOCK_EDGE = "\uE000"
+const LINE_BREAK = "\uE001"
+const STAND_INS = new RegExp(`[${BLOCK_EDGE}${LINE_BREAK}]`, "g")
+const BREAK_RUN = new RegExp(
+  `[ ${BLOCK_EDGE}${LINE_BREAK}]*[${BLOCK_EDGE}${LINE_BREAK}][ ${BLOCK_EDGE}${LINE_BREAK}]*`,
+  "g",
+)
+
+export type EmailTextOptions = {
+  /** Write the address of a link behind its words, for readers who only see the text. */
+  linkTargets?: boolean
+}
+
+const TEXT_OPTIONS: IOptions = {
+  allowedTags: [...BLOCK_TAGS, "article", "br", "section", "td", "th"],
+  allowedAttributes: {},
+  nonTextTags: DROPPED_WITH_CONTENT,
+  nestingLimit: NESTING_LIMIT,
+}
+const TEXT_AND_LINKS_OPTIONS: IOptions = {
+  ...TEXT_OPTIONS,
+  allowedTags: [...(TEXT_OPTIONS.allowedTags || []), "a"],
+  allowedAttributes: { a: ["href"] },
+  transformTags: PARK_IMAGES.transformTags,
+  exclusiveFilter: PARK_IMAGES.exclusiveFilter,
+  allowedSchemes: PARK_IMAGES.allowedSchemes,
+}
+
+/**
+ * The readable text of an HTML body, laid out the way a browser would: white
+ * space means nothing, blocks start on a new line and `<br>` breaks one. The
+ * result is plain text, which the app escapes like any other.
+ */
+export function emailHtmlToText(
+  html: string | null | undefined,
+  options: EmailTextOptions = {},
+): string {
+  if (typeof html !== "string" || html === "") return ""
+  // From here on the only tags are bare block tags (and links), and the only
+  // entities are the three the library writes.
+  const marked = sanitizeHtml(
+    html.replace(CONTROL_CHARACTERS, "").replace(STAND_INS, ""),
+    options.linkTargets ? TEXT_AND_LINKS_OPTIONS : TEXT_OPTIONS,
+  )
+  return (
+    marked
+      .replace(/<a href="([^"]*)">([\s\S]*?)<\/a>/g, (_, href: string, label: string) => {
+        const target = href.replace(/^(?:mailto|tel):/, "")
+        return label.includes(target) ? label : `${label} (${target})`
+      })
+      // Links inside links, which the line above reads as one.
+      .replace(/<\/?a\b[^>]*>/g, "")
+      .replace(/<pre>[\s\S]*?<\/pre>/g, (block) => block.replace(/\n/g, LINE_BREAK))
+      .replace(/\s+/g, " ")
+      .replace(/<br \/>/g, LINE_BREAK)
+      .replace(/<\/?t[dh]>/g, " ")
+      .replace(/<[^>]*>/g, BLOCK_EDGE)
+      .replace(/ {2,}/g, " ")
+      .replace(BREAK_RUN, (run) => {
+        const breaks = run.split(LINE_BREAK).length - 1
+        // A `<br>` at the very end of a block adds no line of its own.
+        const ownLine = run.includes(BLOCK_EDGE) && !run.trimStart().startsWith(LINE_BREAK) ? 1 : 0
+        return "\n".repeat(Math.min(Math.max(breaks + ownLine, 1), 2))
+      })
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, "&")
+      .replace(CONTROL_CHARACTERS, "")
+      .trim()
+  )
+}
+
+/**
+ * The body text to store and show: the email's own text part when it has one,
+ * otherwise the text of its HTML.
  */
 export function emailDisplayText(
   bodyText: string | null | undefined,
   bodyHtml: string | null | undefined,
+  options: EmailTextOptions = {},
 ): string {
-  if (typeof bodyText === "string" && bodyText.trim().length > 0) {
-    return bodyText.replace(/\r\n?/g, "\n").trim()
-  }
-  return emailHtmlToText(bodyHtml)
+  const text = (bodyText ?? "").replace(/\r\n?/g, "\n").replace(CONTROL_CHARACTERS, "").trim()
+  return text === "" ? emailHtmlToText(bodyHtml, options) : text
 }
 
 /** Single-line preview for thread lists. Never longer than the column. */

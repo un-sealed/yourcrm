@@ -16,7 +16,7 @@ import {
   type NewEmailMessage,
   type NewEmailThread,
 } from "../schema/email"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Email module repository (spec 14-email, P0). Tables: `0210_email.sql`.
@@ -473,17 +473,16 @@ export function createEmailRepository() {
       input: CreateEmailMessageInput,
       actorId?: string,
     ): Promise<EmailMessageWithDetail> {
-      const rows = await db
-        .insert(emailMessages)
-        .values({
-          ...toMessageValues(input, actorId),
-          workspaceId,
-          threadId: input.threadId,
-          direction: assertEmailDirection(input.direction),
-          hasAttachments: (input.attachments ?? []).length > 0,
-          ...(actorId === undefined ? {} : { createdBy: actorId }),
-        })
-        .returning()
+      const values = {
+        ...toMessageValues(input, actorId),
+        workspaceId,
+        threadId: input.threadId,
+        direction: assertEmailDirection(input.direction),
+        hasAttachments: (input.attachments ?? []).length > 0,
+        ...(actorId === undefined ? {} : { createdBy: actorId }),
+      }
+      await assertSameWorkspace(db, emailThreads, workspaceId, input.threadId, "email thread")
+      const rows = await db.insert(emailMessages).values(values).returning()
       const message = rows[0]
       if (!message) throw new Error("email.createMessage: insert returned no rows")
 
@@ -535,6 +534,8 @@ export function createEmailRepository() {
       id: string,
       input: UpdateEmailMessageInput,
       actorId?: string,
+      /** Change it only while it is in one of these, or return null. */
+      onlyIfStatus?: readonly string[],
     ): Promise<EmailMessage | null> {
       const rows = await db
         .update(emailMessages)
@@ -544,6 +545,7 @@ export function createEmailRepository() {
             eq(emailMessages.id, id),
             eq(emailMessages.workspaceId, workspaceId),
             isNull(emailMessages.deletedAt),
+            onlyIfStatus ? inArray(emailMessages.status, [...onlyIfStatus]) : undefined,
           ),
         )
         .returning()

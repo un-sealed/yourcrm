@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { IntegrationProviderError } from "@unsealed-crm/integrations"
 import { z } from "zod"
 import type { IntegrationProviderPort, IntegrationWebhookHandlerResult } from "../../integrations"
 import type {
@@ -27,16 +28,10 @@ import type {
  * `sendTemplate` calling the real Graph API instead of `console.log`, and
  * `connect`/`healthCheck` calling Meta instead of a length check.
  *
- * WIRING GAP (integrator, matches the documented pattern in
- * `packages/integrations/README.md`'s OAuth note and
- * `apps/api/src/routes/modules/integrations.ts`'s `defaultIntegrationProviders()`
- * comment): that function is not owned by this module and still returns a
- * static provider list. Registering this provider there —
- * `createWhatsAppConsoleProvider({ onInboundMessage: (i) => whatsapp.ingestInboundMessage(i),
- * onStatusUpdate: (i) => whatsapp.ingestStatusUpdate(i) })` — is what makes
- * inbound WhatsApp webhooks reach this module's domain service. Until then,
- * the provider is fully unit-tested in isolation (`console-provider.test.ts`)
- * but not reachable from a live HTTP request.
+ * It is `simulated`: nothing reaches WhatsApp. The process-wide registry
+ * leaves it out in production, where a message that only reached a log would
+ * look sent. `apps/api/src/routes/modules/whatsapp.ts` registers it with the
+ * two callbacks below.
  */
 
 export const WHATSAPP_CONSOLE_PROVIDER_ID = "whatsapp-console"
@@ -114,9 +109,20 @@ export function createWhatsAppConsoleProvider(
       "Development/test WhatsApp provider: logs outbound sends instead of calling Meta, and accepts synthetic signed webhooks for inbound messages and status updates. No real credentials or network calls.",
     category: "messaging",
     capabilities: ["messaging.send", "messaging.receive"],
+    simulated: true,
     authKind: "api_key",
     configSchema: consoleWhatsAppConfigSchema,
-    secretLabel: "Dev API key (any non-empty value)",
+    configFields: [
+      {
+        name: "fromPhone",
+        label: "Phone number",
+        kind: "text",
+        required: false,
+        placeholder: "+14155550100",
+      },
+    ],
+    secretLabel: "Dev token",
+    secretHelp: "Any 8 characters. It is not checked anywhere.",
     webhook: {
       signatureHeader: "x-whatsapp-console-signature",
       algorithm: "sha256",
@@ -187,7 +193,7 @@ export function createWhatsAppConsoleProvider(
     },
     connect: async ({ secret }) => {
       if (!secret || secret.trim().length < 8) {
-        throw new Error("dev API key must be at least 8 characters")
+        throw new IntegrationProviderError("The dev token needs at least 8 characters.")
       }
       return { scopes: ["messaging.send", "messaging.receive"] }
     },
@@ -195,7 +201,7 @@ export function createWhatsAppConsoleProvider(
     healthCheck: async ({ secret }) =>
       secret
         ? { status: "connected" }
-        : { status: "error", message: "no dev API key stored for this connection" },
+        : { status: "error", message: "This connection has no dev token." },
     sendText,
     sendTemplate,
   }
