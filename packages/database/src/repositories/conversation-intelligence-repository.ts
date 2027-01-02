@@ -469,19 +469,19 @@ export function createConversationIntelligenceRepository() {
       return rows[0] ?? null
     },
 
+    /** Null when a row with this external id exists, for example from a delivery a moment ago. */
     async createTranscript(
       db: Database,
       workspaceId: string,
       input: UpsertCallTranscriptInput,
       actorId?: string,
-    ): Promise<CallTranscriptRow> {
+    ): Promise<CallTranscriptRow | null> {
       const rows = await db
         .insert(callTranscripts)
         .values(toCallTranscriptValues(workspaceId, input, actorId))
+        .onConflictDoNothing()
         .returning()
-      const created = rows[0]
-      if (!created) invalid("call_transcript: insert returned no row")
-      return created
+      return rows[0] ?? null
     },
 
     async softDeleteTranscript(

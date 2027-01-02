@@ -19,6 +19,7 @@
 export {
   createConversationIntelligenceService,
   conversationAnalysisAuditPayload,
+  CallTranscriptTakenError,
   ConversationActionItemNotFoundError,
   ConversationAnalysisFailedError,
   ConversationAnalysisNotFoundError,

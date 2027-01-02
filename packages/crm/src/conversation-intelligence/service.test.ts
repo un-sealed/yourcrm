@@ -1035,6 +1035,58 @@ describe("conversation-intelligence/service", () => {
       expect(second.transcript.id).toBe(first.transcript.id)
     })
 
+    test("an external id of another conversation is refused, without its transcript", async () => {
+      await harness.store.createTranscript(WORKSPACE, {
+        subjectType: "email_thread",
+        subjectId: "another-thread",
+        source: "provider",
+        providerId: "acme-notetaker",
+        externalId: "acme_tr_8",
+        language: null,
+        text: "what was said elsewhere",
+        segments: null,
+        durationMs: null,
+        speakerCount: 0,
+        charCount: 23,
+      })
+      const refused = await harness.service
+        .ingestCallTranscript(ctxFor("u_owner"), {
+          subjectType: "email_thread",
+          subjectId: THREAD,
+          source: "provider",
+          providerId: "acme-notetaker",
+          externalId: "acme_tr_8",
+          text: "what was said here",
+        })
+        .catch((err: unknown) => err)
+      expect(refused).toMatchObject({ code: "CONFLICT" })
+      expect(String(refused)).not.toContain("elsewhere")
+    })
+
+    test("of two deliveries at the same moment, the later one gets the stored row", async () => {
+      const owner = ctxFor("u_owner")
+      const payload = {
+        subjectType: "email_thread" as const,
+        subjectId: THREAD,
+        source: "provider" as const,
+        providerId: "acme-notetaker",
+        externalId: "acme_tr_9",
+        text: "delivered twice",
+      }
+      const insert = harness.store.createTranscript
+      let stored: CallTranscriptRecord | null = null
+      // The other delivery lands between our look and our insert, which the
+      // unique index then refuses.
+      harness.store.createTranscript = async (...args) => {
+        stored = await insert(...args)
+        return null
+      }
+      const { transcript, created } = await harness.service.ingestCallTranscript(owner, payload)
+      expect(created).toBe(false)
+      expect(transcript).toEqual(stored as unknown as CallTranscriptRecord)
+      expect(harness.audits).toEqual([])
+    })
+
     test("a provider transcript must name its provider", async () => {
       await expect(
         harness.service.ingestCallTranscript(ctxFor("u_owner"), {

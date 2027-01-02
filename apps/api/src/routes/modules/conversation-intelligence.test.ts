@@ -43,9 +43,9 @@ type Stored = BaseRecord & Record<string, unknown>
 function makeFakeService(
   readers: Set<string>,
   proposals: unknown[],
+  transcripts: ReturnType<typeof createStore<Stored>>,
 ): ConversationIntelligenceService {
   const analyses = createStore<Stored>()
-  const transcripts = createStore<Stored>()
 
   const store: ConversationIntelligenceStore = {
     listAnalyses: async (workspaceId, query, subjectTypes) => {
@@ -160,6 +160,7 @@ describe("api/conversation-intelligence", () => {
   let session: { current: Session | null }
   let readers: Set<string>
   let proposals: unknown[]
+  let transcripts: ReturnType<typeof createStore<Stored>>
   let api: ReturnType<typeof createApiClient>
   let owner: Session
 
@@ -168,7 +169,10 @@ describe("api/conversation-intelligence", () => {
     session = { current: owner }
     readers = new Set([owner.user.id])
     proposals = []
-    api = createApiClient({ app: makeTestApp(session, makeFakeService(readers, proposals)) })
+    transcripts = createStore<Stored>()
+    api = createApiClient({
+      app: makeTestApp(session, makeFakeService(readers, proposals, transcripts)),
+    })
   })
 
   test("every route requires a session", async () => {
@@ -389,6 +393,32 @@ describe("api/conversation-intelligence", () => {
     expect((second.body as { data: { id: string } }).data.id).toBe(
       (first.body as { data: { id: string } }).data.id,
     )
+  })
+
+  test("an external id of another conversation is a 409 that does not quote it", async () => {
+    transcripts.insert({
+      ...makeBaseRecord({ workspaceId: WORKSPACE }),
+      subjectType: "email_thread",
+      subjectId: "another-thread",
+      externalId: "acme_8",
+      text: "what was said elsewhere",
+    } as unknown as Stored)
+    const res = await api.post("/api/v1/conversation-intelligence/transcripts", {
+      subjectType: "email_thread",
+      subjectId: THREAD,
+      source: "provider",
+      providerId: "acme-notetaker",
+      externalId: "acme_8",
+      text: "what was said here",
+    })
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({
+      error: {
+        code: "CONFLICT",
+        message: "This transcript was already added to another conversation.",
+      },
+    })
+    expect(JSON.stringify(res.body)).not.toContain("elsewhere")
   })
 
   test("transcripts and subject analyses inherit the conversation's visibility", async () => {

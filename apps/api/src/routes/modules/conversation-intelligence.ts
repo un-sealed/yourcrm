@@ -510,6 +510,9 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   if (code === "NOT_FOUND") {
     return c.json(errorEnvelope("NOT_FOUND", (err as Error).message, requestId), 404)
   }
+  if (code === "CONFLICT") {
+    return c.json(errorEnvelope("CONFLICT", (err as Error).message, requestId), 409)
+  }
   if (code === "CONVERSATION_SOURCE_EMPTY") {
     return c.json(errorEnvelope("VALIDATION_ERROR", (err as Error).message, requestId), 400)
   }
@@ -702,7 +705,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
   /**
    * THE SPEECH-TO-TEXT SEAM. A transcript arrives as text — from a
    * notetaker/STT payload or a human paste. Idempotent on `externalId`,
-   * so a re-delivered webhook returns 200 with the existing row.
+   * so a re-delivered webhook returns 200 with the existing row. An id that
+   * already belongs to another conversation is a 409.
    */
   app.post(
     "/transcripts",

@@ -43,6 +43,8 @@ export type FakeAiBehaviour =
   | "unavailable"
   /** Answers after `slowMs`. */
   | "slow"
+  /** 422 quoting the newest message, as servers built on FastAPI do. */
+  | "quotes_request"
   /** 200 with an HTML page. */
   | "malformed"
   /** 200 with no text and no tool call. */
@@ -149,6 +151,12 @@ export function startFakeAiProvider(options: FakeAiProviderOptions = {}): FakeAi
     if (behaviour === "rate_limited" || (behaviour === "rate_limited_once" && !limitedOnce)) {
       limitedOnce = true
       return refuse(429, FAKE_AI_LEAKY_MESSAGE, { "retry-after": "0" })
+    }
+    if (behaviour === "quotes_request") {
+      const newest = request.messages.length - 1
+      const loc = ["body", "messages", newest]
+      const input = request.messages[newest]
+      return Response.json({ detail: [{ loc, msg: "Input is not valid", input }] }, { status: 422 })
     }
     if (behaviour === "malformed") {
       return new Response(`<html>${FAKE_AI_LEAKY_MESSAGE}</html>`, {

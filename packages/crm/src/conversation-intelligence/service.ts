@@ -217,6 +217,15 @@ export class ConversationActionItemNotFoundError extends Error {
   }
 }
 
+/** Returning the stored transcript would answer with another conversation. */
+export class CallTranscriptTakenError extends Error {
+  readonly code = "CONFLICT"
+  constructor() {
+    super("This transcript was already added to another conversation.")
+    this.name = "CallTranscriptTakenError"
+  }
+}
+
 /**
  * An analysis that did not work out. `message` is for whoever asked;
  * `detail` is for the log and system admins, redacted of source text.
@@ -933,7 +942,8 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
    * against a conversation the caller can already read.
    *
    * Idempotent on `externalId`: a re-delivered webhook returns the
-   * existing row instead of creating a duplicate.
+   * existing row instead of creating a duplicate, also when both
+   * deliveries arrive at the same moment.
    */
   async function ingestCallTranscript(
     ctx: ConversationIntelligenceServiceContext,
@@ -945,13 +955,21 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
     // a transcript is never a way to write into a thread you cannot see.
     await loadSubject(ctx, input.subjectType, input.subjectId)
 
-    if (!blank(input.externalId)) {
+    const findDelivered = async () => {
+      if (blank(input.externalId)) return null
       const existing = await deps.store.findTranscriptByExternalId(
         ctx.workspaceId,
         input.externalId as string,
       )
-      if (existing) return { transcript: existing, created: false }
+      // External ids are unique per workspace, not per conversation.
+      const elsewhere =
+        existing !== null &&
+        (existing.subjectType !== input.subjectType || existing.subjectId !== input.subjectId)
+      if (elsewhere) throw new CallTranscriptTakenError()
+      return existing
     }
+    const delivered = await findDelivered()
+    if (delivered) return { transcript: delivered, created: false }
 
     const segments = normalizeCallTranscriptSegments(input.segments ?? [])
     const body = (
@@ -975,6 +993,11 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
       },
       ctx.actorId,
     )
+    if (!transcript) {
+      const other = await findDelivered()
+      if (!other) throw new Error("call_transcript: the insert was refused, but no row has its id")
+      return { transcript: other, created: false }
+    }
 
     // Metadata only — never the transcript, not even a snippet.
     await audit(

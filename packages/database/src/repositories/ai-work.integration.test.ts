@@ -51,6 +51,7 @@ describe.skipIf(!url)("AI work on a real database", () => {
       await sql`DELETE FROM ${sql(table)} WHERE workspace_id = ${workspaceId}`
     }
     await sql`DELETE FROM conversation_analyses WHERE workspace_id = ${workspaceId}`
+    await sql`DELETE FROM call_transcripts WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM ai_messages WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM ai_conversations WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM workspaces WHERE id = ${workspaceId}`
@@ -81,6 +82,21 @@ describe.skipIf(!url)("AI work on a real database", () => {
       Array.from({ length: 8 }, () => agents.updateRun(db, workspaceId, id, "queued", claim)),
     )
     expect(claims.filter((run) => run !== null)).toHaveLength(1)
+  })
+
+  test("of many deliveries of one transcript exactly one is stored", async () => {
+    const delivery = {
+      subjectType: "call",
+      subjectId: crypto.randomUUID(),
+      source: "provider",
+      providerId: "notetaker",
+      externalId: "delivered-often",
+      text: "hello",
+    }
+    const stored = await Promise.all(
+      Array.from({ length: 6 }, () => analyses.createTranscript(db, workspaceId, delivery)),
+    )
+    expect(stored.filter((row) => row !== null)).toHaveLength(1)
   })
 
   test("a live run cannot be closed as abandoned; a dead one is closed once", async () => {

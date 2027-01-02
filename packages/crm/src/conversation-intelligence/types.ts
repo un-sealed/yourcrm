@@ -282,11 +282,12 @@ export type ConversationIntelligenceStore = {
     workspaceId: string,
     externalId: string,
   ): Promise<CallTranscriptRecord | null>
+  /** Null when another delivery stored the same external id first. */
   createTranscript(
     workspaceId: string,
     input: CallTranscriptInsert,
     actorId?: string,
-  ): Promise<CallTranscriptRecord>
+  ): Promise<CallTranscriptRecord | null>
 }
 
 /* --------------------------------- queue -------------------------------- */
