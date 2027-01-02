@@ -61,6 +61,7 @@ for (const theme of ["light", "dark"] as const) {
 
 test.describe("signed out", () => {
   test.use({ storageState: SIGNED_OUT })
+
   for (const theme of ["light", "dark"] as const) {
     test(`public pages work under the policy (${theme})`, async ({ page }) => {
       test.setTimeout(60_000)
@@ -95,23 +96,24 @@ test("every page view has its own nonce", async ({ request }) => {
 })
 
 test("markup smuggled into a page cannot run code", async ({ page }) => {
-  await page.goto("/app/dashboard")
-  const ran = await page.evaluate(async () => {
-    const blocked: string[] = []
-    document.addEventListener("securitypolicyviolation", (event) =>
-      blocked.push(event.effectiveDirective),
-    )
-    const state = window as unknown as { smuggled?: string[] }
-    state.smuggled = []
-    const host = document.createElement("div")
-    host.innerHTML = `<img src="/no-such.png" onerror="window.smuggled.push('handler')">`
-    document.body.append(host)
-    const script = document.createElement("script")
-    script.textContent = "window.smuggled.push('inline')"
-    document.body.append(script)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    return { smuggled: state.smuggled, blocked: [...new Set(blocked)].sort() }
+  // What a customer's name or an imported note would do if a page ever printed it unescaped.
+  const smuggled = `
+    <script>document.documentElement.dataset.smuggled = "script"</script>
+    <img src="/no-such.png" onerror="document.documentElement.dataset.smuggled = 'handler'">
+    <a id="smuggled" href="javascript:void(document.documentElement.dataset.smuggled = 'link')">x</a>`
+  await page.route("**/login", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace("</body>", `${smuggled}</body>`)
+    await route.fulfill({ response, body })
   })
-  expect(ran.smuggled).toEqual([])
-  expect(ran.blocked).toEqual(["script-src-attr", "script-src-elem"])
+  const blocked: string[] = []
+  page.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) blocked.push(message.text())
+  })
+
+  await page.goto("/login", { waitUntil: "networkidle" })
+  await page.locator("#smuggled").evaluate((link) => (link as HTMLAnchorElement).click())
+  // The script, the handler and the link: three attempts, three refusals.
+  await expect.poll(() => blocked.length).toBe(3)
+  expect(await page.locator("html").getAttribute("data-smuggled")).toBeNull()
 })

@@ -6,6 +6,12 @@ import { EMAIL, PASSWORD } from "./auth-state"
 
 const nextOf = (url: string) => new URL(url).searchParams.get("next")
 
+/** An address by what it means: Next writes a query its own way (`%20` becomes `+`). */
+const address = (path: string | null) => {
+  const url = new URL(path ?? "", "http://any.example")
+  return { path: url.pathname, query: [...url.searchParams] }
+}
+
 for (const path of [
   "/app",
   "/app/deals?stage=won&q=a%20b",
@@ -20,7 +26,7 @@ for (const path of [
 
     await page.goto(path)
     await expect(page).toHaveURL(/\/login\?next=/)
-    expect(nextOf(page.url())).toBe(path)
+    expect(address(nextOf(page.url()))).toEqual(address(path))
     await expect(page.getByRole("heading", { name: "Log in to Unsealed CRM" })).toBeVisible()
     await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0)
   })
@@ -37,7 +43,7 @@ test("signing in leads back to the page that was asked for", async ({ page }) =>
   await page.getByLabel("Email", { exact: true }).fill(EMAIL)
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD)
   await page.getByRole("button", { name: "Log in" }).click()
-  await page.waitForURL("**/app/people?q=ada")
+  await expect(page).toHaveURL(/\/app\/people\?q=ada$/)
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible()
 })
 

@@ -34,12 +34,16 @@ test("a session that ends while someone is working leads to sign-in once", async
   page,
   context,
 }) => {
-  await page.goto("/app/people")
+  // The heading is there before the page has asked the API for anything. Wait for the answers too,
+  // or the page itself notices the missing cookie before the click below.
+  await page.goto("/app/people", { waitUntil: "networkidle" })
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible()
 
-  const visited: string[] = []
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname)
+  const loaded: string[] = []
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      loaded.push(new URL(request.url()).pathname)
+    }
   })
   await context.clearCookies()
   await page
@@ -47,11 +51,13 @@ test("a session that ends while someone is working leads to sign-in once", async
     .getByRole("link", { name: /^Companies/ })
     .click()
 
-  await page.waitForURL("**/login?next=**")
-  expect(new URL(page.url()).searchParams.get("next")).toBe("/app/companies")
+  await page.waitForURL(/\/login\?next=/)
+  // The page people were on, including what it keeps in its address (here a filter).
+  const next = new URL(page.url()).searchParams.get("next") ?? ""
+  expect(new URL(next, page.url()).pathname).toBe("/app/companies")
   // Every widget of the page was refused. That must not turn into a loop.
   await page.waitForLoadState("networkidle")
-  expect(visited.filter((path) => path === "/login")).toHaveLength(1)
+  expect(loaded).toEqual(["/login"])
   await expect(page.getByRole("heading", { name: "Log in to Unsealed CRM" })).toBeVisible()
 })
 
