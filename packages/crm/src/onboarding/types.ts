@@ -41,11 +41,18 @@ export type OnboardingProgressRecord = {
 
 export type OnboardingStore = {
   getSignals(workspaceId: string): Promise<OnboardingSignals>
-  getOrCreateProgress(workspaceId: string, actorId?: string): Promise<OnboardingProgressRecord>
+  /** `created` is true for the one call that started the checklist. */
+  getOrCreateProgress(
+    workspaceId: string,
+    actorId?: string,
+  ): Promise<OnboardingProgressRecord & { created?: boolean }>
   /**
    * Write-through cache only: callers must have already independently
    * derived `done = true` from `getSignals()` before calling this. It never
    * takes a caller-supplied "is this step done" boolean.
+   *
+   * The first call for a step wins: a later one leaves the stored time alone
+   * and returns it, which is how the service knows who announces the step.
    */
   markStepObservedDone(
     workspaceId: string,

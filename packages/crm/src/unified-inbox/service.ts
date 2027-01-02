@@ -1,4 +1,6 @@
+import { ConversationEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   assignInboxItemSchema,
   inboxItemQuerySchema,
@@ -37,6 +39,41 @@ function permissionOf(
 }
 
 /**
+ * What a conversation event carries. The owner of the assignment is
+ * `assigneeId`, as on tickets and tasks, and the text of the last message
+ * stays out: whoever may read the conversation opens it.
+ */
+function conversationState(item: InboxItemRecord): Record<string, unknown> {
+  return {
+    id: item.id,
+    channel: item.channel,
+    sourceId: item.sourceId,
+    title: item.title ?? null,
+    participant: item.participant ?? null,
+    status: item.status ?? null,
+    ownerId: item.ownerId ?? null,
+    assigneeId: item.assignedTo ?? null,
+    personId: item.personId ?? null,
+    companyId: item.companyId ?? null,
+    dealId: item.dealId ?? null,
+    readAt: item.readAt ?? null,
+    archivedAt: item.archivedAt ?? null,
+  }
+}
+
+/** The event a change to the overlay amounts to, or null when nothing changed. */
+function conversationEventOf(before: InboxItemRecord, after: InboxItemRecord): string | null {
+  const was = conversationState(before)
+  const is = conversationState(after)
+  if (was.assigneeId !== is.assigneeId) {
+    return is.assigneeId === null ? ConversationEvents.Unassigned : ConversationEvents.Assigned
+  }
+  if (is.archivedAt !== null && was.archivedAt === null) return ConversationEvents.Archived
+  if (is.readAt !== null && String(is.readAt) !== String(was.readAt)) return ConversationEvents.Read
+  return null
+}
+
+/**
  * Unified inbox domain service (spec 15-unified-inbox, P0).
  *
  * THIS MODULE IS AN AGGREGATOR. Email, WhatsApp and Calling own their
@@ -50,20 +87,18 @@ function permissionOf(
  *  1. calls `requirePermission()` FIRST, before any read or write;
  *  2. resolves channel access + record visibility (`./visibility.ts`) and
  *     hands them to the store, which filters in SQL;
- *  3. writes an audit row with before/after (mutations only).
+ *  3. emits the domain event and writes an audit row with before/after
+ *     (mutations only).
  *
- * BLOCKER — domain events. Spec 15 §9 asks for `conversation.assigned` and
- * `conversation.closed`. `@unsealed-crm/events` has no constant for either (only
- * `CommunicationEvents.MessageReceived` / `MessageSent`, which the WhatsApp
- * and Email services already emit for the underlying messages), and this
- * module may not add one. Rather than emit a string literal — which would
- * break the "event constants only" rule and quietly create an event name no
- * consumer can import — the inbox emits no events in P0 and records every
- * mutation in the audit log. Adding `ConversationEvents.Assigned`,
- * `.Unassigned`, `.Read` and `.Archived` to `packages/events/src/envelope.ts`
- * is the one-line unblock; `UnifiedInboxServiceDeps.events` is already wired.
+ * EVENTS. `conversation.assigned`, `.unassigned`, `.read` and `.archived`,
+ * each only when it changes something: taking a conversation that is already
+ * yours is not news. The messages themselves are announced by the channel
+ * they came through. There is no `conversation.closed`, because the inbox
+ * has no closed state.
  */
 export function createUnifiedInboxService(deps: UnifiedInboxServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
   function assignmentFilterOf(
     ctx: UnifiedInboxServiceContext,
     query: { assigned: "anyone" | "me" | "unassigned"; assignedTo?: string },
@@ -127,7 +162,8 @@ export function createUnifiedInboxService(deps: UnifiedInboxServiceDeps) {
 
   /**
    * Shared mutation path: permission, load (which enforces visibility), write
-   * the overlay patch, reload, audit. Returns the item as it now stands.
+   * the overlay patch, reload, announce, audit. Returns the item as it now
+   * stands.
    */
   async function mutate(
     ctx: UnifiedInboxServiceContext,
@@ -146,6 +182,16 @@ export function createUnifiedInboxService(deps: UnifiedInboxServiceDeps) {
       ctx.actorId,
     )
     const after = await load(ctx, ref)
+    const event = conversationEventOf(before, after)
+    if (event !== null) {
+      await emit(ctx, {
+        event,
+        entityType: INBOX_PERMISSION_OBJECT,
+        entityId: before.id,
+        before: conversationState(before),
+        after: conversationState(after),
+      })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

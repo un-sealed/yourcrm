@@ -1,5 +1,5 @@
 import type { ServiceContext } from "../index"
-import type { AuditWriter } from "../ports"
+import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Settings, security & compliance ports (specs 40 + 41, P0).
@@ -345,6 +345,7 @@ export type WorkspaceSettingsServiceDeps = {
   store: WorkspaceProfileStore & WorkspaceMemberStore & WorkspaceInviteStore
   tokens: WorkspaceInviteTokenPort
   audit: AuditWriter<SettingsAuditInput>
+  events?: EventEmitter
   /** Invite lifetime; defaults to 7 days. */
   inviteTtlMs?: number
   /** Injectable clock (expiry maths is tested, not observed). */
@@ -354,6 +355,7 @@ export type WorkspaceSettingsServiceDeps = {
 export type WorkspaceTeamServiceDeps = {
   store: WorkspaceTeamStore
   audit: AuditWriter<SettingsAuditInput>
+  events?: EventEmitter
 }
 
 export type ComplianceServiceDeps = {
@@ -361,4 +363,5 @@ export type ComplianceServiceDeps = {
   requests: DataRequestStore
   subjects: DataSubjectPort
   audit: AuditWriter<SettingsAuditInput>
+  events?: EventEmitter
 }

@@ -59,8 +59,9 @@ export type OnboardingRouteDeps = {
   service?: OnboardingService
 }
 
-function toProgressRecord(row: OnboardingProgressRow) {
+function toProgressRecord(row: OnboardingProgressRow & { created?: boolean }) {
   return {
+    created: row.created ?? false,
     id: row.id,
     workspaceId: row.workspaceId,
     dismissedAt: row.dismissedAt ? row.dismissedAt.toISOString() : null,
