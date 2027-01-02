@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import postgres from "postgres"
 import { closeDb, getDb, type Database } from "../client"
+import { createEmailRepository } from "../repositories/email-repository"
 import { createFilesRepository } from "../repositories/files-repository"
 import { createMigratedDatabase, TEST_DATABASE_URL, type ScratchDatabase } from "./scratch-database"
 
@@ -241,5 +242,37 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     expect(await find("image/png")).toEqual(["a.png"])
     expect(await find("image/*")).toEqual(["a.png", "b.jpg"])
     expect(await find("%/*")).toEqual([])
+  })
+
+  test("a picture inside the text of an email can be opened, and stays out of the list", async () => {
+    const mail = createEmailRepository()
+    const workspaceId = randomUUID()
+    await admin`INSERT INTO workspaces (id, name, slug) VALUES (${workspaceId}, 'C', ${workspaceId})`
+    const thread = await mail.createThread(db, workspaceId, {
+      normalizedSubject: "hello",
+      participantKey: "ada@example.org",
+    })
+    const { attachments } = await mail.createMessage(db, workspaceId, {
+      threadId: thread.id,
+      subject: "Hello",
+      direction: "inbound",
+      status: "received",
+      attachments: [{ fileName: "logo.png", isInline: true }, { fileName: "offer.pdf" }],
+    })
+    const logo = await upload("logo.png", {}, ANNA, workspaceId)
+    const offer = await upload("offer.pdf", {}, ANNA, workspaceId)
+    const put = (attachmentId: string, fileId: string) =>
+      mail.attachFile(db, workspaceId, attachmentId, { fileId, mimeType: null, sizeBytes: 10 })
+    expect(await put(attachments[0]!.id, logo.id)).toBe(true)
+    expect(await put(attachments[1]!.id, offer.id)).toBe(true)
+    // A webhook that comes twice does not replace it.
+    expect(await put(attachments[1]!.id, logo.id)).toBe(false)
+
+    const stranger = { visibleTo: BEN }
+    const seen = await repository.search(db, { workspaceId, ...stranger })
+    expect(seen.data.map((file) => [file.fileName, file.attachedTo?.name])).toEqual([
+      ["offer.pdf", "Hello"],
+    ])
+    expect((await repository.findVisible(db, workspaceId, logo.id, stranger))?.id).toBe(logo.id)
   })
 })

@@ -7,6 +7,7 @@ import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
 import { createResendClient } from "@unsealed-crm/mailer"
 import {
   startFakeResendServer,
+  type FakeResendOptions,
   type FakeResendServer,
 } from "@unsealed-crm/mailer/src/testing/fake-resend-server"
 import { createMailCatcher } from "@unsealed-crm/mailer/src/testing/mail-catcher"
@@ -69,10 +70,11 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
 
   const messageOf = (response: ApiResponse): Message =>
     (response.expectSuccess().data as { message: Message }).message
+  type Attachment = { fileName: string; fileId: string | null }
   const threadOf = (response: ApiResponse) =>
     response.expectSuccess().data as {
       thread: Record<string, unknown>
-      messages: { message: Message }[]
+      messages: { message: Message; attachments: Attachment[] }[]
     }
 
   // These tests write, so they never fall back to whatever database is the default.
@@ -360,14 +362,16 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
   )
 
   describe("resend", () => {
-    const api = makeApi()
+    const owner = newOwner()
+    const api = makeApi(owner)
     const secret = `whsec_${Buffer.from("a signing secret of 24 b").toString("base64")}`
     const received: Record<string, unknown> = {}
+    const receivedFiles: NonNullable<FakeResendOptions["receivedFiles"]> = {}
     let resend: FakeResendServer
     let connectionId = ""
 
     beforeAll(async () => {
-      resend = await startFakeResendServer({ received })
+      resend = await startFakeResendServer({ received, receivedFiles })
       // The provider of the app, pointed at the stand-in.
       const email = createDefaultEmailService()
       for (const provider of createEmailProviders({
@@ -500,6 +504,86 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
       expect(bounced.first.status).toBe(202)
       expect(await statusOf(sent.id)).toBe("bounced")
     })
+
+    test.if(Boolean(storageUrl))(
+      "the files of an email are stored, those that failed come with the next delivery",
+      async () => {
+        const pdf = new TextEncoder().encode("%PDF-1.7 signed")
+        const describe = (id: string, filename: string, content_type: string) => ({
+          id,
+          filename,
+          content_type,
+          content_disposition: "attachment",
+          content_id: null,
+        })
+        received.in_2 = {
+          id: "in_2",
+          text: "Signed, see attached.",
+          headers: { from: "Ada <ada@example.org>" },
+        }
+        receivedFiles.in_2 = [
+          { id: "f1", content: pdf },
+          { id: "f3", content: pdf },
+        ]
+        const event = {
+          type: "email.received",
+          data: {
+            email_id: "in_2",
+            from: "ada@example.org",
+            to: ["sales@example.test"],
+            message_id: `<files-${run}@mail.example.org>`,
+            subject: `Signed offer ${run}`,
+            attachments: [
+              describe("f1", 'Vertrag "Zoë" 契約.pdf', "application/pdf"),
+              describe("f2", "photo.jpg", "image/jpeg"),
+              describe("f3", "setup.exe", "application/octet-stream"),
+            ],
+          },
+        }
+        // The list names the photo, its link does not work yet.
+        const photo = { id: "f2", content: new Uint8Array(20_000), broken: true }
+        receivedFiles.in_2.push(photo)
+        expect((await deliver(event)).first.status).toBe(500)
+
+        const list = (
+          await api.get(`/api/v1/email/threads?query=Signed offer ${run}`)
+        ).expectSuccess()
+        const [thread] = list.data as { id: string }[]
+        const files = async () =>
+          threadOf(
+            await api.get(`/api/v1/email/threads/${thread?.id}`),
+          ).messages[0]?.attachments.sort((a, b) => b.fileName.localeCompare(a.fileName))
+        const first = await files()
+        const contract = first?.[0]?.fileId
+        expect(contract).toBeString()
+        expect(first).toMatchObject([
+          { fileName: 'Vertrag "Zoë" 契約.pdf', sizeBytes: pdf.length },
+          { fileName: "setup.exe", fileId: null },
+          { fileName: "photo.jpg", fileId: null },
+        ])
+
+        photo.broken = false
+        expect((await deliver(event)).first.status).toBe(202)
+        const second = await files()
+        expect(second?.[0]?.fileId).toBe(contract ?? "")
+        expect(second?.[1]?.fileId).toBeNull()
+        expect(second?.[2]?.fileId).toBeString()
+        expect(second?.[2]).toMatchObject({ sizeBytes: 20_000 })
+
+        // Everybody who reads the mailbox can open it, another workspace cannot.
+        const as = (workspaceId: string) =>
+          makeApi(makeSession({ role: "member", workspaceId, userId: crypto.randomUUID() }))
+        const link = `/api/v1/files/${contract}/download-url`
+        const { url } = (await as(owner.workspaceId ?? "").get(link)).expectSuccess().data as {
+          url: string
+        }
+        const file = await fetch(url)
+        expect(await file.text()).toBe("%PDF-1.7 signed")
+        expect(file.headers.get("content-disposition")).toContain("attachment")
+        expect((await as(crypto.randomUUID()).get(link)).status).toBe(404)
+      },
+      TIMEOUT_MS,
+    )
 
     test("an id that is none is an unknown connection, not a database error", async () => {
       const res = await api.request("/api/v1/integrations/not-a-uuid/webhook", {

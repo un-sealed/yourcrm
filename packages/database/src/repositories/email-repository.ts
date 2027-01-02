@@ -323,7 +323,9 @@ export function createEmailRepository() {
             inArray(emailAttachments.emailMessageId, ids),
             isNull(emailAttachments.deletedAt),
           ),
-        ),
+        )
+        // All of one email were written at the same moment.
+        .orderBy(asc(emailAttachments.fileName), asc(emailAttachments.id)),
     ])
     return messages.map((message) => ({
       message,
