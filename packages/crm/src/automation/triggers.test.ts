@@ -39,6 +39,24 @@ describe("automation/triggers", () => {
     expect(fieldsOf("custom_record.updated")).toContain("objectType")
   })
 
+  test("nobody is asked to type an id, or to guess a value from a fixed list", () => {
+    const fields = WORKFLOW_TRIGGER_EVENTS.flatMap((event) => describeWorkflowTrigger(event).fields)
+    for (const { name, type } of fields) {
+      expect([name, type === "user" || type === "record"]).toEqual([name, /Id$/.test(name)])
+    }
+    const choicesOf = (event: string, name: string) =>
+      describeWorkflowTrigger(event).fields.find((field) => field.name === name)?.options
+    expect(choicesOf("deal.stage_changed", "stage")).toContainEqual({ value: "won", label: "Won" })
+    expect(choicesOf("task.updated", "status")).toContainEqual({
+      value: "in_progress",
+      label: "In progress",
+    })
+    expect(choicesOf("lead.created", "source")).toContainEqual({
+      value: "whatsapp",
+      label: "WhatsApp",
+    })
+  })
+
   test("writing to the record is offered only where it can work", () => {
     expect(describeWorkflowTrigger("deal.updated").actions).toEqual([
       "create_task",

@@ -141,6 +141,45 @@ describe("automation/template", () => {
 
   test("only [\\w.] is accepted inside the braces", () => {
     expect(renderWorkflowTemplate("{{ a.b }}", { "a.b": "ok" })).toBe("ok")
+    expect(renderWorkflowTemplate("{{values.a1-b2}}", { "values.a1-b2": "ok" })).toBe("ok")
     expect(renderWorkflowTemplate("{{drop table}}", {})).toBe("{{drop table}}")
+  })
+})
+
+describe("automation/conditions compare what people write", () => {
+  const holds = (actual: unknown, operator: string, value: unknown) =>
+    matchesWorkflowConditions(
+      {
+        type: "group",
+        id: "g",
+        combinator: "and",
+        children: [{ type: "condition", id: "c", field: "field", operator, value }],
+      },
+      { event: "deal.updated", workspaceId: "ws_1", after: { field: actual } } as never,
+    )
+
+  test("a day means the whole day", () => {
+    for (const start of ["2027-01-02T10:30:00.000Z", new Date("2027-01-02T10:30:00.000Z")]) {
+      expect(holds(start, "eq", "2027-01-02")).toBe(true)
+      expect(holds(start, "neq", "2027-01-02")).toBe(false)
+      expect(holds(start, "lte", "2027-01-02")).toBe(true)
+      expect(holds(start, "gt", "2027-01-02")).toBe(false)
+      expect(holds(start, "gt", "2027-01-01")).toBe(true)
+      expect(holds(start, "between", ["2027-01-01", "2027-01-02"])).toBe(true)
+      expect(holds(start, "eq", "2027-01-03")).toBe(false)
+    }
+    expect(holds("2027-01-02", "eq", "2027-01-02")).toBe(true)
+    expect(holds(null, "lte", "2027-01-02")).toBe(false)
+    // With a time in the condition the time counts.
+    expect(holds("2027-01-02T10:30:00.000Z", "gt", "2027-01-02T11:00:00.000Z")).toBe(false)
+  })
+
+  test("an amount is a number, a code is not", () => {
+    expect(holds("1200.00", "eq", "1200")).toBe(true)
+    expect(holds("1200.50", "eq", 1200.5)).toBe(true)
+    expect(holds("1200.00", "neq", "1200")).toBe(false)
+    expect(holds("1200.00", "in", "900, 1200")).toBe(true)
+    expect(holds("007", "eq", "7")).toBe(false)
+    expect(holds("0.00", "eq", "")).toBe(false)
   })
 })

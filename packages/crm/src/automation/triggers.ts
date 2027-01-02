@@ -1,11 +1,24 @@
 import { CommunicationEvents, ProductEvents, UnavailableEvents } from "@unsealed-crm/events"
+import { ACTIVITY_STATUSES, ACTIVITY_SUBJECT_TYPES, ACTIVITY_TYPES } from "../activities/service"
 import { BOOKING_STATUSES } from "../booking-links/schemas"
+import { CALENDAR_EVENT_STATUSES } from "../calendar/schemas"
+import { logCallSchema } from "../calling/schemas"
+import { CALL_STATUSES } from "../calling/status"
+import { companyQuerySchema } from "../companies/schemas"
+import { dealStageSchema } from "../deals/service"
+import { emailThreadStatusSchema } from "../email/schemas"
+import { formStatusSchema } from "../forms/service"
+import { invoiceQuerySchema, recordPaymentSchema } from "../invoices/schemas"
 import { KB_ARTICLE_STATUSES } from "../knowledge-base/types"
+import { leadSourceSchema, leadStatusSchema } from "../leads/types"
+import { personQuerySchema } from "../people/schemas"
+import { quoteQuerySchema } from "../quotes/schemas"
 import {
   SUPPORT_TICKET_CHANNEL_VALUES,
   SUPPORT_TICKET_PRIORITY_VALUES,
   SUPPORT_TICKET_STATUS_VALUES,
 } from "../support/schemas"
+import { taskQuerySchema } from "../tasks/service"
 import {
   isWorkflowTriggerEvent,
   WORKFLOW_ACTION_TYPES,
@@ -42,12 +55,21 @@ const number = (name: string, label: string): WorkflowTriggerField => ({
   type: "number",
 })
 const date = (name: string, label: string): WorkflowTriggerField => ({ name, label, type: "date" })
+/** The id of somebody in the workspace, or of another record. Nobody can type one. */
+const user = (name: string, label: string): WorkflowTriggerField => ({ name, label, type: "user" })
+const record = (name: string, label: string): WorkflowTriggerField => ({
+  name,
+  label,
+  type: "record",
+})
 const choice = (name: string, label: string, values: readonly string[]): WorkflowTriggerField => ({
   name,
   label,
   type: "select",
-  options: values.map((value) => ({ value, label: sentence(value) })),
+  options: values.map((value) => ({ value, label: VALUE_LABELS[value] ?? sentence(value) })),
 })
+/** The values a field accepts, from the schema that checks it. */
+const valuesOf = (field: { unwrap(): { options: string[] } }): string[] => field.unwrap().options
 const yesNo = (name: string, label: string): WorkflowTriggerField => ({
   name,
   label,
@@ -58,11 +80,24 @@ const yesNo = (name: string, label: string): WorkflowTriggerField => ({
   ],
 })
 
-const OWNER = text("ownerId", "Owner")
+/** Values that are a name or an abbreviation. */
+const VALUE_LABELS: Readonly<Record<string, string>> = {
+  indiamart: "IndiaMART",
+  tradeindia: "TradeIndia",
+  upi: "UPI",
+  whatsapp: "WhatsApp",
+}
+
+const OWNER = user("ownerId", "Owner")
 const STATUS = text("status", "Status")
 const NOTES = text("notes", "Notes")
 const DESCRIPTION = text("description", "Description")
-const LINKS = [text("personId", "Person"), text("companyId", "Company"), text("dealId", "Deal")]
+const DIRECTION = choice("direction", "Direction", logCallSchema.shape.direction.options)
+const LINKS = [
+  record("personId", "Person"),
+  record("companyId", "Company"),
+  record("dealId", "Deal"),
+]
 
 type TriggerRecord = {
   /** What `entityType` says on the event, which is not always the prefix of its name. */
@@ -78,9 +113,9 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       text("firstName", "First name"),
       text("lastName", "Last name"),
       text("title", "Job title"),
-      STATUS,
+      choice("status", "Status", valuesOf(personQuerySchema.shape.status)),
       OWNER,
-      text("companyId", "Company"),
+      record("companyId", "Company"),
       NOTES,
     ],
   },
@@ -92,7 +127,7 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       text("website", "Website"),
       text("industry", "Industry"),
       text("size", "Size"),
-      STATUS,
+      choice("status", "Status", valuesOf(companyQuerySchema.shape.status)),
       OWNER,
       DESCRIPTION,
     ],
@@ -106,8 +141,8 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       text("phone", "Phone"),
       text("companyName", "Company name"),
       text("title", "Job title"),
-      text("source", "Source"),
-      STATUS,
+      choice("source", "Source", leadSourceSchema.options),
+      choice("status", "Status", leadStatusSchema.options),
       number("score", "Score"),
       OWNER,
       NOTES,
@@ -119,13 +154,13 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       text("name", "Name"),
       number("amount", "Amount"),
       text("currency", "Currency"),
-      text("stage", "Stage"),
+      choice("stage", "Stage", dealStageSchema.options),
       number("probability", "Probability"),
       date("expectedCloseDate", "Expected close date"),
       text("closeReason", "Close reason"),
       OWNER,
-      text("personId", "Person"),
-      text("companyId", "Company"),
+      record("personId", "Person"),
+      record("companyId", "Company"),
       NOTES,
     ],
   },
@@ -133,12 +168,12 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
     entityType: "activity",
     fields: [
       text("title", "Title"),
-      text("type", "Type"),
+      choice("type", "Type", ACTIVITY_TYPES),
       text("body", "Text"),
-      STATUS,
+      choice("status", "Status", ACTIVITY_STATUSES),
       date("dueAt", "Due"),
       OWNER,
-      text("subjectType", "About which kind of record"),
+      choice("subjectType", "About which kind of record", ACTIVITY_SUBJECT_TYPES),
     ],
   },
   task: {
@@ -146,10 +181,10 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
     fields: [
       text("title", "Title"),
       DESCRIPTION,
-      STATUS,
-      text("priority", "Priority"),
+      choice("status", "Status", valuesOf(taskQuerySchema.shape.status)),
+      choice("priority", "Priority", valuesOf(taskQuerySchema.shape.priority)),
       date("dueDate", "Due date"),
-      text("assigneeId", "Assignee"),
+      user("assigneeId", "Assignee"),
       OWNER,
       ...LINKS,
     ],
@@ -165,7 +200,15 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       OWNER,
     ],
   },
-  form: { entityType: "form", fields: [text("name", "Name"), STATUS, DESCRIPTION, OWNER] },
+  form: {
+    entityType: "form",
+    fields: [
+      text("name", "Name"),
+      choice("status", "Status", formStatusSchema.options),
+      DESCRIPTION,
+      OWNER,
+    ],
+  },
   file: {
     entityType: "file",
     fields: [
@@ -181,7 +224,7 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
     entityType: "quote",
     fields: [
       text("number", "Number"),
-      STATUS,
+      choice("status", "Status", valuesOf(quoteQuerySchema.shape.status)),
       text("currency", "Currency"),
       date("expiresAt", "Expires"),
       NOTES,
@@ -193,14 +236,14 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
     entityType: "invoice",
     fields: [
       text("number", "Number"),
-      STATUS,
+      choice("status", "Status", valuesOf(invoiceQuerySchema.shape.status)),
       text("currency", "Currency"),
       date("issueDate", "Issue date"),
       date("dueDate", "Due date"),
       NOTES,
       OWNER,
-      text("personId", "Person"),
-      text("companyId", "Company"),
+      record("personId", "Person"),
+      record("companyId", "Company"),
     ],
   },
   payment: {
@@ -208,7 +251,7 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
     fields: [
       number("amountCents", "Amount in cents"),
       text("currency", "Currency"),
-      text("method", "Method"),
+      choice("method", "Method", valuesOf(recordPaymentSchema.shape.method)),
       text("reference", "Reference"),
       NOTES,
     ],
@@ -222,24 +265,24 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       date("startAt", "Start"),
       date("endAt", "End"),
       yesNo("allDay", "All day"),
-      STATUS,
+      choice("status", "Status", CALENDAR_EVENT_STATUSES),
       OWNER,
       ...LINKS,
     ],
   },
   email: {
     entityType: "email_message",
-    fields: [text("subject", "Subject"), text("direction", "Direction"), STATUS],
+    fields: [text("subject", "Subject"), DIRECTION, STATUS],
   },
   message: {
     entityType: "whatsapp_message",
-    fields: [text("body", "Text"), text("kind", "Kind"), text("direction", "Direction"), STATUS],
+    fields: [text("body", "Text"), text("kind", "Kind"), DIRECTION, STATUS],
   },
   call: {
     entityType: "call",
     fields: [
-      text("direction", "Direction"),
-      STATUS,
+      DIRECTION,
+      choice("status", "Status", CALL_STATUSES),
       text("fromNumber", "From number"),
       text("toNumber", "To number"),
       number("durationSeconds", "Duration in seconds"),
@@ -257,8 +300,8 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       choice("status", "Status", SUPPORT_TICKET_STATUS_VALUES),
       choice("priority", "Priority", SUPPORT_TICKET_PRIORITY_VALUES),
       choice("channel", "Channel", SUPPORT_TICKET_CHANNEL_VALUES),
-      text("assigneeId", "Assignee"),
-      text("requesterId", "Requester"),
+      user("assigneeId", "Assignee"),
+      record("requesterId", "Requester"),
     ],
   },
   booking: {
@@ -272,7 +315,7 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       date("endsAt", "End"),
       choice("status", "Status", BOOKING_STATUSES),
       NOTES,
-      text("ownerId", "Host"),
+      user("ownerId", "Host"),
     ],
   },
   article: {
@@ -281,13 +324,13 @@ const RECORDS: Readonly<Record<string, TriggerRecord>> = {
       text("title", "Title"),
       text("body", "Text"),
       choice("status", "Status", KB_ARTICLE_STATUSES),
-      text("authorId", "Author"),
+      user("authorId", "Author"),
     ],
   },
   /** The builder adds the fields of the object itself, as `fieldValues.<key>`. */
   custom_record: {
     entityType: "custom_object_record",
-    fields: [text("objectType", "Object"), text("displayName", "Name"), text("ownerId", "Owner")],
+    fields: [text("objectType", "Object"), text("displayName", "Name"), OWNER],
   },
 }
 
@@ -298,19 +341,19 @@ const SPECIAL: Readonly<Record<string, Partial<TriggerRecord>>> = {
   "pipeline.stage_reordered": { fields: [text("pipeline.name", "Name")] },
   "form.submitted": {
     entityType: "form_submission",
-    fields: [text("submitterEmail", "Email of the sender"), text("formId", "Form")],
+    fields: [text("submitterEmail", "Email of the sender"), record("formId", "Form")],
   },
   "email.received": {
-    fields: [
-      text("fromAddress", "From address"),
-      text("subject", "Subject"),
-      text("direction", "Direction"),
-      STATUS,
-    ],
+    fields: [text("fromAddress", "From address"), text("subject", "Subject"), DIRECTION, STATUS],
   },
   "email.thread_linked": {
     entityType: "email_thread",
-    fields: [text("subject", "Subject"), STATUS, OWNER, ...LINKS],
+    fields: [
+      text("subject", "Subject"),
+      choice("status", "Status", emailThreadStatusSchema.options),
+      OWNER,
+      ...LINKS,
+    ],
   },
   "ticket.commented": {
     fields: [

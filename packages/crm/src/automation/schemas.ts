@@ -346,7 +346,8 @@ const workflowTriggerFieldSchema = z.object({
   /** As a condition and a placeholder name it: `status`, `comment.isInternal`. */
   name: z.string(),
   label: z.string(),
-  type: z.enum(["text", "number", "date", "select"]),
+  /** `user` holds the id of somebody in the workspace, `record` that of another record. */
+  type: z.enum(["text", "number", "date", "select", "user", "record"]),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
 })
 
