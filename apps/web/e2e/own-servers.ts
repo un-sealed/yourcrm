@@ -120,7 +120,7 @@ export function handshake(url: string, headers: Record<string, string>): Promise
       answer.resume()
       resolve(answer.statusCode ?? 0)
     })
-    opening.once("error", reject)
+    opening.on("error", reject)
     opening.end()
   })
 }
