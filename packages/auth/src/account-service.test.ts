@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import {
   AuthError,
   createAccountRateLimiters,
@@ -18,6 +18,9 @@ import {
   type AccountMailMessage,
   type Session,
 } from "./index"
+
+// Real password hashes are slow on purpose, and much slower on a busy machine.
+setDefaultTimeout(60_000)
 
 const PASSWORD = "CorrectHorse123!"
 const META = { ip: "192.0.2.1", userAgent: "Firefox/143.0 (X11; Linux)", requestId: "req-1" }

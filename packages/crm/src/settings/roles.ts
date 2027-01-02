@@ -72,6 +72,9 @@ function denied(reason: string): RoleGuardVerdict {
   return { allowed: false, reason }
 }
 
+/** Said when a change is refused because nobody could run the workspace afterwards. */
+export const LAST_OWNER_REASON = "this is the last owner — make somebody else an owner first"
+
 export type RoleChangeAttempt = RoleGuardActor & {
   target: RoleGuardTarget
   nextRole: string
@@ -111,7 +114,7 @@ export function checkWorkspaceRoleChange(attempt: RoleChangeAttempt): RoleGuardV
 
   // 4. The workspace must keep at least one live owner.
   if (target.role === "owner" && nextRole !== "owner" && activeOwnerCount <= 1) {
-    return denied("the last owner cannot be demoted — promote another owner first")
+    return denied(LAST_OWNER_REASON)
   }
 
   if (target.role === nextRole) return denied(`this member is already '${nextRole}'`)
@@ -145,7 +148,7 @@ export function checkWorkspaceMemberActivation(attempt: MemberActivationAttempt)
   }
 
   if (!active && target.role === "owner" && activeOwnerCount <= 1) {
-    return denied("the last owner cannot be deactivated — promote another owner first")
+    return denied(LAST_OWNER_REASON)
   }
 
   if (target.active === active) {
@@ -153,6 +156,15 @@ export function checkWorkspaceMemberActivation(attempt: MemberActivationAttempt)
   }
 
   return ALLOWED
+}
+
+/**
+ * May somebody with `role` leave? Everybody may, except the last owner.
+ * Deactivating yourself stays forbidden (see above): leaving is the same
+ * thing, done on purpose and under its own name.
+ */
+export function checkWorkspaceLeave(role: string, activeOwnerCount: number): RoleGuardVerdict {
+  return role === "owner" && activeOwnerCount <= 1 ? denied(LAST_OWNER_REASON) : ALLOWED
 }
 
 export type InviteRoleAttempt = RoleGuardActor & { role: string }
@@ -169,22 +181,5 @@ export function checkWorkspaceInviteRole(attempt: InviteRoleAttempt): RoleGuardV
   if (workspaceRoleRank(attempt.role) > workspaceRoleRank(attempt.actorRole)) {
     return denied(`you cannot invite somebody as '${attempt.role}' — it outranks you`)
   }
-  return ALLOWED
-}
-
-/**
- * Is a presented invite usable? Pure, so the expiry/consumption rules are
- * tested without a clock or a database. The caller has already matched the
- * token hash — this decides whether the matched row still counts.
- */
-export function checkInviteUsable(
-  invite: { expiresAt: string; acceptedAt: string | null; revokedAt: string | null },
-  now: Date,
-): RoleGuardVerdict {
-  if (invite.revokedAt !== null) return denied("this invitation was revoked")
-  if (invite.acceptedAt !== null) return denied("this invitation was already used")
-  const expiresAt = new Date(invite.expiresAt)
-  if (Number.isNaN(expiresAt.getTime())) return denied("this invitation has no valid expiry")
-  if (expiresAt.getTime() <= now.getTime()) return denied("this invitation has expired")
   return ALLOWED
 }

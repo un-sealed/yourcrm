@@ -111,6 +111,8 @@ export type WorkspaceInviteRecord = {
   acceptedAt: string | null
   revokedAt: string | null
   invitedBy: string | null
+  /** When our email carried the current link; null = an admin got it to pass on. */
+  emailedAt: string | null
   createdAt: string
 }
 
@@ -120,19 +122,41 @@ export type WorkspaceMemberStore = {
     query: WorkspaceMemberQuery,
   ): Promise<SettingsPage<WorkspaceMemberRecord>>
   findMember(workspaceId: string, membershipId: string): Promise<WorkspaceMemberRecord | null>
+  /** The active membership of a person, for what they do to their own. */
+  findActiveMemberByUser(workspaceId: string, userId: string): Promise<WorkspaceMemberRecord | null>
+  isActiveMemberEmail(workspaceId: string, email: string): Promise<boolean>
   countActiveOwners(workspaceId: string): Promise<number>
+  /**
+   * Both of these throw an error with `code: "LAST_OWNER"` when the workspace
+   * would be left without an owner. The store checks that while it holds the
+   * owners still; the count above is only good for a clear answer up front.
+   */
   updateMemberRole(
     workspaceId: string,
     membershipId: string,
     role: string,
     actorId?: string,
   ): Promise<WorkspaceMemberRecord | null>
-  setMemberActive(
+  /**
+   * In one transaction: the membership ends, and with it the API keys the
+   * person made and the invitations they sent. Those do not come back.
+   */
+  deactivateMember(
     workspaceId: string,
     membershipId: string,
-    active: boolean,
+    actorId?: string,
+  ): Promise<WorkspaceMemberDeactivation | null>
+  reactivateMember(
+    workspaceId: string,
+    membershipId: string,
     actorId?: string,
   ): Promise<WorkspaceMemberRecord | null>
+}
+
+export type WorkspaceMemberDeactivation = {
+  member: WorkspaceMemberRecord
+  revokedApiKeys: number
+  revokedInvites: number
 }
 
 export type WorkspaceInviteStore = {
@@ -153,6 +177,7 @@ export type WorkspaceInviteStore = {
       tokenHash: string
       expiresAt: Date
       invitedBy?: string | null
+      emailedAt?: Date | null
     },
     actorId?: string,
   ): Promise<WorkspaceInviteRecord>
@@ -162,7 +187,10 @@ export type WorkspaceInviteStore = {
     tokenHash: string,
     expiresAt: Date,
     actorId?: string,
+    emailedAt?: Date | null,
   ): Promise<WorkspaceInviteRecord | null>
+  /** The email failed: from now on the link proves nothing about the mailbox. */
+  markInviteNotEmailed(workspaceId: string, id: string, tokenHash: string): Promise<void>
   revokeInvite(
     workspaceId: string,
     id: string,
@@ -179,6 +207,35 @@ export type WorkspaceInviteStore = {
 export type WorkspaceInviteTokenPort = {
   generate(): string
   hash(token: string): string
+}
+
+/**
+ * How an invitation reaches the person. `delivers` is false when mail is not
+ * set up; then the admin gets the link to pass on.
+ */
+export type WorkspaceInviteMailPort = {
+  readonly delivers: boolean
+  send(invite: {
+    to: string
+    token: string
+    workspaceName: string
+    inviterName: string | null
+    role: string
+    expiresInMinutes: number
+  }): Promise<void>
+}
+
+/**
+ * What the inviting admin gets back. `token` exists only when the link was
+ * NOT mailed. With a working mail setup nobody but the owner of the mailbox
+ * ever sees it, so opening it proves who reads that mailbox.
+ */
+export type WorkspaceInviteIssued = {
+  invite: WorkspaceInviteRecord
+  delivery: "email" | "link"
+  /** True when mail is set up but this email could not be sent. */
+  emailFailed: boolean
+  token: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -344,7 +401,13 @@ export type DataSubjectPort = {
 export type WorkspaceSettingsServiceDeps = {
   store: WorkspaceProfileStore & WorkspaceMemberStore & WorkspaceInviteStore
   tokens: WorkspaceInviteTokenPort
+  inviteMail: WorkspaceInviteMailPort
   audit: AuditWriter<SettingsAuditInput>
+  /**
+   * Somebody is out of the workspace: close what is still open for them, such
+   * as live connections. Everything that asks again is refused already.
+   */
+  onAccessEnded?: (workspaceId: string, userId: string) => Promise<void>
   /** Invite lifetime; defaults to 7 days. */
   inviteTtlMs?: number
   /** Injectable clock (expiry maths is tested, not observed). */

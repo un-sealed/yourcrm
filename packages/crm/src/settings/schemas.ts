@@ -185,6 +185,7 @@ export const workspaceInviteSchema = z.object({
   acceptedAt: z.string().nullable(),
   revokedAt: z.string().nullable(),
   invitedBy: z.string().nullable(),
+  emailedAt: z.string().nullable(),
   createdAt: z.string(),
 })
 

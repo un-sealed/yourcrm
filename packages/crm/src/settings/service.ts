@@ -1,8 +1,10 @@
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import {
   checkWorkspaceInviteRole,
+  checkWorkspaceLeave,
   checkWorkspaceMemberActivation,
   checkWorkspaceRoleChange,
+  LAST_OWNER_REASON,
   type RoleGuardVerdict,
 } from "./roles"
 import {
@@ -15,7 +17,9 @@ import {
 import type {
   SettingsPage,
   SettingsServiceContext,
+  WorkspaceInviteIssued,
   WorkspaceInviteRecord,
+  WorkspaceMemberDeactivation,
   WorkspaceMemberRecord,
   WorkspaceSettingsRecord,
   WorkspaceSettingsServiceDeps,
@@ -43,16 +47,22 @@ import type {
  * absolute: no settings write returns without an audit row.
  *
  * INVITES ARE TOKENS, NOT PASSWORDS. `invite()` generates a 32-byte CSPRNG
- * token, returns it to the caller exactly once and persists only
- * `hash(token)` with an expiry. Nothing in this service, the repository or
- * the API can read a raw token back; "resend" mints a new one and kills the
- * old link by overwriting the hash.
+ * token, mails it, and persists only `hash(token)` with an expiry. Only when
+ * it cannot be mailed does the admin get it, once, to pass on. Nothing in
+ * this service, the repository or the API can read a raw token back;
+ * "resend" mints a new one and kills the old link by overwriting the hash.
+ * Accepting an invitation creates accounts and sessions, so it lives in
+ * `@unsealed-crm/auth` (`account-service.ts`).
+ *
+ * WHEN SOMEBODY LEAVES OR IS DEACTIVATED, everything that could still act for
+ * them ends with the membership: the API keys they made are revoked for good,
+ * open invitations they sent are withdrawn, and live connections are closed.
+ * Reactivating gives back the membership and nothing else.
  *
  * EXTENSION POINTS (explicitly out of P0 scope, spec 40 §3): SAML/OIDC SSO,
- * SCIM provisioning, TOTP/passkey MFA, IP allowlists and encryption-key
- * rotation. Each is a new table plus a policy check at login; none of them
- * changes the shape of this service, and none is stubbed here — a stub
- * would look like a security control that is not one.
+ * SCIM provisioning, passkeys, IP allowlists and encryption-key rotation.
+ * None is stubbed here — a stub would look like a security control that is
+ * not one.
  *
  * BLOCKER (reported, not worked around): `@unsealed-crm/events` has no
  * settings/team/security event group (no `security.setting_changed`,
@@ -95,6 +105,14 @@ export class WorkspaceInviteConflictError extends Error {
   }
 }
 
+export class WorkspaceMemberConflictError extends Error {
+  readonly code = "CONFLICT"
+  constructor(email: string) {
+    super(`${email} is a member of this workspace already`)
+    this.name = "WorkspaceMemberConflictError"
+  }
+}
+
 function permissionOf(
   ctx: SettingsServiceContext,
   object: string,
@@ -121,6 +139,23 @@ function enforce(
     { ...permissionOf(ctx, object), ...(recordId === undefined ? {} : { recordId }) },
     verdict.reason,
   )
+}
+
+/** The store refused in the last moment what the check before it still allowed. */
+async function withLastOwnerGuard<T>(
+  ctx: SettingsServiceContext,
+  membershipId: string,
+  change: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await change()
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== "LAST_OWNER") throw err
+    throw new PermissionDeniedError(
+      { ...permissionOf(ctx, "membership"), recordId: membershipId },
+      LAST_OWNER_REASON,
+    )
+  }
 }
 
 export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDeps) {
@@ -218,11 +253,8 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       }),
       membershipId,
     )
-    const after = await deps.store.updateMemberRole(
-      ctx.workspaceId,
-      membershipId,
-      role,
-      ctx.actorId,
+    const after = await withLastOwnerGuard(ctx, membershipId, () =>
+      deps.store.updateMemberRole(ctx.workspaceId, membershipId, role, ctx.actorId),
     )
     if (!after) throw new WorkspaceMemberNotFoundError(membershipId)
     await deps.audit({
@@ -265,17 +297,30 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       }),
       membershipId,
     )
-    const after = await deps.store.setMemberActive(
-      ctx.workspaceId,
-      membershipId,
-      active,
-      ctx.actorId,
-    )
+    if (!active) {
+      const ended = await endMembership(ctx, membershipId)
+      await deps.audit({
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        action: "membership.deactivated",
+        object: "membership",
+        recordId: membershipId,
+        before: { active: true },
+        after: {
+          active: false,
+          revokedApiKeys: ended.revokedApiKeys,
+          revokedInvites: ended.revokedInvites,
+        },
+        correlationId: ctx.correlationId,
+      })
+      return ended.member
+    }
+    const after = await deps.store.reactivateMember(ctx.workspaceId, membershipId, ctx.actorId)
     if (!after) throw new WorkspaceMemberNotFoundError(membershipId)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
-      action: active ? "membership.reactivated" : "membership.deactivated",
+      action: "membership.reactivated",
       object: "membership",
       recordId: membershipId,
       before: { active: before.active },
@@ -283,6 +328,45 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       correlationId: ctx.correlationId,
     })
     return after
+  }
+
+  async function endMembership(
+    ctx: SettingsServiceContext,
+    membershipId: string,
+  ): Promise<WorkspaceMemberDeactivation> {
+    const ended = await withLastOwnerGuard(ctx, membershipId, () =>
+      deps.store.deactivateMember(ctx.workspaceId, membershipId, ctx.actorId),
+    )
+    if (!ended) throw new WorkspaceMemberNotFoundError(membershipId)
+    await deps.onAccessEnded?.(ctx.workspaceId, ended.member.userId)
+    return ended
+  }
+
+  /**
+   * Leave the workspace. Everybody may, whatever their role, except the last
+   * owner: nobody could run the workspace afterwards.
+   */
+  async function leave(ctx: SettingsServiceContext): Promise<void> {
+    requirePermission(permissionOf(ctx, "membership", "read"))
+    const own = await deps.store.findActiveMemberByUser(ctx.workspaceId, ctx.actorId)
+    if (!own) throw new WorkspaceMemberNotFoundError(ctx.actorId)
+    const activeOwnerCount = await deps.store.countActiveOwners(ctx.workspaceId)
+    enforce(ctx, "membership", checkWorkspaceLeave(own.role, activeOwnerCount), own.membershipId)
+    const ended = await endMembership(ctx, own.membershipId)
+    await deps.audit({
+      workspaceId: ctx.workspaceId,
+      actorId: ctx.actorId,
+      action: "membership.left",
+      object: "membership",
+      recordId: own.membershipId,
+      before: { role: own.role },
+      after: {
+        active: false,
+        revokedApiKeys: ended.revokedApiKeys,
+        revokedInvites: ended.revokedInvites,
+      },
+      correlationId: ctx.correlationId,
+    })
   }
 
   // --- invitations ---------------------------------------------------------
@@ -297,14 +381,49 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
   }
 
   /**
-   * Invite somebody. Returns the invite row plus the raw token, which is the
-   * ONLY moment that value exists: the caller delivers it (email, link) and
-   * the store keeps only its hash.
+   * Hand a new link over: by email, or to the admin when that is not possible.
+   * The token never goes to both. If the email fails, the invitation is first
+   * marked as not mailed and only then shown, so that the admin cannot use it
+   * to confirm an address that is not theirs.
    */
+  async function deliver(
+    ctx: SettingsServiceContext,
+    invite: WorkspaceInviteRecord,
+    token: string,
+  ): Promise<WorkspaceInviteIssued> {
+    if (invite.emailedAt === null) {
+      return { invite, token, delivery: "link", emailFailed: false }
+    }
+    const [workspace, inviter] = await Promise.all([
+      deps.store.getWorkspace(ctx.workspaceId),
+      deps.store.findActiveMemberByUser(ctx.workspaceId, ctx.actorId),
+    ])
+    try {
+      await deps.inviteMail.send({
+        to: invite.email,
+        token,
+        workspaceName: workspace?.name ?? "",
+        inviterName: inviter?.name ?? null,
+        role: invite.role,
+        expiresInMinutes: Math.round(ttl / 60_000),
+      })
+      return { invite, token: null, delivery: "email", emailFailed: false }
+    } catch {
+      await deps.store.markInviteNotEmailed(ctx.workspaceId, invite.id, deps.tokens.hash(token))
+      return {
+        invite: { ...invite, emailedAt: null },
+        token,
+        delivery: "link",
+        emailFailed: true,
+      }
+    }
+  }
+
+  /** Invite somebody by email. */
   async function invite(
     ctx: SettingsServiceContext,
     rawInput: unknown,
-  ): Promise<{ invite: WorkspaceInviteRecord; token: string }> {
+  ): Promise<WorkspaceInviteIssued> {
     requirePermission(permissionOf(ctx, "workspace_invite"))
     const input = workspaceInviteCreateSchema.parse(rawInput)
     enforce(
@@ -316,6 +435,9 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
         role: input.role,
       }),
     )
+    if (await deps.store.isActiveMemberEmail(ctx.workspaceId, input.email)) {
+      throw new WorkspaceMemberConflictError(input.email)
+    }
     const pending = await deps.store.findPendingInviteByEmail(ctx.workspaceId, input.email)
     if (pending) throw new WorkspaceInviteConflictError(input.email)
     const token = deps.tokens.generate()
@@ -327,27 +449,34 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
         tokenHash: deps.tokens.hash(token),
         expiresAt: new Date(now().getTime() + ttl),
         invitedBy: ctx.actorId,
+        emailedAt: deps.inviteMail.delivers ? now() : null,
       },
       ctx.actorId,
     )
+    const issued = await deliver(ctx, created, token)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
       action: "invite.created",
       object: "workspace_invite",
       recordId: created.id,
-      // Email and role only: an audit row must never carry the credential.
-      after: { email: created.email, role: created.role, expiresAt: created.expiresAt },
+      // An audit row must never carry the credential.
+      after: {
+        email: created.email,
+        role: created.role,
+        expiresAt: created.expiresAt,
+        delivery: issued.delivery,
+      },
       correlationId: ctx.correlationId,
     })
-    return { invite: created, token }
+    return issued
   }
 
   /** Resend: mint a new token and expiry, invalidating the previous link. */
   async function resendInvite(
     ctx: SettingsServiceContext,
     id: string,
-  ): Promise<{ invite: WorkspaceInviteRecord; token: string }> {
+  ): Promise<WorkspaceInviteIssued> {
     requirePermission(permissionOf(ctx, "workspace_invite"))
     const before = await deps.store.findInvite(ctx.workspaceId, id)
     if (!before) throw new WorkspaceInviteNotFoundError(id)
@@ -368,8 +497,10 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       deps.tokens.hash(token),
       new Date(now().getTime() + ttl),
       ctx.actorId,
+      deps.inviteMail.delivers ? now() : null,
     )
     if (!rotated) throw new WorkspaceInviteNotFoundError(id)
+    const issued = await deliver(ctx, rotated, token)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -377,10 +508,15 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       object: "workspace_invite",
       recordId: id,
       before: { expiresAt: before.expiresAt },
-      after: { email: rotated.email, role: rotated.role, expiresAt: rotated.expiresAt },
+      after: {
+        email: rotated.email,
+        role: rotated.role,
+        expiresAt: rotated.expiresAt,
+        delivery: issued.delivery,
+      },
       correlationId: ctx.correlationId,
     })
-    return { invite: rotated, token }
+    return issued
   }
 
   async function revokeInvite(
@@ -412,6 +548,7 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
     getMember,
     changeMemberRole,
     setMemberActive,
+    leave,
     listInvites,
     invite,
     resendInvite,
