@@ -36,14 +36,14 @@
         color: #64748b;
         font-size: 0.9rem;
       }
-      button {
-        border: none;
+      a {
+        display: inline-block;
+        text-decoration: none;
         border-radius: 0.375rem;
         background: #2563eb;
         color: #fff;
         padding: 0.5rem 1rem;
         font-size: 0.875rem;
-        cursor: pointer;
       }
     </style>
   </head>
@@ -54,7 +54,8 @@
         This page hasn't been viewed yet, so there's nothing cached to show. Reconnect and try again
         — pages you've already opened stay available offline.
       </p>
-      <button onclick="location.reload()">Retry</button>
+      <!-- An empty link reloads this address without a script, which the page's policy forbids. -->
+      <a href="">Retry</a>
     </main>
   </body>
 </html>

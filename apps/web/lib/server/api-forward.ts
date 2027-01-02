@@ -21,6 +21,9 @@ const CONNECTION_HEADERS = [
   "upgrade",
 ]
 
+/** Marks requests this server has passed on, to notice when they come back. */
+const VIA = "1.1 unsealed-crm-web"
+
 export type ForwardOptions = {
   apiUrl: string
   /** Replaces any `X-Forwarded-For` the visitor sent. */
@@ -41,6 +44,13 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
     return errorResponse(404, "NOT_FOUND", "There is nothing at this address.", requestId)
   }
 
+  // API_URL set to the web app's own address: without this check one request would call itself
+  // until the server runs out of connections.
+  if (request.headers.get("via")?.includes(VIA)) {
+    logFailure(request, target, requestId, "API_URL points at the web server itself")
+    return errorResponse(508, "API_UNREACHABLE", UNREACHABLE_MESSAGE, requestId)
+  }
+
   const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.body !== null
   const init: RequestInit & { duplex?: "half" } = {
     method: request.method,
@@ -59,22 +69,8 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
   } catch (error) {
     // The visitor left; nobody is waiting for an answer.
     if (request.signal.aborted) return new Response(null, { status: 499 })
-    console.error(
-      JSON.stringify({
-        level: "error",
-        msg: "api_unreachable",
-        method: request.method,
-        path: target.pathname,
-        requestId,
-        cause: failureCode(error),
-      }),
-    )
-    return errorResponse(
-      502,
-      "API_UNREACHABLE",
-      "We can't reach Unsealed CRM right now. Try again in a moment.",
-      requestId,
-    )
+    logFailure(request, target, requestId, failureCode(error))
+    return errorResponse(502, "API_UNREACHABLE", UNREACHABLE_MESSAGE, requestId)
   }
 
   return new Response(answer.body, {
@@ -97,6 +93,7 @@ function requestHeaders(
   // This server compresses for the browser. Doing it twice only costs time.
   headers.set("accept-encoding", "identity")
   headers.set("x-request-id", requestId)
+  headers.append("via", VIA)
   if (clientAddress) headers.set("x-forwarded-for", clientAddress)
   else headers.delete("x-forwarded-for")
   return headers
@@ -121,17 +118,21 @@ function withoutConnectionHeaders(source: Headers): Headers {
   return headers
 }
 
+const UNREACHABLE_MESSAGE = "We can't reach Unsealed CRM right now. Try again in a moment."
+
 /** The same `{ error }` envelope the API answers with, so callers need one code path. */
-function errorResponse(
-  status: number,
-  code: string,
-  message: string,
-  requestId: string,
-): Response {
+function errorResponse(status: number, code: string, message: string, requestId: string): Response {
   return Response.json(
     { error: { code, message, requestId } },
     { status, headers: { "cache-control": "no-store", "x-request-id": requestId } },
   )
+}
+
+/** One line of JSON like the API's own log. Path only: a query can hold search words or tokens. */
+function logFailure(request: Request, target: URL, requestId: string, cause: string): void {
+  const { method } = request
+  const entry = { level: "error", msg: "api_unreachable", method, path: target.pathname }
+  console.error(JSON.stringify({ ...entry, requestId, cause }))
 }
 
 function failureCode(error: unknown): string {

@@ -66,9 +66,7 @@ export function securityHeaders(page: PageRequest): Record<string, string> {
     ...(EMBEDDABLE.test(page.path) ? {} : { "x-frame-options": "DENY" }),
     // On a plain-http address the header would be ignored at best, and lock people out of a
     // test machine at worst.
-    ...(isHttps(page.settings.APP_URL)
-      ? { "strict-transport-security": "max-age=31536000" }
-      : {}),
+    ...(isHttps(page.settings.APP_URL) ? { "strict-transport-security": "max-age=31536000" } : {}),
   }
 }
 

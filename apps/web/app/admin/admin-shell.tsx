@@ -80,7 +80,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : me.isError ? (
           <Card>
-            <ErrorState message="We couldn't check your access." onRetry={() => void me.refetch()} />
+            <ErrorState
+              message="We couldn't check your access."
+              onRetry={() => void me.refetch()}
+            />
           </Card>
         ) : me.data === null ? (
           <Gate

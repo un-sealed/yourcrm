@@ -9,7 +9,10 @@ import { z } from "zod"
  */
 
 const httpOrigin = z
-  .url({ protocol: /^https?$/, error: "must be a full http(s) address, e.g. https://api.example.com" })
+  .url({
+    protocol: /^https?$/,
+    error: "must be a full http(s) address, e.g. https://api.example.com",
+  })
   .transform((value) => new URL(value).origin)
 
 const schema = z.object({
