@@ -29,6 +29,8 @@ import {
   QuickAction,
   RecordHero,
 } from "@/components/page"
+import { downloadFile } from "@/components/files/file-links"
+import { formatBytes } from "@/components/files/types"
 import { EmailComposer } from "../composer"
 import {
   emailRecipientsLine,
@@ -36,6 +38,7 @@ import {
   emailStatusTone,
   emailThreadTitle,
   formatEmailTimestamp,
+  type EmailMessageAttachmentMeta,
   type EmailMessageDetailResponse,
   type EmailThreadDetailResponse,
 } from "../types"
@@ -378,6 +381,41 @@ export default function EmailThreadDetailPage() {
   )
 }
 
+const FILE_CHIP =
+  "inline-flex h-7 max-w-full items-center gap-1.5 rounded-pill bg-surface-1 px-2.5 text-[12px] font-semibold text-ink-secondary"
+
+/** A file of a message: saves it, or says that there is nothing behind the name. */
+function MessageFile({ attachment }: { attachment: EmailMessageAttachmentMeta }) {
+  const { fileId, fileName, sizeBytes } = attachment
+  const icon = <Icon className="h-3.5 w-3.5 shrink-0">{ICONS.paperclip}</Icon>
+  if (fileId === null) {
+    return (
+      <span className={FILE_CHIP}>
+        {icon}
+        <span className="truncate">{fileName}</span>
+        <span className="shrink-0 font-normal text-ink-muted">not saved</span>
+      </span>
+    )
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => void downloadFile(fileId)}
+      aria-label={`Download ${fileName}`}
+      className={cn(
+        FILE_CHIP,
+        "hover:text-ink-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong",
+      )}
+    >
+      {icon}
+      <span className="truncate">{fileName}</span>
+      {typeof sizeBytes === "number" && sizeBytes > 0 ? (
+        <span className="shrink-0 font-normal text-ink-muted">{formatBytes(sizeBytes)}</span>
+      ) : null}
+    </button>
+  )
+}
+
 /**
  * One message as a chat bubble: our outbound mail in ink on the right,
  * inbound on surface-2 on the left. Headers, delivery status, attachments
@@ -436,15 +474,8 @@ function EmailMessageBubble({ detail }: { detail: EmailMessageDetailResponse }) 
         {attachments.length > 0 ? (
           <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Attachments">
             {attachments.map((attachment) => (
-              <li
-                key={attachment.id}
-                className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-pill bg-surface-1 px-2.5 text-[12px] font-semibold text-ink-secondary"
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0">{ICONS.paperclip}</Icon>
-                <span className="truncate">
-                  {attachment.fileName}
-                  {attachment.mimeType === null ? "" : ` · ${attachment.mimeType}`}
-                </span>
+              <li key={attachment.id} className="max-w-full">
+                <MessageFile attachment={attachment} />
               </li>
             ))}
           </ul>

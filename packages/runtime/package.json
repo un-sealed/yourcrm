@@ -19,6 +19,7 @@
     "@unsealed-crm/events": "workspace:*",
     "@unsealed-crm/integrations": "workspace:*",
     "@unsealed-crm/observability": "workspace:*",
+    "@unsealed-crm/storage": "workspace:*",
     "@unsealed-crm/workflows": "workspace:*",
     "bullmq": "^6.9.13",
     "ioredis": "^5.11.1"

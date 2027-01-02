@@ -35,6 +35,7 @@ export {
   getEmailService,
   registerEmailProviders,
 } from "./services/email"
+export { createDefaultFilesService, getFilesService, getStorage } from "./services/files"
 export {
   createDefaultNotificationsService,
   getNotificationsService,

@@ -27,6 +27,7 @@ import { createDashboardsService } from "./dashboards/service"
 import { createDealsService } from "./deals/service"
 import { createEmailService } from "./email/service"
 import { createFilesService } from "./files/service"
+import { createMemoryFilesStore, createMemoryFileStorage } from "./files/testing"
 import { createFormsService } from "./forms/service"
 import { createImportExportService } from "./import-export/service"
 import { createGenericWebhookIntegrationProvider } from "./integrations/generic-webhook-provider"
@@ -249,12 +250,15 @@ describe("event catalogue", () => {
       await service.submit(id, { values: {} })
     },
     async files() {
-      const service = createFilesService({ ...common, store: port() })
-      const { id } = await service.create(ctx, {
+      const storage = createMemoryFileStorage()
+      const service = createFilesService({ ...common, store: createMemoryFilesStore(), storage })
+      const content = new TextEncoder().encode("%PDF-1.7")
+      const { id, upload } = await service.startUpload(ctx, {
         fileName: "offer.pdf",
-        storageKey: "ws/offer.pdf",
-        sizeBytes: 1024,
+        sizeBytes: content.length,
       })
+      storage.receive(upload, content)
+      await service.confirmUpload(ctx, id)
       await service.softDelete(ctx, id)
     },
     async quotes() {

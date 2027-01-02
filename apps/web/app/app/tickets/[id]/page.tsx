@@ -30,6 +30,7 @@ import {
   QuickAction,
   RecordHero,
 } from "@/components/page"
+import { RecordFiles } from "@/components/files/record-files"
 import {
   priorityTone,
   statusTone,
@@ -453,6 +454,7 @@ export default function TicketDetailPage() {
                 ]}
               />
             </Card>
+            <RecordFiles subjectType="ticket" subjectId={id} />
             <Card aria-labelledby="ticket-sla-title">
               <CardHeader id="ticket-sla-title" title="Service levels" />
               <PropertyList

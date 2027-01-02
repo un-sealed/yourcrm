@@ -2,8 +2,8 @@
 
 import Link from "next/link"
 import { Button, Checkbox, Skeleton, cn } from "@unsealed-crm/ui"
-import { FileTypeTile } from "./file-tile"
-import { formatBytes, subjectHref, subjectLabel, type FileItem } from "./types"
+import { FileTypeTile } from "@/components/files/file-tile"
+import { attachment, formatBytes, type StoredFile } from "@/components/files/types"
 
 /**
  * Gallery view of the files list: one card per file with its type tile,
@@ -13,14 +13,16 @@ import { formatBytes, subjectHref, subjectLabel, type FileItem } from "./types"
 export function FileGrid({
   rows,
   loading,
+  selectable,
   selectedIds,
   onSelectionChange,
   pagination,
   onPageChange,
   empty,
 }: {
-  rows: FileItem[]
+  rows: StoredFile[]
   loading: boolean
+  selectable: boolean
   selectedIds: string[]
   onSelectionChange: (ids: string[]) => void
   pagination: { cursor: string | null; nextCursor: string | null; limit: number }
@@ -48,15 +50,15 @@ export function FileGrid({
     <div className="flex flex-col gap-4">
       <ul
         className={cn(
-          "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
+          // One column has to be named too: left alone it grows with the longest file name.
+          "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
           loading && "opacity-60",
         )}
         aria-busy={loading || undefined}
       >
         {rows.map((file) => {
           const selected = selectedIds.includes(file.id)
-          const label = subjectLabel(file)
-          const href = subjectHref(file)
+          const record = attachment(file)
           return (
             <li
               key={file.id}
@@ -67,11 +69,13 @@ export function FileGrid({
             >
               <div className="flex items-start justify-between gap-3">
                 <FileTypeTile mimeType={file.mimeType} fileName={file.fileName} />
-                <Checkbox
-                  checked={selected}
-                  onChange={(e) => toggle(file.id, e.currentTarget.checked)}
-                  aria-label={`Select ${file.fileName}`}
-                />
+                {selectable ? (
+                  <Checkbox
+                    checked={selected}
+                    onChange={(e) => toggle(file.id, e.currentTarget.checked)}
+                    aria-label={`Select ${file.fileName}`}
+                  />
+                ) : null}
               </div>
               <div className="min-w-0">
                 <Link
@@ -86,19 +90,14 @@ export function FileGrid({
                 </p>
               </div>
               <div className="mt-auto min-h-6">
-                {label ? (
-                  href ? (
-                    <Link
-                      href={href}
-                      className="inline-flex h-6 max-w-full items-center rounded-pill bg-surface-2 px-2.5 text-[12px] font-semibold capitalize text-ink-secondary hover:text-ink-primary hover:underline"
-                    >
-                      <span className="truncate">{label}</span>
-                    </Link>
-                  ) : (
-                    <span className="inline-flex h-6 max-w-full items-center rounded-pill bg-surface-2 px-2.5 text-[12px] font-semibold capitalize text-ink-secondary">
-                      <span className="truncate">{label}</span>
-                    </span>
-                  )
+                {record ? (
+                  <Link
+                    href={record.href}
+                    title={`${record.kind}: ${record.name}`}
+                    className="inline-flex h-6 max-w-full items-center rounded-pill bg-surface-2 px-2.5 text-[12px] font-semibold text-ink-secondary hover:text-ink-primary hover:underline"
+                  >
+                    <span className="truncate">{record.name}</span>
+                  </Link>
                 ) : (
                   <span className="text-[12px] text-ink-muted">Not attached</span>
                 )}

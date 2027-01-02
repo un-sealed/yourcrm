@@ -9,6 +9,7 @@ import {
   ResendApiError,
   singleLine,
   type ResendClient,
+  type ResendReceivedAttachment,
   type ResendReceivedEmail,
 } from "@unsealed-crm/mailer"
 import { z } from "zod"
@@ -142,7 +143,23 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
       return { status: "ignored", detail: "sent from this address itself" }
     }
 
-    await options.handlers.onInboundEmail({
+    const files = data.attachments.slice(0, MAX_ATTACHMENTS).map((attachment) => {
+      const contentId = normalizeEmailMessageId(attachment.content_id)?.slice(0, 255) ?? null
+      const mimeType = attachment.content_type?.slice(0, 128) ?? null
+      return {
+        id: attachment.id ?? null,
+        fileName: headerText(attachment.filename)?.slice(0, 255) ?? "attachment",
+        mimeType,
+        contentId,
+        // Apple Mail calls every file "inline". Only a picture the text shows really is.
+        isInline:
+          attachment.content_disposition === "inline" &&
+          contentId !== null &&
+          mimeType?.startsWith("image/") === true &&
+          email.html?.includes(`cid:${contentId}`) === true,
+      }
+    })
+    const { messageId } = await options.handlers.onInboundEmail({
       workspaceId: delivery.workspaceId,
       connectionId: delivery.connectionId,
       providerId: delivery.providerId,
@@ -160,14 +177,34 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
       replyTo: receivedAddress(email.headers["reply-to"]),
       bodyText: email.text?.slice(0, MAX_TEXT) ?? null,
       bodyHtml: email.html?.slice(0, MAX_HTML) ?? null,
-      attachments: data.attachments.slice(0, MAX_ATTACHMENTS).map((attachment) => ({
-        fileName: headerText(attachment.filename)?.slice(0, 255) ?? "attachment",
-        mimeType: attachment.content_type?.slice(0, 128) ?? null,
-        contentId: normalizeEmailMessageId(attachment.content_id)?.slice(0, 255) ?? null,
-        isInline: attachment.content_disposition === "inline",
+      attachments: files.map(({ fileName, mimeType, contentId, isInline }) => ({
+        fileName,
+        mimeType,
+        contentId,
+        isInline,
       })),
       receivedAt: dateOf(data.created_at),
     })
+
+    const load = attachmentLoader(clientFor(secret), data.email_id)
+    const { missing, cause } = await options.handlers.onInboundFiles({
+      workspaceId: delivery.workspaceId,
+      messageId,
+      files: files.map(({ id, fileName, mimeType, contentId }) => ({
+        fileName,
+        mimeType,
+        contentId,
+        load: (maxBytes) => load(id, maxBytes),
+      })),
+    })
+    if (missing > 0) {
+      // The email is stored. Failing the delivery makes Resend send it again later, and then
+      // only these files are fetched.
+      throw new IntegrationProviderError(
+        "An email arrived, but some of its files could not be fetched from Resend yet.",
+        { cause },
+      )
+    }
     return { status: "processed" }
   }
 
@@ -315,7 +352,20 @@ const addressList = z
   .nullish()
   .transform((list) => list ?? [])
 
-/** Metadata only. The bodies and headers have to be fetched with `email_id`. */
+/** Asks for the links only when a file is really needed, and once for all of them. */
+function attachmentLoader(client: ResendClient, emailId: string) {
+  let listed: Promise<ResendReceivedAttachment[]> | undefined
+  return async (id: string | null, maxBytes: number): Promise<Uint8Array | null> => {
+    const attachment = (await (listed ??= client.listReceivedAttachments(emailId))).find(
+      (entry) => entry.id === id,
+    )
+    // Gone at Resend, or too large: asking again would not change that.
+    if (!attachment || (attachment.sizeBytes ?? 0) > maxBytes) return null
+    return client.downloadReceivedAttachment(attachment.downloadUrl, maxBytes)
+  }
+}
+
+/** Metadata only. Bodies, headers and files have to be fetched with `email_id`. */
 const receivedDataSchema = z.object({
   email_id: z.string().min(1).max(255),
   created_at: z.string().nullish(),
@@ -329,6 +379,7 @@ const receivedDataSchema = z.object({
   attachments: z
     .array(
       z.object({
+        id: z.string().nullish(),
         filename: z.string().nullish(),
         content_type: z.string().nullish(),
         content_disposition: z.string().nullish(),

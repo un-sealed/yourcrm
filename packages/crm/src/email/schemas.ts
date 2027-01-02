@@ -42,18 +42,27 @@ export const receivedEmailAddressSchema = z.object({
 })
 
 /**
- * Attachment METADATA. `storageKey` points at an object already uploaded
- * through `@unsealed-crm/storage` — there is deliberately no field to POST bytes
- * or base64 through this API.
+ * A file to send along: one that is already uploaded (`/api/v1/files/uploads`)
+ * and that the sender may open. Name, type and content come from the stored
+ * file, so nobody can send one under another name. There is deliberately no
+ * field to POST bytes or base64 through this API.
  */
 export const emailAttachmentInputSchema = z.object({
-  fileName: z.string().trim().min(1).max(255),
-  mimeType: z.string().trim().max(128).nullish(),
-  sizeBytes: z.number().int().min(0).max(2_147_483_647).nullish(),
-  storageKey: z.string().trim().min(1).max(1024).nullish(),
+  fileId: emailRecordIdSchema,
   contentId: z.string().trim().max(255).nullish(),
   isInline: z.boolean().default(false),
 })
+
+/** What a provider tells about a file that came with an email. */
+export const inboundEmailAttachmentSchema = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().max(128).nullish(),
+  sizeBytes: z.number().int().min(0).nullish(),
+  contentId: z.string().trim().max(255).nullish(),
+  isInline: z.boolean().default(false),
+})
+
+export type InboundEmailAttachment = z.infer<typeof inboundEmailAttachmentSchema>
 
 export type EmailAttachmentInput = z.infer<typeof emailAttachmentInputSchema>
 
@@ -110,7 +119,7 @@ export const inboundEmailMessageSchema = z.object({
   replyTo: receivedEmailAddressSchema.nullish(),
   bodyText: z.string().max(1_000_000).nullish(),
   bodyHtml: z.string().max(2_000_000).nullish(),
-  attachments: z.array(emailAttachmentInputSchema).max(50).default([]),
+  attachments: z.array(inboundEmailAttachmentSchema).max(50).default([]),
   receivedAt: z.coerce.date().nullish(),
   correlationId: z.string().trim().max(128).nullish(),
 })
@@ -233,7 +242,8 @@ export const emailAttachmentSchema = z.object({
   fileName: z.string(),
   mimeType: z.string().nullable().optional(),
   sizeBytes: z.number().optional(),
-  storageKey: z.string().nullable().optional(),
+  /** The stored file, or null when only its name is known. */
+  fileId: z.string().nullable().optional(),
   contentId: z.string().nullable().optional(),
   isInline: z.boolean().optional(),
 })

@@ -45,12 +45,14 @@ describe.skipIf(!TEST_DATABASE_URL)("production hardening (integration)", () => 
 
   test("a file above 2 GB can be recorded", async () => {
     const sizeBytes = 5 * 1024 ** 3
-    const file = await createFilesRepository().create(db, WS, {
-      fileName: "site-video.mp4",
-      storageKey: "site-video",
-      sizeBytes,
-    })
-    expect(file.sizeBytes).toBe(sizeBytes)
+    const file = await createFilesRepository().reserveUpload(
+      db,
+      WS,
+      { fileName: "site-video.mp4", storageKey: `${WS}/x/site-video.mp4`, sizeBytes },
+      undefined,
+      { limitBytes: null, discardAfter: new Date() },
+    )
+    expect(file?.sizeBytes).toBe(sizeBytes)
   })
 
   test("amounts above 21 million are stored, paid and totalled for the customer", async () => {
