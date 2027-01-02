@@ -9,6 +9,7 @@ import {
   type FactName,
   type LegalHref,
 } from "@/lib/company"
+import { NOT_INDEXED, publicMetadata } from "@/lib/public-metadata"
 
 /** Building blocks of the legal pages in `app/legal`. */
 
@@ -25,10 +26,8 @@ export function legalMetadata(href: LegalHref): Metadata {
   const page = LEGAL_PAGES.find((entry) => entry.href === href)
   if (!page || !legalIsReachable()) return {}
   return {
-    title: page.title,
-    description: page.description,
-    alternates: { canonical: page.href },
-    ...(legalIsPublic() ? {} : { robots: { index: false, follow: false } }),
+    ...publicMetadata({ title: page.title, description: page.description, path: page.href }),
+    ...(legalIsPublic() ? {} : { robots: NOT_INDEXED }),
   }
 }
 

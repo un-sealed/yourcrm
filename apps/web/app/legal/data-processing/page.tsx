@@ -70,9 +70,9 @@ export default function DataProcessingPage() {
       </LegalSection>
       <LegalSection title="7. Proof">
         <p>
-          We give you the information that proves that we keep to this agreement, and allow checks by
-          you or by an auditor you choose. Please announce a check early enough. It must not put the
-          data of other customers at risk.
+          We give you the information that proves that we keep to this agreement, and allow checks
+          by you or by an auditor you choose. Please announce a check early enough. It must not put
+          the data of other customers at risk.
         </p>
       </LegalSection>
       <LegalSection title="8. Where data is processed">
@@ -126,7 +126,9 @@ export default function DataProcessingPage() {
           <li>
             Important changes are recorded in an audit log. Entries are added to it and not changed.
           </li>
-          <li>Pages load no scripts from other companies, and the browser is told to refuse them.</li>
+          <li>
+            Pages load no scripts from other companies, and the browser is told to refuse them.
+          </li>
           <li>
             Backups: <Fact name="backups" />.
           </li>

@@ -25,7 +25,8 @@ export const FACT_GAPS = {
   effectiveDate: "date from which this version applies",
   dataLocation: "country and city of the data centre",
   transfers: "basis for transfers to countries outside the EU, or a note that there are none",
-  aiTerms: "what the contract with the AI provider says about storing the texts and training with them",
+  aiTerms:
+    "what the contract with the AI provider says about storing the texts and training with them",
   backups: "how often backups are made and how long they are kept",
   logRetention: "how long server logs are kept",
   trashRetention: "how long deleted records can be restored before they are removed for good",

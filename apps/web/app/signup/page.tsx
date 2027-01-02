@@ -1,7 +1,14 @@
 import { redirect } from "next/navigation"
 import { HOME_PATH, safeNextPath } from "@/lib/next-path"
+import { publicMetadata } from "@/lib/public-metadata"
 import { getSessionStatus } from "@/lib/session"
 import { SignupForm } from "./signup-form"
+
+export const metadata = publicMetadata({
+  title: "Create your workspace",
+  description: "Sign up for Unsealed CRM and invite your team.",
+  path: "/signup",
+})
 
 type Props = { searchParams: Promise<{ next?: string | string[] }> }
 

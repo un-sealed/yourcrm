@@ -5,24 +5,29 @@ import "./globals.css"
 import { Providers } from "./providers"
 import { Toaster } from "@/components/toaster"
 import { ServiceWorkerRegister } from "@/components/service-worker-register"
+import { PRODUCT } from "@/lib/public-metadata"
 import { NONCE_HEADER } from "@/lib/server/request-headers"
 import { getWebSettings } from "@/lib/server/settings"
 
 // Bundled at build time by next/font — no runtime request to Google.
 const sans = Manrope({ subsets: ["latin"], variable: "--font-sans", display: "swap" })
 
-export const metadata: Metadata = {
-  title: "Unsealed CRM",
-  description: "The AI-native CRM, fully hosted by Unsealed",
-  manifest: "/manifest.webmanifest",
-  icons: {
-    icon: [
-      { url: "/icons/icon.svg", type: "image/svg+xml" },
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
-    ],
-    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
-  },
+/** A function, because the public address is known to the running server and not to the build. */
+export function generateMetadata(): Metadata {
+  return {
+    metadataBase: new URL(getWebSettings().APP_URL),
+    title: { default: PRODUCT, template: `%s · ${PRODUCT}` },
+    description: "The AI-native CRM, fully hosted by Unsealed",
+    manifest: "/manifest.webmanifest",
+    icons: {
+      icon: [
+        { url: "/icons/icon.svg", type: "image/svg+xml" },
+        { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+        { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      ],
+      apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    },
+  }
 }
 
 export const viewport: Viewport = {
