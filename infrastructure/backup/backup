@@ -169,6 +169,8 @@ command_now() {
   lock
   job backup
   name=$(date -u +%Y%m%dT%H%M%SZ)
+  step="connecting to the database"
+  sql --dbname="$database" --command "select 1" > /dev/null
   step="checking the disk space"
   need_space
 
@@ -207,8 +209,9 @@ SQL
   if [ -n "$offsite_bucket" ]; then
     step="copying to the second place"
     say "$step"
-    # `copy` never deletes: an empty disk on this side must not empty the other one.
-    rclone copy vault:database offsite:database --fast-list
+    # Only the new dump. A damaged older one must not stop this one from getting out, and an empty
+    # disk on this side must not empty the other.
+    rclone copy "vault:database/$name" "offsite:database/$name"
     [ "$with_files" != true ] || mirror vault:files/current offsite: "$name"
     step="removing old backups from the second place"
     prune offsite:
@@ -353,11 +356,12 @@ command_schedule() {
   say "every day at $at UTC, kept for $keep_days days"
   retry_at=0
   while :; do
-    # Also true when the server was off at that time, and on the first day.
-    if [ "$(now)" -ge "$(next_after "$(last_success backup)")" ] && [ "$(now)" -ge "$retry_at" ]; then
+    # The time has also passed when the server was off at that hour, and on the first day. A failed
+    # run is repeated, whoever started it.
+    if { [ -f "$state/backup.error" ] || [ "$(now)" -ge "$(next_after "$(last_success backup)")" ]; } && [ "$(now)" -ge "$retry_at" ]; then
       if "$0" now; then
-        # A failed test is repeated after the next backup.
-        [ $(($(now) - $(last_success test))) -lt $test_every ] || "$0" test || true
+        # A failed test is repeated after the next backup, which may be a better one.
+        if [ -f "$state/test.error" ] || [ $(($(now) - $(last_success test))) -ge $test_every ]; then "$0" test || true; fi
       else
         retry_at=$(($(now) + ${BACKUP_RETRY_SECONDS:-1800}))
         say "next attempt at $(when "$retry_at")"
