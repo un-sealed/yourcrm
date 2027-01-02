@@ -42,6 +42,7 @@ export const RESEND_EMAIL_PROVIDER_ID = "resend"
 
 /** Carries our message id through Resend and back in its webhooks. */
 const MESSAGE_TAG = "crm_message"
+const MESSAGE_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 
 /** Resend's own address for tests. It accepts everything and nobody reads it. */
 const TEST_RECIPIENT = "delivered@resend.dev"
@@ -281,7 +282,7 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
         if (!news) return { status: "ignored", eventType, detail: "nothing to record" }
         const { email_id, tags } = sentDataSchema.safeParse(event.data).data ?? {}
         const emailMessageId = tags?.[MESSAGE_TAG]
-        if (!emailMessageId) {
+        if (!emailMessageId || !MESSAGE_ID.test(emailMessageId)) {
           return { status: "ignored", eventType, detail: "not sent from here" }
         }
         const { status, detail } = await options.handlers.onDeliveryUpdate({

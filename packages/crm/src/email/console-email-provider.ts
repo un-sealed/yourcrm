@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { IntegrationProviderPort, IntegrationWebhookHandlerResult } from "../integrations"
 import { emailAddressInputSchema, emailAttachmentInputSchema } from "./schemas"
 import type { InboundEmailMessageInput } from "./schemas"
+import { EmailTransportError } from "./transport-error"
 import type {
   EmailTransportContext,
   EmailTransportPort,
@@ -252,7 +253,7 @@ export function createConsoleEmailProvider(
       input: EmailTransportSendInput,
       ctx: EmailTransportContext,
     ): Promise<EmailTransportSendResult> {
-      if (!ctx.secret) throw new Error("console email provider: connection has no dev token")
+      if (!ctx.secret) throw new EmailTransportError("This connection has no dev token.")
 
       const allowed = readAllowedDomains(ctx.config)
       if (allowed.length > 0) {
@@ -260,7 +261,9 @@ export function createConsoleEmailProvider(
           .map((recipient) => domainOf(recipient.address))
           .filter((domain) => !allowed.includes(domain))
         if (blocked.length > 0) {
-          throw new Error(`recipient domain not allowed for this connection: ${blocked[0]}`)
+          throw new EmailTransportError(
+            `Email to ${blocked[0]} is not allowed for this connection. Its settings have the list.`,
+          )
         }
       }
 
