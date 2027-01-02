@@ -56,10 +56,19 @@ function connectedRedis() {
   return redis
 }
 
+/**
+ * One client for every probe. Each client keeps its own connections open, so
+ * a new one per probe would leave a connection behind every time.
+ */
+export function createStorageProbe(config = () => storageConfigFromEnv(getEnv())) {
+  let storage: StorageService | undefined
+  return () => (storage ??= new StorageService(config())).healthcheck(READY_TIMEOUT_MS)
+}
+
 const liveProbes: ReadinessProbes = {
   database: () => getDb().execute(sql`SELECT 1`),
   redis: async () => connectedRedis().ping(),
-  storage: () => new StorageService(storageConfigFromEnv(getEnv())).healthcheck(READY_TIMEOUT_MS),
+  storage: createStorageProbe(),
   worker: async () => assertFreshHeartbeat(await connectedRedis().get(WORKER_HEARTBEAT_KEY)),
 }
 

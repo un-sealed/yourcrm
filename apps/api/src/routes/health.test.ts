@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createApp } from "../app"
 import { __resetShutdown, createShutdown } from "../lib/shutdown"
-import { assertFreshHeartbeat, resetMetrics, type ReadinessProbes } from "./health"
+import {
+  assertFreshHeartbeat,
+  createStorageProbe,
+  resetMetrics,
+  type ReadinessProbes,
+} from "./health"
 
 const env = process.env
 
@@ -60,6 +65,32 @@ describe("GET /ready", () => {
   test("a dependency that never answers counts as down", async () => {
     const res = await appWith({ database: () => new Promise(() => {}) }).request("/ready")
     expect(res.status).toBe(503)
+  })
+
+  test("asking the storage server again reuses the connection", async () => {
+    let connections = 0
+    const server = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open: () => void (connections += 1),
+        data: (socket) => void socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"),
+      },
+    })
+    try {
+      const probe = createStorageProbe(() => ({
+        endpoint: `http://127.0.0.1:${server.port}`,
+        region: "us-east-1",
+        bucket: "files",
+        accessKey: "test",
+        secretKey: "test-secret",
+        forcePathStyle: true,
+      }))
+      for (let i = 0; i < 3; i += 1) await probe()
+      expect(connections).toBe(1)
+    } finally {
+      server.stop(true)
+    }
   })
 
   test("a burst of calls shares one round of probes", async () => {
