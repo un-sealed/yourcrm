@@ -135,14 +135,9 @@ if [ -n "$write" ]; then
   # Straight to the storage and back, like a browser does it.
   printf 'smoke test %s\n' "$stamp" > "$tmp/file.txt"
   size=$(wc -c < "$tmp/file.txt" | tr -d ' ')
-  json POST /api/v1/files/upload-url "{\"fileName\":\"smoke test $stamp.txt\",\"mimeType\":\"text/plain\",\"sizeBytes\":$size}"
-  if [ "$status" = 501 ]; then
-    echo "skipped the upload checks: this release cannot upload files yet"
-    : > "$tmp/body"
-  else
-    expect "get permission to upload a file" 201 uploadUrl
-  fi
-  upload=$(field uploadUrl | sed 's/\\u0026/\&/g') key=$(field storageKey)
+  json POST /api/v1/files/uploads "{\"fileName\":\"smoke test $stamp.txt\",\"mimeType\":\"text/plain\",\"sizeBytes\":$size}"
+  expect "get permission to upload a file" 201 X-Amz-Signature
+  upload=$(field url | sed 's/\\u0026/\&/g') file=$(field id)
   if [ -n "$upload" ]; then
     ask OPTIONS "$upload" --header "origin: $base" --header 'access-control-request-method: PUT' --header 'access-control-request-headers: content-type'
     if grep -qiE "^access-control-allow-origin: *($base|\*)" "$tmp/headers"; then
@@ -152,11 +147,11 @@ if [ -n "$write" ]; then
     fi
     ask PUT "$upload" --header "origin: $base" --header 'content-type: text/plain' --data-binary "@$tmp/file.txt"
     expect "upload the file" 200
-    json POST /api/v1/files "{\"fileName\":\"smoke test $stamp.txt\",\"mimeType\":\"text/plain\",\"sizeBytes\":$size,\"storageKey\":\"$key\"}"
-    expect "save the file" 201
-    ask GET "/api/v1/files/$(field id)/download-url"
-    expect "get permission to download it" 200 downloadUrl
-    ask GET "$(field downloadUrl | sed 's/\\u0026/\&/g')" --header "origin: $base"
+    json POST "/api/v1/files/uploads/$file/confirm" '{}'
+    expect "the file has arrived" 200 "smoke test $stamp.txt"
+    ask GET "/api/v1/files/$file/download-url"
+    expect "get permission to download it" 200 X-Amz-Signature
+    ask GET "$(field url | sed 's/\\u0026/\&/g')" --header "origin: $base"
     expect "download the file" 200 "smoke test $stamp"
     ask GET "${upload%%\?*}"
     case $status in

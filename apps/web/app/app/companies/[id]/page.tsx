@@ -33,6 +33,7 @@ import {
   QuickAction,
   RecordHero,
 } from "@/components/page"
+import { RecordFiles } from "@/components/files/record-files"
 import type { CompanyDetail, CompanyPerson } from "../types"
 
 const GLOBE_ICON = (
@@ -432,6 +433,7 @@ export default function CompanyDetailPage() {
               ) : null}
             </Card>
 
+            <RecordFiles subjectType="company" subjectId={id} />
             <Card aria-labelledby="company-locations-title">
               <CardHeader id="company-locations-title" title="Locations" />
               {company.addresses.length === 0 ? (

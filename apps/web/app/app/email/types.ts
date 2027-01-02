@@ -37,8 +37,9 @@ export type EmailMessageAttachmentMeta = {
   id: string
   fileName: string
   mimeType: string | null
-  sizeBytes?: number
-  storageKey: string | null
+  sizeBytes?: number | null
+  /** The stored file. Null when only its name is known. */
+  fileId: string | null
   isInline?: boolean
 }
 

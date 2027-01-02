@@ -107,6 +107,11 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     ],
   },
   {
+    because: `The clean-up job works through the files of every workspace. It gets ids and storage keys,
+      and each removal names the workspace of its file again.`,
+    statements: ["repositories/files-repository.ts listRemovable: select files"],
+  },
+  {
     because: `Recovery after a crash. Nobody asked: a job looks in every workspace for AI work whose
       process died. Only ids come back, each with its workspace, and the work is then done there.`,
     statements: [

@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   Button,
   ConfirmDialog,
-  EmptyState,
   ErrorState,
   Field,
   RecordHeader,
@@ -17,7 +17,7 @@ import {
   Timeline,
   toast,
 } from "@unsealed-crm/ui"
-import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { ApiError, apiFetch } from "@/lib/api-client"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   BackLink,
@@ -28,15 +28,20 @@ import {
   PropertyList,
   QuickAction,
 } from "@/components/page"
-import { FileTypeTile } from "../_components/file-tile"
-import { formatBytes, subjectHref, subjectLabel, type FileItem } from "../_components/types"
+import { fileTypeName } from "@/components/files/file-kind"
+import { downloadFile } from "@/components/files/file-links"
+import { FilePreview } from "@/components/files/file-preview"
+import { FileTypeTile } from "@/components/files/file-tile"
+import { refreshFiles } from "@/components/files/record-files"
+import { attachment, formatBytes, type StoredFile } from "@/components/files/types"
 
 /** File detail: header, tabbed overview/timeline, inline edit, delete. */
 export default function FileDetailPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
+  const client = useQueryClient()
   const id = params.id
-  const [file, setFile] = useState<FileItem | null>(null)
+  const [file, setFile] = useState<StoredFile | null>(null)
   const [tab, setTab] = useState("overview")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -51,7 +56,7 @@ export default function FileDetailPage() {
     setLoading(true)
     setError(null)
     try {
-      const data = await apiFetch<FileItem>(`/api/v1/files/${id}`)
+      const data = await apiFetch<StoredFile>(`/api/v1/files/${id}`)
       setFile(data)
       setFileName(data.fileName)
       setDescription(data.description ?? "")
@@ -74,7 +79,7 @@ export default function FileDetailPage() {
     }
     setSaving(true)
     try {
-      const updated = await apiFetch<FileItem>(`/api/v1/files/${id}`, {
+      const updated = await apiFetch<StoredFile>(`/api/v1/files/${id}`, {
         method: "PATCH",
         body: {
           fileName: fileName.trim(),
@@ -83,6 +88,7 @@ export default function FileDetailPage() {
       })
       setFile(updated)
       toast({ title: "File updated" })
+      refreshFiles(client)
     } catch (err) {
       toast({
         title: "Update failed",
@@ -93,41 +99,15 @@ export default function FileDetailPage() {
     }
   }
 
-  const download = async () => {
-    try {
-      const data = await apiFetch<{ downloadUrl: string }>(`/api/v1/files/${id}/download-url`)
-      window.location.assign(data.downloadUrl)
-    } catch (err) {
-      toast({
-        title: "Download failed",
-        description: err instanceof ApiError ? err.message : "Try again.",
-      })
-    }
-  }
-
   const remove = async () => {
     try {
       await apiFetch(`/api/v1/files/${id}`, { method: "DELETE" })
-      toast({ title: "File deleted", description: "It can be restored from trash." })
+      toast({ title: "File deleted", description: "You can restore it from the trash." })
+      refreshFiles(client)
       router.push("/app/files")
     } catch (err) {
       toast({
         title: "Delete failed",
-        description: err instanceof ApiError ? err.message : "Try again.",
-      })
-    }
-  }
-
-  const restore = async () => {
-    try {
-      const restored = await apiFetchRaw<{ data: FileItem }>(`/api/v1/files/${id}/restore`, {
-        method: "POST",
-      })
-      setFile(restored.data)
-      toast({ title: "File restored" })
-    } catch (err) {
-      toast({
-        title: "Restore failed",
         description: err instanceof ApiError ? err.message : "Try again.",
       })
     }
@@ -161,8 +141,8 @@ export default function FileDetailPage() {
     )
   }
 
-  const attachedLabel = subjectLabel(file)
-  const attachedHref = subjectHref(file)
+  const record = attachment(file)
+  const typeName = fileTypeName(file.mimeType, file.fileName)
 
   return (
     <div className="mx-auto max-w-[1440px]">
@@ -175,7 +155,7 @@ export default function FileDetailPage() {
           <div className="min-w-0 flex-1">
             <RecordHeader
               title={file.fileName}
-              subtitle={file.mimeType ?? "Unknown type"}
+              subtitle={typeName}
               status={{ label: formatBytes(file.sizeBytes), tone: "secondary" }}
             />
           </div>
@@ -184,16 +164,8 @@ export default function FileDetailPage() {
           <QuickAction
             label="Download"
             icon={<path d="M12 4v12M7 11l5 5 5-5M4 20h16" />}
-            onClick={() => void download()}
+            onClick={() => void downloadFile(file.id)}
           />
-          {canUpdate ? (
-            <QuickAction
-              label="Restore"
-              tone="plain"
-              icon={<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />}
-              onClick={() => void restore()}
-            />
-          ) : null}
           <span className="ml-auto" />
           {access.can("delete") ? (
             <QuickAction
@@ -208,75 +180,85 @@ export default function FileDetailPage() {
 
       <DetailGrid
         main={
-          <Card>
-            <Tabs
-              value={tab}
-              onValueChange={setTab}
-              ariaLabel="File sections"
-              items={[
-                {
-                  value: "overview",
-                  label: "Overview",
-                  content: (
-                    <form onSubmit={save} className="flex flex-col gap-4 pt-1">
-                      <fieldset disabled={!canUpdate} className="contents">
-                        <Field label="File name" htmlFor="file-name">
-                          <TextField
-                            id="file-name"
-                            value={fileName}
-                            onChange={(e) => setFileName(e.currentTarget.value)}
-                          />
-                        </Field>
-                        <Field label="Description" htmlFor="file-description">
-                          <TextArea
-                            id="file-description"
-                            rows={5}
-                            value={description}
-                            onChange={(e) => setDescription(e.currentTarget.value)}
-                          />
-                        </Field>
-                        <div>
-                          <Button
-                            type="submit"
-                            disabled={saving || !canUpdate}
-                            title={access.reason("update") ?? undefined}
-                          >
-                            {saving ? "Saving…" : "Save changes"}
-                          </Button>
-                        </div>
-                      </fieldset>
-                    </form>
-                  ),
-                },
-                {
-                  value: "activity",
-                  label: "Activity",
-                  content: (
-                    <div className="pt-2">
-                      <Timeline
-                        items={[
-                          {
-                            id: "created",
-                            actor: "System",
-                            timestamp: new Date(file.createdAt).toLocaleString(),
-                            dateTime: file.createdAt,
-                            body: "File uploaded.",
-                          },
-                          {
-                            id: "updated",
-                            actor: "System",
-                            timestamp: new Date(file.updatedAt).toLocaleString(),
-                            dateTime: file.updatedAt,
-                            body: "File last updated.",
-                          },
-                        ]}
-                      />
-                    </div>
-                  ),
-                },
-              ]}
-            />
-          </Card>
+          <>
+            {file.preview ? (
+              <Card aria-labelledby="file-preview-title">
+                <CardHeader id="file-preview-title" title="Preview" />
+                <FilePreview
+                  file={{ id: file.id, fileName: file.fileName, preview: file.preview }}
+                />
+              </Card>
+            ) : null}
+            <Card>
+              <Tabs
+                value={tab}
+                onValueChange={setTab}
+                ariaLabel="File sections"
+                items={[
+                  {
+                    value: "overview",
+                    label: "Overview",
+                    content: (
+                      <form onSubmit={save} className="flex flex-col gap-4 pt-1">
+                        <fieldset disabled={!canUpdate} className="contents">
+                          <Field label="File name" htmlFor="file-name">
+                            <TextField
+                              id="file-name"
+                              value={fileName}
+                              onChange={(e) => setFileName(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <Field label="Description" htmlFor="file-description">
+                            <TextArea
+                              id="file-description"
+                              rows={5}
+                              value={description}
+                              onChange={(e) => setDescription(e.currentTarget.value)}
+                            />
+                          </Field>
+                          <div>
+                            <Button
+                              type="submit"
+                              disabled={saving || !canUpdate}
+                              title={access.reason("update") ?? undefined}
+                            >
+                              {saving ? "Saving…" : "Save changes"}
+                            </Button>
+                          </div>
+                        </fieldset>
+                      </form>
+                    ),
+                  },
+                  {
+                    value: "activity",
+                    label: "Activity",
+                    content: (
+                      <div className="pt-2">
+                        <Timeline
+                          items={[
+                            {
+                              id: "created",
+                              actor: "System",
+                              timestamp: new Date(file.createdAt).toLocaleString(),
+                              dateTime: file.createdAt,
+                              body: "File uploaded.",
+                            },
+                            {
+                              id: "updated",
+                              actor: "System",
+                              timestamp: new Date(file.updatedAt).toLocaleString(),
+                              dateTime: file.updatedAt,
+                              body: "File last updated.",
+                            },
+                          ]}
+                        />
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
+          </>
         }
         side={
           <>
@@ -284,18 +266,10 @@ export default function FileDetailPage() {
               <CardHeader title="Properties" />
               <PropertyList
                 items={[
-                  { label: "Type", value: file.mimeType },
+                  { label: "Type", value: typeName },
                   {
                     label: "Size",
                     value: <span className="tabular-nums">{formatBytes(file.sizeBytes)}</span>,
-                  },
-                  {
-                    label: "Storage key",
-                    value: (
-                      <span className="break-all font-mono text-[12px] font-normal text-ink-secondary">
-                        {file.storageKey}
-                      </span>
-                    ),
                   },
                   { label: "Uploaded", value: new Date(file.createdAt).toLocaleDateString() },
                   { label: "Last updated", value: new Date(file.updatedAt).toLocaleDateString() },
@@ -310,17 +284,17 @@ export default function FileDetailPage() {
                 </div>
               ) : null}
             </Card>
-            <Card aria-label="Related records">
-              <CardHeader title="Related records" />
-              {attachedLabel && attachedHref ? (
+            <Card aria-labelledby="file-record-title">
+              <CardHeader id="file-record-title" title="Attached to" />
+              {record ? (
                 <Link
-                  href={attachedHref}
+                  href={record.href}
                   className="flex items-center justify-between gap-3 rounded-[16px] bg-surface-2 p-3 transition-colors hover:bg-border"
                 >
                   <span className="min-w-0">
-                    <span className="block text-[12px] text-ink-muted">Attached to</span>
-                    <span className="block truncate text-sm font-semibold capitalize text-ink-primary">
-                      {attachedLabel}
+                    <span className="block text-[12px] text-ink-muted">{record.kind}</span>
+                    <span className="block truncate text-sm font-semibold text-ink-primary">
+                      {record.name}
                     </span>
                   </span>
                   <span aria-hidden="true" className="text-ink-secondary">
@@ -328,11 +302,7 @@ export default function FileDetailPage() {
                   </span>
                 </Link>
               ) : (
-                <EmptyState
-                  className="py-6"
-                  title="No related records"
-                  description="This file is stored at the workspace level and is not attached to a person, company or deal."
-                />
+                <p className="text-sm text-ink-muted">Not attached to a record.</p>
               )}
             </Card>
           </>
@@ -343,7 +313,7 @@ export default function FileDetailPage() {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={`Delete ${file.fileName}?`}
-        description="The file moves to trash and can be restored."
+        description="It moves to the trash, where you can restore it."
         confirmLabel="Delete"
         danger
         onConfirm={() => void remove()}

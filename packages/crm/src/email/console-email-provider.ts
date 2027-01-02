@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { IntegrationProviderError } from "@unsealed-crm/integrations"
 import { z } from "zod"
 import type { IntegrationProviderPort, IntegrationWebhookHandlerResult } from "../integrations"
-import { emailAddressInputSchema, emailAttachmentInputSchema } from "./schemas"
+import { emailAddressInputSchema, inboundEmailAttachmentSchema } from "./schemas"
 import type { InboundEmailMessageInput } from "./schemas"
 import { EmailTransportError } from "./transport-error"
 import type {
@@ -78,7 +78,7 @@ export const consoleInboundEmailPayloadSchema = z.object({
     replyTo: emailAddressInputSchema.nullish(),
     bodyText: z.string().max(1_000_000).nullish(),
     bodyHtml: z.string().max(2_000_000).nullish(),
-    attachments: z.array(emailAttachmentInputSchema).max(50).default([]),
+    attachments: z.array(inboundEmailAttachmentSchema).max(50).default([]),
     receivedAt: z.coerce.date().nullish(),
   }),
 })

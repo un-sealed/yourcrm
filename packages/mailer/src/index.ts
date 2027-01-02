@@ -28,5 +28,6 @@ export type {
   ResendDomain,
   ResendEmail,
   ResendFailureKind,
+  ResendReceivedAttachment,
   ResendReceivedEmail,
 } from "./resend-client"

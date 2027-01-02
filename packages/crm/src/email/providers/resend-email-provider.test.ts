@@ -8,7 +8,7 @@ import {
 } from "@unsealed-crm/mailer/src/testing/fake-resend-server"
 import { inboundEmailMessageSchema, type InboundEmailMessageInput } from "../schemas"
 import { EMAIL_OUTCOME_UNKNOWN } from "../transport-error"
-import type { EmailTransportSendInput } from "../types"
+import type { EmailTransportSendInput, InboundEmailFiles } from "../types"
 import { createResendEmailProvider } from "./resend-email-provider"
 
 const config = { fromAddress: "sales@example.test", fromName: "Sales, EMEA" }
@@ -40,10 +40,19 @@ async function setup(options: FakeResendOptions & { secret?: string } = {}) {
   const server = await startFakeResendServer(options)
   servers.push(server)
   const inbound: InboundEmailMessageInput[] = []
+  const files: InboundEmailFiles[] = []
+  const answer = { missing: 0 }
   const updates: unknown[] = []
   const provider = createResendEmailProvider({
     handlers: {
-      onInboundEmail: async (input) => void inbound.push(input),
+      onInboundEmail: async (input) => {
+        inbound.push(input)
+        return { messageId: "row-1" }
+      },
+      onInboundFiles: async (input) => {
+        files.push(input)
+        return answer
+      },
       onDeliveryUpdate: async (input) => {
         updates.push(input)
         return { status: "updated" }
@@ -74,7 +83,7 @@ async function setup(options: FakeResendOptions & { secret?: string } = {}) {
       ...changes,
     })
   }
-  return { server, provider, context, inbound, updates, deliver }
+  return { server, provider, context, inbound, updates, deliver, files, answer }
 }
 
 async function connectFailure(options: FakeResendOptions & { secret?: string }): Promise<string> {
@@ -399,12 +408,46 @@ describe("email/resend: replies", () => {
           fileName: "attachment",
           mimeType: "image/png",
           contentId: "logo@example.org",
-          isInline: true,
+          isInline: false,
         },
       ],
       receivedAt: new Date("2026-03-01T10:00:00.000Z"),
     })
     expect(() => inboundEmailMessageSchema.parse(inbound[0])).not.toThrow()
+  })
+
+  test("only a picture the text shows counts as part of the text", async () => {
+    const shown = { ...full, html: '<p>Good. <img src="cid:logo@example.org"></p>' }
+    const { deliver, inbound } = await setup({ received: { "in-1": shown } })
+    await deliver(event())
+    expect(inbound[0]?.attachments?.map((file) => file.isInline)).toEqual([false, true])
+  })
+
+  test("files are fetched after the email is stored, and only when somebody asks", async () => {
+    const { deliver, files, server } = await setup({
+      received: { "in-1": full },
+      receivedFiles: { "in-1": [{ id: "a1", content: new TextEncoder().encode("%PDF") }] },
+    })
+    await deliver(event())
+    const paths = () => server.requests.map((request) => request.path)
+    expect(paths().filter((path) => path.includes("attachments"))).toEqual([])
+    expect(files[0]).toMatchObject({ workspaceId: "ws", messageId: "row-1" })
+    const [plan, logo] = files[0]?.files ?? []
+    expect(plan).toMatchObject({ fileName: "plan.pdf", mimeType: "application/pdf" })
+    expect(new TextDecoder().decode((await plan!.load(100))!)).toBe("%PDF")
+    expect(await plan!.load(3)).toBeNull()
+    // Resend does not have it any more.
+    expect(await logo!.load(100)).toBeNull()
+    expect(paths().filter((path) => path.includes("/attachments"))).toHaveLength(1)
+  })
+
+  test("files that could not be fetched yet make Resend deliver once more", async () => {
+    const { deliver, inbound, answer } = await setup({ received: { "in-1": full } })
+    answer.missing = 1
+    await expect(deliver(event())).rejects.toThrow(
+      "An email arrived, but some of its files could not be fetched from Resend yet.",
+    )
+    expect(inbound).toHaveLength(1)
   })
 
   test("oversized and broken values are cut or dropped, never refused", async () => {

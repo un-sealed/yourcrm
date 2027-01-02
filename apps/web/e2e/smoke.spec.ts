@@ -53,3 +53,20 @@ test("old analytics links land on dashboards", async ({ page }) => {
   await page.goto("/app/analytics")
   await expect(page).toHaveURL(/\/app\/dashboards$/)
 })
+
+test("a field in a dialog keeps the focus while somebody types", async ({ page }) => {
+  await page.goto("/app/api-webhooks")
+  await page.getByRole("tab", { name: /API keys/ }).click()
+  const open = page.getByRole("button", { name: "New API key" })
+  await open.click()
+  const dialog = page.getByRole("dialog")
+  const name = dialog.getByLabel("Name")
+  await name.click()
+  // Key by key. fill() sets the text at once and would not notice a field that loses the focus.
+  await page.keyboard.type("Zapier")
+  await expect(name).toHaveValue("Zapier")
+  await expect(name).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(open).toBeFocused()
+})

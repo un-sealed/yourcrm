@@ -75,12 +75,14 @@ jobs:
       # here, like it would for somebody who has none running.
       POSTGRES_PORT: "15442"
       REDIS_PORT: "16379"
+      STORAGE_PORT: "19000"
       MAIL_SMTP_PORT: "11025"
       MAIL_WEB_PORT: "18025"
       DATABASE_URL: postgres://unsealed_crm:unsealed_crm_dev@127.0.0.1:15442/unsealed_crm
       # These switch on the tests against real services, see packages/testing/README.md.
       TEST_DATABASE_URL: postgres://unsealed_crm:unsealed_crm_dev@127.0.0.1:15442/unsealed_crm
       TEST_REDIS_URL: redis://127.0.0.1:16379/15
+      TEST_STORAGE_URL: http://minioadmin:minioadmin@127.0.0.1:19000/unsealed-crm
       TEST_SMTP_PORT: "11025"
       TEST_MAIL_CATCHER_URL: http://127.0.0.1:18025
     steps:
@@ -90,8 +92,8 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - name: Start Postgres, Redis and a mail catcher
-        run: docker compose up --detach --wait --quiet-pull postgres redis mail
+      - name: Start Postgres, Redis, storage and a mail catcher
+        run: docker compose up --detach --wait --quiet-pull postgres redis storage mail
 
       - name: Every migration has its own number
         run: |

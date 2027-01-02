@@ -99,7 +99,15 @@ export const envSchema = z.object({
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
 
+  /** Where our servers reach the file storage. */
   STORAGE_ENDPOINT: z.string().min(1).default("http://localhost:9000"),
+  /**
+   * Where browsers reach it, when that is another address: they send files
+   * straight to the storage and fetch them there. Empty = the same one.
+   */
+  STORAGE_PUBLIC_ENDPOINT: z
+    .url({ protocol: /^https?$/, error: "must be a full http(s) address" })
+    .optional(),
   STORAGE_REGION: z.string().min(1).default("us-east-1"),
   STORAGE_BUCKET: z.string().min(1).default("unsealed-crm"),
   STORAGE_ACCESS_KEY: z.string().min(1).default("minioadmin"),
@@ -108,6 +116,10 @@ export const envSchema = z.object({
     .union([z.boolean(), z.string()])
     .transform((v) => v === true || v === "true")
     .default(true),
+  /** Largest single file a person may upload, in megabytes. */
+  STORAGE_MAX_FILE_MB: z.coerce.number().int().min(1).max(5_120).default(25),
+  /** What all files of one workspace may take up together, in megabytes. 0 = no limit. */
+  STORAGE_WORKSPACE_LIMIT_MB: z.coerce.number().int().min(0).default(10_240),
 
   /**
    * Seals stored third-party credentials (AI provider keys, webhook secrets).
@@ -244,6 +256,28 @@ function productionProblems(source: EnvSource): Map<string, string> {
     if (!source[name]) problems.set(name, "is required in production")
     else if (source[name] === DEV_STORAGE_CREDENTIAL) {
       problems.set(name, `is still the MinIO default (${DEV_STORAGE_CREDENTIAL})`)
+    }
+  }
+
+  const storageForBrowsers = source.STORAGE_PUBLIC_ENDPOINT
+    ? "STORAGE_PUBLIC_ENDPOINT"
+    : "STORAGE_ENDPOINT"
+  const storageAddress = source[storageForBrowsers]
+  if (
+    storageAddress &&
+    URL.canParse(storageAddress) &&
+    source.APP_URL?.startsWith("https:") &&
+    !isLoopbackUrl(source.APP_URL)
+  ) {
+    const another =
+      storageForBrowsers === "STORAGE_ENDPOINT"
+        ? "Browsers load files from it, so set STORAGE_PUBLIC_ENDPOINT to its public https address"
+        : "Browsers load files from it, so it must be a public https address"
+    // Storage on this machine works for us and for /ready. A browser would look on its own machine.
+    if (isLoopbackUrl(storageAddress)) {
+      problems.set(storageForBrowsers, `only works on this server. ${another}`)
+    } else if (!isHttpsOrLoopback(storageAddress)) {
+      problems.set(storageForBrowsers, `is not https. ${another}`)
     }
   }
 
