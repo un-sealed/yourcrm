@@ -12,7 +12,7 @@ import {
   AI_POLICY_OBJECT,
   type AiActionTarget,
 } from "./access"
-import { resolveAiPolicy } from "./policy"
+import { AI_POLICY_DEFAULT_MODE, resolveAiPolicy } from "./policy"
 import {
   aiActionRequestQuerySchema,
   aiPolicyQuerySchema,
@@ -451,7 +451,8 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
    *  4. resolve the policy: `forbidden` records the proposal as rejected
    *     and returns (the agent gets a governed refusal, not an exception
    *     it might retry); `auto_apply` records it as approved and applies
-   *     it through the same claim as a human approval; anything else —
+   *     it through the same claim as a human approval, unless the caller is
+   *     a program outside the product (`ctx.alwaysAsk`); anything else —
    *     including every unconfigured scope — waits for a person.
    */
   async function requestAction(
@@ -469,10 +470,15 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     assertAiActionAllowed([requester], target)
 
     const policies = await deps.store.listActivePolicies(ctx.workspaceId)
-    const resolution = resolveAiPolicy(policies, {
+    const resolved = resolveAiPolicy(policies, {
       objectType: input.objectType,
       action: input.action,
     })
+    // `forbidden` stays forbidden: this only ever adds a person.
+    const resolution =
+      ctx.alwaysAsk && resolved.mode === "auto_apply"
+        ? { ...resolved, mode: AI_POLICY_DEFAULT_MODE }
+        : resolved
     const status =
       resolution.mode === "forbidden"
         ? "rejected"
