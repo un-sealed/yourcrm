@@ -470,7 +470,7 @@ function AiAgentDetail({
         {runs.length === 0 ? (
           <p className="rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-muted">
             {canRunNow
-              ? "No runs yet. Press Run to try it. Nothing it proposes is applied without approval."
+              ? "No runs yet. Press Run to try it. What it wants to change goes to AI approvals."
               : "No runs yet."}
           </p>
         ) : (

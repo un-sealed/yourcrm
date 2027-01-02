@@ -25,7 +25,7 @@ const VALUE_POINTS = [
   },
   {
     title: "AI that asks first",
-    body: "Wax answers questions from the records you may see. What AI wants to change waits for a person to approve it.",
+    body: "Wax answers questions from the records you may see. What AI wants to change waits for a person to approve it, unless you allow it without asking.",
   },
   {
     title: "Nothing to run",

@@ -157,7 +157,7 @@ export default function AiGovernancePage() {
       eyebrow="Automate & AI"
       title="AI approvals"
       count={loading || error !== null ? null : rows.length}
-      description="Nothing an AI proposes touches a record until a person approves it here."
+      description="What an AI wants to change waits here until a person approves it, unless your workspace allows it without asking."
       actions={
         <Select
           className="h-11 w-[15rem] rounded-pill"
