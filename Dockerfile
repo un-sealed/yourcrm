@@ -65,7 +65,7 @@ COPY --from=build-server /app/packages/database/migrations packages/database/mig
 COPY --from=build-server /app/packages/database/dist packages/database/dist
 COPY --from=build-server /app/apps/worker/dist apps/worker/dist
 COPY --from=build-server /app/apps/api/dist apps/api/dist
-COPY infrastructure/docker/healthcheck.mjs ./
+COPY infrastructure/docker/healthcheck.mjs infrastructure/docker/bunfig.toml ./
 # Shown by /health, in logs and in error reports. Last, so a new version reuses every layer above.
 ARG RELEASE_VERSION=local
 ENV NODE_ENV=production RELEASE_VERSION=${RELEASE_VERSION}

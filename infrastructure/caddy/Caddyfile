@@ -36,6 +36,11 @@
 	handle {
 		reverse_proxy web:3000 {
 			import wait_for_restart
+			# When it stops, Next.js waits until every connection is closed. Busy ones that stay
+			# open between requests would keep it waiting until Docker kills it.
+			transport http {
+				keepalive off
+			}
 		}
 	}
 
