@@ -1,121 +1,118 @@
 # ---------------------------------------------------------------------------
-# Unsealed CRM — production images (Bun monorepo).
+# Unsealed CRM: production images.
 #
-# One runnable image per app, all sharing cached dependency layers:
+#   server   API, worker, database migrations and admin commands (Bun)
+#   web      the Next.js app (Node)
+#   backup   nightly backups and restores (Postgres client tools, rclone)
 #
-#   docker build --target api    -t unsealed-crm-api:latest .
-#   docker build --target web    -t unsealed-crm-web:latest .
-#   docker build --target worker -t unsealed-crm-worker:latest .
-#   docker build --target mcp    -t unsealed-crm-mcp:latest .
+# Build all three: docker buildx bake -f infrastructure/docker/bake.hcl --load
+# Run them:        docs/deployment.md
 #
-# Operators normally don't run these by hand — see
-# `docker-compose.prod.yml` (`docker compose -f docker-compose.prod.yml up`).
+# The final images hold what runs and nothing else: no package manager, no source and, except for
+# `backup`, no shell. Settings and secrets come from the environment when a container starts.
 #
-# Rules honored here: no secrets baked in (config comes from the runtime
-# environment), non-root runtime user, HEALTHCHECK on the HTTP apps.
+# Base images are pinned by version and digest. To update one, look up the digest with
+# `docker buildx imagetools inspect <image>:<version>` and change both. Bun has to match
+# `packageManager` in package.json, Postgres the server in docker-compose.prod.yml.
 # ---------------------------------------------------------------------------
 
-# ---- Base image: Bun ----
-FROM oven/bun:1.4 AS base
+FROM oven/bun:1.4.2-distroless@sha256:1a0c31c7c5f9d193aedf60fe1cebdeb76ac8f6e29f24be8dd8cbd6df72df26ec AS bun
+# Node 24 is the long-term release Next.js tests against and uses in its own Docker example.
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
+FROM rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 AS rclone
+
+# ---- Dependencies ---------------------------------------------------------
+
+# Every package.json, found by pattern: a new workspace must not break the build. The next stage
+# copies from here, so its cached install stays valid until one of these files changes.
+FROM node AS manifests
+COPY . /source
+RUN mkdir /manifests && cd /source \
+  && cp --parents package.json bun.lock bunfig.toml apps/*/package.json packages/*/package.json /manifests
+
+FROM node AS dependencies
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
+COPY --from=manifests /manifests ./
+RUN --mount=type=cache,id=unsealed-crm-bun,target=/root/.bun/install/cache \
+  bun install --frozen-lockfile
+COPY tsconfig.json tsconfig.base.json ./
+COPY packages packages
 
-# ---- Shared dependencies (cached once, reused by every app stage) ----
-# Full install (incl. devDependencies): needed to build the web app.
-FROM base AS deps
-COPY package.json bun.lock turbo.json bunfig.toml ./
-COPY apps/api/package.json ./apps/api/package.json
-COPY apps/web/package.json ./apps/web/package.json
-COPY apps/worker/package.json ./apps/worker/package.json
-COPY apps/mcp/package.json ./apps/mcp/package.json
-COPY packages/config/package.json ./packages/config/package.json
-COPY packages/validation/package.json ./packages/validation/package.json
-COPY packages/database/package.json ./packages/database/package.json
-COPY packages/auth/package.json ./packages/auth/package.json
-COPY packages/permissions/package.json ./packages/permissions/package.json
-COPY packages/events/package.json ./packages/events/package.json
-COPY packages/storage/package.json ./packages/storage/package.json
-COPY packages/ui/package.json ./packages/ui/package.json
-COPY packages/notifications/package.json ./packages/notifications/package.json
-COPY packages/search/package.json ./packages/search/package.json
-COPY packages/crm/package.json ./packages/crm/package.json
-COPY packages/ai/package.json ./packages/ai/package.json
-COPY packages/agents/package.json ./packages/agents/package.json
-COPY packages/workflows/package.json ./packages/workflows/package.json
-COPY packages/integrations/package.json ./packages/integrations/package.json
-RUN bun install
+# ---- Builds ---------------------------------------------------------------
 
-# Production-only install (runtime dependencies only): keeps the Bun
-# service images (api/worker/mcp) free of build/test toolchains.
-# Same manifest set as `deps` so the layer invalidates for the same reasons.
-FROM base AS deps-prod
-COPY package.json bun.lock turbo.json bunfig.toml ./
-COPY apps/api/package.json ./apps/api/package.json
-COPY apps/web/package.json ./apps/web/package.json
-COPY apps/worker/package.json ./apps/worker/package.json
-COPY apps/mcp/package.json ./apps/mcp/package.json
-COPY packages/config/package.json ./packages/config/package.json
-COPY packages/validation/package.json ./packages/validation/package.json
-COPY packages/database/package.json ./packages/database/package.json
-COPY packages/auth/package.json ./packages/auth/package.json
-COPY packages/permissions/package.json ./packages/permissions/package.json
-COPY packages/events/package.json ./packages/events/package.json
-COPY packages/storage/package.json ./packages/storage/package.json
-COPY packages/ui/package.json ./packages/ui/package.json
-COPY packages/notifications/package.json ./packages/notifications/package.json
-COPY packages/search/package.json ./packages/search/package.json
-COPY packages/crm/package.json ./packages/crm/package.json
-COPY packages/ai/package.json ./packages/ai/package.json
-COPY packages/agents/package.json ./packages/agents/package.json
-COPY packages/workflows/package.json ./packages/workflows/package.json
-COPY packages/integrations/package.json ./packages/integrations/package.json
-RUN bun install --production
+# Each program becomes one file with everything it imports, so the image needs no node_modules.
+# `--env=disable` in these build scripts matters: without it Bun writes the build machine's
+# NODE_ENV into the bundle, and the production safety checks would never run.
+FROM dependencies AS build-server
+COPY apps/api apps/api
+COPY apps/worker apps/worker
+RUN bun run --cwd apps/api build \
+  && bun run --cwd apps/worker build \
+  && bun run --cwd packages/database build
 
-# ---- API runtime (Hono + Bun, serves /health) ----
-FROM base AS api
-COPY --from=deps-prod --chown=bun:bun /app/node_modules ./node_modules
-COPY --chown=bun:bun . .
-WORKDIR /app/apps/api
-ENV NODE_ENV=production
-ENV API_PORT=4000
+FROM dependencies AS build-web
+COPY apps/web apps/web
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 NEXT_STANDALONE=1
+# With Node, like the image that runs the result. `bun run` would start Next on Bun.
+RUN cd apps/web && node node_modules/next/dist/bin/next build && mkdir -p /empty
+
+# ---- server ---------------------------------------------------------------
+
+FROM bun AS server
+WORKDIR /app
+COPY --from=build-server /app/packages/database/migrations packages/database/migrations
+COPY --from=build-server /app/packages/database/dist packages/database/dist
+COPY --from=build-server /app/apps/worker/dist apps/worker/dist
+COPY --from=build-server /app/apps/api/dist apps/api/dist
+COPY infrastructure/docker/healthcheck.mjs ./
+# Shown by /health, in logs and in error reports. Last, so a new version reuses every layer above.
+ARG RELEASE_VERSION=local
+ENV NODE_ENV=production RELEASE_VERSION=${RELEASE_VERSION}
+# `nonroot` of the base image, as a number so that orchestrators can check it is not root.
+USER 65532:65532
 EXPOSE 4000
-USER bun
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD bun -e "const r=await fetch('http://localhost:'+(process.env.API_PORT||'4000')+'/health').catch(()=>null);if(!r||!r.ok)process.exit(1)"
-CMD ["bun", "run", "src/index.ts"]
+ENTRYPOINT ["/usr/local/bin/bun"]
+CMD ["apps/api/dist/index.js"]
+# For the API. The worker and the one-off commands set their own in docker-compose.prod.yml.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
+  CMD ["/usr/local/bin/bun", "healthcheck.mjs", "http://127.0.0.1:4000/health"]
 
-# ---- Web runtime (Next.js, built inside the image as the non-root user) ----
-FROM base AS web
-COPY --from=deps --chown=bun:bun /app/node_modules ./node_modules
-COPY --chown=bun:bun . .
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-USER bun
-# Build-time API_URL is only a fallback: next.config rewrites read API_URL
-# again at `next start` time, so compose/prod values apply at runtime.
-RUN bun --filter @unsealed-crm/web build
-WORKDIR /app/apps/web
-ENV WEB_PORT=3000
+# ---- web ------------------------------------------------------------------
+
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS web
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+WORKDIR /app
+COPY --from=build-web /app/apps/web/.next/standalone ./
+COPY --from=build-web /app/apps/web/.next/static apps/web/.next/static
+COPY --from=build-web /app/apps/web/public apps/web/public
+# The only folder Next writes to: resized images and cached pages.
+COPY --from=build-web --chown=65532:65532 /empty apps/web/.next/cache
+COPY infrastructure/docker/healthcheck.mjs ./
+ARG RELEASE_VERSION=local
+# Docker sets HOSTNAME to the container id, and Next would listen on that address only.
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 RELEASE_VERSION=${RELEASE_VERSION}
+USER 65532:65532
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD bun -e "const r=await fetch('http://localhost:'+(process.env.WEB_PORT||'3000')+'/').catch(()=>null);if(!r||!r.ok)process.exit(1)"
-CMD ["bun", "run", "start"]
+ENTRYPOINT ["/usr/local/bin/node"]
+CMD ["apps/web/server.js"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
+  CMD ["/usr/local/bin/node", "healthcheck.mjs", "http://127.0.0.1:3000/health"]
 
-# ---- Worker runtime (BullMQ + Bun) ----
-FROM base AS worker
-COPY --from=deps-prod --chown=bun:bun /app/node_modules ./node_modules
-COPY --chown=bun:bun . .
-WORKDIR /app/apps/worker
-ENV NODE_ENV=production
-USER bun
-CMD ["bun", "run", "src/index.ts"]
+# ---- backup ---------------------------------------------------------------
 
-# ---- MCP runtime (stdio transport; keep stdin open via compose) ----
-FROM base AS mcp
-COPY --from=deps-prod --chown=bun:bun /app/node_modules ./node_modules
-COPY --chown=bun:bun . .
-WORKDIR /app/apps/mcp
-ENV NODE_ENV=production
-ENV MCP_PORT=4100
-EXPOSE 4100
-USER bun
-CMD ["bun", "run", "src/index.ts"]
+# The same image as the database server, so pg_dump always matches it and hosts that run both
+# download it once.
+FROM pgvector/pgvector:1.0.0-pg16-trixie@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 AS backup
+COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
+COPY --from=rclone /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY infrastructure/backup /opt/backup
+# New volumes take over owner and mode of the folder they are mounted on.
+RUN install -d -m 0700 -o postgres -g postgres /backups \
+  && install -d -m 0755 -o postgres -g postgres /metrics
+ARG RELEASE_VERSION=local
+ENV RELEASE_VERSION=${RELEASE_VERSION}
+USER postgres
+ENTRYPOINT ["/opt/backup/backup"]
+CMD ["schedule"]
+HEALTHCHECK --interval=1m --timeout=10s --start-period=15m --retries=3 CMD ["/opt/backup/backup", "status"]

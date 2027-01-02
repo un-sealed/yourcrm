@@ -1,0 +1,91 @@
+# The public entrance. Its settings come from docker-compose.prod.yml:
+#   APP_URL         address of the product, e.g. https://app.example.com
+#   FILES_SITE      address of files kept on this server
+#   STORAGE_BUCKET  the one bucket reachable there
+# Certificates are requested and renewed automatically. For localhost Caddy makes its own.
+{
+	http_port {$HTTP_PORT}
+	https_port {$HTTPS_PORT}
+	log {
+		# Queries can hold signatures, sign-in links and search words.
+		format filter {
+			request>uri regexp \?.* ""
+		}
+	}
+}
+
+# A deploy stops a container and then starts its successor. Requests that arrive in between wait
+# for the new one instead of failing. The API may need 25 seconds to finish what it is doing.
+(wait_for_restart) {
+	lb_try_duration 30s
+	lb_try_interval 250ms
+}
+
+{$APP_URL} {
+	log
+	encode zstd gzip
+
+	# Everything else on the API (/ready, /metrics) stays private: it falls through to the web app,
+	# which knows no such page.
+	@api path /api/* /mcp
+	handle @api {
+		reverse_proxy api:4000 {
+			import wait_for_restart
+		}
+	}
+	handle {
+		reverse_proxy web:3000 {
+			import wait_for_restart
+		}
+	}
+
+	handle_errors 502 503 504 {
+		header Retry-After 10
+		header Cache-Control no-store
+		handle /api/* {
+			header Content-Type application/json
+			respond `{"error":{"code":"API_UNREACHABLE","message":"We can't reach Unsealed CRM right now. Try again in a moment."}}`
+		}
+		handle {
+			header Content-Type "text/html; charset=utf-8"
+			respond <<HTML
+				<!doctype html>
+				<html lang="en">
+				<meta charset="utf-8">
+				<meta name="viewport" content="width=device-width">
+				<title>Unsealed CRM</title>
+				<style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0 1.5rem;text-align:center;color-scheme:light dark}</style>
+				<h1>We'll be right back</h1>
+				<p>Unsealed CRM can't be reached right now. Please try again in a minute.</p>
+				HTML
+		}
+	}
+}
+
+# Files kept on this server. Only links the API has signed get through, and only to the bucket.
+# The storage checks the signature itself.
+{$FILES_SITE} {
+	log
+	@signed {
+		method GET HEAD PUT
+		path /{$STORAGE_BUCKET}/*
+		query X-Amz-Signature=*
+	}
+	# What browsers ask before they upload to another address. Never carries a signature.
+	@preflight {
+		method OPTIONS
+		path /{$STORAGE_BUCKET}/*
+	}
+	route {
+		handle @signed {
+			header X-Content-Type-Options nosniff
+			reverse_proxy storage:9000 {
+				import wait_for_restart
+			}
+		}
+		handle @preflight {
+			reverse_proxy storage:9000
+		}
+		respond 404
+	}
+}

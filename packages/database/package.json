@@ -6,6 +6,7 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {
+    "build": "bun build src/migrate.ts src/system-admin.ts --target bun --env=disable --sourcemap=linked --outdir dist",
     "test": "bun test",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit -p tsconfig.json",

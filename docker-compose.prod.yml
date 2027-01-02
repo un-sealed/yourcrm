@@ -1,213 +1,322 @@
 # ---------------------------------------------------------------------------
-# Unsealed CRM — production compose file (internal operations).
+# Unsealed CRM: the whole product on one server, behind HTTPS.
 #
-# Used by the Unsealed team to run the hosted service:
+# Set-up, updates and recovery: docs/deployment.md. Always start it through
 #
-#   cp .env.example .env   # then set real secrets (see infrastructure/README.md)
-#   docker compose -f docker-compose.prod.yml up -d --build
+#   ./infrastructure/deploy/compose.sh up -d
 #
-# Services: web, api, worker, mcp (+ postgres, redis, minio).
-# Everything is wired by service name (postgres, redis, minio, api) and
-# reads config from the environment — no secrets are baked into images.
-# Postgres and MinIO persist in named volumes (pgdata, minimodata).
+# which adds the settings from infrastructure/env.production. Nothing here has a default for a
+# secret: without that file every command stops and names what is missing.
+#
+#   Internet -> caddy -> /api/*  -> api    -> postgres, redis
+#                     -> the rest -> web   -> api
+#                     -> files host -> storage (only with the `storage` profile)
+#   worker, backup: no one calls them
+#
+# Only caddy publishes ports. Optional parts are switched on with COMPOSE_PROFILES:
+#   storage     keep uploaded files on this server instead of at an S3 provider
+#   monitoring  Prometheus and Alertmanager, which send an email or call a webhook
+#
+# There is no MCP container. apps/mcp speaks over stdin and stdout to a program that starts it, so
+# as a service nobody could ever talk to it. Outside assistants will use `/mcp` on the API.
 # ---------------------------------------------------------------------------
 
-name: unsealed-crm-prod
+name: unsealed-crm
+
+x-service: &service
+  restart: unless-stopped
+  # Forwards stop signals and cleans up after health checks. The programs themselves run as
+  # process 1 otherwise, which the kernel treats differently.
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 500
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+x-server: &server
+  <<: *service
+  image: ${IMAGE_PREFIX:-unsealed-crm}-server:${RELEASE_VERSION:-local}
+  tmpfs: [/tmp]
+
+x-database-url: &database-url postgres://unsealed_crm:${POSTGRES_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}@postgres:5432/unsealed_crm
+
+# The API and the worker run the same code and need the same settings.
+x-app: &app
+  <<: *server
+  # Every setting in the file reaches the app, so a new one needs no change here.
+  env_file:
+    - path: ${ENV_FILE:-infrastructure/env.production}
+  environment: &app-environment
+    NODE_ENV: production
+    APP_URL: ${APP_URL:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    API_URL: http://api:4000
+    API_PORT: "4000"
+    DATABASE_URL: *database-url
+    REDIS_URL: redis://:${REDIS_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}@redis:6379
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-http://storage:9000}
+    STORAGE_PUBLIC_ENDPOINT: ${FILES_URL:-${STORAGE_PUBLIC_ENDPOINT:-}}
+    STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    # Caddy is the one server in front of the API that reports the visitor's address.
+    TRUSTED_PROXY_HOPS: "1"
+    METRICS_ENABLED: "1"
+    WORKER_HEALTH_PORT: "4200"
+    # Comes from the image. Listed so that a line in the settings file cannot claim another version.
+    RELEASE_VERSION: ${RELEASE_VERSION:-local}
+    # In the same file, but for other containers. Whoever breaks into the app must not get them.
+    POSTGRES_PASSWORD: ""
+    POSTGRES_ADMIN_PASSWORD: ""
+    REDIS_PASSWORD: ""
+    BACKUP_ENCRYPTION_KEY: ""
+    BACKUP_OFFSITE_ACCESS_KEY: ""
+    BACKUP_OFFSITE_SECRET_KEY: ""
+    ALERT_WEBHOOK_URL: ""
+  networks: [public, frontend, backend]
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
 
 services:
-  postgres:
-    image: pgvector/pgvector:pg16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-unsealed_crm}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-unsealed_crm}
-      POSTGRES_DB: ${POSTGRES_DB:-unsealed_crm}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./infrastructure/docker/postgres/00-extensions.sql:/docker-entrypoint-initdb.d/00-extensions.sql:ro
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-unsealed_crm} -d ${POSTGRES_DB:-unsealed_crm}",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+  # ---- Entrance ------------------------------------------------------------
 
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    volumes:
-      - redisdata:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  minio:
-    image: quay.io/minio/minio:latest
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-    volumes:
-      - minimodata:/data
-    healthcheck:
-      test: ["CMD", "mc", "--version"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  # Creates the object-storage bucket on first start. Runs once per `up`.
-  minio-init:
-    image: quay.io/minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_started
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      STORAGE_BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
-    entrypoint: >
-      /bin/sh -c "
-      sleep 3;
-      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\";
-      mc mb --ignore-existing local/\"$$STORAGE_BUCKET\";
-      echo 'MinIO bucket ready';
-      "
-
-  api:
-    build:
-      context: .
-      target: api
-    image: unsealed-crm-api:latest
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      minio:
-        condition: service_started
-    environment:
-      - NODE_ENV=production
-      - APP_URL=${APP_URL:-http://localhost:3000}
-      - API_URL=${API_URL:-http://localhost:4000}
-      - API_PORT=4000
-      - DATABASE_URL=postgres://${POSTGRES_USER:-unsealed_crm}:${POSTGRES_PASSWORD:-unsealed_crm}@postgres:5432/${POSTGRES_DB:-unsealed_crm}
-      - REDIS_URL=redis://redis:6379
-      - STORAGE_ENDPOINT=http://minio:9000
-      - STORAGE_REGION=${STORAGE_REGION:-us-east-1}
-      - STORAGE_BUCKET=${STORAGE_BUCKET:-unsealed-crm}
-      - STORAGE_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}
-      - STORAGE_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
-      - STORAGE_FORCE_PATH_STYLE=true
-      # Secrets pass through only when set on the host or `.env`. When absent
-      # the app falls back to its built-in dev defaults — fine for a smoke
-      # test, never for real data (generate values per
-      # infrastructure/README.md). List form keeps them *unset* rather than
-      # empty so startup validation sees a missing value, not a bad one.
-      - SESSION_SECRET
-      - ENCRYPTION_KEY
-      - BETTER_AUTH_SECRET
+  caddy:
+    <<: *service
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE]
     ports:
-      - "${API_PORT:-4000}:4000"
+      - "${HTTP_PORT:-80}:${HTTP_PORT:-80}"
+      - "${HTTPS_PORT:-443}:${HTTPS_PORT:-443}"
+      - "${HTTPS_PORT:-443}:${HTTPS_PORT:-443}/udp" # HTTP/3
+    environment:
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      APP_URL: ${APP_URL:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      # Without files on this server the address is one nobody can call, so no certificate is asked for.
+      FILES_SITE: ${FILES_URL:-http://files.invalid}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
+    volumes:
+      # The folder, not the file: a replaced file would otherwise stay invisible until a restart.
+      - ./infrastructure/caddy:/etc/caddy:ro
+      - caddy-data:/data # certificates
+      - caddy-config:/config
+    networks: [public, frontend]
+    mem_limit: 256m
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          'bun -e "const r=await fetch(''http://localhost:4000/health'').catch(()=>null);if(!r||!r.ok)process.exit(1)"',
-        ]
-      interval: 30s
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:2019/config/"]
+      interval: 15s
       timeout: 5s
       start_period: 15s
-      retries: 3
+      start_interval: 1s
+
+  # ---- The product ---------------------------------------------------------
 
   web:
-    build:
-      context: .
-      target: web
-    image: unsealed-crm-web:latest
-    restart: unless-stopped
-    depends_on:
-      api:
-        condition: service_healthy
+    <<: *service
+    image: ${IMAGE_PREFIX:-unsealed-crm}-web:${RELEASE_VERSION:-local}
     environment:
-      NODE_ENV: production
-      WEB_PORT: 3000
-      APP_URL: ${APP_URL:-http://localhost:3000}
-      API_URL: ${API_URL:-http://localhost:4000}
-    ports:
-      - "${WEB_PORT:-3000}:3000"
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          'bun -e "const r=await fetch(''http://localhost:3000/'').catch(()=>null);if(!r||!r.ok)process.exit(1)"',
-        ]
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
+      APP_URL: ${APP_URL:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      API_URL: http://api:4000
+      TRUSTED_PROXY_HOPS: "1"
+      # Browsers upload straight to the storage, so the pages have to allow its address.
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-http://storage:9000}
+      STORAGE_PUBLIC_ENDPOINT: ${FILES_URL:-${STORAGE_PUBLIC_ENDPOINT:-}}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
+      STORAGE_FORCE_PATH_STYLE: ${STORAGE_FORCE_PATH_STYLE:-true}
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache:uid=65532,gid=65532,mode=0700,size=128m
+    networks: [frontend]
+    mem_limit: 768m
+    stop_grace_period: 15s
+
+  api:
+    <<: *app
+    mem_limit: 768m
+    # It finishes running requests for up to 25 seconds and then closes its connections.
+    stop_grace_period: 35s
 
   worker:
-    build:
-      context: .
-      target: worker
-    image: unsealed-crm-worker:latest
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      minio:
-        condition: service_started
-    environment:
-      - NODE_ENV=production
-      - APP_URL=${APP_URL:-http://localhost:3000}
-      - API_URL=${API_URL:-http://localhost:4000}
-      - DATABASE_URL=postgres://${POSTGRES_USER:-unsealed_crm}:${POSTGRES_PASSWORD:-unsealed_crm}@postgres:5432/${POSTGRES_DB:-unsealed_crm}
-      - REDIS_URL=redis://redis:6379
-      - STORAGE_ENDPOINT=http://minio:9000
-      - STORAGE_REGION=${STORAGE_REGION:-us-east-1}
-      - STORAGE_BUCKET=${STORAGE_BUCKET:-unsealed-crm}
-      - STORAGE_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}
-      - STORAGE_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
-      - STORAGE_FORCE_PATH_STYLE=true
-      # Secrets pass through only when set (see api service comment).
-      - SESSION_SECRET
-      - ENCRYPTION_KEY
+    <<: *app
+    command: [apps/worker/dist/index.js]
+    mem_limit: 768m
+    stop_grace_period: 35s
+    healthcheck:
+      # Workers without a health endpoint have nothing listening on this port. For them a running
+      # process has to be proof enough; once every release has it, drop the last two arguments.
+      test:
+        - CMD
+        - /usr/local/bin/bun
+        - healthcheck.mjs
+        - http://127.0.0.1:4200/health
+        - --or-running
+        - apps/worker/dist/index.js
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
 
-  mcp:
-    build:
-      context: .
-      target: mcp
-    image: unsealed-crm-mcp:latest
-    restart: unless-stopped
-    # stdio transport: keep stdin open so the process stays attached.
-    stdin_open: true
-    tty: true
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+  # Brings the database up to date, then exits. The API and the worker wait for it.
+  #   compose.sh run --rm migrate --status
+  migrate:
+    <<: *server
+    restart: "no"
+    entrypoint: [/usr/local/bin/bun, packages/database/dist/migrate.js]
+    command: []
     environment:
-      - NODE_ENV=production
-      - APP_URL=${APP_URL:-http://localhost:3000}
-      - API_URL=${API_URL:-http://localhost:4000}
-      - DATABASE_URL=postgres://${POSTGRES_USER:-unsealed_crm}:${POSTGRES_PASSWORD:-unsealed_crm}@postgres:5432/${POSTGRES_DB:-unsealed_crm}
-      - REDIS_URL=redis://redis:6379
-      # Secrets pass through only when set (see api service comment).
-      - SESSION_SECRET
-      - ENCRYPTION_KEY
-      - MCP_PORT=4100
+      DATABASE_URL: *database-url
+    networks: [backend]
+    mem_limit: 512m
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Who may manage the installation itself:
+  #   compose.sh run --rm admin grant you@example.com
+  admin:
+    <<: *server
+    profiles: [tools]
+    restart: "no"
+    entrypoint: [/usr/local/bin/bun, packages/database/dist/system-admin.js]
+    command: [list]
+    environment:
+      DATABASE_URL: *database-url
+    networks: [backend]
+    mem_limit: 256m
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # ---- Data ----------------------------------------------------------------
+
+  postgres:
+    <<: *service
+    image: pgvector/pgvector:1.0.0-pg16-trixie@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    user: postgres
+    command:
+      - postgres
+      - -cshared_buffers=256MB
+      - -ceffective_cache_size=768MB
+      - -cmaintenance_work_mem=128MB
+      - -crandom_page_cost=1.1
+      - -cwal_compression=on
+      - -clog_min_duration_statement=2s
+      # Values belong to customers and stay out of the log.
+      - -clog_parameter_max_length=0
+    environment:
+      # The superuser, for backups and repairs. The app signs in as `unsealed_crm`, which
+      # infrastructure/postgres creates: it owns its database and can do nothing outside it.
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      APP_PASSWORD: ${POSTGRES_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /tmp
+      - /run/postgresql:uid=999,gid=999
+    shm_size: 256m
+    networks: [backend]
+    mem_limit: 1g
+    # Time to write everything to disk. Cut short, the next start takes longer.
+    stop_grace_period: 1m
+    healthcheck:
+      # Over TCP: during the first start a temporary server answers on the socket only.
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, unsealed_crm, -d, unsealed_crm]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 1m
+      start_interval: 1s
+
+  redis:
+    <<: *service
+    image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: redis
+    # Settings on standard input, so the password shows up in no process list.
+    # noeviction: Redis holds waiting jobs, and dropping some of them silently would lose work.
+    command:
+      - sh
+      - -c
+      - |
+        exec redis-server - <<SETTINGS
+        requirepass $$REDISCLI_AUTH
+        dir /data
+        appendonly yes
+        save ""
+        maxmemory 200mb
+        maxmemory-policy noeviction
+        SETTINGS
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?is missing. Create the settings with infrastructure/deploy/create-env.sh}
+    volumes:
+      - redisdata:/data
+    tmpfs: [/tmp]
+    networks: [backend]
+    mem_limit: 384m
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD-SHELL, "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  # Uploaded files as plain files in one folder per bucket, behind the S3 protocol.
+  # It replaces MinIO, whose community edition is archived and whose images were withdrawn.
+  storage:
+    <<: *service
+    profiles: [storage]
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    entrypoint: [sh, -c]
+    # --fsync: a file the app was told is stored survives a power cut.
+    # --admin-port: keeps the management API off the port that Caddy can reach.
+    command:
+      - |
+        mkdir -p "/data/$$BUCKET" && exec versitygw --port :9000 --admin-port 127.0.0.1:7070 \
+          --health /health --quiet posix --fsync /data
+    environment:
+      BUCKET: ${STORAGE_BUCKET:-unsealed-crm}
+      ROOT_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+      ROOT_SECRET_KEY: ${STORAGE_SECRET_KEY:-}
+      VGW_REGION: ${STORAGE_REGION:-us-east-1}
+      # Browsers on our own pages may upload and download. Other websites may not.
+      VGW_CORS_ALLOW_ORIGIN: ${APP_URL:-}
+    volumes:
+      - storagedata:/data
+    tmpfs: [/tmp]
+    networks: [frontend, backend]
+    mem_limit: 384m
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9000/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+networks:
+  # The only way out to the internet.
+  public:
+    # Without it Docker hides the address of every visitor who comes over IPv6, and the login
+    # limits would count all of them as one person.
+    enable_ipv6: true
+  frontend:
+    internal: true
+  # Out of reach for Caddy and the web app.
+  backend:
+    internal: true
 
 volumes:
+  caddy-data:
+  caddy-config:
   pgdata:
   redisdata:
-  minimodata:
+  storagedata:
