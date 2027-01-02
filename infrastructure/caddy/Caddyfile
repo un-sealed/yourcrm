@@ -7,9 +7,12 @@
 	http_port {$HTTP_PORT}
 	https_port {$HTTPS_PORT}
 	log {
-		# Queries can hold signatures, sign-in links and search words.
+		# Queries can hold signatures, sign-in links and search words. A page also reports its own
+		# address, query included, with everything it loads.
 		format filter {
 			request>uri regexp \?.* ""
+			request>headers>Referer regexp \?.* ""
+			resp_headers>Location regexp \?.* ""
 		}
 	}
 }
@@ -89,6 +92,8 @@
 	route {
 		handle @signed {
 			header X-Content-Type-Options nosniff
+			# An uploaded web page or drawing opens, but its scripts do not run so close to the app.
+			header Content-Security-Policy "script-src 'none'"
 			reverse_proxy storage:9000 {
 				import wait_for_restart
 			}
