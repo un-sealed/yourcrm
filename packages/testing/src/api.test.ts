@@ -79,7 +79,8 @@ describe("testing/api", () => {
     const api = createApiClient({ app, session: makeSession({ role: "viewer" }) })
     const me = await api.get("/me")
     expect(me.expectSuccess().data).toMatchObject({ user: { email: expect.any(String) } })
-    expect(app.lastHeaders?.["x-dev-session"]).toBe("1")
+    // Would turn every fixture into an owner where ALLOW_DEV_SESSION is on.
+    expect(app.lastHeaders?.["x-dev-session"]).toBeUndefined()
     expect(app.lastHeaders?.[TEST_SESSION_HEADER]).toBeTruthy()
 
     const anon = await createApiClient({ app }).get("/me")
