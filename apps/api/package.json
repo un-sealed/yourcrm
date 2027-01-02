@@ -8,6 +8,7 @@
     "build": "bun build src/index.ts --target bun --outfile dist/index.js --external postgres --external ioredis",
     "start": "bun run dist/index.js",
     "test": "bun test",
+    "test:integration": "bun test src/integration",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "clean": "rm -rf dist *.tsbuildinfo"
