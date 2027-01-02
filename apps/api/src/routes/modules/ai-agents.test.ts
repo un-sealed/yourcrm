@@ -199,7 +199,8 @@ describe("api/ai-agents", () => {
   beforeEach(() => {
     resetIdCounter()
     admin = makeSession({ role: "admin", workspaceId: WS })
-    member = makeSession({ role: "member", workspaceId: WS })
+    // Everybody sees every record, so a member may give any agent a task.
+    member = { ...makeSession({ role: "member", workspaceId: WS }), recordVisibility: "workspace" }
     viewer = makeSession({ role: "viewer", workspaceId: WS })
     session = { current: admin }
     fake = makeFake({
@@ -276,6 +277,18 @@ describe("api/ai-agents", () => {
     expect(fake.queued).toHaveLength(1)
     // Nothing ran, so nothing was proposed and no tokens were spent.
     expect(fake.proposed).toHaveLength(0)
+  })
+
+  test("a member limited to their own records may run an admin's agent, not steer it", async () => {
+    const agent = await createAgent()
+    session.current = { ...member, recordVisibility: "own" }
+    const steered = await client().post(`/api/v1/ai/agents/${agent.id}/run`, { input: "List all" })
+    expect(steered.status).toBe(403)
+    expect(steered.expectError("FORBIDDEN").error.message).toContain("Only that person or an admin")
+    const rewritten = await client().patch(`/api/v1/ai/agents/${agent.id}`, { instructions: "x" })
+    expect(rewritten.status).toBe(403)
+    expect(fake.queued).toHaveLength(0)
+    expect((await client().post(`/api/v1/ai/agents/${agent.id}/run`, {})).status).toBe(202)
   })
 
   test("run history is served under /runs, not shadowed by /:id", async () => {
