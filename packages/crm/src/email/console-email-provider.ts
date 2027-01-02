@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { IntegrationProviderError } from "@unsealed-crm/integrations"
 import { z } from "zod"
 import type { IntegrationProviderPort, IntegrationWebhookHandlerResult } from "../integrations"
 import { emailAddressInputSchema, emailAttachmentInputSchema } from "./schemas"
@@ -11,14 +12,14 @@ import type {
 } from "./types"
 
 /**
- * The console email provider — a REQUIRED part of the module, not a toy.
+ * The console email provider, for development and tests only.
  *
  * It implements the full email provider contract with no vendor, no network
  * and no real credentials, so the whole round trip (connect -> send ->
  * signed inbound webhook -> thread) is exercisable in tests, in CI and on a
- * laptop with nothing but Postgres running. Every vendor adapter (Resend,
- * SES, Postmark, …) is this file with `sendEmail()` doing an HTTP POST and
- * `connect()` calling the vendor's whoami; nothing else changes.
+ * laptop with nothing but Postgres running. It delivers nothing and says so:
+ * `simulated` keeps it out of production, where a message that only reached
+ * a log would look sent. The providers that deliver are in `./providers/`.
  *
  * TWO CONTRACTS, ONE OBJECT
  * -------------------------
@@ -142,12 +143,25 @@ export function createConsoleEmailProvider(
       "Captures outgoing mail in memory instead of delivering it, and accepts HMAC-signed inbound messages. Use it to exercise email end to end without a vendor account.",
     category: "email",
     capabilities: ["email.send", "email.receive"],
+    simulated: true,
     // P0 is API-key only. OAuth is NOT implemented anywhere in this
     // deployment — see the extension-point note at the bottom of
     // packages/integrations/src/provider.ts.
     authKind: "api_key",
     configSchema: consoleEmailConfigSchema,
+    configFields: [
+      { name: "fromAddress", label: "Send from", kind: "email", required: true },
+      { name: "fromName", label: "Sender name", kind: "text", required: false },
+      {
+        name: "allowedRecipientDomains",
+        label: "Allowed recipient domains",
+        kind: "list",
+        required: false,
+        help: "Leave it empty to allow every address.",
+      },
+    ],
     secretLabel: "Dev token",
+    secretHelp: "Any 8 characters. It is not checked anywhere.",
 
     webhook: {
       // The framework verifies this in constant time against the
@@ -216,7 +230,7 @@ export function createConsoleEmailProvider(
     /** No network: verify the token looks like one and report the mailbox. */
     connect: async ({ secret, config }) => {
       if (!secret || secret.trim().length < 8) {
-        throw new Error("dev token must be at least 8 characters")
+        throw new IntegrationProviderError("The dev token needs at least 8 characters.")
       }
       const parsed = consoleEmailConfigSchema.parse(config)
       return {
@@ -229,8 +243,8 @@ export function createConsoleEmailProvider(
 
     healthCheck: async ({ secret }) =>
       secret
-        ? { status: "connected", message: "console provider: mail is captured, not delivered" }
-        : { status: "error", message: "no dev token stored for this connection" },
+        ? { status: "connected", message: "Mail is captured here, not delivered." }
+        : { status: "error", message: "This connection has no dev token." },
 
     /* --------------------------- transport --------------------------- */
 

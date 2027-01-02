@@ -4,18 +4,14 @@ import type { IntegrationCapability, IntegrationProvider } from "./provider"
  * Connector registry: the list of providers this deployment knows about.
  *
  * Providers register themselves — nothing here (or anywhere else in the
- * framework) hardcodes a vendor list. An adapter module registers at import
- * time and the catalogue endpoint picks it up:
- *
- * ```ts
- * // packages/integrations/src/providers/resend.ts
- * import { registerIntegrationProvider } from "../registry"
- * registerIntegrationProvider(resendProvider)
- * ```
+ * framework) hardcodes a vendor list. The composition root of a module
+ * registers what it offers at import time, for email
+ * `apps/api/src/routes/modules/email.ts`, and the catalogue endpoint picks it
+ * up.
  *
  * The registry object satisfies `IntegrationProviderCatalogPort` in
- * `@unsealed-crm/crm/src/integrations` structurally, so the composition root wires
- * it straight into the domain service without an adapter.
+ * `@unsealed-crm/crm/src/integrations`, so it is wired straight into the domain
+ * service.
  */
 
 export class UnknownIntegrationProviderError extends Error {
@@ -35,10 +31,13 @@ export class DuplicateIntegrationProviderError extends Error {
 }
 
 export type IntegrationProviderRegistry = {
-  /** Add a provider. Throws on a duplicate id (use `replace` to overwrite). */
-  register(provider: IntegrationProvider): void
+  /**
+   * Add a provider. Throws on a duplicate id (use `replace` to overwrite).
+   * Returns false when it was left out because it is simulated.
+   */
+  register(provider: IntegrationProvider): boolean
   /** Add or overwrite a provider — for tests and hot reload. */
-  replace(provider: IntegrationProvider): void
+  replace(provider: IntegrationProvider): boolean
   unregister(providerId: string): boolean
   has(providerId: string): boolean
   /** Null when unregistered — the catalogue port shape. */
@@ -52,18 +51,27 @@ export type IntegrationProviderRegistry = {
   clear(): void
 }
 
+export type IntegrationProviderRegistryOptions = {
+  /** Default true. False leaves out every provider marked `simulated`. */
+  allowSimulated?: boolean
+}
+
 export function createIntegrationProviderRegistry(
   seed: readonly IntegrationProvider[] = [],
+  options: IntegrationProviderRegistryOptions = {},
 ): IntegrationProviderRegistry {
   const providers = new Map<string, IntegrationProvider>()
+  const allowSimulated = options.allowSimulated ?? true
 
   const registry: IntegrationProviderRegistry = {
     register(provider) {
       if (providers.has(provider.id)) throw new DuplicateIntegrationProviderError(provider.id)
-      providers.set(provider.id, provider)
+      return registry.replace(provider)
     },
     replace(provider) {
+      if (provider.simulated && !allowSimulated) return false
       providers.set(provider.id, provider)
+      return true
     },
     unregister: (providerId) => providers.delete(providerId),
     has: (providerId) => providers.has(providerId),
@@ -88,14 +96,24 @@ export function createIntegrationProviderRegistry(
 
 let defaultRegistry: IntegrationProviderRegistry | null = null
 
-/** Process-wide registry adapter modules register into at import time. */
+/**
+ * Process-wide registry adapter modules register into at import time.
+ *
+ * The rule that production has no simulated providers is enforced here and
+ * nowhere else. Without one a send finds no provider and fails with a clear
+ * message, where the simulated one would have reported success.
+ */
 export function getIntegrationProviderRegistry(): IntegrationProviderRegistry {
-  return (defaultRegistry ??= createIntegrationProviderRegistry())
+  return (defaultRegistry ??= createIntegrationProviderRegistry([], {
+    // Read directly: modules register while they are imported, before an app
+    // has had the chance to validate its environment with `loadEnv()`.
+    allowSimulated: process.env.NODE_ENV !== "production",
+  }))
 }
 
 /** Sugar for `getIntegrationProviderRegistry().register(provider)`. */
-export function registerIntegrationProvider(provider: IntegrationProvider): void {
-  getIntegrationProviderRegistry().register(provider)
+export function registerIntegrationProvider(provider: IntegrationProvider): boolean {
+  return getIntegrationProviderRegistry().register(provider)
 }
 
 /** Test helper: drop every provider registered in the default registry. */

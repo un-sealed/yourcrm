@@ -40,7 +40,8 @@ export const connectIntegrationSchema = z.object({
   displayName: z.string().trim().min(1).max(255),
   /** Non-secret provider settings; re-validated by the provider's schema. */
   config: z.record(z.unknown()).default({}),
-  apiKey: z.string().min(8).max(4096),
+  /** An API key, token or password. Only the provider knows what a good one looks like. */
+  apiKey: z.string().min(1).max(4096),
   webhookSecret: z.string().min(16).max(512).optional(),
   scopes: z.array(z.string().trim().min(1).max(128)).max(50).default([]),
 })
@@ -57,15 +58,24 @@ export const updateIntegrationConnectionSchema = z
 
 export type UpdateIntegrationConnectionInput = z.infer<typeof updateIntegrationConnectionSchema>
 
-/** Reconnect / rotate: replace one or both secrets on a live connection. */
+/**
+ * Reconnect / rotate: replace one or both secrets. `config` goes with a new
+ * `apiKey` for settings that belong together with it, such as another mail
+ * server and its password; both are verified as a pair.
+ */
 export const rotateIntegrationCredentialsSchema = z
   .object({
-    apiKey: z.string().min(8).max(4096),
+    apiKey: z.string().min(1).max(4096),
     webhookSecret: z.string().min(16).max(512),
+    config: z.record(z.string(), z.unknown()),
   })
   .partial()
   .refine((value) => value.apiKey !== undefined || value.webhookSecret !== undefined, {
     message: "provide apiKey, webhookSecret or both",
+  })
+  .refine((value) => value.config === undefined || value.apiKey !== undefined, {
+    message: "config needs the apiKey it belongs to",
+    path: ["apiKey"],
   })
 
 export type RotateIntegrationCredentialsInput = z.infer<typeof rotateIntegrationCredentialsSchema>
@@ -108,6 +118,20 @@ export const integrationCredentialMetadataSchema = z.object({
 
 export type IntegrationCredentialMetadataDto = z.infer<typeof integrationCredentialMetadataSchema>
 
+/** One setting of a provider, for drawing a form. See `IntegrationConfigField`. */
+export const integrationConfigFieldSchema = z.object({
+  name: z.string(),
+  label: z.string(),
+  kind: z.enum(["text", "email", "number", "select", "list"]),
+  required: z.boolean(),
+  help: z.string().optional(),
+  placeholder: z.string().optional(),
+  defaultValue: z.union([z.string(), z.number()]).optional(),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  /** Changing it needs the secret again: send it with `apiKey` to `/credentials`. */
+  bindsSecret: z.boolean().optional(),
+})
+
 export const integrationProviderSummarySchema = z.object({
   id: z.string(),
   displayName: z.string(),
@@ -116,13 +140,38 @@ export const integrationProviderSummarySchema = z.object({
   capabilities: z.array(z.string()),
   authKind: z.string(),
   secretLabel: z.string().nullable().optional(),
+  secretHelp: z.string().nullable().optional(),
+  /** The provider's settings in display order. Empty when it has none or describes none. */
+  configFields: z.array(integrationConfigFieldSchema),
+  /** Development only: nothing it sends is delivered. Mark it as simulated. */
+  simulated: z.boolean(),
   docsUrl: z.string().nullable().optional(),
   supportsWebhooks: z.boolean(),
+  /** How to set the webhook up at the provider. */
+  webhookHelp: z.string().nullable().optional(),
   /** Live connections in this workspace for this provider. */
   connectionCount: z.number().int().nonnegative(),
 })
 
 export type IntegrationProviderSummaryDto = z.infer<typeof integrationProviderSummarySchema>
+
+export const integrationChannelStateSchema = z.object({
+  /** Whether people can send or call right now. */
+  available: z.boolean(),
+  status: z.enum(["ready", "not_connected", "connection_error", "not_offered"]),
+  /** One plain sentence for everybody. Null when available. */
+  reason: z.string().nullable(),
+  /** Development only: what is sent is never delivered. */
+  simulated: z.boolean(),
+  /** An admin can connect a provider for it. */
+  connectable: z.boolean(),
+})
+
+export const integrationChannelsSchema = z.object({
+  email: integrationChannelStateSchema,
+  calling: integrationChannelStateSchema,
+  whatsapp: integrationChannelStateSchema,
+})
 
 export const integrationWebhookEventSchema = z.object({
   id: z.string(),

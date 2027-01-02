@@ -11,26 +11,41 @@
  * Nothing in this package hardcodes a vendor list. Providers are registered
  * into a registry (see `./registry.ts`); the catalogue an API response shows
  * is whatever is registered at runtime.
- *
- * MIRRORED CONTRACT (read this before you change a type here)
- * -----------------------------------------------------------
- * `packages/crm/src/integrations/types.ts` declares `IntegrationProviderPort`
- * and friends as a *structural mirror* of the types below. That mirror exists
- * because `@unsealed-crm/crm` does not declare `@unsealed-crm/integrations` as a
- * dependency yet (bun workspaces symlink only declared deps, so the import
- * would not resolve — reported as a blocker to the integrator). The mirror is
- * the same pattern `packages/crm/src/ports.ts` already uses for
- * `WriteAuditInput`. Keep the two files in sync until the dependency is wired,
- * at which point the mirror collapses into a re-export.
  */
 
 /**
  * Minimal structural shape of a config validator. Every zod schema satisfies
- * it (`z.object({...})`), and typing it structurally keeps the contract
- * mirrorable into `@unsealed-crm/crm` without a zod version coupling.
+ * it (`z.object({...})`), and typing it structurally keeps the contract free
+ * of a zod version.
  */
 export type IntegrationConfigSchema = {
   parse(value: unknown): unknown
+}
+
+/**
+ * One setting of a provider, described well enough to draw a form field.
+ * `configSchema` stays the authority on what is valid.
+ */
+export type IntegrationConfigField = {
+  /** Key in the connection's `config`. */
+  name: string
+  label: string
+  /** `list` is an array of strings in `config`. */
+  kind: "text" | "email" | "number" | "select" | "list"
+  required: boolean
+  /** One sentence shown with the field. */
+  help?: string
+  placeholder?: string
+  /** What the form starts with. */
+  defaultValue?: string | number
+  /** The choices of a `select`. */
+  options?: readonly { value: string; label: string }[]
+  /**
+   * The stored secret is sent to wherever this setting points. Changing it
+   * needs the secret again: otherwise somebody who may edit the connection
+   * but does not know the password could have it sent to their own server.
+   */
+  bindsSecret?: boolean
 }
 
 /** Lifecycle state of one installed connection. Persisted verbatim. */
@@ -164,8 +179,21 @@ export type IntegrationConnectResult = {
 /** Result of `healthCheck()`. `error` is surfaced on the connection record. */
 export type IntegrationHealthResult = {
   status: IntegrationConnectionStatus
-  /** Short human-readable reason. Never include the credential. */
+  /** One plain sentence an admin can act on. Never include the credential. */
   message?: string | null
+}
+
+/**
+ * Throw this from a hook when the reason is written for people: its message
+ * reaches the admin as it is. Any other error gets a general sentence in
+ * front of it.
+ */
+export class IntegrationProviderError extends Error {
+  readonly code = "INTEGRATION_PROVIDER_ERROR"
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = "IntegrationProviderError"
+  }
 }
 
 /** One verified inbound delivery, after signature + idempotency checks. */
@@ -184,6 +212,13 @@ export type IntegrationWebhookDelivery = {
   rawBody: string
   /** `JSON.parse(rawBody)`, or the raw string when the body is not JSON. */
   payload: unknown
+  /**
+   * The connection's decrypted API key, for providers whose webhook only
+   * says that something happened and whose API has the rest. Read when
+   * called, so most deliveries never decrypt anything. Null after the
+   * connection was disconnected.
+   */
+  readSecret: () => Promise<string | null>
 }
 
 /** What the provider did with a delivery. Recorded on the webhook event row. */
@@ -196,14 +231,11 @@ export type IntegrationWebhookOutcome = {
 }
 
 /**
- * How inbound webhooks for this provider are authenticated and identified.
- *
- * The framework — not the provider — verifies the signature, in constant
- * time, against the connection's stored `webhook_secret`. The provider only
- * declares WHERE the signature is and HOW it is encoded, then handles the
- * verified payload.
+ * The plain form: one header holds an HMAC of the exact body, and nothing
+ * else. A captured delivery stays valid, so only the event id stops a replay.
  */
-export type IntegrationWebhookSpec = {
+export type IntegrationHmacSignature = {
+  scheme?: "hmac"
   /** Header carrying the HMAC, e.g. `x-hub-signature-256`. Case-insensitive. */
   signatureHeader: string
   /** HMAC digest algorithm. */
@@ -212,12 +244,34 @@ export type IntegrationWebhookSpec = {
   encoding?: "hex" | "base64"
   /** Literal prefix to strip before comparing, e.g. `sha256=`. */
   signaturePrefix?: string
+}
+
+/**
+ * Svix, which Resend and others send with: `svix-id`, `svix-timestamp` and
+ * `svix-signature`, where the signature covers all three parts and old
+ * timestamps are refused. The secret is the `whsec_...` value they show.
+ */
+export type IntegrationSvixSignature = {
+  scheme: "svix"
+}
+
+/**
+ * How inbound webhooks for this provider are authenticated and identified.
+ *
+ * The framework — not the provider — verifies the signature, in constant
+ * time, against the connection's stored `webhook_secret`. The provider only
+ * declares WHERE the signature is and HOW it is encoded, then handles the
+ * verified payload.
+ */
+export type IntegrationWebhookSpec = (IntegrationHmacSignature | IntegrationSvixSignature) & {
   /** Header carrying the provider event id, when the id is not in the body. */
   eventIdHeader?: string
   /** Pull the idempotency key out of the payload. Return null to fall back. */
   extractEventId?: (payload: unknown, headers: Readonly<Record<string, string>>) => string | null
   /** Classify the delivery (`message.received`, `call.completed`, …). */
   extractEventType?: (payload: unknown, headers: Readonly<Record<string, string>>) => string | null
+  /** How to set the webhook up at the provider, in one or two plain sentences. */
+  setupHelp?: string
   /** Called once per unique `providerEventId`. Must be idempotent anyway. */
   handle: (delivery: IntegrationWebhookDelivery) => Promise<IntegrationWebhookOutcome>
 }
@@ -238,10 +292,20 @@ export type IntegrationProvider = {
   readonly capabilities: readonly IntegrationCapability[]
   /** P0 providers use `api_key`. */
   readonly authKind: IntegrationAuthKind
+  /**
+   * Nothing really leaves: messages and calls are only written down, for
+   * development and tests. The process-wide registry leaves these out in
+   * production, so that nothing can look sent there when it was not.
+   */
+  readonly simulated?: boolean
   /** Validates the non-secret settings supplied at connect time. */
   readonly configSchema: IntegrationConfigSchema
+  /** The same settings for a form, in display order. */
+  readonly configFields?: readonly IntegrationConfigField[]
   /** Label for the secret input, e.g. "API key", "Auth token". */
   readonly secretLabel?: string
+  /** One sentence shown with the secret input. */
+  readonly secretHelp?: string
   /** Link shown next to the provider in the catalogue. */
   readonly docsUrl?: string
   /** Declared when the provider receives inbound webhooks. */
@@ -268,7 +332,8 @@ export class InvalidIntegrationProviderError extends Error {
 /**
  * Identity helper with validation: authoring a provider through this catches
  * a malformed id or an unknown capability at import time rather than on the
- * first connect attempt.
+ * first connect attempt. Members a module adds to the contract, such as
+ * `sendEmail`, keep their type.
  *
  * ```ts
  * export const resendProvider = defineIntegrationProvider({
@@ -284,7 +349,7 @@ export class InvalidIntegrationProviderError extends Error {
  * })
  * ```
  */
-export function defineIntegrationProvider(provider: IntegrationProvider): IntegrationProvider {
+export function defineIntegrationProvider<P extends IntegrationProvider>(provider: P): P {
   if (!PROVIDER_ID_RE.test(provider.id)) {
     throw new InvalidIntegrationProviderError(
       `provider id "${provider.id}" must match ${String(PROVIDER_ID_RE)}`,
@@ -302,6 +367,20 @@ export function defineIntegrationProvider(provider: IntegrationProvider): Integr
     if (!isIntegrationCapability(capability)) {
       throw new InvalidIntegrationProviderError(
         `provider "${provider.id}" declares unknown capability "${String(capability)}"`,
+      )
+    }
+  }
+  const fieldNames = new Set<string>()
+  for (const field of provider.configFields ?? []) {
+    if (fieldNames.has(field.name)) {
+      throw new InvalidIntegrationProviderError(
+        `provider "${provider.id}" describes config field "${field.name}" twice`,
+      )
+    }
+    fieldNames.add(field.name)
+    if (field.kind === "select" && !field.options?.length) {
+      throw new InvalidIntegrationProviderError(
+        `provider "${provider.id}" config field "${field.name}" needs options`,
       )
     }
   }
