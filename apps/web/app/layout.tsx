@@ -6,6 +6,7 @@ import { Providers } from "./providers"
 import { Toaster } from "@/components/toaster"
 import { ServiceWorkerRegister } from "@/components/service-worker-register"
 import { NONCE_HEADER } from "@/lib/server/request-headers"
+import { getWebSettings } from "@/lib/server/settings"
 
 // Bundled at build time by next/font — no runtime request to Google.
 const sans = Manrope({ subsets: ["latin"], variable: "--font-sans", display: "swap" })
@@ -35,7 +36,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // in advance cannot carry a nonce, and the browser would refuse to run its scripts.
   const nonce = (await headers()).get(NONCE_HEADER) ?? undefined
   return (
-    <html lang="en" suppressHydrationWarning className={sans.variable}>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={sans.variable}
+      // Crash reports name the version that crashed, which after a deploy is the one of this tab.
+      data-release={getWebSettings().RELEASE_VERSION?.slice(0, 100)}
+    >
       <body>
         <Providers nonce={nonce}>{children}</Providers>
         <Toaster />

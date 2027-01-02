@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation"
+import { unknownAddress } from "@/lib/server/unknown-address"
 
 /**
  * Every address under /app that no page claims: a 404 inside the app shell, so people keep the
@@ -8,6 +8,6 @@ import { notFound } from "next/navigation"
  * page as soon as it has a loading state to show, and with it the status: inside that folder
  * this page would say "not found" with a 200.
  */
-export default function UnknownPage() {
-  notFound()
+export default async function UnknownPage() {
+  await unknownAddress()
 }
