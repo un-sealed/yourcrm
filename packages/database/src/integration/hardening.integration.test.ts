@@ -21,7 +21,7 @@ import {
   type ScratchDatabase,
 } from "./scratch-database"
 
-/** What migration 0440 promises: wider limits and references that hold. */
+/** What migrations 0440 and 0441 promise: wider limits and references that hold. */
 describe.skipIf(!TEST_DATABASE_URL)("production hardening (integration)", () => {
   const WS = randomUUID()
   const OTHER_WS = randomUUID()
@@ -67,12 +67,15 @@ describe.skipIf(!TEST_DATABASE_URL)("production hardening (integration)", () => 
     await createInvoicesRepository().recordPayment(db, WS, invoice.id, {
       amountCents: unitAmountCents,
     })
-    await createQuotesRepository().create(db, WS, {
+    const quote = await createQuotesRepository().create(db, WS, {
       number: "Q-1",
       status: "sent",
       personId,
+      discountType: "fixed",
+      discountValue: unitAmountCents,
       lineItems: [{ description: "Crane", quantity: 3, unitAmountCents }],
     })
+    expect(quote.discountValue).toBe(unitAmountCents)
 
     const portal = createPortalRepository()
     const scope = { workspaceId: WS, personIds: [personId], companyIds: [] }

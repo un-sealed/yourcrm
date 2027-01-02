@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   callTranscripts,
@@ -64,7 +64,7 @@ export function validateConversationAnalysisType(value: string): string {
 export function validateConversationAnalysisStatus(value: string): string {
   if (!isConversationAnalysisStatus(value)) {
     invalid(
-      `conversation_intelligence: status must be one of queued, succeeded, failed (got '${value}')`,
+      `conversation_intelligence: status must be one of queued, running, succeeded, failed (got '${value}')`,
     )
   }
   return value
@@ -88,7 +88,25 @@ function counter(value: number | undefined, field: string): number {
   return Math.round(value)
 }
 
+/** The state a row must be in for an update to apply. See `updateAnalysis`. */
+export type ConversationAnalysisGuard = "queued" | "running" | "abandoned"
+
+/** An analysis nobody is working on, with what its job needs. */
+export type StuckConversationAnalysis = Pick<
+  ConversationAnalysisRow,
+  | "id"
+  | "workspaceId"
+  | "subjectType"
+  | "subjectId"
+  | "analysisType"
+  | "requestedBy"
+  | "correlationId"
+  | "status"
+>
+
 export type CreateConversationAnalysisInput = {
+  /** Hold the row for this long from now, by the database clock. */
+  leaseSeconds?: number
   subjectType: string
   subjectId: string
   analysisType: string
@@ -113,6 +131,8 @@ export type CreateConversationAnalysisInput = {
 
 export type UpdateConversationAnalysisInput = {
   status?: string
+  /** Hold the row for this long from now, by the database clock. */
+  leaseSeconds?: number
   providerId?: string | null
   model?: string | null
   runId?: string | null
@@ -208,9 +228,23 @@ export function toCallTranscriptValues(
   }
 }
 
+/** A moment by the database clock, which every process shares. */
+function fromNow(seconds: number): SQL {
+  return sql`NOW() + ${seconds} * INTERVAL '1 second'`
+}
+
 export function createConversationIntelligenceRepository() {
   const analyses = createBaseRepository(conversationAnalyses)
   const transcripts = createBaseRepository(callTranscripts)
+
+  /** The process that worked on it stopped renewing its lease. */
+  const abandoned = and(
+    eq(conversationAnalyses.status, "running"),
+    or(
+      isNull(conversationAnalyses.leaseExpiresAt),
+      lte(conversationAnalyses.leaseExpiresAt, sql`NOW()`),
+    ),
+  )
 
   return {
     async listAnalyses(
@@ -265,24 +299,76 @@ export function createConversationIntelligenceRepository() {
     ): Promise<ConversationAnalysisRow> {
       const rows = await db
         .insert(conversationAnalyses)
-        .values(toConversationAnalysisValues(workspaceId, input, actorId))
+        .values({
+          ...toConversationAnalysisValues(workspaceId, input, actorId),
+          ...(input.leaseSeconds === undefined
+            ? {}
+            : { leaseExpiresAt: fromNow(input.leaseSeconds) }),
+        })
         .returning()
       const created = rows[0]
       if (!created) invalid("conversation_analysis: insert returned no row")
       return created
     },
 
+    /**
+     * Analyses nobody is working on, oldest first and across workspaces:
+     * queued for longer than `queuedForSeconds` (the job was lost), or running
+     * with a lease that passed (the process died). For the recovery job: hand
+     * each to the service's `runQueuedConversationAnalysis`, which starts the
+     * first kind and closes the second.
+     */
+    async listStuckAnalyses(
+      db: Database,
+      opts: { queuedForSeconds: number; limit: number },
+    ): Promise<StuckConversationAnalysis[]> {
+      return db
+        .select({
+          id: conversationAnalyses.id,
+          workspaceId: conversationAnalyses.workspaceId,
+          subjectType: conversationAnalyses.subjectType,
+          subjectId: conversationAnalyses.subjectId,
+          analysisType: conversationAnalyses.analysisType,
+          requestedBy: conversationAnalyses.requestedBy,
+          correlationId: conversationAnalyses.correlationId,
+          status: conversationAnalyses.status,
+        })
+        .from(conversationAnalyses)
+        .where(
+          and(
+            isNull(conversationAnalyses.deletedAt),
+            or(
+              and(
+                eq(conversationAnalyses.status, "queued"),
+                lte(conversationAnalyses.createdAt, fromNow(-opts.queuedForSeconds)),
+              ),
+              abandoned,
+            ),
+          ),
+        )
+        .orderBy(asc(conversationAnalyses.createdAt))
+        .limit(Math.min(Math.max(opts.limit, 1), 500))
+    },
+
+    /**
+     * One conditional UPDATE: starting, renewing, finishing and recovering an
+     * analysis all go through it, so two processes can never both do one of
+     * them. Null when the row is not in the state `when` says, or not there.
+     */
     async updateAnalysis(
       db: Database,
       workspaceId: string,
       id: string,
+      when: ConversationAnalysisGuard,
       patch: UpdateConversationAnalysisInput,
       actorId?: string,
     ): Promise<ConversationAnalysisRow | null> {
       const values: Record<string, unknown> = { updatedAt: new Date() }
       if (patch.status !== undefined) {
         values.status = validateConversationAnalysisStatus(patch.status)
+        if (patch.status !== "running") values.leaseExpiresAt = null
       }
+      if (patch.leaseSeconds !== undefined) values.leaseExpiresAt = fromNow(patch.leaseSeconds)
       if (patch.providerId !== undefined) values.providerId = patch.providerId
       if (patch.model !== undefined) values.model = patch.model
       if (patch.runId !== undefined) values.runId = patch.runId
@@ -316,6 +402,7 @@ export function createConversationIntelligenceRepository() {
             eq(conversationAnalyses.id, id),
             eq(conversationAnalyses.workspaceId, workspaceId),
             isNull(conversationAnalyses.deletedAt),
+            when === "abandoned" ? abandoned : eq(conversationAnalyses.status, when),
           ),
         )
         .returning()
@@ -382,19 +469,19 @@ export function createConversationIntelligenceRepository() {
       return rows[0] ?? null
     },
 
+    /** Null when a row with this external id exists, for example from a delivery a moment ago. */
     async createTranscript(
       db: Database,
       workspaceId: string,
       input: UpsertCallTranscriptInput,
       actorId?: string,
-    ): Promise<CallTranscriptRow> {
+    ): Promise<CallTranscriptRow | null> {
       const rows = await db
         .insert(callTranscripts)
         .values(toCallTranscriptValues(workspaceId, input, actorId))
+        .onConflictDoNothing()
         .returning()
-      const created = rows[0]
-      if (!created) invalid("call_transcript: insert returned no row")
-      return created
+      return rows[0] ?? null
     },
 
     async softDeleteTranscript(

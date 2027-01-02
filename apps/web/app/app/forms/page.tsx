@@ -21,7 +21,6 @@ import {
   TextField,
   decodeFilterTree,
   emptyFilterTree,
-  encodeFilterTree,
   toast,
   type DataTableColumn,
 } from "@unsealed-crm/ui"
@@ -45,6 +44,7 @@ import {
   type FormsListResponse,
 } from "./_components/model"
 import { useWorkspaceAccess } from "@/lib/use-me"
+import { listAddress } from "@/lib/list-address"
 import { useSavedViews } from "@/lib/saved-views"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
@@ -170,11 +170,7 @@ export default function FormsListPage() {
 
   useEffect(() => {
     try {
-      const url = new URL(window.location.href)
-      url.searchParams.set("filter", encodeFilterTree(tree))
-      if (search.trim() !== "") url.searchParams.set("q", search.trim())
-      else url.searchParams.delete("q")
-      window.history.replaceState(null, "", url.toString())
+      window.history.replaceState(null, "", listAddress(window.location.href, tree, search))
     } catch {
       // Non-browser render: skip URL persistence.
     }

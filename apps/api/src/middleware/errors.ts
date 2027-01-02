@@ -89,10 +89,11 @@ const CLIENT_ERROR_CODES: Record<number, string> = {
 /**
  * Failures to reach a server at all: network errors, the Postgres driver's
  * own codes, and SQLSTATEs for "shutting down", "starting up", "too many
- * connections" and broken connections.
+ * connections" and broken connections. Also 57014, a query that was cancelled
+ * after DATABASE_STATEMENT_TIMEOUT_MS: the database is there, but too busy.
  */
 const UNAVAILABLE_CODE =
-  /^(ECONN|EPIPE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|CONNECT_TIMEOUT|CONNECTION_|08|57P0|53300)/
+  /^(ECONN|EPIPE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|CONNECT_TIMEOUT|CONNECTION_|08|57P0|57014|53300)/
 
 /**
  * SQLSTATEs for a value Postgres cannot read or store: an id that is not a

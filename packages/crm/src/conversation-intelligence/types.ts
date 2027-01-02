@@ -1,4 +1,7 @@
 import type { AiProvider } from "@unsealed-crm/ai"
+import type { AiFailureLog } from "../ai-assistant/failures"
+import type { AiWorkGuard } from "../ai-assistant/lease"
+import type { AiSpendGuard } from "../ai-usage/types"
 import type { AiActionProposalPort } from "../ai-governance/types"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
@@ -87,7 +90,12 @@ export const CONVERSATION_ANALYSIS_TYPE_NAMES = [
 
 export type ConversationAnalysisType = (typeof CONVERSATION_ANALYSIS_TYPE_NAMES)[number]
 
-export const CONVERSATION_ANALYSIS_STATUS_NAMES = ["queued", "succeeded", "failed"] as const
+export const CONVERSATION_ANALYSIS_STATUS_NAMES = [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+] as const
 
 export type ConversationAnalysisStatus = (typeof CONVERSATION_ANALYSIS_STATUS_NAMES)[number]
 
@@ -189,6 +197,10 @@ export type ConversationAnalysisInsert = {
   subjectId: string
   analysisType: ConversationAnalysisType
   status: ConversationAnalysisStatus
+  /** Hold the row for this long from now, by the database clock. */
+  leaseSeconds?: number
+  /** A system admin's choice for this analysis. Null = the default model. */
+  model?: string | null
   runId: string
   requestedBy?: string | null
   correlationId?: string | null
@@ -199,6 +211,8 @@ export type ConversationAnalysisInsert = {
 
 export type ConversationAnalysisPatch = {
   status?: ConversationAnalysisStatus
+  /** Hold the row for this long from now, by the database clock. */
+  leaseSeconds?: number
   providerId?: string | null
   model?: string | null
   output?: unknown
@@ -208,7 +222,7 @@ export type ConversationAnalysisPatch = {
   latencyMs?: number
   analysedAt?: Date | null
   errorCode?: string | null
-  /** Already redacted of source text by the service. */
+  /** Always one of our own sentences: people read it. */
   errorMessage?: string | null
 }
 
@@ -248,9 +262,11 @@ export type ConversationIntelligenceStore = {
     input: ConversationAnalysisInsert,
     actorId?: string,
   ): Promise<ConversationAnalysisRecord>
+  /** Null when the row is not in the state `when` says: leave it alone then. */
   updateAnalysis(
     workspaceId: string,
     id: string,
+    when: AiWorkGuard,
     patch: ConversationAnalysisPatch,
     actorId?: string,
   ): Promise<ConversationAnalysisRecord | null>
@@ -266,11 +282,12 @@ export type ConversationIntelligenceStore = {
     workspaceId: string,
     externalId: string,
   ): Promise<CallTranscriptRecord | null>
+  /** Null when another delivery stored the same external id first. */
   createTranscript(
     workspaceId: string,
     input: CallTranscriptInsert,
     actorId?: string,
-  ): Promise<CallTranscriptRecord>
+  ): Promise<CallTranscriptRecord | null>
 }
 
 /* --------------------------------- queue -------------------------------- */
@@ -314,13 +331,31 @@ export type ConversationIntelligenceAuditInput = {
 export type ConversationIntelligenceServiceContext = ServiceContext & {
   /** From the session. Only `system_admin` may see or choose the model. */
   systemRole?: string | null
+  /** Aborts when the person waiting goes away. */
+  signal?: AbortSignal
+}
+
+/**
+ * Who asked for a queued analysis, looked up again when the worker gets to
+ * it. `role: null` says they are no longer a member; leaving the role out
+ * would make them a viewer.
+ */
+export type ConversationAnalysisRequester = Omit<ConversationIntelligenceServiceContext, "role"> & {
+  role?: string | null
 }
 
 export type ConversationIntelligenceServiceDeps = {
   store: ConversationIntelligenceStore
   sources: ConversationSourceRegistry
-  /** Injected, never constructed here. See the header. */
-  provider: AiProvider
+  /**
+   * Injected, never constructed here. See the header. Null while the
+   * installation has no AI endpoint: only analysing needs one.
+   */
+  provider: AiProvider | null
+  /** Counts and limits every provider call. */
+  spend: AiSpendGuard
+  /** Where the real reason of a failure goes; rows store a plain sentence. */
+  logFailure: AiFailureLog
   audit: AuditWriter<ConversationIntelligenceAuditInput>
   events?: EventEmitter
   /**

@@ -128,6 +128,23 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     ],
   },
   {
+    because: `Recovery after a crash. Nobody asked: a job looks in every workspace for AI work whose
+      process died. Only ids come back, each with its workspace, and the work is then done there.`,
+    statements: [
+      "repositories/ai-agents-repository.ts listStuckRuns: select aiAgentRuns",
+      "repositories/conversation-intelligence-repository.ts listStuckAnalyses: select conversationAnalyses",
+    ],
+  },
+  {
+    because: `The workspace is part of the key that is inserted and that the conflict is found on, so
+      the statement can only reach the caller's own row.`,
+    statements: [
+      "repositories/ai-usage-repository.ts addTokens: upsert aiUsage",
+      "repositories/ai-usage-repository.ts countRequest: upsert aiUsage",
+      "repositories/ai-usage-repository.ts countRequest: sql aiUsage.windowStartedAt",
+    ],
+  },
+  {
     because: `Part of a larger statement that is limited: the position of a page's cursor (its
       \`within\` is the caller's workspace condition), and the merge of the inbox channels, each of
       which was limited when it was selected.`,
@@ -246,6 +263,22 @@ describe("tenant isolation/scanner", () => {
       "passedIn: select deals",
       "otherTable: select deals",
     ])
+  })
+
+  test("does not count the workspace that is only given to the page cursor", () => {
+    const list = (where: string) => `
+      function list(db, workspaceId, cursor) {
+        const inWorkspace = eq(deals.workspaceId, workspaceId)
+        const page = keyset({ by: [deals.createdAt], id: deals.id, cursor, within: inWorkspace })
+        const conditions = [isNull(deals.deletedAt)]
+        conditions.push(settingsKeysetCondition(deals.createdAt, deals.id, cursor, inWorkspace))
+        return db.select().from(deals).where(${where}).orderBy(...page.orderBy)
+      }`
+    expect(unscoped(list("and(isNull(deals.deletedAt), page.after)"))).toEqual([
+      "list: select deals",
+    ])
+    expect(unscoped(list("and(...conditions)"))).toEqual(["list: select deals"])
+    expect(unscoped(list("and(inWorkspace, page.after)"))).toEqual([])
   })
 
   test("reports a joined table that is not limited itself", () => {

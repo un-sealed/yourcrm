@@ -26,8 +26,10 @@ test("asking for an analysis states that it inherits your access", async ({ page
   ).toBeVisible()
   await expect(page.getByLabel("Conversation id")).toBeVisible()
   // All four analyses are offered, and none is preselected beyond summary.
+  // Inside the dialog only: the list behind it uses the same words.
+  const dialog = page.getByRole("dialog")
   for (const label of ["Summary", "Sentiment", "Action items", "Key topics"]) {
-    await expect(page.getByLabel(label, { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel(label, { exact: true })).toBeVisible()
   }
 })
 
