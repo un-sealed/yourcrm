@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
+import { PASSWORD, SIGNED_OUT } from "./auth-state"
 
 /**
  * Automation primary workflow (spec 25 §19). Run with the web app and API
@@ -137,6 +138,39 @@ test("an automation whose trigger is gone says so and can still be renamed", asy
   ])
   expect(sent.postDataJSON()).toEqual({ name: "Renamed automation", description: null })
   await expect(page.getByText("Saved.")).toBeVisible()
+  await api.remove(`/automation/${id}`)
+})
+
+test("a colleague can rename somebody else's automation, not change what it does", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const api = apiOf(page.request, baseURL)
+  const { id } = await api.create<{ id: string }>("/automation", {
+    name: "Runs as the owner",
+    triggerEvent: "ticket.created",
+    actions: [{ type: "create_task", title: "Look at it" }],
+  })
+  const context = await browser.newContext({ baseURL, storageState: SIGNED_OUT })
+  const signedIn = await context.request.post("/api/v1/auth/login", {
+    data: { email: "sales@unsealed.local", password: PASSWORD },
+    headers: { origin: baseURL ?? "" },
+  })
+  expect(signedIn.status()).toBe(200)
+
+  const colleague = await context.newPage()
+  await colleague.goto(`/app/automation/${id}`)
+  await colleague.getByLabel("Task title").fill("Send me {{description}}")
+  await colleague.getByRole("button", { name: "Save changes" }).click()
+  await expect(problem(colleague, "Only its owner or an admin can change")).toBeVisible()
+
+  await colleague.reload()
+  await expect(colleague.getByLabel("Task title")).toHaveValue("Look at it")
+  await colleague.getByRole("textbox", { name: /^Name/ }).fill("Better name")
+  await colleague.getByRole("button", { name: "Save changes" }).click()
+  await expect(colleague.getByText("Saved.")).toBeVisible()
+  await context.close()
   await api.remove(`/automation/${id}`)
 })
 

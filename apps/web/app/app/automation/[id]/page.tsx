@@ -172,7 +172,7 @@ export default function AutomationDetailPage() {
       })
       setNotice("Saved.")
       await load()
-    }, "You do not have permission to edit automations.")
+    }, "Only its owner or an admin can change what this automation does. You can still change its name and description.")
 
   const toggle = () =>
     call(async () => {
