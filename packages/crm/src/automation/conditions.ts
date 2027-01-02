@@ -228,7 +228,13 @@ export function matchesWorkflowTrigger(
   return entityType === event.entityType
 }
 
-const TEMPLATE_PATTERN = /\{\{\s*([\w.-]{1,64})\s*\}\}/g
+/** Room for `before.fieldValues.` and the longest key a custom field can have (128). */
+export const WORKFLOW_FIELD_NAME_MAX = 160
+
+const TEMPLATE_PATTERN = new RegExp(
+  `\\{\\{\\s*([\\w.-]{1,${WORKFLOW_FIELD_NAME_MAX}})\\s*\\}\\}`,
+  "g",
+)
 
 /**
  * Substitute `{{field}}` placeholders from the triggering record, e.g.

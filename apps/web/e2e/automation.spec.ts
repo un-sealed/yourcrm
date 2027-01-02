@@ -180,6 +180,14 @@ test("run history renders its own page with an explanation", async ({ page }) =>
   await expect(page.getByLabel("Filter by run status")).toBeVisible()
 })
 
+test('on a phone a text box next to "Insert a value" keeps its height', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/app/automation/new")
+  const heightOf = async (label: string | RegExp) =>
+    (await page.getByRole("textbox", { name: label }).boundingBox())?.height
+  expect(await heightOf("Task title")).toBe(await heightOf(/^Name/))
+})
+
 test("automation is usable on a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/app/automation")

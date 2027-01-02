@@ -459,7 +459,7 @@ function TextWithValues({
     <div className="flex flex-col gap-2 sm:flex-row">
       <TextField
         id={id}
-        className="min-w-0 flex-1"
+        className="min-w-0 sm:flex-1"
         value={value}
         disabled={disabled}
         placeholder={placeholder}

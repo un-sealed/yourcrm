@@ -15,6 +15,7 @@ import {
   SupportEvents,
 } from "@unsealed-crm/events"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { WORKFLOW_FIELD_NAME_MAX } from "./conditions"
 import type { WorkflowFilterNode, WorkflowFilterTree } from "./types"
 
 /**
@@ -115,7 +116,7 @@ const identifierSchema = z.string().trim().min(1).max(128)
 const workflowFilterConditionSchema = z.object({
   type: z.literal("condition"),
   id: z.string().min(1).max(64),
-  field: identifierSchema,
+  field: z.string().trim().min(1).max(WORKFLOW_FIELD_NAME_MAX),
   operator: workflowFilterOperatorSchema,
   value: z.unknown().optional(),
 })

@@ -5,6 +5,7 @@ import {
   renderWorkflowTemplate,
   toWorkflowConditionRecord,
 } from "./conditions"
+import { workflowFilterTreeSchema } from "./schemas"
 import type { WorkflowTriggerEnvelope } from "./types"
 
 const event: WorkflowTriggerEnvelope = {
@@ -137,6 +138,14 @@ describe("automation/template", () => {
   test("unknown and non-scalar fields render empty, never the placeholder", () => {
     expect(renderWorkflowTemplate("x{{nope}}y", {})).toBe("xy")
     expect(renderWorkflowTemplate("x{{obj}}y", { obj: { a: 1 } })).toBe("xy")
+  })
+
+  test("the longest key of a custom field fits in a placeholder and in a condition", () => {
+    const field = `before.fieldValues.${"k".repeat(128)}`
+    expect(renderWorkflowTemplate(`It was {{${field}}}`, { [field]: "red" })).toBe("It was red")
+    const condition = { type: "condition", id: "c", field, operator: "eq", value: "red" }
+    const tree = { type: "group", id: "g", combinator: "and", children: [condition] }
+    expect(workflowFilterTreeSchema.safeParse(tree).error).toBeUndefined()
   })
 
   test("only [\\w.] is accepted inside the braces", () => {
