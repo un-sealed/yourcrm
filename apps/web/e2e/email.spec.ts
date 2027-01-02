@@ -1,9 +1,14 @@
 import { expect, test } from "@playwright/test"
+import { stubChannels } from "./channel-states"
 
 /**
  * Email primary workflow (spec 14 §19). Run with the web app and API up:
  * `bun run dev & bunx playwright test`.
+ *
+ * With a mailbox connected. Without one there is nothing to compose with, and
+ * `channels.spec.ts` covers what people see then.
  */
+test.beforeEach(({ page }) => stubChannels(page))
 
 test("email replaces the placeholder and offers the compose path", async ({ page }) => {
   await page.goto("/app/email")

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { SIGNED_OUT } from "./auth-state"
+import { stubChannels } from "./channel-states"
 
 /**
  * Files, from the browser to the storage and back. Needs the API with a real
@@ -350,6 +351,8 @@ test("a PDF is shown on its page, straight from the storage", async ({ page }) =
 })
 
 test("an email carries the files that were attached", async ({ page }) => {
+  // A seeded workspace has no mailbox, and without one the page offers nothing to write.
+  await stubChannels(page)
   const run = crypto.randomUUID()
   await page.goto("/app/email/new")
   const form = page.getByRole("form", { name: "Compose email" })
@@ -393,6 +396,8 @@ test("an email carries the files that were attached", async ({ page }) => {
 test("an email that is given up takes its files with it, also those still on their way", async ({
   page,
 }) => {
+  // A seeded workspace has no mailbox, and without one the page offers nothing to write.
+  await stubChannels(page)
   await page.goto("/app/email/new")
   const form = page.getByRole("form", { name: "Compose email" })
   await slowUploads(page, MB)

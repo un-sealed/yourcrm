@@ -72,13 +72,6 @@ export type AiAskResponse = {
   toolCalls: AiToolCallReport[]
 }
 
-/** `providerId` and `model` are null unless the viewer is a system admin. */
-export type AiProviderStatus = {
-  providerId: string | null
-  model: string | null
-  tools: { name: string; description: string }[]
-}
-
 /** Only the two prose roles are rendered as chat bubbles. */
 export function isChatBubble(message: AiMessage): boolean {
   return (message.role === "user" || message.role === "assistant") && message.content.trim() !== ""

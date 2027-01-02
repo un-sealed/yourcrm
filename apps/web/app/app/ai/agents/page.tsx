@@ -13,17 +13,21 @@ import {
   TextArea,
   cn,
 } from "@unsealed-crm/ui"
-import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { ApiError, apiFetch, apiFetchRaw, problemOf, type Problem } from "@/lib/api-client"
+import { useWax } from "@/lib/use-wax"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { Card, CardHeader, Icon, Monogram, PageHeader } from "@/components/page"
+import { WaxNotice, WaxProblem } from "@/components/wax-notice"
 import type { WorkflowCatalogue } from "../../automation/types"
 import {
+  aiAgentToolLabel,
   canEnableAiAgent,
   describeAiAgentRun,
   describeAiAgentTrigger,
   formatAiAgentTimestamp,
   AI_AGENT_RUN_STATUS_LABELS,
   AI_AGENT_RUN_STATUS_TONES,
+  AI_AGENT_STATUS_LABELS,
   AI_AGENT_STATUS_TONES,
   type AiAgent,
   type AiAgentRun,
@@ -56,7 +60,7 @@ export default function AiAgentsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<Problem | null>(null)
   const [runTarget, setRunTarget] = useState<AiAgent | null>(null)
   const [task, setTask] = useState("")
   const [working, setWorking] = useState(false)
@@ -121,7 +125,7 @@ export default function AiAgentsPage() {
 
   const toggleStatus = async (agent: AiAgent) => {
     setWorking(true)
-    setActionError(null)
+    setProblem(null)
     try {
       await apiFetch(`/api/v1/ai/agents/${agent.id}/status`, {
         method: "POST",
@@ -129,9 +133,7 @@ export default function AiAgentsPage() {
       })
       await load()
     } catch (err) {
-      setActionError(
-        err instanceof ApiError ? err.message : "Could not change that agent's status.",
-      )
+      setProblem(problemOf(err, "Could not switch that agent on or off."))
     } finally {
       setWorking(false)
     }
@@ -140,7 +142,7 @@ export default function AiAgentsPage() {
   const submitRun = async () => {
     if (runTarget === null) return
     setWorking(true)
-    setActionError(null)
+    setProblem(null)
     try {
       await apiFetch(`/api/v1/ai/agents/${runTarget.id}/run`, {
         method: "POST",
@@ -153,7 +155,7 @@ export default function AiAgentsPage() {
       setTask("")
       await loadRuns(runTarget.id)
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Could not queue that run.")
+      setProblem(problemOf(err, "Could not start that run."))
     } finally {
       setWorking(false)
     }
@@ -211,18 +213,14 @@ export default function AiAgentsPage() {
           {notice}
         </p>
       ) : null}
-      {actionError !== null && runTarget === null ? (
-        <p
-          role="alert"
-          className="mb-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
-        >
-          {actionError}
-        </p>
+      {problem !== null && runTarget === null ? (
+        <WaxProblem problem={problem} className="mb-4" />
       ) : null}
+      <WaxNotice text="Agents cannot run until it is connected. You can still read what they did." />
 
       {loading ? (
         <div
-          className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]"
+          className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]"
           aria-busy="true"
           aria-label="Loading AI agents"
         >
@@ -234,11 +232,11 @@ export default function AiAgentsPage() {
           <EmptyState
             icon={<Icon className="h-6 w-6">{AGENT_ICON}</Icon>}
             title="No agents yet"
-            description="An agent is a set of instructions, a few read-only tools and a budget. Create one from the API or the settings screen, then turn it on here."
+            description="An agent is a set of instructions, a few things it may look up, and a budget. For now, agents are added through the API and switched on here."
           />
         </Card>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <Card className="p-3 md:p-3">
             <p className="px-3 pb-2 pt-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
               Agents
@@ -264,7 +262,7 @@ export default function AiAgentsPage() {
                             {agent.name}
                           </span>
                           <Badge tone={AI_AGENT_STATUS_TONES[agent.status] ?? "secondary"}>
-                            {agent.status}
+                            {AI_AGENT_STATUS_LABELS[agent.status] ?? agent.status}
                           </Badge>
                         </span>
                         <span className="mt-0.5 block truncate text-[12px] text-ink-muted">
@@ -292,7 +290,7 @@ export default function AiAgentsPage() {
               onToggle={() => void toggleStatus(selected)}
               onRun={() => {
                 setTask("")
-                setActionError(null)
+                setProblem(null)
                 setRunTarget(selected)
               }}
             />
@@ -321,14 +319,7 @@ export default function AiAgentsPage() {
               placeholder="e.g. Check the people added this week."
             />
           </Field>
-          {actionError !== null ? (
-            <p
-              role="alert"
-              className="rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
-            >
-              {actionError}
-            </p>
-          ) : null}
+          {problem !== null ? <WaxProblem problem={problem} /> : null}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setRunTarget(null)} disabled={working}>
               Cancel
@@ -364,6 +355,8 @@ function AiAgentDetail({
   const isSystemAdmin = access.isSystemAdmin
   // Turning an agent on/off and queueing a run both need run_ai.
   const canRunAi = access.can("run_ai")
+  const { notSetUp } = useWax()
+  const canRunNow = canRunAi && !notSetUp
   const tools = Array.isArray(agent.tools) ? agent.tools : []
   const budget = [
     { label: "Steps", value: agent.maxSteps },
@@ -373,18 +366,19 @@ function AiAgentDetail({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Card aria-labelledby="agent-title">
-        <header className="flex flex-wrap items-start gap-4">
+        {/* On a phone the buttons get a row of their own: next to them, the name had no room. */}
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-start">
           <Monogram name={agent.name} size="lg" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2
                 id="agent-title"
-                className="break-words text-[24px] font-semibold tracking-[-0.02em] text-ink-primary"
+                className="min-w-0 break-words text-[24px] font-semibold tracking-[-0.02em] text-ink-primary"
               >
                 {agent.name}
               </h2>
               <Badge tone={AI_AGENT_STATUS_TONES[agent.status] ?? "secondary"}>
-                {agent.status}
+                {AI_AGENT_STATUS_LABELS[agent.status] ?? agent.status}
               </Badge>
             </div>
             <p className="mt-1 text-sm text-ink-secondary">
@@ -395,16 +389,18 @@ function AiAgentDetail({
             </p>
           </div>
           {canRunAi ? (
-            <div className="flex gap-2">
+            <div className="flex shrink-0 gap-2">
               <Button variant="outline" size="lg" onClick={onToggle} disabled={working}>
                 {agent.status === "enabled" ? "Turn off" : "Turn on"}
               </Button>
-              <Button size="lg" onClick={onRun} disabled={working}>
-                <Icon className="h-4 w-4">
-                  <path d="M7 4.5v15l12-7.5z" />
-                </Icon>
-                Run
-              </Button>
+              {canRunNow ? (
+                <Button size="lg" onClick={onRun} disabled={working}>
+                  <Icon className="h-4 w-4">
+                    <path d="M7 4.5v15l12-7.5z" />
+                  </Icon>
+                  Run
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </header>
@@ -425,10 +421,12 @@ function AiAgentDetail({
           </div>
           <div className="flex flex-col gap-4">
             <div className="rounded-[16px] bg-surface-2 p-4">
-              <h3 className="text-[13px] font-semibold text-ink-primary">Tools</h3>
+              <h3 className="text-[13px] font-semibold text-ink-primary">What it may do</h3>
               <ul className="mt-2 flex flex-wrap gap-1.5">
                 {tools.length === 0 ? (
-                  <li className="text-sm text-ink-muted">None — it can only reason.</li>
+                  <li className="text-sm text-ink-muted">
+                    None. It works only with what you tell it.
+                  </li>
                 ) : (
                   tools.map((tool) => (
                     <li key={tool}>
@@ -436,7 +434,7 @@ function AiAgentDetail({
                         tone={tool === "crm_propose_change" ? "warning" : "outline"}
                         className="normal-case"
                       >
-                        {tool}
+                        {aiAgentToolLabel(tool)}
                       </Badge>
                     </li>
                   ))
@@ -471,8 +469,8 @@ function AiAgentDetail({
         />
         {runs.length === 0 ? (
           <p className="rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-muted">
-            {canRunAi
-              ? "No runs yet. Press Run to try it — nothing it proposes is applied without approval."
+            {canRunNow
+              ? "No runs yet. Press Run to try it. What it wants to change goes to AI approvals."
               : "No runs yet."}
           </p>
         ) : (
@@ -486,7 +484,10 @@ function AiAgentDetail({
                   <span className="font-semibold text-ink-primary">
                     {formatAiAgentTimestamp(run.createdAt)}
                   </span>
-                  <Badge tone={AI_AGENT_RUN_STATUS_TONES[run.status] ?? "secondary"}>
+                  <Badge
+                    tone={AI_AGENT_RUN_STATUS_TONES[run.status] ?? "secondary"}
+                    className="normal-case"
+                  >
                     {AI_AGENT_RUN_STATUS_LABELS[run.status] ?? run.status}
                   </Badge>
                 </span>

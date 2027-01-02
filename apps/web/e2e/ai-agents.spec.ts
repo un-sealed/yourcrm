@@ -21,7 +21,7 @@ test("an empty workspace says so instead of showing a blank page", async ({ page
 
 test("the approvals queue is one click away from an agent", async ({ page }) => {
   await page.goto("/app/ai/agents")
-  const link = page.getByRole("link", { name: "AI approvals" })
+  const link = page.getByRole("main").getByRole("link", { name: "AI approvals" })
   await expect(link).toBeVisible()
   await expect(link).toHaveAttribute("href", "/app/ai/governance")
 })

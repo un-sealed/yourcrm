@@ -8,6 +8,7 @@ import { getOverview } from "@/lib/api-client"
 import { firstName, greetingFor, useCurrentUser } from "@/lib/use-me"
 import { OnboardingChecklist } from "@/components/onboarding-checklist"
 import { WaxGlyph } from "@/components/wax-icon"
+import { useWax } from "@/lib/use-wax"
 import { WAX } from "@/lib/wax"
 import { Card, CardHeader, ICONS, Icon, KpiTile, PipelineHero } from "./_components/cards"
 import { TrendChart, WeekChart } from "./_components/charts"
@@ -48,7 +49,10 @@ function useGreeting() {
 function Header() {
   const me = useCurrentUser()
   const { greeting, date } = useGreeting()
+  const { notSetUp } = useWax()
   const name = me.data ? firstName(me.data.name) : null
+  // Without a provider nobody can ask anything, so it is not offered.
+  const actions = QUICK_ACTIONS.filter((action) => !notSetUp || action.href !== "/app/ai")
 
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5 pb-6 pt-2">
@@ -67,7 +71,7 @@ function Header() {
         </p>
       </div>
       <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
-        {QUICK_ACTIONS.map((action) => (
+        {actions.map((action) => (
           <Link
             key={action.href}
             href={action.href}

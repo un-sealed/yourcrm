@@ -1,30 +1,22 @@
 "use client"
 
 import { RequireWorkspaceAccess } from "@/components/access-gate"
+import { useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import {
-  Badge,
-  Button,
-  ConfirmDialog,
-  Dialog,
-  EmptyState,
-  ErrorState,
-  Field,
-  Skeleton,
-  TextArea,
-  TextField,
-} from "@unsealed-crm/ui"
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { CHANNELS_QUERY_KEY } from "@/lib/use-channels"
 import { Card, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import { AppIconTile, Notice } from "../settings/admin-kit"
+import { ConnectionDialog, type ConnectionDraft } from "./connection-dialog"
 import {
   capabilityLabel,
   connectionsForProvider,
+  connectionSummary,
   groupProvidersByCategory,
   statusLabel,
   statusTone,
   type IntegrationConnection,
-  type IntegrationConnectionDetail,
   type IntegrationConnectionListResponse,
   type IntegrationProviderSummary,
 } from "./types"
@@ -36,38 +28,13 @@ import {
  * the forbidden state rather than a hidden button — UI hiding is not a
  * security boundary.
  *
- * Credentials are WRITE-ONLY here: the connect and rotate forms send secrets
- * up, and the page can only ever display the masked hint the API returns.
- * There is no "reveal" affordance because there is no endpoint behind one.
+ * Credentials are WRITE-ONLY: the forms (`connection-dialog.tsx`) send secrets
+ * up, and nothing can show one again. There is no "reveal" because there is no
+ * endpoint behind one.
  */
-
-type ConnectDraft = {
-  provider: IntegrationProviderSummary
-  displayName: string
-  apiKey: string
-  webhookSecret: string
-  config: string
-}
-
-type RotateDraft = {
-  connection: IntegrationConnection
-  apiKey: string
-  webhookSecret: string
-}
-
-function parseConfig(raw: string): Record<string, unknown> {
-  const trimmed = raw.trim()
-  if (trimmed === "") return {}
-  const parsed: unknown = JSON.parse(trimmed)
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("Settings must be a JSON object, e.g. {}")
-  }
-  return parsed as Record<string, unknown>
-}
 
 function messageOf(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message
-  if (err instanceof Error && err.message) return err.message
   return fallback
 }
 
@@ -81,6 +48,7 @@ export default function IntegrationsPage() {
 }
 
 function IntegrationsContent() {
+  const queryClient = useQueryClient()
   const [providers, setProviders] = useState<IntegrationProviderSummary[]>([])
   const [connections, setConnections] = useState<IntegrationConnection[]>([])
   const [loading, setLoading] = useState(true)
@@ -88,10 +56,8 @@ function IntegrationsContent() {
   const [notice, setNotice] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const [connectDraft, setConnectDraft] = useState<ConnectDraft | null>(null)
-  const [rotateDraft, setRotateDraft] = useState<RotateDraft | null>(null)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  const [draft, setDraft] = useState<ConnectionDraft | null>(null)
+  const [disconnecting, setDisconnecting] = useState(false)
   const [disconnectTarget, setDisconnectTarget] = useState<IntegrationConnection | null>(null)
 
   const load = useCallback(async () => {
@@ -117,76 +83,24 @@ function IntegrationsContent() {
 
   const groups = useMemo(() => groupProvidersByCategory(providers), [providers])
 
-  const submitConnect = async () => {
-    if (!connectDraft) return
-    setSubmitting(true)
-    setFormError(null)
-    try {
-      const body: Record<string, unknown> = {
-        providerId: connectDraft.provider.id,
-        displayName: connectDraft.displayName.trim(),
-        config: parseConfig(connectDraft.config),
-        apiKey: connectDraft.apiKey,
-      }
-      if (connectDraft.webhookSecret.trim() !== "") {
-        body.webhookSecret = connectDraft.webhookSecret.trim()
-      }
-      const detail = await apiFetch<IntegrationConnectionDetail>("/api/v1/integrations", {
-        method: "POST",
-        body,
-      })
-      setConnectDraft(null)
-      setNotice(`${detail.connection.displayName} connected.`)
-      await load()
-    } catch (err) {
-      setFormError(messageOf(err, "Could not connect this provider."))
-      // A rejected handshake still leaves a visible `error` connection the
-      // admin can rotate keys on — reload so they can see it.
-      await load()
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const submitRotate = async () => {
-    if (!rotateDraft) return
-    setSubmitting(true)
-    setFormError(null)
-    try {
-      const body: Record<string, unknown> = {}
-      if (rotateDraft.apiKey.trim() !== "") body.apiKey = rotateDraft.apiKey.trim()
-      if (rotateDraft.webhookSecret.trim() !== "") {
-        body.webhookSecret = rotateDraft.webhookSecret.trim()
-      }
-      if (Object.keys(body).length === 0) {
-        throw new Error("Enter a new API key, a new webhook secret, or both.")
-      }
-      await apiFetch<IntegrationConnectionDetail>(
-        `/api/v1/integrations/${rotateDraft.connection.id}/credentials`,
-        { method: "POST", body },
-      )
-      setRotateDraft(null)
-      setNotice("Credentials rotated.")
-      await load()
-    } catch (err) {
-      setFormError(messageOf(err, "Could not rotate these credentials."))
-    } finally {
-      setSubmitting(false)
-    }
+  /** The list, and what the navigation and the channel pages know about it. */
+  const reload = async () => {
+    await Promise.all([load(), queryClient.invalidateQueries({ queryKey: CHANNELS_QUERY_KEY })])
   }
 
   const runHealthCheck = async (connection: IntegrationConnection) => {
     setBusyId(connection.id)
     setNotice(null)
+    setError(null)
     try {
       const updated = await apiFetch<IntegrationConnection>(
         `/api/v1/integrations/${connection.id}/health`,
         { method: "POST" },
       )
-      setNotice(`${connection.displayName}: ${statusLabel(updated.status).toLowerCase()}.`)
-      await load()
+      if (updated.status === "connected") setNotice(`${connection.displayName} works.`)
+      await reload()
     } catch (err) {
-      setError(messageOf(err, "Health check failed."))
+      setError(messageOf(err, "Could not check this connection."))
     } finally {
       setBusyId(null)
     }
@@ -194,27 +108,29 @@ function IntegrationsContent() {
 
   const confirmDisconnect = async () => {
     if (!disconnectTarget) return
-    setSubmitting(true)
+    setDisconnecting(true)
     try {
       await apiFetch<IntegrationConnection>(`/api/v1/integrations/${disconnectTarget.id}`, {
         method: "DELETE",
       })
-      setNotice(`${disconnectTarget.displayName} disconnected and its credentials revoked.`)
+      setNotice(`${disconnectTarget.displayName} is disconnected, and its secrets are deleted.`)
       setDisconnectTarget(null)
-      await load()
+      await reload()
     } catch (err) {
       setError(messageOf(err, "Could not disconnect."))
     } finally {
-      setSubmitting(false)
+      setDisconnecting(false)
     }
   }
+
+  const working = connections.filter((connection) => connection.status === "connected").length
 
   const header = (
     <PageHeader
       eyebrow="Settings"
       title="Integrations"
-      count={loading ? null : connections.length > 0 ? `${connections.length} connected` : null}
-      description="Connect this workspace to the tools it already uses. Credentials are encrypted before they are stored and are never shown again — only a masked hint."
+      count={!loading && working > 0 ? `${working} connected` : null}
+      description="Connect this workspace to the tools you already use."
       actions={
         <Button
           type="button"
@@ -261,8 +177,8 @@ function IntegrationsContent() {
       ) : providers.length === 0 ? (
         <Card>
           <EmptyState
-            title="No providers available"
-            description="No connector has been registered in this deployment yet. Register a provider adapter with the integrations registry and it appears here automatically."
+            title="Nothing to connect yet"
+            description="New integrations appear here as soon as they are available."
           />
         </Card>
       ) : (
@@ -281,6 +197,7 @@ function IntegrationsContent() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {group.providers.map((provider) => {
                 const installed = connectionsForProvider(connections, provider.id)
+                const summary = connectionSummary(installed)
                 return (
                   <article
                     key={provider.id}
@@ -293,14 +210,13 @@ function IntegrationsContent() {
                           <h3 className="text-[15px] font-semibold text-ink-primary">
                             {provider.displayName}
                           </h3>
-                          {installed.length > 0 ? (
-                            <Badge tone="success">{installed.length} connected</Badge>
-                          ) : (
-                            <Badge tone="secondary">Not connected</Badge>
-                          )}
+                          <span className="flex flex-wrap gap-1.5">
+                            {provider.simulated ? <Badge tone="warning">Simulated</Badge> : null}
+                            <Badge tone={summary.tone}>{summary.label}</Badge>
+                          </span>
                         </div>
                         {provider.description ? (
-                          <p className="mt-1 line-clamp-2 text-[13px] text-ink-secondary">
+                          <p className="mt-1 text-[13px] leading-relaxed text-ink-secondary">
                             {provider.description}
                           </p>
                         ) : null}
@@ -333,37 +249,49 @@ function IntegrationsContent() {
                             {connection.lastError ? (
                               <p className="text-xs text-bad">{connection.lastError}</p>
                             ) : null}
-                            <div className="flex flex-wrap gap-1.5">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={busyId === connection.id}
-                                onClick={() => void runHealthCheck(connection)}
-                              >
-                                {busyId === connection.id ? "Checking…" : "Check health"}
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setFormError(null)
-                                  setRotateDraft({ connection, apiKey: "", webhookSecret: "" })
-                                }}
-                              >
-                                Rotate keys
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="text-bad hover:bg-bad-soft hover:text-bad"
-                                onClick={() => setDisconnectTarget(connection)}
-                              >
-                                Disconnect
-                              </Button>
-                            </div>
+                            {connection.status === "disconnected" ? (
+                              <div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setDraft({ provider, connection: null, previous: connection })
+                                  }
+                                >
+                                  Connect again
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busyId === connection.id}
+                                  onClick={() => void runHealthCheck(connection)}
+                                >
+                                  {busyId === connection.id ? "Checking…" : "Check"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setDraft({ provider, connection })}
+                                >
+                                  Settings
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-bad hover:bg-bad-soft hover:text-bad"
+                                  onClick={() => setDisconnectTarget(connection)}
+                                >
+                                  Disconnect
+                                </Button>
+                              </div>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -386,17 +314,8 @@ function IntegrationsContent() {
                       <Button
                         type="button"
                         size="sm"
-                        variant={installed.length > 0 ? "secondary" : "default"}
-                        onClick={() => {
-                          setFormError(null)
-                          setConnectDraft({
-                            provider,
-                            displayName: provider.displayName,
-                            apiKey: "",
-                            webhookSecret: "",
-                            config: "{}",
-                          })
-                        }}
+                        variant={summary.tone === "success" ? "secondary" : "default"}
+                        onClick={() => setDraft({ provider, connection: null })}
                       >
                         Connect
                       </Button>
@@ -409,163 +328,29 @@ function IntegrationsContent() {
         ))
       )}
 
-      <Dialog
-        open={connectDraft !== null}
-        onOpenChange={(open) => {
-          if (!open) setConnectDraft(null)
-        }}
-        title={`Connect ${connectDraft?.provider.displayName ?? ""}`}
-        description="The secret is encrypted before it is stored and can never be read back — only replaced."
-      >
-        {connectDraft ? (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void submitConnect()
-            }}
-          >
-            <Field label="Name" htmlFor="integration-name" required>
-              <TextField
-                id="integration-name"
-                value={connectDraft.displayName}
-                required
-                maxLength={255}
-                onChange={(event) =>
-                  setConnectDraft({ ...connectDraft, displayName: event.currentTarget.value })
-                }
-              />
-            </Field>
-            <Field
-              label={connectDraft.provider.secretLabel ?? "API key"}
-              htmlFor="integration-secret"
-              hint="Stored encrypted with AES-256-GCM. Shown afterwards only as a masked hint."
-              required
-            >
-              <TextField
-                id="integration-secret"
-                type="password"
-                autoComplete="off"
-                value={connectDraft.apiKey}
-                required
-                minLength={8}
-                onChange={(event) =>
-                  setConnectDraft({ ...connectDraft, apiKey: event.currentTarget.value })
-                }
-              />
-            </Field>
-            {connectDraft.provider.supportsWebhooks ? (
-              <Field
-                label="Webhook signing secret"
-                htmlFor="integration-webhook-secret"
-                hint="The secret this provider signs inbound deliveries with. Optional — without it, webhooks are rejected."
-              >
-                <TextField
-                  id="integration-webhook-secret"
-                  type="password"
-                  autoComplete="off"
-                  value={connectDraft.webhookSecret}
-                  onChange={(event) =>
-                    setConnectDraft({ ...connectDraft, webhookSecret: event.currentTarget.value })
+      {draft ? (
+        <ConnectionDialog
+          // A new draft is a new form, also when one follows the other.
+          key={draft.connection?.id ?? draft.provider.id}
+          draft={draft}
+          onClose={() => setDraft(null)}
+          onSaved={(name, detail) => {
+            const next = detail && draft.provider.supportsWebhooks ? detail.connection : null
+            setDraft(
+              next
+                ? {
+                    provider: draft.provider,
+                    connection: next,
+                    message: `${name} is connected. One step is left if you also want to receive.`,
                   }
-                />
-              </Field>
-            ) : null}
-            <Field
-              label="Advanced settings (JSON)"
-              htmlFor="integration-config"
-              hint="Provider-specific, non-secret settings. Leave as {} unless the setup guide says otherwise."
-            >
-              <TextArea
-                id="integration-config"
-                rows={3}
-                value={connectDraft.config}
-                onChange={(event) =>
-                  setConnectDraft({ ...connectDraft, config: event.currentTarget.value })
-                }
-              />
-            </Field>
-            {formError !== null ? <Notice tone="error">{formError}</Notice> : null}
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={submitting}
-                onClick={() => setConnectDraft(null)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={submitting}>
-                {submitting ? "Connecting…" : "Connect"}
-              </Button>
-            </div>
-          </form>
-        ) : null}
-      </Dialog>
-
-      <Dialog
-        open={rotateDraft !== null}
-        onOpenChange={(open) => {
-          if (!open) setRotateDraft(null)
-        }}
-        title={`Rotate credentials for ${rotateDraft?.connection.displayName ?? ""}`}
-        description="A new API key is re-verified with the provider before it replaces the old one."
-      >
-        {rotateDraft ? (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void submitRotate()
-            }}
-          >
-            <Field
-              label="New API key"
-              htmlFor="rotate-api-key"
-              hint="Leave blank to keep the current key."
-            >
-              <TextField
-                id="rotate-api-key"
-                type="password"
-                autoComplete="off"
-                value={rotateDraft.apiKey}
-                onChange={(event) =>
-                  setRotateDraft({ ...rotateDraft, apiKey: event.currentTarget.value })
-                }
-              />
-            </Field>
-            <Field
-              label="New webhook signing secret"
-              htmlFor="rotate-webhook-secret"
-              hint="Leave blank to keep the current secret."
-            >
-              <TextField
-                id="rotate-webhook-secret"
-                type="password"
-                autoComplete="off"
-                value={rotateDraft.webhookSecret}
-                onChange={(event) =>
-                  setRotateDraft({ ...rotateDraft, webhookSecret: event.currentTarget.value })
-                }
-              />
-            </Field>
-            {formError !== null ? <Notice tone="error">{formError}</Notice> : null}
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={submitting}
-                onClick={() => setRotateDraft(null)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={submitting}>
-                {submitting ? "Rotating…" : "Rotate"}
-              </Button>
-            </div>
-          </form>
-        ) : null}
-      </Dialog>
+                : null,
+            )
+            setNotice(detail ? `${name} is connected.` : `${name} is saved.`)
+            void reload()
+          }}
+          onFailed={() => void reload()}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={disconnectTarget !== null}
@@ -573,10 +358,10 @@ function IntegrationsContent() {
           if (!open) setDisconnectTarget(null)
         }}
         title={`Disconnect ${disconnectTarget?.displayName ?? ""}?`}
-        description="Stored credentials are deleted immediately. Inbound webhooks stop being accepted. The connection history is kept."
+        description="Its secrets are deleted right away, and nothing more is sent or received through it. What was sent and received so far stays."
         confirmLabel="Disconnect"
         danger
-        loading={submitting}
+        loading={disconnecting}
         onConfirm={() => void confirmDisconnect()}
       />
     </div>

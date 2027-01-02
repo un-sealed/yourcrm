@@ -28,6 +28,8 @@ const schema = z.object({
     .string()
     .default("true")
     .transform((value) => value === "true"),
+  /** Version or commit of this build. Crash reports from browsers carry it. */
+  RELEASE_VERSION: z.string().max(200).optional(),
   /** How many reverse proxies stand in front of THIS server (see `client-address.ts`). */
   TRUSTED_PROXY_HOPS: z
     .string()

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import {
   aiDiffRows,
+  aiLabel,
   canDecide,
   canRevert,
   describeAiProposer,
   describeAiRequest,
   formatAiValue,
+  AI_POLICY_LABELS,
+  AI_STATUS_LABELS,
   type AiActionRequest,
 } from "./types"
 
@@ -72,9 +75,29 @@ describe("ai governance/diff", () => {
   test("values render without leaking JSON noise for scalars", () => {
     expect(formatAiValue("x")).toBe("x")
     expect(formatAiValue(3)).toBe("3")
-    expect(formatAiValue(false)).toBe("false")
     expect(formatAiValue(null)).toBe("—")
-    expect(formatAiValue({ a: 1 })).toBe('{"a":1}')
+  })
+
+  test("other values are words too, not JSON", () => {
+    expect(formatAiValue(true)).toBe("Yes")
+    expect(formatAiValue(false)).toBe("No")
+    expect(formatAiValue(["vip", "partner"])).toBe("vip, partner")
+    expect(formatAiValue([])).toBe("—")
+    expect(formatAiValue({ streetName: "Main St", zip: null })).toBe("Street name: Main St\nZip: —")
+    const time = "2027-01-02T10:00:00.000Z"
+    expect(formatAiValue(time)).toBe(new Date(time).toLocaleString())
+    // A date without a time is a day, and a day has no time zone to convert.
+    expect(formatAiValue("2027-01-02")).toBe("2027-01-02")
+  })
+
+  test("a change too small to see is still marked as a change", () => {
+    const rows = aiDiffRows(
+      { dueAt: "2027-01-02T10:00:00.000Z" },
+      { dueAt: "2027-01-02T10:00:00.400Z" },
+    )
+    expect(rows[0]?.changed).toBe(true)
+    // Nothing and an empty text look the same and mean the same.
+    expect(aiDiffRows({ title: null }, { title: "" })[0]?.changed).toBe(false)
   })
 })
 
@@ -91,11 +114,35 @@ describe("ai governance/summaries", () => {
     expect(describeAiRequest(request)).toBe("Update person: 2 fields")
   })
 
-  test("the proposer names the agent and the model", () => {
-    expect(describeAiProposer(makeRequest())).toBe("data-hygiene · claude-sonnet-4-6")
+  test("field names are words, and a long value stays in the table", () => {
+    const only = (before: unknown, after: unknown) =>
+      describeAiRequest(makeRequest({ before, after }))
+    expect(only({ jobTitle: "CEO" }, { jobTitle: "CTO" })).toBe("Update person: job title → CTO")
+    expect(only({ notes: "" }, { notes: "x".repeat(61) })).toBe("Update person: notes")
+    expect(only({ notes: "" }, { notes: "one\ntwo" })).toBe("Update person: notes")
+    expect(aiLabel("job_title")).toBe("Job title")
+    expect(aiLabel("ownerId")).toBe("Owner")
+    expect(aiLabel("send_external")).toBe("Send external")
+  })
+
+  test("the proposer is a name or words, never an id", () => {
+    const agent = makeRequest({ agentId: "agent-1", model: null })
+    expect(describeAiProposer(agent, { "agent-1": "Data hygiene" })).toBe("Data hygiene")
+    expect(describeAiProposer(agent)).toBe("An AI agent")
     expect(describeAiProposer(makeRequest({ actorType: "user", agentId: null, model: null }))).toBe(
-      "a person",
+      "A person",
     )
+    // The API sends the model to system admins only.
+    expect(describeAiProposer(makeRequest())).toBe("An AI agent · claude-sonnet-4-6")
+  })
+
+  test("every status and rule the API knows has words", () => {
+    for (const status of ["pending", "approved", "rejected", "applied", "reverted", "expired"]) {
+      expect(AI_STATUS_LABELS[status]).toBeDefined()
+    }
+    for (const mode of ["require_approval", "auto_apply", "forbidden"]) {
+      expect(AI_POLICY_LABELS[mode]).toBeDefined()
+    }
   })
 
   test("only a pending request can be decided, only an applied one undone", () => {

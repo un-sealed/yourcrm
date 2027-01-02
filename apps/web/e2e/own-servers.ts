@@ -86,7 +86,11 @@ export async function startWeb(env: Record<string, string>, port?: number): Prom
 export type StubApi = Running & { received: IncomingHttpHeaders[] }
 
 /** Answers like the API does for one signed-in owner; every list is empty. */
-export async function startStubApi(port: number, email: string): Promise<StubApi> {
+export async function startStubApi(
+  port: number,
+  email: string,
+  signupMode: "open" | "invite_only" | "closed" = "open",
+): Promise<StubApi> {
   const session = {
     user: { id: "user-1", email, name: "Stub Owner", systemRole: null },
     workspaceId: "workspace-1",
@@ -95,9 +99,13 @@ export async function startStubApi(port: number, email: string): Promise<StubApi
   const received: IncomingHttpHeaders[] = []
   const server = createServer((request, response) => {
     received.push(request.headers)
-    const known = request.url?.startsWith("/api/v1/auth/me")
+    const answers: [string, unknown][] = [
+      ["/api/v1/auth/me", session],
+      ["/api/v1/auth/options", { signupMode, mailDelivers: true }],
+    ]
+    const known = answers.find(([path]) => request.url?.startsWith(path))
     response.writeHead(200, { "content-type": "application/json" })
-    response.end(JSON.stringify({ data: known ? session : [] }))
+    response.end(JSON.stringify({ data: known ? known[1] : [] }))
   })
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve))
   return {

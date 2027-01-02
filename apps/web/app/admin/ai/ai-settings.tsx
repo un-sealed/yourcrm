@@ -17,7 +17,9 @@ import {
   Tooltip,
   cn,
 } from "@unsealed-crm/ui"
+import { useQueryClient } from "@tanstack/react-query"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { WAX_QUERY_KEY } from "@/lib/use-wax"
 import { Card, CardHeader } from "@/components/page"
 import { Notice } from "@/app/app/settings/admin-kit"
 import {
@@ -59,8 +61,12 @@ export function AiSettings() {
   const [editing, setEditing] = useState<AiConnection | "new" | null>(null)
   const [deleting, setDeleting] = useState<AiConnection | null>(null)
 
+  const queryClient = useQueryClient()
+
   const load = useCallback(async () => {
     setError(null)
+    // This runs after every change, and each of them can switch Wax on or off.
+    void queryClient.invalidateQueries({ queryKey: WAX_QUERY_KEY })
     try {
       setOverview(await apiFetch<AiConnectionsOverview>(API))
     } catch (err) {
@@ -68,7 +74,7 @@ export function AiSettings() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [queryClient])
 
   useEffect(() => {
     void load()

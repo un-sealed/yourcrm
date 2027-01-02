@@ -1,4 +1,5 @@
 import type { PermissionAction } from "@unsealed-crm/permissions"
+import type { ChannelId } from "@/lib/channels"
 
 export type NavItem = {
   href: string
@@ -7,10 +8,16 @@ export type NavItem = {
   /**
    * Workspace permission needed for the page to be useful. Entries the
    * caller's role cannot use are left out of the sidebar, mobile menu and
-   * command palette (`navForRole` in sidebar-nav.ts). Ergonomics only — the
+   * command palette (`navFor` in sidebar-nav.ts). Ergonomics only — the
    * page and the API still enforce it. Omitted = every member can use it.
    */
   requires?: PermissionAction
+  /**
+   * The page is about a channel that may not work here. Without a real
+   * provider the entry is left out (`navItemsFor` in sidebar-nav.ts); a
+   * development server keeps it, marked as simulated.
+   */
+  channel?: ChannelId
 }
 
 export type NavSection = { id: string; label: string; items: NavItem[] }
@@ -29,7 +36,9 @@ export type NavSection = { id: string; label: string; items: NavItem[] }
  *   - PALETTE_ONLY_ROUTES — pages reachable from ⌘K but not worth a row
  *     (search IS the palette; the assistant has its own card).
  *
- * Every concrete page under `app/app` is reachable from one of these.
+ * Every concrete page under `app/app` is reachable from one of these, while
+ * it has something to offer: WhatsApp and Calling leave when no provider can
+ * deliver (`NavItem.channel`).
  */
 
 export const CORE_NAV: NavItem[] = [
@@ -59,8 +68,8 @@ export const NAV_GROUPS: NavSection[] = [
     label: "Engage",
     items: [
       { href: "/app/email", label: "Email" },
-      { href: "/app/whatsapp", label: "WhatsApp" },
-      { href: "/app/calling", label: "Calling" },
+      { href: "/app/whatsapp", label: "WhatsApp", channel: "whatsapp" },
+      { href: "/app/calling", label: "Calling", channel: "calling" },
       { href: "/app/sequences", label: "Sequences" },
       { href: "/app/marketing", label: "Marketing" },
       { href: "/app/booking-links", label: "Booking links" },
@@ -93,7 +102,7 @@ export const NAV_GROUPS: NavSection[] = [
       { href: "/app/forms", label: "Forms" },
       { href: "/app/ai/agents", label: "AI agents" },
       { href: "/app/conversation-intelligence", label: "Call insights" },
-      { href: "/app/ai/governance", label: "AI governance" },
+      { href: "/app/ai/governance", label: "AI approvals" },
     ],
   },
   {

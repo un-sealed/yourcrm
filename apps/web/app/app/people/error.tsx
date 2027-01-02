@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect } from "react"
-import { ErrorState } from "@unsealed-crm/ui"
+import { Card } from "@/components/page"
+import { PageError } from "@/components/page-error"
 
 /** Recoverable error boundary for the people list, with retry. */
 export default function PeopleError({
@@ -11,11 +11,11 @@ export default function PeopleError({
   error: Error & { digest?: string }
   reset: () => void
 }) {
-  useEffect(() => {
-    console.error("people list failed", error)
-  }, [error])
-
   return (
-    <ErrorState message={error.message || "Something went wrong loading people."} onRetry={reset} />
+    <div className="mx-auto max-w-[1440px]">
+      <Card>
+        <PageError error={error} reset={reset} message="Something went wrong loading people." />
+      </Card>
+    </div>
   )
 }

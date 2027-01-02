@@ -24,6 +24,7 @@ const nextConfig = {
     "@unsealed-crm/config",
     "@unsealed-crm/auth",
     "@unsealed-crm/permissions",
+    "@unsealed-crm/observability",
     "@unsealed-crm/events",
   ],
   // No `rewrites()` for the API: Next fixes their target while building. `/api/*` is passed on at

@@ -6,10 +6,6 @@ import type { BadgeTone } from "@unsealed-crm/ui"
  * and the honesty rules, like always showing the sentiment caveat and
  * always showing what was truncated — are unit-testable without
  * rendering React.
- *
- * NOTE ON NAVIGATION: `components/nav-sections.ts` is shared and is NOT
- * this module's file to edit, so `/app/conversation-intelligence` is not
- * yet in the sidebar. Adding one entry there is the integrator's call.
  */
 
 export const CONVERSATION_ANALYSIS_TYPES = [
@@ -43,7 +39,9 @@ export type ConversationAnalysis = {
   sourceChars: number
   analysedChars: number
   truncated: boolean
+  /** For code. People read `errorMessage`, which is always fit to show. */
   errorCode: string | null
+  errorMessage: string | null
   createdAt: string
   updatedAt: string
 }
@@ -79,6 +77,8 @@ export type ConversationActionItem = {
 }
 
 export type ConversationIntelligenceStatus = {
+  /** False while no AI provider is connected: reading works, asking does not. */
+  configured: boolean
   /** Null unless the caller is a system admin. */
   providerId: string | null
   /** Null unless the caller is a system admin. */
@@ -119,10 +119,31 @@ export function subjectTypeLabel(subjectType: string): string {
   return SUBJECT_TYPE_LABELS[subjectType] ?? subjectType
 }
 
+export const ANALYSIS_STATUS_LABELS: Record<string, string> = {
+  succeeded: "Ready",
+  running: "Running",
+  queued: "Waiting",
+  failed: "Failed",
+}
+
+export function analysisStatusLabel(status: string): string {
+  return ANALYSIS_STATUS_LABELS[status] ?? status
+}
+
 export function analysisStatusTone(status: string): BadgeTone {
   if (status === "succeeded") return "success"
-  if (status === "queued") return "info"
+  if (isUnfinished(status)) return "info"
   return "destructive"
+}
+
+/** Its result is still to come. */
+export function isUnfinished(status: string): boolean {
+  return status === "queued" || status === "running"
+}
+
+/** Why there is no result, in the words the API wrote for people. */
+export function analysisFailure(analysis: ConversationAnalysis): string {
+  return analysis.errorMessage ?? "This analysis failed."
 }
 
 export function sentimentTone(label: string): BadgeTone {
@@ -252,7 +273,8 @@ export function topicsOf(output: unknown): { topic: string; mentions: number | n
 /** One line describing an analysis in the list. */
 export function describeAnalysisRow(analysis: ConversationAnalysis): string {
   if (analysis.status === "queued") return "Waiting to run"
-  if (analysis.status === "failed") return analysis.errorCode ?? "Failed"
+  if (analysis.status === "running") return "Running now"
+  if (analysis.status === "failed") return analysisFailure(analysis)
   if (analysis.analysisType === "summary") return summaryTextOf(analysis.output) || "Summary ready"
   if (analysis.analysisType === "sentiment") {
     const sentiment = sentimentOf(analysis.output)

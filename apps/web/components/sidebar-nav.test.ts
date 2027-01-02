@@ -2,14 +2,31 @@ import { describe, expect, test } from "bun:test"
 import {
   formatNavCount,
   isActiveRoute,
-  navForRole,
+  navFor,
   navItemAriaLabel,
-  navItemsForRole,
+  navItemsFor,
   sectionHasActive,
 } from "./sidebar-nav"
 import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
+import type { ChannelState, Channels } from "../lib/channels"
 import { ALL_ROUTES, CORE_NAV, NAV_GROUPS, NAV_SECTIONS } from "./nav-sections"
+
+const WORKING: ChannelState = {
+  available: true,
+  status: "ready",
+  reason: null,
+  simulated: false,
+  connectable: true,
+}
+const MISSING: ChannelState = {
+  available: false,
+  status: "not_offered",
+  reason: "Not available yet.",
+  simulated: false,
+  connectable: false,
+}
+const ALL_WORKING: Channels = { email: WORKING, calling: WORKING, whatsapp: WORKING }
 
 describe("sidebar/isActiveRoute", () => {
   test("an exact match is current", () => {
@@ -124,9 +141,11 @@ describe("sidebar/navItemAriaLabel", () => {
   })
 })
 
-describe("sidebar/navForRole", () => {
+describe("sidebar/navFor", () => {
   const hrefs = (role: string) =>
-    navForRole(NAV_SECTIONS, role).flatMap((section) => section.items.map((item) => item.href))
+    navFor(NAV_SECTIONS, { role, channels: ALL_WORKING }).flatMap((section) =>
+      section.items.map((item) => item.href),
+    )
 
   test("owners and admins see every entry, including workspace configuration", () => {
     const all = ALL_ROUTES.filter((route) => NAV_SECTIONS.some((s) => s.items.includes(route)))
@@ -156,15 +175,49 @@ describe("sidebar/navForRole", () => {
 
   test("an unknown role is treated as a viewer, and empty sections are dropped", () => {
     expect(hrefs("intruder")).toEqual(hrefs("viewer"))
-    const sections = navForRole(
+    const sections = navFor(
       [{ id: "x", label: "X", items: [{ href: "/a", label: "A", requires: "admin" }] }],
-      "member",
+      { role: "member", channels: ALL_WORKING },
     )
     expect(sections).toEqual([])
   })
 
   test("palette-only routes are filtered the same way", () => {
-    expect(navItemsForRole(ALL_ROUTES, "member").length).toBeLessThan(ALL_ROUTES.length)
-    expect(navItemsForRole(ALL_ROUTES, "owner").length).toBe(ALL_ROUTES.length)
+    const count = (role: string) => navItemsFor(ALL_ROUTES, { role, channels: ALL_WORKING }).length
+    expect(count("member")).toBeLessThan(ALL_ROUTES.length)
+    expect(count("owner")).toBe(ALL_ROUTES.length)
+  })
+})
+
+describe("sidebar/channels without a provider", () => {
+  const owner = (channels: Channels | undefined) =>
+    navItemsFor(ALL_ROUTES, { role: "owner", channels })
+  const hrefs = (channels: Channels | undefined) => owner(channels).map((item) => item.href)
+
+  test("calling and WhatsApp leave the navigation and the palette; email stays", () => {
+    const visible = hrefs({ email: MISSING, calling: MISSING, whatsapp: MISSING })
+    expect(visible).not.toContain("/app/calling")
+    expect(visible).not.toContain("/app/whatsapp")
+    // Email has its history and is where a mailbox gets connected from.
+    expect(visible).toContain("/app/email")
+    expect(visible.length).toBe(ALL_ROUTES.length - 2)
+  })
+
+  test("nothing is offered before the API has answered", () => {
+    expect(hrefs(undefined)).not.toContain("/app/calling")
+    expect(hrefs(undefined)).not.toContain("/app/whatsapp")
+  })
+
+  test("each channel is decided on its own", () => {
+    const visible = hrefs({ email: MISSING, calling: MISSING, whatsapp: WORKING })
+    expect(visible).toContain("/app/whatsapp")
+    expect(visible).not.toContain("/app/calling")
+  })
+
+  test("a simulated channel stays and says so; a real one keeps its plain name", () => {
+    const simulated = { ...MISSING, status: "not_connected", simulated: true } as const
+    const labels = owner({ ...ALL_WORKING, calling: simulated }).map((item) => item.label)
+    expect(labels).toContain("Calling (simulated)")
+    expect(labels).toContain("WhatsApp")
   })
 })

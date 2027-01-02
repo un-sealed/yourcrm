@@ -39,6 +39,8 @@ import {
   type CallListResponse,
   type CallRecord,
 } from "./types"
+import { ChannelNotice } from "@/components/channel-notice"
+import { useChannel } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { listAddress } from "@/lib/list-address"
 import { useSavedViews } from "@/lib/saved-views"
@@ -191,7 +193,9 @@ function ClickToCallDialog({
 
 export default function CallingListPage() {
   const access = useWorkspaceAccess()
-  const canPlace = access.can("send_external")
+  // Placing a call needs a phone service. Logging one that was made elsewhere does not.
+  const channel = useChannel("calling")
+  const canPlace = access.can("send_external") && channel.available
   const canLog = access.can("create")
   const [rows, setRows] = useState<CallRecord[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
@@ -286,6 +290,8 @@ export default function CallingListPage() {
         }
       />
 
+      <ChannelNotice channel="calling" />
+
       <ListToolbar
         activeFilters={countConditions(tree)}
         search={
@@ -354,7 +360,11 @@ export default function CallingListPage() {
             <EmptyState
               icon={<Icon className="h-6 w-6">{PAGE_ICONS.phone}</Icon>}
               title="No calls yet"
-              description="Place a click-to-call or log a call made outside the system."
+              description={
+                canPlace
+                  ? "Call somebody from here, or log a call you made on your own phone."
+                  : "Log the calls you make on your own phone, and they show up here."
+              }
               action={
                 <div className="flex flex-wrap justify-center gap-2">
                   {canPlace ? (

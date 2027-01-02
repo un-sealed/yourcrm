@@ -14,8 +14,21 @@ import { announceSessionChange } from "@/lib/page-session"
 import { problemText } from "@/lib/problem-text"
 import { AuthError, AuthFooter, AuthHeading, authLinkClass, AuthShell } from "../login/auth-shell"
 
-/** `next` has already been through `safeNextPath`. */
-export function SignupForm({ next }: { next: string | null }) {
+const legalLink =
+  "font-medium text-ink-secondary underline underline-offset-2 hover:text-ink-primary"
+
+export function SignupForm({
+  next,
+  showLegal,
+}: {
+  /** Has already been through `safeNextPath`. */
+  next: string | null
+  /**
+   * `legalIsPublic()`, asked by the page. Imported here, `lib/company.ts` would be sent to every
+   * browser, with details that nobody has published yet.
+   */
+  showLegal: boolean
+}) {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -52,14 +65,12 @@ export function SignupForm({ next }: { next: string | null }) {
         </>
       }
       points={[
-        "One account, unlimited pipelines",
-        "Bring your team — invite them in a click",
-        "Fully hosted — no servers to manage",
+        "Contacts, deals, tasks and conversations in one place",
+        "Invite your team and decide who may do what",
+        "Hosted for you, with nothing to install",
       ]}
     >
-      <AuthHeading title="Create your workspace">
-        One account, unlimited pipelines. Hosted and secured for you.
-      </AuthHeading>
+      <AuthHeading title="Create your workspace">You can invite your team afterwards.</AuthHeading>
       <form className="mt-7 flex flex-col gap-4" onSubmit={onSubmit}>
         <Field label="Name" htmlFor="signup-name">
           <TextField
@@ -99,6 +110,23 @@ export function SignupForm({ next }: { next: string | null }) {
         <Button type="submit" size="lg" className="mt-1 w-full" disabled={pending}>
           {pending ? "Creating workspace…" : "Create workspace"}
         </Button>
+        {showLegal ? (
+          <p className="text-center text-[12.5px] leading-relaxed text-ink-muted">
+            By creating a workspace you accept the{" "}
+            <Link href="/legal/terms" target="_blank" className={legalLink}>
+              terms of service
+            </Link>{" "}
+            and the{" "}
+            <Link href="/legal/data-processing" target="_blank" className={legalLink}>
+              data processing agreement
+            </Link>
+            . The{" "}
+            <Link href="/legal/privacy" target="_blank" className={legalLink}>
+              privacy policy
+            </Link>{" "}
+            explains how we handle your data.
+          </p>
+        ) : null}
       </form>
       <AuthFooter>
         Have an account?{" "}

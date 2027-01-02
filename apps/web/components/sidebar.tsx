@@ -5,19 +5,22 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Menu, MenuItem, Tooltip, cn } from "@unsealed-crm/ui"
 import { useRecents, type RecentKind } from "@/lib/recents"
+import { useChannels } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
+import { useWax } from "@/lib/use-wax"
 import { WAX } from "@/lib/wax"
 import { CORE_NAV, NAV_GROUPS, type NavItem, type NavSection } from "./nav-sections"
 import { NavIcon } from "./nav-icons"
 import {
   formatNavCount,
   isActiveRoute,
-  navForRole,
+  navFor,
   navItemAriaLabel,
-  navItemsForRole,
+  navItemsFor,
   sectionHasActive,
 } from "./sidebar-nav"
 import { useNavCounts, useTrackRecents, useWorkspaceProfile } from "./use-nav-data"
+import { BrandMark } from "./brand-mark"
 import { WaxIcon } from "./wax-icon"
 
 /**
@@ -102,29 +105,6 @@ function UpDownIcon({ className }: { className?: string }) {
     <Svg className={className}>
       <path d="m7 9 5-5 5 5M7 15l5 5 5-5" />
     </Svg>
-  )
-}
-
-/**
- * The Unsealed CRM mark: an opened seal — a ring broken at the top right with
- * the volt dot breaking out of it. The ring follows `currentColor`, so it reads
- * on the light canvas, the dark nav and the night hero alike. Keep in sync with
- * public/icons/icon.svg and the fixed-colour files for use outside the app
- * (emails, docs, marketing) in public/brand/: `*-on-light.svg` has the ink
- * ring for light backgrounds, `*-on-dark.svg` the light ring for dark ones.
- */
-export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 100 100" className={cn("shrink-0", className)}>
-      <path
-        d="M80.83 46.76A31 31 0 1 1 53.24 19.17"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="15"
-        strokeLinecap="round"
-      />
-      <circle cx="76.16" cy="23.84" r="10" fill="var(--volt)" />
-    </svg>
   )
 }
 
@@ -495,10 +475,12 @@ export function Sidebar({
   const pathname = usePathname()
   const counts = useNavCounts()
   const groups = useGroupState()
-  // Configuration entries only for roles that can use them (NavItem.requires).
+  // Only what this person can use (NavItem.requires) and what works here (NavItem.channel).
   const { role } = useWorkspaceAccess()
-  const coreNav = navItemsForRole(CORE_NAV, role)
-  const navGroups = navForRole(NAV_GROUPS, role)
+  const { data: channels } = useChannels()
+  const coreNav = navItemsFor(CORE_NAV, { role, channels })
+  const navGroups = navFor(NAV_GROUPS, { role, channels })
+  const { notSetUp } = useWax()
   const navRef = useRef<HTMLElement | null>(null)
   useTrackRecents(pathname)
 
@@ -629,8 +611,10 @@ export function Sidebar({
         )}
       </nav>
 
-      {/* The assistant card — the one volt block on the panel. */}
-      <div className="shrink-0 p-3 pt-1">
+      {/* The assistant card — the one volt block on the panel. It promises an
+          answer, so it is gone while no AI provider is connected; the page
+          itself stays in the list and says why. */}
+      <div className={cn("shrink-0 p-3 pt-1", notSetUp && "hidden")}>
         {expanded ? (
           <>
             {/* Full card on tall screens… */}

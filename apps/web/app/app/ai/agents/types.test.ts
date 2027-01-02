@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  aiAgentToolLabel,
   canEnableAiAgent,
   describeAiAgentRun,
   describeAiAgentTrigger,
@@ -72,6 +73,11 @@ describe("web/ai-agents types", () => {
       unavailableTriggers: [{ event: "person.merged", label: "People merged" }],
     } as unknown as WorkflowCatalogue
     expect(waitsFor("person.merged", catalogue)).toBe('Runs on "People merged" (not available)')
+  })
+
+  test("what an agent may do is said in words, also for a tool added later", () => {
+    expect(aiAgentToolLabel("crm_propose_change")).toBe("Propose a change")
+    expect(aiAgentToolLabel("crm_send_note")).toBe("Send note")
   })
 
   test("cost renders from micro-USD, and an unknown price is not a zero", () => {

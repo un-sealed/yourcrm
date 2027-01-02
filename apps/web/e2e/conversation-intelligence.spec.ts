@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { stubWax } from "./wax-state"
 
 /**
  * Conversation-intelligence primary workflow (spec 37 §19). Run with the
@@ -11,6 +12,7 @@ import { expect, test } from "@playwright/test"
  */
 
 test("the page explains itself and offers the one explicit action", async ({ page }) => {
+  await stubWax(page, true)
   await page.goto("/app/conversation-intelligence")
   await expect(page.getByText("Coming soon")).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "Conversation intelligence" })).toBeVisible()
@@ -19,6 +21,7 @@ test("the page explains itself and offers the one explicit action", async ({ pag
 })
 
 test("asking for an analysis states that it inherits your access", async ({ page }) => {
+  await stubWax(page, true)
   await page.goto("/app/conversation-intelligence")
   await page.getByRole("button", { name: "Analyse a conversation" }).first().click()
   await expect(
@@ -52,6 +55,7 @@ test("the filters are reachable by keyboard and labelled", async ({ page }) => {
 })
 
 test("mobile viewport keeps the primary action reachable", async ({ page }) => {
+  await stubWax(page, true)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/app/conversation-intelligence")
   await expect(page.getByRole("button", { name: "Analyse a conversation" }).first()).toBeVisible()
