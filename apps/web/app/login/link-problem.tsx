@@ -2,7 +2,7 @@
 
 import { Button } from "@unsealed-crm/ui"
 import { ApiError } from "@/lib/api-client"
-import { problemText } from "@/lib/problem-text"
+import { problemText, whatToDo } from "@/lib/problem-text"
 import { AuthHeading } from "./auth-shell"
 
 /** What is wrong with a link from an email. The API's message says what to do about it. */
@@ -46,12 +46,16 @@ export function LinkProblem({
       </>
     )
   }
-  const known = error as ApiError
-  // The token did not even look like one of ours.
-  const problem = known.code in TITLES ? known : INCOMPLETE_LINK
+  const { code, message } = error as ApiError
+  const title = TITLES[code]
   return (
     <>
-      <AuthHeading title={TITLES[problem.code]!}>{problem.message}</AuthHeading>
+      {title && error !== INCOMPLETE_LINK ? (
+        <AuthHeading title={title}>{whatToDo(message)}</AuthHeading>
+      ) : (
+        // The token did not even look like one of ours.
+        <AuthHeading title={TITLES.LINK_UNKNOWN!}>{INCOMPLETE_LINK.message}</AuthHeading>
+      )}
       <div className="mt-7 flex flex-col gap-3">{children}</div>
     </>
   )

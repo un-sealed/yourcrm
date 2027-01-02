@@ -21,3 +21,8 @@ export function problemText(error: unknown): string {
   }
   return error.message
 }
+
+/** The API says what happened and then what to do. For a page whose heading says the first part. */
+export function whatToDo(message: string): string {
+  return message.split(". ").slice(1).join(". ")
+}
