@@ -9,7 +9,9 @@ export type LiveConnection = {
 export type Client = {
   readonly userId: string
   post<T = Record<string, unknown>>(api: ServerProcess, path: string, body?: unknown): Promise<T>
-  listen(api: ServerProcess): Promise<LiveConnection>
+  put(api: ServerProcess, path: string, body: unknown): Promise<unknown>
+  /** With an `origin`, as if that website had opened the connection. */
+  listen(api: ServerProcess, origin?: string): Promise<LiveConnection>
 }
 
 export async function signIn(api: ServerProcess, email: string): Promise<Client> {
@@ -23,23 +25,27 @@ export async function signIn(api: ServerProcess, email: string): Promise<Client>
   if (!login.ok || !cookie) throw new Error(`login failed: ${login.status} ${await login.text()}`)
   const { data } = (await login.json()) as { data: { user: { id: string } } }
 
+  const send = async (method: string, server: ServerProcess, path: string, body: unknown) => {
+    const response = await fetch(`${server.url}/api/v1${path}`, {
+      method,
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`)
+    return ((await response.json()) as { data: unknown }).data
+  }
+
   return {
     userId: data.user.id,
-    async post<T>(server: ServerProcess, path: string, body: unknown = {}) {
-      const response = await fetch(`${server.url}/api/v1${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", cookie },
-        body: JSON.stringify(body),
-      })
-      if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`)
-      return ((await response.json()) as { data: T }).data
-    },
-    async listen(server) {
+    post: async <T>(server: ServerProcess, path: string, body: unknown = {}) =>
+      (await send("POST", server, path, body)) as T,
+    put: (server, path, body) => send("PUT", server, path, body),
+    async listen(server, origin = server.url) {
       const messages: LiveConnection["messages"] = []
       const socket = new WebSocket(
         `${server.url.replace("http", "ws")}/api/v1/notifications/ws`,
         // Bun's addition to the standard, because a browser would do it by itself.
-        { headers: { cookie } } as unknown as string[],
+        { headers: { cookie, origin } } as unknown as string[],
       )
       socket.onmessage = ({ data: text }) => messages.push(JSON.parse(String(text)))
       await new Promise((resolve, reject) => {

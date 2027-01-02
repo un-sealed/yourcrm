@@ -9,6 +9,7 @@ import {
   closeDb,
   eventOutbox,
   getDb,
+  notifications,
   tasks,
   webhookDeliveries,
   workflowRuns,
@@ -198,6 +199,40 @@ describe.skipIf(!TEST_DATABASE_URL || !TEST_REDIS_URL)("background work", () => 
   )
 
   test(
+    "a workflow does not tell somebody what they have switched off",
+    async () => {
+      const hear = (isOn: boolean) =>
+        sales.put(apis[0], "/notifications/preferences", {
+          categories: { automation: { in_app: isOn } },
+        })
+      const told = async (firstName: string) =>
+        (await getDb().select().from(notifications)).filter(
+          (notification) => notification.title === `${firstName} is new`,
+        )
+      await hear(false)
+      const quiet = await createPerson("Quiet")
+      await eventually(async () =>
+        expect(await runsFor(quiet.id)).toMatchObject([{ status: "succeeded" }]),
+      )
+      expect(await tasksFor("Quiet")).toHaveLength(1)
+      expect(await told("Quiet")).toEqual([])
+
+      await hear(true)
+      await createPerson("Loud")
+      await eventually(async () =>
+        expect(await told("Loud")).toMatchObject([{ userId: sales.userId }]),
+      )
+    },
+    TIMEOUT_MS,
+  )
+
+  test("another website cannot listen in with somebody's cookie", async () => {
+    await expect(sales.listen(apis[0], "https://evil.example")).rejects.toThrow(
+      "no live connection",
+    )
+  })
+
+  test(
     "a webhook is signed with the secret the customer was shown",
     async () => {
       const person = await createPerson("Signed")
@@ -291,6 +326,10 @@ describe.skipIf(!TEST_DATABASE_URL || !TEST_REDIS_URL)("background work", () => 
       expect(await deliveriesFor(person.id)).toMatchObject([
         { status: "succeeded", attemptCount: 1 },
       ])
+      // Redis knows too, or the next worker would take the job for a lost one.
+      const queue = new Queue(QueueNames.Webhooks, { connection: { url: TEST_REDIS_URL! } })
+      expect(await queue.getActiveCount()).toBe(0)
+      await queue.close()
       expect(receivedFor(person.id)).toHaveLength(1)
     },
     TIMEOUT_MS,
