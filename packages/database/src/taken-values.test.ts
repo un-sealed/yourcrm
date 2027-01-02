@@ -6,6 +6,9 @@ import { TAKEN_VALUES, takenValueOf } from "./taken-values"
 
 /** Unique rules about our own keys. Nobody types these, so nobody can correct them. */
 const OUR_OWN_KEYS = [
+  "account_tokens_hash_uidx",
+  // issueAccountToken() replaces the open link of the same kind first.
+  "account_tokens_open_uidx",
   "ai_action_approvals_request_idx",
   "ai_agent_runs_event_idx",
   "ai_connections_active_uidx",
@@ -33,6 +36,7 @@ const OUR_OWN_KEYS = [
   "sequence_steps_position_uidx",
   "sessions_token_hash_key",
   "taggables_tag_object_record_uidx",
+  "user_recovery_codes_uidx",
   "webhook_deliveries_idempotency_uidx",
   "whatsapp_conversations_connection_phone_uidx",
   "whatsapp_messages_provider_message_uidx",

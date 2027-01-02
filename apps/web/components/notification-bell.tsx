@@ -19,7 +19,8 @@ const PANEL_LIMIT = 8
  * which tells a person about their own notifications at once. Polling keeps
  * this component simple and resilient to dev-server reloads. Whoever adds the
  * socket keeps the polling as the fallback, and connects again when the
- * server closes it, which it does every 15 minutes to check access anew.
+ * server closes it to check access anew: every 15 minutes, and whenever one of
+ * this person's sessions is ended.
  */
 export function NotificationBell() {
   const [open, setOpen] = useState(false)

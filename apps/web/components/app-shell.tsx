@@ -7,13 +7,15 @@ import { Menu, MenuItem, MenuLabel, Tooltip, cn } from "@unsealed-crm/ui"
 import { ALL_ROUTES } from "./nav-sections"
 import { navItemsForRole } from "./sidebar-nav"
 import { NotificationBell } from "./notification-bell"
+import { ConfirmEmailBanner } from "./confirm-email-banner"
 import { OfflineBanner } from "./offline-banner"
 import { MobileNav } from "./mobile-nav"
 import { NavIcon } from "./nav-icons"
 import { BrandMark, PanelIcon, Sidebar } from "./sidebar"
 import { ThemeToggle } from "./theme-toggle"
+import { useWorkspaceProfile } from "./use-nav-data"
 import { UserMenu } from "./user-menu"
-import { useUiStore, useWorkspaceStore } from "@/lib/store"
+import { useUiStore } from "@/lib/store"
 import { useWorkspaceAccess } from "@/lib/use-me"
 
 /**
@@ -49,11 +51,8 @@ const CREATE_LINKS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { sidebarOpen, toggleSidebar } = useUiStore()
-  const workspaceName = useWorkspaceStore((s) => s.workspaceName)
+  const label = useWorkspaceProfile().data?.name ?? "Unsealed CRM"
   const [paletteOpen, setPaletteOpen] = useState(false)
-
-  const label =
-    workspaceName && workspaceName !== "Select workspace" ? workspaceName : "Unsealed CRM"
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -78,6 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <OfflineBanner />
+        <ConfirmEmailBanner />
         <header className="z-30 flex h-[60px] shrink-0 items-center gap-2 px-1 md:h-[68px] md:px-3">
           <Link
             href="/app/dashboard"

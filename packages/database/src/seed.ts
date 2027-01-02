@@ -40,10 +40,10 @@ async function main(): Promise<void> {
       VALUES (${DEMO_IDS.workspace}::uuid, 'Demo Workspace', 'demo', 'UTC', 'USD')
       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`
     await sql`
-      INSERT INTO users (id, email, name)
+      INSERT INTO users (id, email, name, email_verified_at)
       VALUES
-        (${DEMO_IDS.admin}::uuid, 'admin@unsealed.local', 'Demo Admin'),
-        (${DEMO_IDS.sales}::uuid, 'sales@unsealed.local', 'Demo Sales')
+        (${DEMO_IDS.admin}::uuid, 'admin@unsealed.local', 'Demo Admin', NOW()),
+        (${DEMO_IDS.sales}::uuid, 'sales@unsealed.local', 'Demo Sales', NOW())
       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email`
     await sql`
       INSERT INTO memberships (workspace_id, user_id, role)

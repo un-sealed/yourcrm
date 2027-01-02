@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto"
 import type { Context } from "hono"
 import {
+  ACCOUNT_RATE_LIMITS,
   decideRateLimit,
+  createAccountRateLimiters,
   LOGIN_RATE_LIMITS,
   MemoryRateLimiter,
+  type AccountRateLimiters,
   type LoginRateLimiters,
   type RateLimitDecision,
   type RateLimiter,
@@ -30,6 +33,19 @@ export const RATE_LIMITS = {
   loginIp: LOGIN_RATE_LIMITS.perIp,
   loginAccount: LOGIN_RATE_LIMITS.perAccount,
   signup: { maxAttempts: 20, windowMs: 60 * MINUTE },
+  accountResetIp: ACCOUNT_RATE_LIMITS.resetIp,
+  accountResetEmail: ACCOUNT_RATE_LIMITS.resetEmail,
+  accountConfirmMail: ACCOUNT_RATE_LIMITS.confirmMail,
+  accountLinkIp: ACCOUNT_RATE_LIMITS.linkIp,
+  accountPassword: ACCOUNT_RATE_LIMITS.password,
+  accountCode: ACCOUNT_RATE_LIMITS.code,
+  accountCodeDay: ACCOUNT_RATE_LIMITS.codeDay,
+  accountNewWorkspace: ACCOUNT_RATE_LIMITS.newWorkspace,
+  /**
+   * Invitations go from our address to anybody an admin names, with a
+   * workspace name they chose. Enough for a large team, too few for spam.
+   */
+  invite: { maxAttempts: 100, windowMs: 60 * MINUTE },
   portalLinkIp: { maxAttempts: 30, windowMs: 10 * MINUTE },
   /** Each of these sends an email to somebody who may not have asked for it. */
   portalLinkEmail: { maxAttempts: 5, windowMs: 10 * MINUTE },
@@ -135,6 +151,13 @@ export function createRateLimiter(name: RateLimitName): RateLimiter {
 /** The login pair `loginUser()` takes, counted across API processes. */
 export function createSharedLoginLimiters(): LoginRateLimiters {
   return { perIp: createRateLimiter("loginIp"), perAccount: createRateLimiter("loginAccount") }
+}
+
+/** The limits around an account (`createAccountService()`), counted across API processes. */
+export function createSharedAccountLimiters(): AccountRateLimiters {
+  return createAccountRateLimiters((name) =>
+    createRateLimiter(`account${name[0]?.toUpperCase()}${name.slice(1)}` as RateLimitName),
+  )
 }
 
 /** 429 in the standard envelope, with `Retry-After` in whole seconds. */

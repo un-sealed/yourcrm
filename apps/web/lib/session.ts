@@ -22,9 +22,14 @@ const SESSION_CHECK_TIMEOUT_MS = 8_000
  * "Signed out" and "could not find out" need different pages: sending a signed-in person to the
  * sign-in form because the API is restarting looks like their account is gone.
  *
- * "unknown" means only the browser can tell, see `receivesSessionCookie`.
+ * "no_workspace" is somebody who is signed in but was removed from the workspace they were in, or
+ * left it. "unknown" means only the browser can tell, see `receivesSessionCookie`.
  */
-export type SessionStatus = "signed_in" | "signed_out" | "unavailable" | "unknown"
+export type SessionStatus = "signed_in" | "no_workspace" | "signed_out" | "unavailable" | "unknown"
+
+export function isSignedIn(status: SessionStatus): boolean {
+  return status === "signed_in" || status === "no_workspace"
+}
 
 /** Asks at most once per page view, however many components want to know. */
 export const getSessionStatus = cache(async (): Promise<SessionStatus> => {
@@ -66,7 +71,9 @@ export async function checkSession(
     })
     // Only a 401 says "no valid session". Anything else unexpected is trouble on our side.
     if (answer.status === 401) return "signed_out"
-    return answer.ok ? "signed_in" : "unavailable"
+    if (!answer.ok) return "unavailable"
+    const { data } = (await answer.json()) as { data: { workspaceId: string | null } }
+    return data.workspaceId === null ? "no_workspace" : "signed_in"
   } catch {
     return "unavailable"
   }

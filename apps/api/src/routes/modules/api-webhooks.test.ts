@@ -174,6 +174,7 @@ function makeFakeService() {
           lastFour: row.lastFour,
           scope: row.scope,
           createdBy: (row.createdBy as string | null) ?? null,
+          creatorConfirmed: true,
           expiresAt: null,
         }
       },
@@ -473,6 +474,7 @@ describe("api/api-webhooks/api-key-auth", () => {
       lastFour: "abcd",
       scope: "api",
       createdBy: "user_7",
+      creatorConfirmed: true,
       expiresAt: new Date("2030-01-01T00:00:00.000Z"),
     }
     const built = sessionFromPublicApiKey(resolved)

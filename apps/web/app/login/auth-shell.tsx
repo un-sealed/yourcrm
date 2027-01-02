@@ -1,21 +1,35 @@
 import Link from "next/link"
 import { BrandMark } from "@/components/sidebar"
 
+const HEADLINE = (
+  <>
+    Every customer.
+    <br />
+    <span className="font-semibold">One calm place.</span>
+  </>
+)
+
+const POINTS = [
+  "Pipeline, inbox and tasks in one workspace",
+  "Wax, an AI assistant that proposes — you approve",
+  "Your data stays private and secure",
+]
+
 /**
- * Split layout shared by `/login` and `/signup` ("Ink & Volt"): a night hero
- * panel on the left (brand, a large light headline, volt glow, a few value
- * lines) and the form card on the right. Below `lg` the hero folds away and
- * only the brand row + form remain.
+ * Split layout shared by the pages around signing in ("Ink & Volt"): a night
+ * hero panel on the left (brand, a large light headline, volt glow, a few
+ * value lines) and the form card on the right. Below `lg` the hero folds away
+ * and only the brand row + form remain.
  *
  * Pure presentation — the pages own every field, request and message.
  */
 export function AuthShell({
-  headline,
-  points,
+  headline = HEADLINE,
+  points = POINTS,
   children,
 }: {
-  headline: React.ReactNode
-  points: string[]
+  headline?: React.ReactNode
+  points?: string[]
   children: React.ReactNode
 }) {
   return (
@@ -79,6 +93,29 @@ export function AuthShell({
     </div>
   )
 }
+
+/** Title of the card, with a line or two under it. */
+export function AuthHeading({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <>
+      <h1 className="text-[28px] font-light leading-tight tracking-[-0.03em] text-ink-primary">
+        {title}
+      </h1>
+      {children ? <div className="mt-1.5 text-sm text-ink-secondary">{children}</div> : null}
+    </>
+  )
+}
+
+/** The line at the foot of the card that leads to another page. */
+export function AuthFooter({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mt-6 border-t border-border pt-5 text-center text-sm text-ink-secondary">
+      {children}
+    </p>
+  )
+}
+
+export const authLinkClass = "font-semibold text-ink-primary underline-offset-4 hover:underline"
 
 /** Inline form error, `role="alert"`, matching the admin notice style. */
 export function AuthError({ children }: { children: React.ReactNode }) {

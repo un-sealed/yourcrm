@@ -58,14 +58,16 @@ test("a wrong password keeps people on the form with a plain message", async ({ 
 })
 
 test("too many attempts are not called a wrong password", async ({ page }) => {
+  // The API says how long, and the page repeats it.
+  const message = "Too many login attempts. Wait ten minutes, then try again."
   await page.route("**/api/v1/auth/login", (route) =>
-    route.fulfill({ status: 429, json: { error: { code: "RATE_LIMITED", message: "x" } } }),
+    route.fulfill({ status: 429, json: { error: { code: "RATE_LIMITED", message } } }),
   )
   await page.goto("/login")
   await page.getByLabel("Email", { exact: true }).fill(EMAIL)
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD)
   await page.getByRole("button", { name: "Log in" }).click()
-  await expect(page.getByText("Too many attempts. Wait a few minutes")).toBeVisible()
+  await expect(page.getByText(message)).toBeVisible()
   await expect(page.getByText("Invalid email or password.")).toHaveCount(0)
 })
 

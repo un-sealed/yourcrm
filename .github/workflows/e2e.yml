@@ -40,6 +40,11 @@ jobs:
       EMAIL_FROM: Unsealed CRM <crm@example.com>
       SMTP_HOST: 127.0.0.1
       SMTP_PORT: "1025"
+      # The mail catcher has no certificate. Production only accepts that when told to, and
+      # never together with a login.
+      SMTP_SECURE: "false"
+      # Switches on the tests that read the links in our mail.
+      TEST_MAIL_CATCHER_URL: http://127.0.0.1:8025
       # A stand-in for an AI provider: packages/testing/src/ai-provider.ts
       AI_PORT: "4390"
       AI_BASE_URL: http://127.0.0.1:4390/v1

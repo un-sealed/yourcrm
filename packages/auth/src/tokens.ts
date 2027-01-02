@@ -16,6 +16,17 @@ export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex")
 }
 
+/**
+ * What a single-use token is for. The purpose is part of the hash, so a token
+ * sent to confirm an address cannot be used to set a password, whatever the
+ * code around it does.
+ */
+export type AccountTokenPurpose = "password_reset" | "email_verify" | "email_change" | "sign_in"
+
+export function hashAccountToken(purpose: AccountTokenPurpose, token: string): string {
+  return createHash("sha256").update(`${purpose}:${token}`, "utf8").digest("hex")
+}
+
 /** Constant-time comparison of two token hashes. */
 export function tokenHashesEqual(a: string, b: string): boolean {
   const aBuf = Buffer.from(a, "utf8")

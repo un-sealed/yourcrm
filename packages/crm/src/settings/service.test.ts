@@ -6,7 +6,11 @@ import {
   makeServiceContext,
   type CapturedEvents,
 } from "@unsealed-crm/testing"
-import { createWorkspaceSettingsService, WorkspaceInviteConflictError } from "./service"
+import {
+  createWorkspaceSettingsService,
+  WorkspaceInviteConflictError,
+  WorkspaceMemberConflictError,
+} from "./service"
 import type {
   SettingsAuditInput,
   WorkspaceInviteRecord,
@@ -30,6 +34,10 @@ type Fake = {
   /** What the store actually persisted for each invite (hash, never raw). */
   tokenHashes: Map<string, string>
   issuedTokens: string[]
+  /** What the mail port was asked to send. */
+  mailed: { to: string; token: string; workspaceName: string; inviterName: string | null }[]
+  /** Who was disconnected. */
+  accessEnded: string[]
 }
 
 /**
@@ -38,10 +46,19 @@ type Fake = {
  * value + SHA-256) without importing it: `@unsealed-crm/crm` does not depend on
  * the auth package, which is exactly why tokens are injected.
  */
-function makeFake(options: { secondOwner?: boolean } = {}): Fake {
+function makeFake(
+  options: { secondOwner?: boolean; mail?: "works" | "fails" | "off"; ownersVanish?: boolean } = {},
+): Fake {
   const audits: SettingsAuditInput[] = []
   const tokenHashes = new Map<string, string>()
   const issuedTokens: string[] = []
+  const mailed: Fake["mailed"] = []
+  const accessEnded: string[] = []
+  /** What Postgres says when the other owner went in the same moment. */
+  const refuseLastOwner = () => {
+    if (options.ownersVanish)
+      throw Object.assign(new Error("no owner left"), { code: "LAST_OWNER" })
+  }
   let workspace: WorkspaceSettingsRecord = {
     id: WS,
     name: "Acme",
@@ -78,6 +95,18 @@ function makeFake(options: { secondOwner?: boolean } = {}): Fake {
     members.set("mem-owner-2", seed("mem-owner-2", OWNER_2_USER, "owner"))
   }
   const invites = new Map<string, WorkspaceInviteRecord>()
+  const withdrawInvitesOf = (userId: string, forRole?: string) => {
+    const open = [...invites.values()].filter(
+      (invite) =>
+        invite.invitedBy === userId &&
+        (forRole === undefined || invite.role === forRole) &&
+        !invite.acceptedAt &&
+        !invite.revokedAt,
+    )
+    const withdrawn = open.map((invite) => ({ ...invite, revokedAt: NOW.toISOString() }))
+    for (const invite of withdrawn) invites.set(invite.id, invite)
+    return withdrawn
+  }
   let inviteSeq = 0
   let tokenSeq = 0
 
@@ -92,6 +121,14 @@ function makeFake(options: { secondOwner?: boolean } = {}): Fake {
       },
       hash: (token) => createHash("sha256").update(token, "utf8").digest("hex"),
     },
+    inviteMail: {
+      delivers: (options.mail ?? "off") !== "off",
+      send: async ({ to, token, workspaceName, inviterName }) => {
+        if (options.mail === "fails") throw new Error("the mail server did not answer")
+        mailed.push({ to, token, workspaceName, inviterName })
+      },
+    },
+    onAccessEnded: async (_workspaceId, userId) => void accessEnded.push(userId),
     audit: async (input) => {
       audits.push(input)
     },
@@ -111,17 +148,32 @@ function makeFake(options: { secondOwner?: boolean } = {}): Fake {
       findMember: async (_workspaceId, membershipId) => members.get(membershipId) ?? null,
       countActiveOwners: async () =>
         [...members.values()].filter((m) => m.role === "owner" && m.active).length,
+      findActiveMemberByUser: async (_workspaceId, userId) =>
+        [...members.values()].find((m) => m.userId === userId && m.active) ?? null,
+      isActiveMemberEmail: async (_workspaceId, email) =>
+        [...members.values()].some((m) => m.email === email && m.active),
       updateMemberRole: async (_workspaceId, membershipId, role) => {
+        refuseLastOwner()
         const current = members.get(membershipId)
         if (!current) return null
-        const next = { ...current, role }
-        members.set(membershipId, next)
-        return next
+        const member = { ...current, role }
+        members.set(membershipId, member)
+        if (role === "owner") return { member, revokedInvites: [] }
+        const tooHigh = role === "admin" ? "owner" : undefined
+        return { member, revokedInvites: withdrawInvitesOf(member.userId, tooHigh) }
       },
-      setMemberActive: async (_workspaceId, membershipId, active) => {
+      deactivateMember: async (_workspaceId, membershipId) => {
+        refuseLastOwner()
         const current = members.get(membershipId)
         if (!current) return null
-        const next = { ...current, active }
+        const member = { ...current, active: false }
+        members.set(membershipId, member)
+        return { member, revokedApiKeys: 2, revokedInvites: withdrawInvitesOf(member.userId) }
+      },
+      reactivateMember: async (_workspaceId, membershipId) => {
+        const current = members.get(membershipId)
+        if (!current) return null
+        const next = { ...current, active: true }
         members.set(membershipId, next)
         return next
       },
@@ -151,16 +203,27 @@ function makeFake(options: { secondOwner?: boolean } = {}): Fake {
           acceptedAt: null,
           revokedAt: null,
           invitedBy: input.invitedBy ?? null,
+          emailedAt: input.emailedAt?.toISOString() ?? null,
           createdAt: NOW.toISOString(),
         }
         invites.set(id, record)
         tokenHashes.set(id, input.tokenHash)
         return record
       },
-      rotateInviteToken: async (_workspaceId, id, tokenHash, expiresAt) => {
+      markInviteNotEmailed: async (_workspaceId, id, tokenHash) => {
+        const current = invites.get(id)
+        if (current && tokenHashes.get(id) === tokenHash) {
+          invites.set(id, { ...current, emailedAt: null })
+        }
+      },
+      rotateInviteToken: async (_workspaceId, id, tokenHash, expiresAt, _actor, emailedAt) => {
         const current = invites.get(id)
         if (!current || current.revokedAt !== null || current.acceptedAt !== null) return null
-        const next = { ...current, expiresAt: expiresAt.toISOString() }
+        const next = {
+          ...current,
+          expiresAt: expiresAt.toISOString(),
+          emailedAt: emailedAt?.toISOString() ?? null,
+        }
         invites.set(id, next)
         tokenHashes.set(id, tokenHash)
         return next
@@ -174,7 +237,7 @@ function makeFake(options: { secondOwner?: boolean } = {}): Fake {
       },
     },
   }
-  return { deps, audits, members, tokenHashes, issuedTokens }
+  return { deps, audits, members, tokenHashes, issuedTokens, mailed, accessEnded }
 }
 
 function ctxFor(role: string, actorId: string) {
@@ -278,7 +341,7 @@ describe("settings/members/privilege-escalation", () => {
     const denial = await expectDenied(() =>
       service.changeMemberRole(ctxFor("admin", ADMIN_USER), "mem-owner", { role: "member" }),
     )
-    expect(denial.message).toContain("only an owner")
+    expect(denial.message).toContain("Only an owner")
     expect(fake.members.get("mem-owner")?.role).toBe("owner")
     expect(fake.audits).toHaveLength(0)
   })
@@ -338,6 +401,58 @@ describe("settings/members/privilege-escalation", () => {
       "membership.deactivated",
       "membership.reactivated",
     ])
+    // Live connections are closed, and the log says what ended with the membership.
+    expect(fake.accessEnded).toEqual([MEMBER_USER])
+    expect(fake.audits[0]?.after).toEqual({ active: false, revokedApiKeys: 2, revokedInvites: 0 })
+  })
+
+  test("the log says how many invitations ended with somebody's rights", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    const owner = ctxFor("owner", OWNER_USER)
+    const inviteAsAdmin = (email: string) =>
+      service.invite(ctxFor("admin", ADMIN_USER), { email, role: "member" })
+    await inviteAsAdmin("a@example.com")
+    await service.changeMemberRole(owner, "mem-admin", { role: "member" })
+    await service.changeMemberRole(owner, "mem-admin", { role: "admin" })
+    await inviteAsAdmin("b@example.com")
+    await inviteAsAdmin("c@example.com")
+    await service.setMemberActive(owner, "mem-admin", false)
+    const changes = fake.audits.filter((audit) => audit.object === "membership")
+    expect(changes.map((audit) => audit.after)).toEqual([
+      { role: "member", revokedInvites: 1 },
+      { role: "admin" },
+      { active: false, revokedApiKeys: 2, revokedInvites: 2 },
+    ])
+  })
+
+  test("everybody may leave, except the last owner", async () => {
+    fake = makeFake()
+    const service = createWorkspaceSettingsService(fake.deps)
+    await service.leave(ctxFor("member", MEMBER_USER))
+    expect(fake.members.get("mem-member")?.active).toBe(false)
+    expect(fake.accessEnded).toEqual([MEMBER_USER])
+    expect(fake.audits.map((a) => a.action)).toEqual(["membership.left"])
+    const denied = await expectDenied(() => service.leave(ctxFor("owner", OWNER_USER)))
+    expect(denied.message).toContain("last owner")
+    expect(fake.members.get("mem-owner")?.active).toBe(true)
+    await expect(service.leave(ctxFor("member", MEMBER_USER))).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    })
+  })
+
+  test("two owners who go at the same moment: the store refuses the second", async () => {
+    fake = makeFake({ secondOwner: true, ownersVanish: true })
+    const service = createWorkspaceSettingsService(fake.deps)
+    const owner = ctxFor("owner", OWNER_USER)
+    for (const change of [
+      () => service.changeMemberRole(owner, "mem-owner-2", { role: "admin" }),
+      () => service.setMemberActive(owner, "mem-owner-2", false),
+      () => service.leave(owner),
+    ]) {
+      expect((await expectDenied(change)).message).toContain("last owner")
+    }
+    expect(fake.audits).toHaveLength(0)
+    expect(fake.accessEnded).toHaveLength(0)
   })
 
   test("an unknown membership is a 404, not a silent no-op", async () => {
@@ -355,12 +470,60 @@ describe("settings/invites", () => {
     fake = makeFake()
   })
 
+  /** Without mail the admin gets the link, so there is a token. */
+  function tokenOf(issued: { token: string | null }): string {
+    if (issued.token === null) throw new Error("the link was not handed out")
+    return issued.token
+  }
+
+  test("with mail the link goes to the person and to nobody else", async () => {
+    fake = makeFake({ mail: "works" })
+    const service = createWorkspaceSettingsService(fake.deps)
+    const ctx = ctxFor("admin", ADMIN_USER)
+    const issued = await service.invite(ctx, { email: "a@example.com", role: "member" })
+    expect(issued).toMatchObject({ delivery: "email", emailFailed: false, token: null })
+    expect(issued.invite.emailedAt).toBe(NOW.toISOString())
+    expect(fake.mailed).toEqual([
+      {
+        to: "a@example.com",
+        token: fake.issuedTokens[0] ?? "",
+        workspaceName: "Acme",
+        inviterName: null,
+      },
+    ])
+    expect(JSON.stringify(issued)).not.toContain(fake.issuedTokens[0] ?? "")
+    await service.resendInvite(ctx, issued.invite.id)
+    expect(fake.mailed.map((m) => m.token)).toEqual(fake.issuedTokens)
+  })
+
+  test("when the email fails the admin gets a link that no longer proves the address", async () => {
+    fake = makeFake({ mail: "fails" })
+    const service = createWorkspaceSettingsService(fake.deps)
+    const ctx = ctxFor("admin", ADMIN_USER)
+    const issued = await service.invite(ctx, { email: "a@example.com", role: "member" })
+    expect(issued).toMatchObject({ delivery: "link", emailFailed: true })
+    expect(tokenOf(issued)).toBe(fake.issuedTokens[0] ?? "")
+    expect((await service.listInvites(ctx, {})).data[0]?.emailedAt).toBeNull()
+  })
+
+  test("somebody who is in the workspace already cannot be invited again", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    await expect(
+      service.invite(ctxFor("owner", OWNER_USER), {
+        email: `${MEMBER_USER}@example.com`,
+        role: "admin",
+      }),
+    ).rejects.toBeInstanceOf(WorkspaceMemberConflictError)
+    expect(fake.issuedTokens).toHaveLength(0)
+  })
+
   test("an invite stores a HASH and returns the raw token exactly once", async () => {
     const service = createWorkspaceSettingsService(fake.deps)
-    const { invite, token } = await service.invite(ctxFor("owner", OWNER_USER), {
+    const { invite, ...issued } = await service.invite(ctxFor("owner", OWNER_USER), {
       email: "New.Person@Example.com",
       role: "member",
     })
+    const token = tokenOf(issued)
     expect(token).toBe(fake.issuedTokens[0] ?? "")
     const stored = fake.tokenHashes.get(invite.id)
     expect(stored).toBeDefined()
@@ -384,10 +547,12 @@ describe("settings/invites", () => {
 
   test("the audit row for an invite never carries the token", async () => {
     const service = createWorkspaceSettingsService(fake.deps)
-    const { token } = await service.invite(ctxFor("owner", OWNER_USER), {
-      email: "a@example.com",
-      role: "member",
-    })
+    const token = tokenOf(
+      await service.invite(ctxFor("owner", OWNER_USER), {
+        email: "a@example.com",
+        role: "member",
+      }),
+    )
     expect(fake.audits).toHaveLength(1)
     expect(fake.audits[0]?.action).toBe("invite.created")
     expect(JSON.stringify(fake.audits[0])).not.toContain(token)
@@ -498,6 +663,39 @@ describe("settings/events", () => {
       after: { role: "viewer", userId: MEMBER_USER },
     })
     expect(events.events[1]).toMatchObject({ before: { active: true }, after: { active: false } })
+  })
+
+  test("somebody who leaves is announced like one who was removed, by themselves", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    await service.leave(ctxFor("member", MEMBER_USER))
+    expect(names()).toEqual(["user.deactivated"])
+    expect(events.events[0]).toMatchObject({
+      actorId: MEMBER_USER,
+      entityId: "mem-member",
+      before: { active: true },
+      after: { active: false, userId: MEMBER_USER },
+    })
+  })
+
+  test("invitations that end with the rights of their sender are announced too", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    const owner = ctxFor("owner", OWNER_USER)
+    const inviteAsAdmin = (email: string) =>
+      service.invite(ctxFor("admin", ADMIN_USER), { email, role: "member" })
+    await inviteAsAdmin("a@example.com")
+    await service.changeMemberRole(owner, "mem-admin", { role: "member" })
+    await service.changeMemberRole(owner, "mem-admin", { role: "admin" })
+    await inviteAsAdmin("b@example.com")
+    await service.setMemberActive(owner, "mem-admin", false)
+    expect(names()).toEqual([
+      ...["user.invited", "role.updated", "user.invite_revoked", "role.updated"],
+      ...["user.invited", "user.deactivated", "user.invite_revoked"],
+    ])
+    expect(events.events.at(-1)).toMatchObject({
+      actorId: OWNER_USER,
+      before: { email: "b@example.com", revokedAt: null },
+      after: { email: "b@example.com", revokedAt: NOW.toISOString() },
+    })
   })
 
   test("a changed workspace setting carries the settings before and after", async () => {

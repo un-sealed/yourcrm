@@ -17,7 +17,7 @@ import {
 } from "./lib/api-key-auth"
 import { createOriginCheck } from "./lib/origins"
 import { createRateLimiter } from "./lib/rate-limit"
-import { auth, denyApiKeys } from "./middleware/auth"
+import { auth, denyApiKeys, requireConfirmedEmail, WORKSPACE_HEADER } from "./middleware/auth"
 import { bodyLimits } from "./middleware/body-limit"
 import { clientIp } from "./middleware/client-ip"
 import { blockCrossSite } from "./middleware/cross-site"
@@ -45,6 +45,7 @@ export type AppDeps = {
   resolveApiKey?: PublicApiKeyResolver
   readinessProbes?: ReadinessProbes
   mcpRuntime?: McpRouteDeps["runtime"]
+  mailDelivers?: () => boolean
 }
 
 /**
@@ -58,6 +59,33 @@ const PERSONAL_PATHS = [
   "/api/v1/ai/conversations/*",
   "/api/v1/ai/chat/*",
   "/api/v1/ai/governance/*",
+]
+
+/**
+ * What sends email to people outside the workspace, now or later. Invitations
+ * have the same guard in their own module.
+ */
+export const EXTERNAL_MAIL_PATHS = [
+  "/api/v1/email/messages",
+  "/api/v1/marketing/campaigns/:id/send",
+  "/api/v1/marketing/campaigns/:id/schedule",
+  "/api/v1/sequences/:id/status",
+  "/api/v1/sequences/:id/enrollments",
+  "/api/v1/sequences/enrollments/:enrollmentId/resume",
+]
+
+/**
+ * What goes on working when an account changes hands. Anybody can sign up with
+ * somebody else's address. Its owner takes the account over with a new
+ * password, and that ends every session. But a key, a webhook or a connected
+ * mailbox of the stranger would stay, and read along from then on. So there
+ * can be none before the address is confirmed.
+ */
+export const LASTING_ACCESS_PATHS = [
+  "/api/v1/api-webhooks/keys",
+  "/api/v1/api-webhooks/subscriptions",
+  "/api/v1/integrations",
+  "/api/v1/integrations/:id/credentials",
 ]
 
 /** The same memberships a signed-in session gets its role from. */
@@ -103,7 +131,7 @@ export function createApp(deps: AppDeps = {}) {
       // cross-origin.
       credentials: true,
       allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-      allowHeaders: ["content-type", "authorization", "x-request-id"],
+      allowHeaders: ["content-type", "authorization", "x-request-id", WORKSPACE_HEADER],
       exposeHeaders: ["x-request-id", "retry-after"],
     }),
   )
@@ -122,6 +150,9 @@ export function createApp(deps: AppDeps = {}) {
   app.use("/api/*", auth(deps.authStore))
   app.use("/api/*", publicApiKeyAuth(apiKeys))
   for (const path of PERSONAL_PATHS) app.use(path, denyApiKeys())
+  for (const path of [...EXTERNAL_MAIL_PATHS, ...LASTING_ACCESS_PATHS]) {
+    app.use(path, requireConfirmedEmail(deps.mailDelivers))
+  }
 
   app.route("/api/v1", v1Routes())
   app.route("/", openApiRoutes())

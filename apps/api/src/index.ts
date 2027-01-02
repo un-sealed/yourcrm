@@ -14,8 +14,9 @@ import {
 } from "@unsealed-crm/runtime"
 import { createApp } from "./app"
 import { getEnv } from "./env"
+import { finishBackgroundWork } from "./lib/background"
 import { closeRedis, connectRedis } from "./lib/redis"
-import { publishToChannel, userChannel } from "./realtime/hub"
+import { deliver } from "./realtime/delivery"
 
 initObservability({ service: "api" })
 
@@ -26,10 +27,7 @@ const env = validEnvOrExit()
 // sent on. Nothing else subscribes to this bus.
 attachEventPublisher(getEventBus())
 attachRealtimePublisher(getEventBus())
-// What any process has to tell a person goes to the connections they have here.
-const stopRealtime = subscribeRealtime(({ workspaceId, userId, message }) =>
-  publishToChannel(userChannel(workspaceId, userId), message),
-)
+const stopRealtime = subscribeRealtime(deliver)
 
 // Before the first request, so that it is already counted in Redis.
 await connectRedis(env.REDIS_URL)
@@ -57,6 +55,8 @@ const server = Bun.serve({
 const shutdown = createShutdown({
   server,
   close: {
+    // First: what is still being sent needs all of the others.
+    background: finishBackgroundWork,
     realtime: stopRealtime,
     queues: closeQueues,
     queueRedis: closeAllRedis,
