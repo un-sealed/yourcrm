@@ -165,15 +165,12 @@ printf 'RELEASE_VERSION=%s\nIMAGE_PREFIX=%s\n' "$version" "$prefix" > "$deploy/c
 mv "$deploy/current.new" "$deploy/current"
 trap - EXIT
 
-# Keep this release and the one before. Images are big, and a third one is never needed.
+# Keep this release and the one before, and whatever is newer: it may be waiting for its turn.
 before=$(value RELEASE_VERSION "$deploy/previous") before_prefix=$(value IMAGE_PREFIX "$deploy/previous")
-docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E "^($prefix|${before_prefix:-$prefix})-(server|web|backup):" | while read -r image; do
+{ docker image ls --filter "before=$prefix-server:$version" --format '{{.Repository}}:{{.Tag}}' | grep -E "^($prefix|${before_prefix:-$prefix})-(server|web|backup):" || true; } | while read -r image; do
   case $image in *":$version" | *":$before") ;; *) docker image rm "$image" > /dev/null 2>&1 || true ;; esac
-done || true
-for folder in "$deploy"/releases/*/; do
-  name=$(basename "$folder")
-  [ "$name" = "$version" ] || [ "$name" = "$before" ] || rm -rf "$folder"
 done
+find "$deploy/releases" -mindepth 1 -maxdepth 1 ! -newer "$files" ! -name "$version" ! -name "${before:-$version}" -exec rm -rf {} +
 find "$deploy/log" -name '*.log' -mtime +90 -delete
 
 say "$version is in service"
