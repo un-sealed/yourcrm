@@ -56,6 +56,7 @@ test("old analytics links land on dashboards", async ({ page }) => {
 
 test("a field in a dialog keeps the focus while somebody types", async ({ page }) => {
   await page.goto("/app/api-webhooks")
+  await page.getByRole("tab", { name: /API keys/ }).click()
   const open = page.getByRole("button", { name: "New API key" })
   await open.click()
   const dialog = page.getByRole("dialog")
