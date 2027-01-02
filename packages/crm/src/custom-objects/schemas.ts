@@ -122,17 +122,19 @@ export type CustomObjectRecordQuery = z.infer<typeof customObjectRecordQuerySche
 
 /**
  * `values` is `z.unknown()`, NOT `z.record(...)`, and that is deliberate.
- * A `z.record` rebuilds the object by assignment, and assigning to
- * `__proto__` sets a prototype instead of creating an own property — the
- * hostile key would vanish from the payload before the strict runtime
+ * A `z.record` leaves a `__proto__` key out of its result without an error —
+ * the hostile key would vanish from the payload before the strict runtime
  * schema ever got to reject it. Passing the value through untouched lets
  * `parseCustomObjectRecordValues` see every key the client actually sent.
+ *
+ * It is optional because leaving it out means "no values": the service then
+ * names the required fields that are missing, which zod cannot know here.
  */
 export const createCustomObjectRecordSchema = z
   .object({
     ownerId: z.string().min(1).nullish(),
     /** Validated at runtime against the object's field definitions. */
-    values: z.unknown(),
+    values: z.unknown().optional(),
   })
   .strict()
 
