@@ -52,7 +52,7 @@ function Confirmation({ token }: { token: string | null | undefined }) {
       {confirmed ? (
         <div role="status">
           <AuthHeading title={confirmed.change ? "Your email is changed" : "Email confirmed"}>
-            {confirmed.change ? "From now on you log in with " : "Thank you. You're all set with "}
+            {confirmed.change ? "From now on you sign in with " : "Thank you. You're all set with "}
             <span className="font-semibold text-ink-primary">{confirmed.email}</span>.
           </AuthHeading>
           <Link
@@ -76,7 +76,7 @@ function Confirmation({ token }: { token: string | null | undefined }) {
       ) : (
         <>
           <AuthHeading title={link.data.change ? "Confirm your new email" : "Confirm your email"}>
-            {link.data.change ? "You'll log in with " : "Is this your address? "}
+            {link.data.change ? "You'll sign in with " : "Is this your address? "}
             <span className="font-semibold text-ink-primary">{link.data.email}</span>
             {link.data.change ? " from then on." : null}
           </AuthHeading>

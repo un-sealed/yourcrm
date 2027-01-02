@@ -87,7 +87,7 @@ export function EmailSection({ account }: { account: Account }) {
   })
 
   return (
-    <FormSection title="Email" description="You log in with it, and our mails to you go there.">
+    <FormSection title="Email" description="You sign in with it, and our mails to you go there.">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold text-ink-primary">{account.email}</span>
         {account.emailVerified ? (
@@ -101,7 +101,7 @@ export function EmailSection({ account }: { account: Account }) {
           <p role="status" className="text-sm text-ink-secondary">
             We sent a link to{" "}
             <span className="font-semibold text-ink-primary">{account.pendingEmail}</span>. Your
-            address changes when you open it. Until then you log in with the old one.
+            address changes when you open it. Until then you sign in with the old one.
           </p>
           <Button
             size="sm"
@@ -169,7 +169,7 @@ export function PasswordSection({ account }: { account: Account }) {
     },
   })
   return (
-    <FormSection title="Password" description="Changing it logs you out on every other device.">
+    <FormSection title="Password" description="Changing it signs you out on every other device.">
       <form
         className={formClass}
         onSubmit={(e: FormEvent) => {
@@ -205,7 +205,7 @@ export function PasswordSection({ account }: { account: Account }) {
         {change.isError ? <Notice tone="error">{problemText(change.error)}</Notice> : null}
         {change.isSuccess ? (
           <Notice tone="success">
-            Your password is changed. You are logged out on every other device.
+            Your password is changed. You are signed out on every other device.
           </Notice>
         ) : null}
         <div>

@@ -20,7 +20,7 @@ export default function AccountPage() {
       <PageHeader
         eyebrow="Personal"
         title="Your account"
-        description="Your name, how you log in, and where you are logged in."
+        description="Your name, how you sign in, and where you are signed in."
       />
       {account.data ? (
         <FormCard>

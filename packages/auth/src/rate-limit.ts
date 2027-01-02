@@ -145,8 +145,11 @@ export const ACCOUNT_RATE_LIMITS = {
   resetEmail: { maxAttempts: 5, windowMs: HOUR_MS },
   /** Confirmation mails one person asks for, at their own or a new address. */
   confirmMail: { maxAttempts: 5, windowMs: HOUR_MS },
-  /** Links opened from one network. They cannot be guessed; this protects the database. */
-  linkIp: { maxAttempts: 60, windowMs: TEN_MINUTES_MS },
+  /**
+   * Links opened from one network. They cannot be guessed; this protects the
+   * database. An invitation takes two, and a whole office may join at once.
+   */
+  linkIp: { maxAttempts: 300, windowMs: TEN_MINUTES_MS },
   /** The password typed again by somebody who is signed in, perhaps on a stolen session. */
   password: { maxAttempts: 10, windowMs: TEN_MINUTES_MS },
   /**

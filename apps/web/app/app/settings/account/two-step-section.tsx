@@ -16,7 +16,7 @@ import { QrCode } from "./qr-code"
  * Two-step sign-in (spec 04): a code from an app on the phone, on top of the password.
  *
  * It counts only after the first code from the app was right. Otherwise somebody whose app did
- * not take the key would be locked out the next time they log in.
+ * not take the key would be locked out the next time they sign in.
  */
 
 type Setup = { secret: string; url: string }
@@ -103,7 +103,7 @@ export function TwoStepSection({ account }: { account: Account }) {
         <CheckForm
           key="turn_off"
           asks={["password", "code"]}
-          note="Your password alone will be enough to log in."
+          note="Your password alone will be enough to sign in."
           submitLabel="Turn off"
           danger
           onCancel={back}
@@ -140,7 +140,7 @@ function Overview({ account, onStep }: { account: Account; onStep: (step: Step) 
       </div>
       {recoveryCodesLeft <= 3 ? (
         <Notice tone="info">
-          Get new recovery codes before you run out. Without one you can&rsquo;t log in if you lose
+          Get new recovery codes before you run out. Without one you can&rsquo;t sign in if you lose
           your phone.
         </Notice>
       ) : null}
@@ -193,7 +193,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
     <div className="flex max-w-xl flex-col gap-4">
       <Notice tone="success">Save these recovery codes now. We can&rsquo;t show them again.</Notice>
       <p className="text-sm text-ink-secondary">
-        Each one logs you in once when you don&rsquo;t have your phone. Keep them somewhere safe,
+        Each one signs you in once when you don&rsquo;t have your phone. Keep them somewhere safe,
         for example in your password manager.
       </p>
       <ul
@@ -219,7 +219,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
 
 type Answers = { password: string; code: string }
 
-/** Password, code or both, in front of anything that changes how somebody logs in. */
+/** Password, code or both, in front of anything that changes how somebody signs in. */
 function CheckForm<Result>({
   asks,
   note,

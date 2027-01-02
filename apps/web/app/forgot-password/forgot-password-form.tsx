@@ -54,7 +54,7 @@ export function ForgotPasswordForm({ mailDelivers }: { mailDelivers: boolean }) 
       ) : (
         <>
           <AuthHeading title="Reset your password">
-            Enter the email you log in with. We&rsquo;ll send you a link to choose a new password.
+            Enter the email you sign in with. We&rsquo;ll send you a link to choose a new password.
           </AuthHeading>
           <form className="mt-7 flex flex-col gap-4" onSubmit={onSubmit}>
             <Field label="Email" htmlFor="forgot-email">

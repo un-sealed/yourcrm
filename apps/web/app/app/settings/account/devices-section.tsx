@@ -21,20 +21,20 @@ export function DevicesSection() {
         : apiFetch(`/api/v1/auth/sessions/${device.id}`, { method: "DELETE" }),
     onSuccess: (_, device) =>
       toast({
-        title: device === "others" ? "You are logged out everywhere else" : "Logged out there",
+        title: device === "others" ? "You are signed out everywhere else" : "Signed out there",
         tone: "success",
       }),
     onError: (error) =>
       toast({ title: "That didn't work", description: problemText(error), tone: "error" }),
-    // Also after a failure: that device may have been logged out in the meantime.
+    // Also after a failure: that device may have been signed out in the meantime.
     onSettled: () => client.invalidateQueries({ queryKey: DEVICES_KEY }),
   })
 
   const others = devices.data?.filter((device) => !device.current) ?? []
   return (
     <FormSection
-      title="Where you're logged in"
-      description="If you don't recognise one, log it out and change your password."
+      title="Where you're signed in"
+      description="If you don't recognise one, sign it out and change your password."
     >
       {devices.data ? (
         <>
@@ -47,7 +47,7 @@ export function DevicesSection() {
                     {device.current
                       ? "In use now"
                       : `Last used ${formatSettingsTimestamp(device.lastUsedAt)}`}{" "}
-                    · logged in {formatSettingsTimestamp(device.createdAt)}
+                    · signed in {formatSettingsTimestamp(device.createdAt)}
                   </div>
                 </div>
                 {device.current ? (
@@ -56,11 +56,11 @@ export function DevicesSection() {
                   <Button
                     size="sm"
                     variant="outline"
-                    aria-label={`Log out ${device.device}`}
+                    aria-label={`Sign out ${device.device}`}
                     disabled={end.isPending}
                     onClick={() => end.mutate(device)}
                   >
-                    Log out
+                    Sign out
                   </Button>
                 )}
               </InsetRow>
@@ -73,16 +73,16 @@ export function DevicesSection() {
                 disabled={end.isPending}
                 onClick={() => end.mutate("others")}
               >
-                Log out everywhere else
+                Sign out everywhere else
               </Button>
             </div>
           ) : (
-            <p className="text-[13px] text-ink-muted">You are logged in nowhere else.</p>
+            <p className="text-[13px] text-ink-muted">You are signed in nowhere else.</p>
           )}
         </>
       ) : devices.isError ? (
         <ErrorState
-          message="We couldn't load where you're logged in."
+          message="We couldn't load where you're signed in."
           onRetry={() => void devices.refetch()}
         />
       ) : (
