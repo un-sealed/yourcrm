@@ -1,16 +1,12 @@
 import { zValidator } from "@hono/zod-validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
-  createApiWebhooksService,
-  createFetchWebhookTransport,
-  createNodeDnsResolver,
   createPublicApiKeySchema,
   createWebhookSubscriptionSchema,
   listSubscribableEvents,
   publicApiKeyQuerySchema,
   publicApiKeySchema,
   subscribableEventSchema,
-  subscribeWebhookDispatcher,
   updateWebhookSubscriptionSchema,
   webhookDeliveryQuerySchema,
   webhookDeliverySchema,
@@ -19,12 +15,9 @@ import {
   WebhookUrlNotAllowedError,
   type ApiWebhooksService,
   type ResolvedPublicApiKey,
-  type WebhookDeliveryJobRequest,
 } from "@unsealed-crm/crm/src/api-webhooks"
-import { getDb, writeAudit } from "@unsealed-crm/database"
-import { createApiWebhooksRepository } from "@unsealed-crm/database/src/repositories/api-webhooks-repository"
-import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { getApiWebhooksService } from "@unsealed-crm/runtime/src/services/api-webhooks"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
@@ -40,39 +33,15 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * auth middleware, then straight into the domain service. Everything that
  * matters — the SSRF policy, HMAC signing, the retry/dead-letter schedule,
  * idempotency and the role clamp on issued keys — lives in
- * `@unsealed-crm/crm/src/api-webhooks`; this file only BINDS it:
- *
- *   store/deliveries/apiKeys -> api-webhooks repository (migration 0360)
- *   audit                    -> writeAudit
- *   events                   -> the in-process event bus
- *   queue                    -> the delivery queue seam (see `defaultQueue`)
- *   transport                -> the platform fetch, redirects off
- *   resolveDns               -> node resolver, for the delivery-time recheck
+ * `@unsealed-crm/crm/src/api-webhooks`. The service is put together in
+ * `@unsealed-crm/runtime`, because the worker uses the same one: it records a
+ * delivery for every matching event and sends it. No request ever waits for
+ * somebody else's server.
  *
  * NO RESPONSE HERE CAN CARRY A SECRET beyond the two once-only reveals:
  * `POST /subscriptions` and `POST /subscriptions/:id/secret` return the
  * new signing secret, `POST /keys` returns the new key, and the DTO
  * schemas for every other endpoint have nowhere to put one.
- *
- * INTEGRATION NOTES (both need a `package.json` change, which an agent may
- * not make):
- *
- *  1. `@unsealed-crm/api` declares neither `bullmq` nor `@unsealed-crm/worker`, so
- *     `defaultQueue()` records the enqueue as a structured log line
- *     instead of pushing to BullMQ, and deliveries stay `pending`.
- *     Swapping in the real adapter is a four-line change in one function:
- *
- *     ```ts
- *     await getQueue(QueueNames.Default).add(WEBHOOK_DELIVERY_JOB_NAME, request, {
- *       jobId: webhookDeliveryJobId(request),
- *       ...(request.runAt ? { delay: request.runAt.getTime() - Date.now() } : {}),
- *     })
- *     ```
- *
- *  2. The dispatcher subscription belongs in the app bootstrap
- *     (`apps/api/src/index.ts`), not in this factory: route construction
- *     happens in tests that emit unrelated events on the shared bus.
- *     `subscribeWebhookDeliveryDispatcher()` below is the one-line call.
  */
 
 export const basePath = "/api-webhooks"
@@ -85,87 +54,6 @@ const eventCatalogueEnvelope = z.object({ data: z.array(subscribableEventSchema)
 
 export type ApiWebhooksRouteDeps = {
   service?: ApiWebhooksService
-}
-
-/**
- * Queue binding. The domain service only knows
- * `WebhookDeliveryQueuePort`; the canonical job name, payload and
- * deterministic id live in `apps/worker/src/jobs/webhooks.ts`. See
- * integration note 1 in the file header.
- */
-function defaultQueue() {
-  return {
-    enqueueWebhookDelivery: async (request: WebhookDeliveryJobRequest): Promise<void> => {
-      console.log(
-        JSON.stringify({
-          level: "info",
-          msg: "webhook_delivery_enqueued",
-          job: "webhook.deliver",
-          jobId: `webhook.deliver:${request.deliveryId}:${request.attempt}`,
-          workspaceId: request.workspaceId,
-          subscriptionId: request.subscriptionId,
-          deliveryId: request.deliveryId,
-          event: request.eventName,
-          attempt: request.attempt,
-          ...(request.runAt === undefined ? {} : { runAt: request.runAt.toISOString() }),
-          ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }),
-        }),
-      )
-    },
-  }
-}
-
-function defaultService(): ApiWebhooksService {
-  const db = getDb()
-  const repository = createApiWebhooksRepository()
-  return createApiWebhooksService({
-    store: {
-      list: (workspaceId, query) => repository.listSubscriptions(db, { workspaceId, ...query }),
-      findById: (workspaceId, id) => repository.findSubscriptionById(db, workspaceId, id),
-      findActiveForEvent: (workspaceId, eventName) =>
-        repository.findActiveSubscriptionsForEvent(db, workspaceId, eventName),
-      create: (workspaceId, input, actorId) =>
-        repository.createSubscription(db, workspaceId, input, actorId),
-      update: (workspaceId, id, patch, actorId) =>
-        repository.updateSubscription(db, workspaceId, id, patch, actorId),
-      rotateSecret: (workspaceId, id, secret, actorId) =>
-        repository.rotateSubscriptionSecret(db, workspaceId, id, secret, actorId),
-      readSecret: (workspaceId, subscriptionId) =>
-        repository.readSubscriptionSecret(db, workspaceId, subscriptionId),
-      softDelete: async (workspaceId, id, actorId) => {
-        await repository.softDeleteSubscription(db, workspaceId, id, actorId)
-      },
-      recordOutcome: (workspaceId, subscriptionId, outcome) =>
-        repository.recordSubscriptionOutcome(db, workspaceId, subscriptionId, outcome),
-    },
-    deliveries: {
-      list: (workspaceId, query) => repository.listDeliveries(db, { workspaceId, ...query }),
-      findById: (workspaceId, id) => repository.findDeliveryById(db, workspaceId, id),
-      findForDelivery: (workspaceId, id) => repository.findDeliveryForWorker(db, workspaceId, id),
-      createIfAbsent: (workspaceId, input) =>
-        repository.createDeliveryIfAbsent(db, workspaceId, input),
-      claim: (workspaceId, id, at) => repository.claimDelivery(db, workspaceId, id, at),
-      recordAttempt: (workspaceId, id, input) =>
-        repository.recordDeliveryAttempt(db, workspaceId, id, input),
-    },
-    apiKeys: {
-      list: (workspaceId, query) => repository.listApiKeys(db, { workspaceId, ...query }),
-      findById: (workspaceId, id) => repository.findApiKeyById(db, workspaceId, id),
-      create: (workspaceId, input, actorId) =>
-        repository.createApiKey(db, workspaceId, input, actorId),
-      findByRawKey: (rawKey, at) => repository.findApiKeyByRawKey(db, rawKey, at),
-      touchLastUsed: (workspaceId, id, at) =>
-        repository.touchApiKeyLastUsed(db, workspaceId, id, at),
-      revoke: (workspaceId, id, actorId) => repository.revokeApiKey(db, workspaceId, id, actorId),
-    },
-    queue: defaultQueue(),
-    transport: createFetchWebhookTransport(),
-    resolveDns: createNodeDnsResolver(),
-    audit: async (input) => {
-      await writeAudit(db, { ...input, source: input.source ?? "user" })
-    },
-    events: getEventBus(),
-  })
 }
 
 function serviceContextOf(c: Context<AppEnv>) {
@@ -216,7 +104,7 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
   let cached: ApiWebhooksService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  const service = () => (cached ??= getApiWebhooksService())
 
   /* ------------------------------ catalogue ----------------------------- */
 
@@ -394,36 +282,12 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
 }
 
 /**
- * Bootstrap hook: connect the in-process event bus to the webhook
- * dispatcher so domain events actually fan out. Call it ONCE from
- * `apps/api/src/index.ts`; route factories must not subscribe (see the
- * file header). Mirrors `subscribeAutomationDispatcher`.
- */
-export function subscribeWebhookDeliveryDispatcher(service?: ApiWebhooksService): () => void {
-  // Resolve the service lazily, on the first dispatched event — NOT at
-  // boot. A default parameter would call getDb() during module bootstrap
-  // and crash the API before it could serve anything.
-  let resolved: ApiWebhooksService | undefined = service
-  const lazy = new Proxy({} as ApiWebhooksService, {
-    get(_t, prop: string | symbol) {
-      resolved ??= defaultService()
-      return Reflect.get(resolved as object, prop, resolved)
-    },
-  })
-  return subscribeWebhookDispatcher(getEventBus(), lazy, (err) => {
-    console.error(
-      JSON.stringify({ level: "error", msg: "webhook_dispatch_failed", err: String(err) }),
-    )
-  })
-}
-
-/**
  * Key resolution for `publicApiKeyAuth()`, which `app.ts` mounts after
  * `auth()`. Lazy for the same reason the dispatcher is: importing this
  * module must not open a database connection.
  */
 export function resolvePublicApiKey(rawKey: string): Promise<ResolvedPublicApiKey | null> {
-  return defaultService().resolveApiKey(rawKey)
+  return getApiWebhooksService().resolveApiKey(rawKey)
 }
 
 export const openApiPaths = {

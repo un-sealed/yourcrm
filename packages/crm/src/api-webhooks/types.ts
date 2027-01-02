@@ -204,12 +204,21 @@ export type WebhookDeliveryStore = {
     input: CreateWebhookDeliveryStoreInput,
   ): Promise<{ delivery: WebhookDeliveryRecord; created: boolean }>
   /**
-   * Move `pending`/`failed` -> `delivering` and bump `attempt_count`,
-   * atomically. Returns null when the row is already terminal or already
-   * claimed — that null is what makes a duplicated job a no-op.
+   * Move `pending`/`failed` -> `delivering` and bump `attempt_count` to
+   * `attempt`, atomically. Returns null when the row is already terminal,
+   * already claimed, or past this attempt — that null is what makes a
+   * duplicated job a no-op.
    */
-  claim(workspaceId: string, deliveryId: string, at: Date): Promise<WebhookDeliveryRecord | null>
-  /** Append the attempt and apply the retry decision. */
+  claim(
+    workspaceId: string,
+    deliveryId: string,
+    attempt: number,
+    at: Date,
+  ): Promise<WebhookDeliveryRecord | null>
+  /**
+   * Append the attempt and apply the retry decision. Null when this attempt is
+   * no longer the one in flight, and then nothing may follow from it.
+   */
   recordAttempt(
     workspaceId: string,
     deliveryId: string,
@@ -267,7 +276,7 @@ export type PublicApiKeyStore = {
 
 /* --------------------------- outbound ports --------------------------- */
 
-/** One enqueue request. Mirrors the worker payload in apps/worker. */
+/** One enqueue request, for the `webhook.deliver` job of `@unsealed-crm/workflows`. */
 export type WebhookDeliveryJobRequest = {
   workspaceId: string
   subscriptionId: string

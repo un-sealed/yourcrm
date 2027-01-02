@@ -80,8 +80,13 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
     input: { subscriptionId: id, eventId: id, eventName: text, body: text, maxAttempts: 1 },
   },
   "ApiWebhooks.createSubscription": { input: { eventNames: ["person.created"], secret: "new-a" } },
+  "ApiWebhooks.claimDelivery": { attempt: 1 },
   "ApiWebhooks.recordDeliveryAttempt": {
-    input: { attempt: { statusCode: 200 }, status: "succeeded", at: now },
+    input: {
+      status: "succeeded",
+      attempt: { attempt: 1, statusCode: 200, durationMs: 1 },
+      at: now,
+    },
   },
   "ApiWebhooks.recordSubscriptionOutcome": {
     outcome: { at: now, status: "succeeded", failed: false },
@@ -89,6 +94,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "Automation.attachTagByName": { target: { entityType: "person", entityId: NOBODY } },
   "Automation.claimRunStep": { input: { runId: id, stepIndex: 1, actionType: text } },
   "Automation.create": { input: { actions: [{ type: "add_tag" }] } },
+  "Automation.updateRun": { attempt: 1 },
   "Automation.updateTargetField": {
     target: { entityType: "person", entityId: id },
     field: "title",
@@ -119,6 +125,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "DataRequest.markStatus": { status: "fulfilled" },
   "Email.findThreadByMatch": { match: { normalizedSubject: text, participantKey: text } },
   "Email.findThreadIdsByMessageIds": { messageIds: [text] },
+  "EventOutbox.add": { input: { eventId: "new-a", event: {} } },
   "Integrations.deleteCredential": { kind: "api_key" },
   "Integrations.markWebhookEvent": { status: "processed" },
   "Integrations.putCredential": { input: { connectionId: id, kind: "api_key", secret: text } },
@@ -178,6 +185,9 @@ const ADD_OWNER = `INSERT INTO memberships (workspace_id, user_id, role)
  * do. The condition that limits it to the victim's workspace is added.
  */
 const FIRST: Readonly<Record<string, string>> = {
+  "ApiWebhooks.recordDeliveryAttempt":
+    "UPDATE webhook_deliveries SET status = 'delivering', attempt_count = 1",
+  "Automation.updateRun": "UPDATE workflow_runs SET status = 'running', attempts = 1",
   "MarketingRecipients.prepareRecipients": "DELETE FROM campaign_recipients",
   "WorkspaceSettings.deactivateMember": ADD_OWNER,
   "WorkspaceSettings.updateMemberRole": ADD_OWNER,

@@ -15,13 +15,12 @@ const PANEL_LIMIT = 8
  * into the header (see the header change there for the exact diff).
  *
  * REALTIME: polls `/notifications/unread-count` every 20s rather than
- * opening the `workspace:<id>` WebSocket the API already serves at
- * `GET /api/v1/notifications/ws` (see
- * `apps/api/src/routes/modules/notifications.ts` "REALTIME" doc comment
- * and `apps/api/src/realtime/hub.ts`). Polling keeps this component simple
- * and resilient to dev-server reloads; wiring it to the socket instead is a
- * drop-in follow-up (replace the interval with a `WebSocket` that
- * invalidates the same state on message).
+ * opening the WebSocket the API serves at `GET /api/v1/notifications/ws`,
+ * which tells a person about their own notifications at once. Polling keeps
+ * this component simple and resilient to dev-server reloads. Whoever adds the
+ * socket keeps the polling as the fallback, and connects again when the
+ * server closes it to check access anew: every 15 minutes, and whenever one of
+ * this person's sessions is ended.
  */
 export function NotificationBell() {
   const [open, setOpen] = useState(false)

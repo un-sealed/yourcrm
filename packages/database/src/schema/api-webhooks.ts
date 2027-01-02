@@ -1,4 +1,4 @@
-import { isNotNull, isNull } from "drizzle-orm"
+import { isNotNull, isNull, sql } from "drizzle-orm"
 import {
   boolean,
   index,
@@ -78,7 +78,7 @@ export function isPublicApiKeyScopeValue(value: unknown): value is PublicApiKeyS
 export type WebhookDeliveryAttemptRecord = {
   attempt: number
   at: string
-  outcome: "succeeded" | "transient" | "permanent"
+  outcome: "succeeded" | "transient" | "permanent" | "interrupted"
   statusCode: number | null
   durationMs: number
   /** First 512 characters of the response body. Never a request secret. */
@@ -163,6 +163,10 @@ export const webhookDeliveries = pgTable(
     // NOT filtered on deleted_at: a retried job must never double-deliver,
     // including against a row an operator soft-deleted.
     uniqueIndex("webhook_deliveries_idempotency_uidx").on(t.subscriptionId, t.eventId),
+    // For the reconciler, which looks across all workspaces.
+    index("webhook_deliveries_unfinished_idx")
+      .on(t.updatedAt)
+      .where(sql`${t.status} IN ('pending', 'failed', 'delivering')`),
   ],
 )
 

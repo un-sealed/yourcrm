@@ -8,6 +8,7 @@
     "build": "bun build src/index.ts --target bun --env=disable --sourcemap=linked --outdir dist",
     "start": "bun run dist/index.js",
     "test": "bun test",
+    "test:integration": ": \"${TEST_DATABASE_URL:?must name a Postgres server}\" \"${TEST_REDIS_URL:?must name a Redis database of its own}\" && bun test src/integration",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "clean": "rm -rf dist *.tsbuildinfo"
@@ -17,10 +18,11 @@
     "@unsealed-crm/crm": "workspace:*",
     "@unsealed-crm/database": "workspace:*",
     "@unsealed-crm/events": "workspace:*",
+    "@unsealed-crm/mailer": "workspace:*",
+    "@unsealed-crm/observability": "workspace:*",
+    "@unsealed-crm/runtime": "workspace:*",
     "@unsealed-crm/workflows": "workspace:*",
-    "bullmq": "^6.9.13",
-    "ioredis": "^5.11.1",
-    "zod": "^4.6.7"
+    "bullmq": "^6.9.13"
   },
   "devDependencies": {
     "@types/bun": "latest",

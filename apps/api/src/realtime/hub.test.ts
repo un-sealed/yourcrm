@@ -4,13 +4,13 @@ import {
   joinChannel,
   publishToChannel,
   resetRealtimeHub,
-  workspaceChannel,
+  userChannel,
   type RealtimeClient,
 } from "./hub"
 
 function fakeClient() {
   const received: string[] = []
-  const client: RealtimeClient = { send: (data) => received.push(data) }
+  const client: RealtimeClient = { send: (data) => received.push(data), close: () => {} }
   return { client, received }
 }
 
@@ -19,34 +19,39 @@ describe("realtime/hub", () => {
     resetRealtimeHub()
   })
 
-  test("workspaceChannel formats the documented channel name", () => {
-    expect(workspaceChannel("ws_1")).toBe("workspace:ws_1")
+  test("a channel is one person in one workspace", () => {
+    const channels = [
+      userChannel("ws_1", "u_1"),
+      userChannel("ws_1", "u_2"),
+      userChannel("ws_2", "u_1"),
+    ]
+    expect(new Set(channels).size).toBe(3)
   })
 
   test("publish fans out to every subscriber on the channel, JSON-encoded", () => {
     const a = fakeClient()
     const b = fakeClient()
-    joinChannel("workspace:ws_1", a.client)
-    joinChannel("workspace:ws_1", b.client)
-    publishToChannel("workspace:ws_1", { type: "notification.created", entityId: "n1" })
+    joinChannel(userChannel("ws_1", "u_1"), a.client)
+    joinChannel(userChannel("ws_1", "u_1"), b.client)
+    publishToChannel(userChannel("ws_1", "u_1"), { type: "notification.created", entityId: "n1" })
     expect(a.received).toEqual([JSON.stringify({ type: "notification.created", entityId: "n1" })])
     expect(b.received).toEqual(a.received)
   })
 
   test("publish never crosses channels", () => {
     const a = fakeClient()
-    joinChannel("workspace:ws_1", a.client)
-    publishToChannel("workspace:ws_2", { type: "notification.created" })
+    joinChannel(userChannel("ws_1", "u_1"), a.client)
+    publishToChannel(userChannel("ws_1", "u_2"), { type: "notification.created" })
     expect(a.received).toEqual([])
   })
 
   test("unsubscribe stops further delivery and empties the channel", () => {
     const a = fakeClient()
-    const leave = joinChannel("workspace:ws_1", a.client)
-    expect(channelSize("workspace:ws_1")).toBe(1)
+    const leave = joinChannel(userChannel("ws_1", "u_1"), a.client)
+    expect(channelSize(userChannel("ws_1", "u_1"))).toBe(1)
     leave()
-    expect(channelSize("workspace:ws_1")).toBe(0)
-    publishToChannel("workspace:ws_1", { type: "notification.created" })
+    expect(channelSize(userChannel("ws_1", "u_1"))).toBe(0)
+    publishToChannel(userChannel("ws_1", "u_1"), { type: "notification.created" })
     expect(a.received).toEqual([])
   })
 
@@ -55,11 +60,12 @@ describe("realtime/hub", () => {
       send: () => {
         throw new Error("socket closed")
       },
+      close: () => {},
     }
     const ok = fakeClient()
-    joinChannel("workspace:ws_1", broken)
-    joinChannel("workspace:ws_1", ok.client)
-    expect(() => publishToChannel("workspace:ws_1", { type: "x" })).not.toThrow()
+    joinChannel(userChannel("ws_1", "u_1"), broken)
+    joinChannel(userChannel("ws_1", "u_1"), ok.client)
+    expect(() => publishToChannel(userChannel("ws_1", "u_1"), { type: "x" })).not.toThrow()
     expect(ok.received).toHaveLength(1)
   })
 

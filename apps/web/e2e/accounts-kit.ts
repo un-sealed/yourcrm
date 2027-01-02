@@ -109,6 +109,37 @@ export async function openAccountMenu(page: Page) {
   return page.getByRole("menu", { name: "Account" })
 }
 
+/**
+ * Opens a live connection with the cookie of this browser. From a public page, because a page of
+ * the app leaves as soon as its access ends, and would take the connection with it.
+ */
+export async function listen(browser: BrowserContext) {
+  const page = await browser.newPage()
+  await page.goto("/no-such-page")
+  const connection = await page.evaluateHandle(async () => {
+    const socket = new WebSocket("/api/v1/notifications/ws")
+    const ended = new Promise<number>((resolve) => {
+      socket.onclose = ({ code }) => resolve(code)
+    })
+    const opened = await new Promise<boolean>((resolve) => {
+      socket.onopen = () => resolve(true)
+      socket.onerror = () => resolve(false)
+    })
+    return { opened, ended }
+  })
+  return {
+    opened: await connection.evaluate(({ opened }) => opened),
+    /** The code it ends with. Waits for that, but not for the quarter of an hour it may last. */
+    ending: () =>
+      connection.evaluate(({ ended }) =>
+        Promise.race([
+          ended,
+          new Promise<string>((resolve) => setTimeout(() => resolve("still open"), 3_000)),
+        ]),
+      ),
+  }
+}
+
 export async function signOut(page: Page): Promise<void> {
   await (await openAccountMenu(page)).getByRole("menuitem", { name: "Sign out" }).click()
   await page.waitForURL("**/login")

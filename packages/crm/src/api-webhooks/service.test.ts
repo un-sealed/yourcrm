@@ -10,14 +10,19 @@ import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { makeServiceContext } from "@unsealed-crm/testing"
 import {
   createApiWebhooksService,
-  subscribeWebhookDispatcher,
   WebhookSubscriptionNotFoundError,
   type ApiWebhooksService,
 } from "./service"
 import { looksLikePublicApiKey, roleExceedsCeiling } from "./api-keys"
 import { WebhookEvents } from "./event-names"
 import { WEBHOOK_AUTO_DISABLE_AFTER, WEBHOOK_MAX_ATTEMPTS, webhookBackoffMs } from "./retry"
-import { signWebhookDelivery, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER } from "./signing"
+import {
+  signWebhookDelivery,
+  WEBHOOK_DELIVERY_HEADER,
+  WEBHOOK_EVENT_ID_HEADER,
+  WEBHOOK_SIGNATURE_HEADER,
+  WEBHOOK_TIMESTAMP_HEADER,
+} from "./signing"
 import type {
   ApiWebhooksAuditInput,
   PublicApiKeyRecord,
@@ -205,14 +210,15 @@ function makeHarness(
         deliveries.set(id, row)
         return { delivery: { ...row }, created: true }
       },
-      claim: async (workspaceId, id) => {
+      claim: async (workspaceId, id, attempt) => {
         const row = deliveries.get(id)
         if (!row || row.workspaceId !== workspaceId) return null
         if (row.status !== "pending" && row.status !== "failed") return null
+        if (row.attemptCount !== attempt - 1) return null
         const next = {
           ...row,
           status: "delivering",
-          attemptCount: row.attemptCount + 1,
+          attemptCount: attempt,
         } as WebhookDeliveryRecord
         deliveries.set(id, next)
         return { ...next }
@@ -220,6 +226,7 @@ function makeHarness(
       recordAttempt: async (workspaceId, id, input) => {
         const row = deliveries.get(id)
         if (!row || row.workspaceId !== workspaceId) return null
+        if (row.status !== "delivering" || row.attemptCount !== input.attempt.attempt) return null
         const attempts = [...((row.attempts as unknown[]) ?? []), input.attempt]
         const next = {
           ...row,
@@ -504,23 +511,6 @@ describe("api-webhooks/dispatch", () => {
     expect(result.matched).toBe(0)
     expect(h.enqueued).toHaveLength(0)
   })
-
-  test("the bus subscription never fails the write that triggered it", async () => {
-    const errors: unknown[] = []
-    const bus = new EventBus()
-    const unsubscribe = subscribeWebhookDispatcher(
-      bus,
-      {
-        dispatch: async () => {
-          throw new Error("store is down")
-        },
-      },
-      (err) => errors.push(err),
-    )
-    await bus.emit(personCreated("evt_boom"))
-    expect(errors).toHaveLength(1)
-    unsubscribe()
-  })
 })
 
 describe("api-webhooks/delivery", () => {
@@ -553,6 +543,72 @@ describe("api-webhooks/delivery", () => {
     expect(request.body).not.toContain(created.signingSecret)
 
     expect(h.emitted.map((e) => e.event)).toContain(WebhookEvents.DeliverySucceeded)
+  })
+
+  test("INTERRUPTED: a delivery whose worker died is sent again under the same ids", async () => {
+    const h = makeHarness()
+    await seedSubscription(h)
+    await h.service.dispatch(personCreated("evt_crash"))
+    const job = h.enqueued[0]
+    if (!job) throw new Error("expected a queued delivery")
+
+    // The worker took it, and was killed before it could record an answer.
+    const claimed = {
+      ...h.deliveries.get(job.deliveryId),
+      status: "delivering",
+      attemptCount: 1,
+    } as WebhookDeliveryRecord
+    h.deliveries.set(job.deliveryId, claimed)
+    expect((await h.service.executeDelivery(job)).status).toBe("skipped")
+
+    const recovered = await h.service.recoverInterruptedDelivery(claimed)
+    expect(recovered).toMatchObject({ status: "failed", attempt: 1 })
+    expect(h.enqueued[1]).toMatchObject({ deliveryId: job.deliveryId, attempt: 2 })
+    expect((await h.service.executeDelivery(h.enqueued[1]!)).status).toBe("succeeded")
+    expect(h.sent[0]?.headers[WEBHOOK_DELIVERY_HEADER]).toBe(job.deliveryId)
+    expect(h.sent[0]?.headers[WEBHOOK_EVENT_ID_HEADER]).toBe("evt_crash")
+
+    const settled = await h.service.getDelivery(ownerCtx(), job.deliveryId)
+    expect(settled.status).toBe("succeeded")
+    expect((settled.attempts as { outcome: string }[]).map((a) => a.outcome)).toEqual([
+      "interrupted",
+      "succeeded",
+    ])
+  })
+
+  test("a leftover job does not make the next attempt before its time", async () => {
+    const h = makeHarness({ transport: async () => ({ statusCode: 503, bodySnippet: "busy" }) })
+    await seedSubscription(h)
+    await h.service.dispatch(personCreated("evt_twice"))
+    const job = h.enqueued[0]
+    if (!job) throw new Error("expected a queued delivery")
+
+    // The reconciler queues a delivery again that waits for very long, and the
+    // first job may still be there.
+    expect((await h.service.executeDelivery(job)).status).toBe("failed")
+    expect((await h.service.executeDelivery(job)).status).toBe("skipped")
+    expect(h.sent).toHaveLength(1)
+    expect((await h.service.executeDelivery(h.enqueued[1]!)).attempt).toBe(2)
+  })
+
+  test("INTERRUPTED: an answer that comes too late changes nothing any more", async () => {
+    // The endpoint answers after the reconciler has given the attempt up.
+    const h: Harness = makeHarness({
+      transport: async () => {
+        for (const delivery of h.deliveries.values()) {
+          await h.service.recoverInterruptedDelivery(delivery)
+        }
+        return { statusCode: 200, bodySnippet: "ok" }
+      },
+    })
+    await seedSubscription(h)
+    await h.service.dispatch(personCreated("evt_late"))
+    const job = h.enqueued[0]
+    if (!job) throw new Error("expected a queued delivery")
+    const emittedBefore = h.emitted.length
+    expect((await h.service.executeDelivery(job)).status).toBe("skipped")
+    expect((await h.service.getDelivery(ownerCtx(), job.deliveryId)).status).toBe("failed")
+    expect(h.emitted).toHaveLength(emittedBefore)
   })
 
   test("a job that names another workspace delivers nothing", async () => {
@@ -709,6 +765,13 @@ describe("api-webhooks/delivery", () => {
     expect(replay.status).toBe("pending")
     expect(h.enqueued.at(-1)?.deliveryId).toBe(replay.id)
     expect(h.audits.at(-1)?.action).toBe("replay")
+
+    // Somebody tries again and again while their server is down. The id has to
+    // fit into its column every time.
+    const next = await h.service.replayDelivery(ownerCtx(), replay.id)
+    expect(next.replayOfId).toBe(replay.id)
+    expect(next.eventId).not.toBe(replay.eventId)
+    expect(next.eventId).toHaveLength(replay.eventId.length)
 
     // The original's attempt history survives — it is the evidence.
     const original = await h.service.getDelivery(ownerCtx(), job.deliveryId)

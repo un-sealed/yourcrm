@@ -1,9 +1,11 @@
-import { AutomationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
+import { AutomationEvents, createEvent, cutText, getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
+import { ZodError } from "zod"
 import {
   assertMayInstructWorkflow,
   assertWorkflowActionAllowed,
   assertWorkflowActorResolved,
+  ownerMaySeeRecord,
   visibleWorkflowRun,
   workflowPermission,
   workflowRunsAs,
@@ -57,7 +59,10 @@ import type {
  *    redelivery, in which case nothing is enqueued. Within a run, each
  *    action claims its own (run_id, step_index) row before executing, so a
  *    retried job resumes instead of re-applying. Re-executing a run that
- *    already reached a terminal status is a no-op.
+ *    already reached a terminal status is a no-op, and of two workers with
+ *    the same run only the one that claims it does anything. A step that was
+ *    started but never finished is reported as interrupted and not repeated:
+ *    nobody can know whether it took effect.
  *
  * 2. PERMISSION INHERITANCE. A run executes as the workflow's OWNER. The
  *    owner's role is re-read live (`resolveActorRole`) at execution time,
@@ -135,8 +140,39 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null
 }
 
+/** Why it failed, for the run history. People read it there. */
 function errorMessage(err: unknown): string {
+  // Its own message is a list of problems as JSON.
+  if (err instanceof ZodError) {
+    return err.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")
+  }
   return err instanceof Error ? err.message : String(err)
+}
+
+const TOO_DEEP = `Stopped here, because automations have started each other ${WORKFLOW_MAX_CASCADE_DEPTH} times in a row.`
+const NO_RECORD =
+  "This step changes the record the automation started from, and there is none. A test run has no record."
+
+/** What tasks and notifications accept. */
+const MAX_TITLE_LENGTH = 255
+const MAX_TEXT_LENGTH = 10_000
+
+/**
+ * A title with the record filled in. A short template can become a long title
+ * that way, or an empty one.
+ */
+function renderTitle(template: string, record: Record<string, unknown>): string {
+  const title = renderWorkflowTemplate(template, record).trim()
+  if (title === "") {
+    throw new WorkflowActionError(
+      `The title "${template}" is empty for this record, because the fields in it have no value.`,
+    )
+  }
+  return cutText(title, MAX_TITLE_LENGTH)
+}
+
+function renderText(template: string, record: Record<string, unknown>): string {
+  return cutText(renderWorkflowTemplate(template, record), MAX_TEXT_LENGTH)
 }
 
 /** The parts of a workflow that decide what it does, and with whose access. */
@@ -369,7 +405,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
   /* ------------------------------- dispatch ------------------------------- */
 
   /**
-   * Entry point from the event bus. Finds the enabled workflows listening
+   * Entry point for every domain event, called by the worker. Finds the enabled workflows listening
    * to this event, records one run per match and queues the runnable ones.
    *
    * Not a user-callable method: it carries no caller context because there
@@ -378,8 +414,14 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
    * Nothing here writes to a business record.
    */
   async function dispatch(event: WorkflowTriggerEnvelope): Promise<WorkflowDispatchResult> {
+    return startRuns(event, await deps.store.listEnabledByTrigger(event.workspaceId, event.event))
+  }
+
+  async function startRuns(
+    event: WorkflowTriggerEnvelope,
+    candidates: WorkflowRecord[],
+  ): Promise<WorkflowDispatchResult> {
     const { depth, parentRunId } = await resolveCascade(event)
-    const candidates = await deps.store.listEnabledByTrigger(event.workspaceId, event.event)
     const matched = candidates.filter((workflow) => matchesWorkflowTrigger(workflow, event))
     const decisions: WorkflowDispatchDecision[] = []
 
@@ -398,11 +440,9 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         status: tooDeep ? "skipped" : "queued",
         depth,
         parentRunId,
-        actorId: stringOrNull(workflow.ownerId) ?? stringOrNull(workflow.createdBy),
+        actorId: workflowRunsAs(workflow),
         correlationId: event.correlationId ?? null,
-        error: tooDeep
-          ? `cascade depth ${depth} exceeds the maximum of ${WORKFLOW_MAX_CASCADE_DEPTH}`
-          : null,
+        error: tooDeep ? TOO_DEEP : null,
       })
 
       // IDEMPOTENCY: this exact event already produced this run. Do not
@@ -427,11 +467,9 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
           maxDepth: WORKFLOW_MAX_CASCADE_DEPTH,
           ...(event.correlationId === undefined ? {} : { correlationId: event.correlationId }),
         })
-      } catch (err) {
-        // The run row already exists and, being keyed on the event id, a
-        // redelivery would be treated as a duplicate and never enqueued.
-        // So a failed enqueue has to be visible rather than silent.
-        await finishRun(run, "failed", 0, `could not queue the run: ${errorMessage(err)}`)
+      } catch {
+        // Nothing is lost: the run stays `queued`, and the worker's reconciler
+        // queues every run again that has been waiting for too long.
         decisions.push({ workflowId: workflow.id, runId: run.id, outcome: "queue_failed" })
         continue
       }
@@ -460,8 +498,11 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
 
   /**
    * Manual test run (spec 25 §3). Builds a synthetic envelope from the
-   * workflow's own trigger and dispatches it, so a test run is the
-   * production path — same conditions, same permissions, same queue.
+   * workflow's own trigger, so a test run is the production path — same
+   * conditions, same permissions, same queue.
+   *
+   * Only this workflow runs, also when it is not enabled yet. Others with the
+   * same trigger must not react to something that did not happen.
    */
   async function runNow(
     ctx: WorkflowAutomationServiceContext,
@@ -491,7 +532,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       after: { triggerEventId: envelope.eventId, manual: true },
       correlationId: ctx.correlationId,
     })
-    return dispatch(envelope)
+    return startRuns({ ...envelope, manual: true }, [workflow])
   }
 
   /* ------------------------------- execution ------------------------------ */
@@ -503,34 +544,49 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
    * No caller context: the run already names the actor it inherits from,
    * and taking one would be the escalation hole this design exists to
    * close.
+   *
+   * A run that another worker has claimed is left alone, and the answer is
+   * `running`. If that worker is dead, the reconciler puts the run back to
+   * `queued` after a while and it is executed then.
    */
   async function executeRun(workspaceId: string, runId: string): Promise<WorkflowRunOutcome> {
-    const run = await deps.store.findRunById(workspaceId, runId)
-    if (!run) throw new WorkflowRunNotFoundError(runId)
-
-    // IDEMPOTENCY: the job was redelivered after the run already finished.
-    if (run.status === "succeeded" || run.status === "failed" || run.status === "skipped") {
-      return { runId, status: run.status, executedSteps: 0 }
+    const run = await deps.store.claimRun(workspaceId, runId, now())
+    if (!run) {
+      // IDEMPOTENCY: the job was redelivered, or somebody else has the run.
+      const existing = await deps.store.findRunById(workspaceId, runId)
+      if (!existing) throw new WorkflowRunNotFoundError(runId)
+      return { runId, status: existing.status, executedSteps: 0 }
     }
 
     const workflow = await deps.store.findById(workspaceId, run.workflowId)
     if (!workflow) {
-      return finishRun(run, "failed", 0, `workflow ${run.workflowId} no longer exists`)
+      return finishRun(run, "failed", 0, "This automation was deleted before the run could start.")
     }
-    // LOOP PROTECTION, second line: a payload that claims a legal depth
-    // cannot outrun the record.
-    if ((run.depth ?? 0) > WORKFLOW_MAX_CASCADE_DEPTH) {
+    const envelope = triggerEnvelopeOf(run)
+    // Switching an automation off also stops what is still waiting for it. Not
+    // a test run, trying out one that is off is what that is for, and not a run
+    // that has already done something: that is finished like any other.
+    if (
+      !envelope.manual &&
+      workflow.status !== "enabled" &&
+      (await deps.store.listRunSteps(workspaceId, run.id)).length === 0
+    ) {
       return finishRun(
         run,
         "skipped",
         0,
-        `cascade depth ${run.depth} exceeds the maximum of ${WORKFLOW_MAX_CASCADE_DEPTH}`,
+        "Skipped, because this automation was turned off before the run could start.",
       )
+    }
+    // LOOP PROTECTION, second line: a payload that claims a legal depth
+    // cannot outrun the record.
+    if ((run.depth ?? 0) > WORKFLOW_MAX_CASCADE_DEPTH) {
+      return finishRun(run, "skipped", 0, TOO_DEEP)
     }
 
     // PERMISSION INHERITANCE: resolve the owner's role NOW, not when the
     // workflow was written, and refuse to run at all if they have left.
-    const ownerId = stringOrNull(workflow.ownerId) ?? stringOrNull(workflow.createdBy) ?? ""
+    const ownerId = workflowRunsAs(workflow) ?? ""
     let actorRole: string
     try {
       const resolved = ownerId === "" ? null : await deps.resolveActorRole(workspaceId, ownerId)
@@ -544,6 +600,9 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         action: "read",
       })
     } catch (err) {
+      // Anything else, such as a database that is away, says nothing about
+      // their rights. The run stays claimed and the reconciler brings it back.
+      if (!(err instanceof PermissionDeniedError)) throw err
       return finishRun(run, "failed", 0, errorMessage(err))
     }
 
@@ -551,23 +610,29 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       workspaceId,
       actorId: ownerId,
       role: actorRole,
+      recordVisibility: await deps.resolveRecordVisibility(workspaceId),
       correlationId: workflowRunCorrelationId(run.id),
     }
-    const startedRun =
-      (await deps.store.updateRun(workspaceId, run.id, {
-        status: "running",
-        startedAt: now(),
-        actorRole,
-      })) ?? run
-    await emitRunEvent(AutomationEvents.RunStarted, startedRun, {
-      workflowId: workflow.id,
-      depth: run.depth ?? 0,
-      actorId: ownerId,
-    })
+    await deps.store.updateRun(workspaceId, run.id, run.attempts, { actorRole })
+    // Once per run, not once per worker that had to pick it up again.
+    if (run.attempts === 1) {
+      await emitRunEvent(AutomationEvents.RunStarted, run, {
+        workflowId: workflow.id,
+        depth: run.depth ?? 0,
+        actorId: ownerId,
+      })
+    }
 
-    const envelope = triggerEnvelopeOf(run)
+    if (!ownerMaySeeRecord(actorCtx, envelope)) {
+      return finishRun(
+        run,
+        "skipped",
+        0,
+        "Skipped, because the owner of this automation cannot see the record it was about.",
+      )
+    }
     if (!matchesWorkflowConditions(workflow.conditions, envelope)) {
-      return finishRun(startedRun, "skipped", 0, "conditions did not match")
+      return finishRun(run, "skipped", 0, "conditions did not match")
     }
 
     const record = toWorkflowConditionRecord(envelope)
@@ -578,19 +643,46 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     } catch (err) {
       // A definition the engine cannot read fails loudly as a run, rather
       // than crashing the job and retrying four more times.
-      return finishRun(startedRun, "failed", 0, errorMessage(err))
+      return finishRun(run, "failed", 0, errorMessage(err))
     }
+    // Steps that took effect, whoever executed them.
     let executedSteps = 0
 
     for (const [index, action] of actions.entries()) {
-      // IDEMPOTENCY, per step: a retried job re-claims each slot and skips
-      // whatever a previous attempt already owned.
+      // Says "still working on it" to the reconciler. Without a row the run was
+      // given to another worker, because this one was silent for too long.
+      if (!(await deps.store.updateRun(workspaceId, run.id, run.attempts, {}))) {
+        return { runId: run.id, status: "running", executedSteps }
+      }
+
+      // IDEMPOTENCY, per step: a retried job re-claims each slot and leaves
+      // alone what a previous attempt already started.
       const { step, claimed } = await deps.store.claimRunStep(workspaceId, {
         runId: run.id,
         stepIndex: index,
         actionType: action.type,
       })
-      if (!claimed) continue
+      if (!claimed) {
+        if (step.status === "succeeded") {
+          executedSteps += 1
+          continue
+        }
+        const error =
+          step.status === "running"
+            ? `Step ${index + 1} was interrupted. It may or may not have taken effect, so it was not repeated, and no later step ran.`
+            : (stringOrNull(step.error) ?? `Step ${index + 1} failed.`)
+        if (step.status === "running") {
+          await deps.store.completeRunStep(workspaceId, step.id, { status: "interrupted", error })
+          await emitRunEvent(AutomationEvents.StepFailed, run, {
+            workflowId: workflow.id,
+            stepIndex: index,
+            actionType: action.type,
+            error,
+            interrupted: true,
+          })
+        }
+        return finishRun(run, "failed", executedSteps, error)
+      }
 
       try {
         assertWorkflowActionAllowed(actorCtx, action.type, target)
@@ -606,19 +698,19 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
           status: "failed",
           error: message,
         })
-        await emitRunEvent(AutomationEvents.StepFailed, startedRun, {
+        await emitRunEvent(AutomationEvents.StepFailed, run, {
           workflowId: workflow.id,
           stepIndex: index,
           actionType: action.type,
           error: message,
           forbidden: err instanceof PermissionDeniedError,
         })
-        return finishRun(startedRun, "failed", executedSteps, message)
+        return finishRun(run, "failed", executedSteps, message)
       }
     }
 
     await deps.store.markWorkflowRan(workspaceId, workflow.id)
-    return finishRun(startedRun, "succeeded", executedSteps)
+    return finishRun(run, "succeeded", executedSteps)
   }
 
   function triggerEnvelopeOf(run: WorkflowRunRecord): WorkflowTriggerEnvelope {
@@ -661,9 +753,8 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     switch (action.type) {
       case "create_task": {
         const created = await deps.executor.createTask(actorCtx, {
-          title: renderWorkflowTemplate(action.title, record),
-          description:
-            action.description == null ? null : renderWorkflowTemplate(action.description, record),
+          title: renderTitle(action.title, record),
+          description: action.description == null ? null : renderText(action.description, record),
           priority: action.priority ?? null,
           dueDate: action.dueInDays == null ? null : dueDateIn(action.dueInDays),
           assigneeId: action.assigneeId ?? actorCtx.actorId,
@@ -673,7 +764,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       }
       case "update_field": {
         if (target === null) {
-          throw new WorkflowActionError("update_field needs a triggering record")
+          throw new WorkflowActionError(NO_RECORD)
         }
         const updated = await deps.executor.updateRecordField(
           actorCtx,
@@ -686,7 +777,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         return { recordId: updated.recordId, field: action.field }
       }
       case "add_tag": {
-        if (target === null) throw new WorkflowActionError("add_tag needs a triggering record")
+        if (target === null) throw new WorkflowActionError(NO_RECORD)
         const tagged = await deps.executor.addTag(actorCtx, target, action.tag)
         return { tagId: tagged.tagId, tag: action.tag }
       }
@@ -694,10 +785,13 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         const notified = await deps.executor.notify(actorCtx, {
           userId: action.userId ?? actorCtx.actorId,
           type: "automation",
-          title: renderWorkflowTemplate(action.title, record),
-          body: action.body == null ? null : renderWorkflowTemplate(action.body, record),
+          title: renderTitle(action.title, record),
+          body: action.body == null ? null : renderText(action.body, record),
         })
-        return { notificationId: notified.notificationId }
+        return notified.notificationId === null
+          ? // The person decides what reaches them and when. That is not a failure.
+            { notificationId: null, skipped: "turned off by the recipient, or quiet hours" }
+          : { notificationId: notified.notificationId }
       }
     }
   }
@@ -713,12 +807,13 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     executedSteps: number,
     error?: string,
   ): Promise<WorkflowRunOutcome> {
-    const finished =
-      (await deps.store.updateRun(run.workspaceId, run.id, {
-        status,
-        finishedAt: now(),
-        error: error ?? null,
-      })) ?? run
+    const finished = await deps.store.updateRun(run.workspaceId, run.id, run.attempts, {
+      status,
+      finishedAt: now(),
+      error: error ?? null,
+    })
+    // Somebody else has the run now, and the last word on how it ended.
+    if (!finished) return { runId: run.id, status: "running", executedSteps }
     await emitRunEvent(AutomationEvents.Completed, finished, {
       status,
       executedSteps,
@@ -778,32 +873,3 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
 }
 
 export type WorkflowAutomationService = ReturnType<typeof createWorkflowAutomationService>
-
-/**
- * Subscribe the dispatcher to the in-process event bus.
- *
- * WIRING NOTE: the application bootstrap (`apps/api/src/index.ts`) owns
- * this call — route factories must not subscribe, because route
- * construction happens in tests that emit unrelated events on the shared
- * bus. `apps/api/src/routes/modules/automation.ts` re-exports a bound
- * version (`subscribeAutomationDispatcher`) so the bootstrap is one line.
- *
- * Returns the unsubscribe function.
- */
-export function subscribeWorkflowDispatcher(
-  bus: {
-    on(event: string, handler: (event: WorkflowTriggerEnvelope) => Promise<void>): () => void
-  },
-  service: Pick<WorkflowAutomationService, "dispatch">,
-  onError: (err: unknown, event: WorkflowTriggerEnvelope) => void = () => {},
-): () => void {
-  return bus.on("*", async (event: WorkflowTriggerEnvelope) => {
-    // A failing automation must never fail the business write that
-    // triggered it: the run row already records what happened.
-    try {
-      await service.dispatch(event)
-    } catch (err) {
-      onError(err, event)
-    }
-  })
-}

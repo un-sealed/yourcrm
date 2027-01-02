@@ -1,28 +1,33 @@
 import { websocket } from "hono/bun"
 import { isLoopbackUrl, type Env } from "@unsealed-crm/config"
 import { closeDb } from "@unsealed-crm/database"
+import { getEventBus } from "@unsealed-crm/events"
 import { closeMailer } from "@unsealed-crm/mailer"
 import { captureException, initObservability, logger } from "@unsealed-crm/observability"
+import {
+  attachEventPublisher,
+  attachRealtimePublisher,
+  closeAllRedis,
+  closeQueues,
+  createShutdown,
+  subscribeRealtime,
+} from "@unsealed-crm/runtime"
 import { createApp } from "./app"
 import { getEnv } from "./env"
 import { finishBackgroundWork } from "./lib/background"
 import { closeRedis, connectRedis } from "./lib/redis"
-import { createShutdown } from "./lib/shutdown"
-import { subscribeAutomationDispatcher } from "./routes/modules/automation"
-import { subscribeNotificationsRealtimeDispatcher } from "./routes/modules/notifications"
+import { deliver } from "./realtime/delivery"
 
 initObservability({ service: "api" })
 
 // Fail fast on invalid environment (never boot with bad/missing secrets).
 const env = validEnvOrExit()
 
-// Connect the domain event bus to the workflow dispatcher exactly once, at
-// boot. Route factories deliberately do not subscribe — see the automation
-// route header.
-subscribeAutomationDispatcher()
-// Same pattern for the notifications realtime hub — see the notifications
-// route header ("REALTIME") for the full seam description.
-subscribeNotificationsRealtimeDispatcher()
+// Everything that reacts to events runs in the worker, so here they are only
+// sent on. Nothing else subscribes to this bus.
+attachEventPublisher(getEventBus())
+attachRealtimePublisher(getEventBus())
+const stopRealtime = subscribeRealtime(deliver)
 
 // Before the first request, so that it is already counted in Redis.
 await connectRedis(env.REDIS_URL)
@@ -49,11 +54,14 @@ const server = Bun.serve({
 
 const shutdown = createShutdown({
   server,
-  // Mail first: what is still being sent needs the database.
   close: {
+    // First: what is still being sent needs all of the others.
     background: finishBackgroundWork,
-    mail: async () => closeMailer(),
+    realtime: stopRealtime,
+    queues: closeQueues,
+    queueRedis: closeAllRedis,
     redis: closeRedis,
+    mailer: async () => closeMailer(),
     database: closeDb,
   },
 })

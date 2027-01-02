@@ -93,6 +93,14 @@ describe("api-webhooks/retry/snippet", () => {
     expect(webhookResponseSnippet("ok")).toBe("ok")
     expect(webhookResponseSnippet("x".repeat(5000))?.length).toBe(WEBHOOK_RESPONSE_SNIPPET_LIMIT)
   })
+
+  test("what Postgres cannot store is left out of the snippet", () => {
+    expect(webhookResponseSnippet("GIF89a\u0000\u0001\u0000!")).toBe("GIF89a!")
+    expect(webhookResponseSnippet("\u0000")).toBeNull()
+    expect(webhookResponseSnippet("one\n\ttwo")).toBe("one\n\ttwo")
+    const beforeEmoji = "x".repeat(WEBHOOK_RESPONSE_SNIPPET_LIMIT - 1)
+    expect(webhookResponseSnippet(`${beforeEmoji}😀`)).toBe(beforeEmoji)
+  })
 })
 
 describe("api-webhooks/event-names", () => {

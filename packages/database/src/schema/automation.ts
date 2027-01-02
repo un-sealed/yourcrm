@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import {
   index,
   integer,
@@ -145,7 +146,17 @@ export function isTerminalWorkflowRunStatus(value: unknown): boolean {
   )
 }
 
-export const WORKFLOW_RUN_STEP_STATUSES = ["running", "succeeded", "failed", "skipped"] as const
+/**
+ * `interrupted`: the worker died between starting the action and recording its
+ * result, so nobody knows whether it took effect. It is not repeated.
+ */
+export const WORKFLOW_RUN_STEP_STATUSES = [
+  "running",
+  "succeeded",
+  "failed",
+  "skipped",
+  "interrupted",
+] as const
 
 export type WorkflowRunStepStatus = (typeof WORKFLOW_RUN_STEP_STATUSES)[number]
 
@@ -216,6 +227,11 @@ export const workflowRuns = pgTable(
     /** Frozen copy of the triggering envelope, for replay and debugging. */
     triggerPayload: jsonb("trigger_payload"),
     status: varchar("status", { length: 32 }).notNull().default("queued"),
+    /**
+     * How often a worker started this run, and with that whose run it is: a
+     * worker only writes to a run that still has the number it started with.
+     */
+    attempts: integer("attempts").notNull().default(0),
     /** Cascade generation: 0 for a user-caused event, +1 per automation hop. */
     depth: integer("depth").notNull().default(0),
     /** The run this run cascaded from, if any (self-reference, own table). */
@@ -242,6 +258,10 @@ export const workflowRuns = pgTable(
     index("workflow_runs_parent_idx").on(t.parentRunId),
     // IDEMPOTENCY: one run per (workflow, triggering event) forever.
     uniqueIndex("workflow_runs_event_idx").on(t.workflowId, t.triggerEventId),
+    // For the reconciler, which looks across all workspaces.
+    index("workflow_runs_unfinished_idx")
+      .on(t.updatedAt)
+      .where(sql`${t.status} IN ('queued', 'running')`),
   ],
 )
 

@@ -305,7 +305,7 @@ export type ConversationAnalysisJob = {
 }
 
 /**
- * The BullMQ seam (`apps/worker/src/queues.ts`). Domain code never imports
+ * The BullMQ seam (`packages/runtime/src/queues.ts`). Domain code never imports
  * BullMQ; it enqueues through this port, and the API composition root
  * binds it. Analysis is on-demand or queued — never inline in a request.
  */

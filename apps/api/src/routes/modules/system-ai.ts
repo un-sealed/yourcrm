@@ -24,7 +24,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * System admin → AI: installation-wide OpenAI-compatible endpoints that
  * SYSTEM ADMINS switch between without a restart. The active one serves the
  * assistant, agents and conversation intelligence of every workspace
- * (`lib/ai-runtime.ts`); with none active they fall back to the AI_* env.
+ * (`ai-runtime.ts` in `@unsealed-crm/runtime`); with none active they fall back to the AI_* env.
  *
  * System-admin only end to end (the service gates every method with
  * `requireSystemAdmin`); workspace owners/admins get 403. Keys go in, only

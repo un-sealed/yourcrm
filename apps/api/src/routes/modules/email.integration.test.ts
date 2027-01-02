@@ -13,7 +13,8 @@ import { createMailCatcher } from "@unsealed-crm/mailer/src/testing/mail-catcher
 import { createApiClient, makeSession, type ApiResponse } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
-import { createDefaultEmailService, createRoutes as createEmailRoutes } from "./email"
+import { createDefaultEmailService } from "@unsealed-crm/runtime/src/services/email"
+import { createRoutes as createEmailRoutes } from "./email"
 import { channelsEnvelope, createRoutes as createIntegrationRoutes } from "./integrations"
 
 /**

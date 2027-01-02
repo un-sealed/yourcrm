@@ -5,6 +5,7 @@ import {
   expectMail,
   invite,
   linkFromMail,
+  listen,
   logIn,
   newAddress,
   newMember,
@@ -277,6 +278,26 @@ test("switching workspaces leaves nothing of the old one in any tab", async ({ b
   }
   await first.goto(`/app/people?q=${lastName}`)
   await expect(first.getByText(lastName).first()).toBeVisible()
+  await context.close()
+})
+
+test("a removed member is disconnected at once and cannot connect again", async ({ browser }) => {
+  const { address, context } = await newMember(browser, owner, "Barbara")
+  const live = await listen(context)
+  expect(live.opened).toBe(true)
+
+  const settings = await owner.newPage()
+  await settings.goto("/app/settings")
+  await settings.getByRole("tab", { name: "Members" }).click()
+  const row = settings.getByRole("row").filter({ hasText: address })
+  await row.getByRole("button", { name: "Deactivate" }).click()
+  const dialog = settings.getByRole("dialog", { name: "Deactivate this member?" })
+  await dialog.getByRole("button", { name: "Deactivate" }).click()
+  await expect(row.getByRole("button", { name: "Reactivate" })).toBeVisible()
+
+  expect(await live.ending()).toBe(4000)
+  expect((await listen(context)).opened).toBe(false)
+  await settings.close()
   await context.close()
 })
 

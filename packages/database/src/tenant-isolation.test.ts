@@ -129,6 +129,20 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     ],
   },
   {
+    because: `The background worker looks after the unfinished work of every workspace at once. Nobody
+      asks for these rows and nobody is shown them: the worker puts each into the queue of its own
+      workspace, and what runs then is limited to that workspace again.`,
+    statements: [
+      "repositories/api-webhooks-repository.ts listInterruptedDeliveries: select webhookDeliveries",
+      "repositories/api-webhooks-repository.ts requeueStaleDeliveries: select webhookDeliveries",
+      "repositories/api-webhooks-repository.ts requeueStaleDeliveries: update webhookDeliveries",
+      "repositories/automation-repository.ts requeueStaleRuns: select workflowRuns",
+      "repositories/automation-repository.ts requeueStaleRuns: update workflowRuns",
+      "repositories/event-outbox-repository.ts listWaiting: select eventOutbox",
+      "repositories/event-outbox-repository.ts remove: delete eventOutbox",
+    ],
+  },
+  {
     because: `Recovery after a crash. Nobody asked: a job looks in every workspace for AI work whose
       process died. Only ids come back, each with its workspace, and the work is then done there.`,
     statements: [
