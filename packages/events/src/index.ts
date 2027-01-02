@@ -34,5 +34,6 @@ export {
   TransferEvents,
 } from "./envelope"
 export type { DomainEvent } from "./envelope"
+export { MAX_EVENT_BYTES, trimEvent } from "./trim"
 export { EventBus, getEventBus } from "./bus"
 export type { EventHandler } from "./bus"

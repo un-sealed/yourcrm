@@ -18,6 +18,12 @@ export const eventEnvelopeSchema = z.object({
   after: z.unknown().optional(),
   correlationId: z.string().optional(),
   schemaVersion: z.number().int().default(1),
+  /**
+   * Fields of `before` and `after` that were shortened because the event was
+   * too large (see `trim.ts`), such as `after.bodyHtml`. Missing when nothing
+   * was. The full record is always in the API.
+   */
+  trimmed: z.array(z.string()).optional(),
 })
 
 export type DomainEvent = z.infer<typeof eventEnvelopeSchema>
@@ -34,7 +40,9 @@ export function createEvent(input: {
   correlationId?: string
 }): DomainEvent {
   return {
-    eventId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    // Everything that must happen once per event is keyed on this id, so two
+    // events must never share one.
+    eventId: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
     schemaVersion: 1,
     actorType: "user",
