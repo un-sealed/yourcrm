@@ -21,6 +21,7 @@
  */
 import { readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { format, resolveConfig } from "prettier"
 
 const ROOT = join(import.meta.dir, "..")
 const MODULES_DIR = join(ROOT, "apps", "api", "src", "routes", "modules")
@@ -111,7 +112,11 @@ function cap(s: string): string {
 async function main(): Promise<void> {
   const check = process.argv.includes("--check")
   const entries = await discover()
-  const next = render(entries)
+  // The manifest is checked in, so it has to pass `prettier --check` as written.
+  const next = await format(render(entries), {
+    ...(await resolveConfig(MANIFEST)),
+    filepath: MANIFEST,
+  })
   if (check) {
     const current = await readFile(MANIFEST, "utf8")
     if (current !== next) {
