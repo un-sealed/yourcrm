@@ -76,7 +76,7 @@ function NewCallForm() {
       <PageHeader
         back={{ href: "/app/calling", label: "Calling" }}
         title="Log a call"
-        description="Record a call made outside the system. No calling provider needed."
+        description="Write down a call you made or took on your own phone."
       />
       <form onSubmit={submit}>
         <FormCard>

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Menu, MenuItem, Tooltip, cn } from "@unsealed-crm/ui"
 import { useRecents, type RecentKind } from "@/lib/recents"
+import { useChannels } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { WAX } from "@/lib/wax"
 import { CORE_NAV, NAV_GROUPS, type NavItem, type NavSection } from "./nav-sections"
@@ -12,9 +13,9 @@ import { NavIcon } from "./nav-icons"
 import {
   formatNavCount,
   isActiveRoute,
-  navForRole,
+  navFor,
   navItemAriaLabel,
-  navItemsForRole,
+  navItemsFor,
   sectionHasActive,
 } from "./sidebar-nav"
 import { useNavCounts, useTrackRecents, useWorkspaceProfile } from "./use-nav-data"
@@ -495,10 +496,11 @@ export function Sidebar({
   const pathname = usePathname()
   const counts = useNavCounts()
   const groups = useGroupState()
-  // Configuration entries only for roles that can use them (NavItem.requires).
+  // Only what this person can use (NavItem.requires) and what works here (NavItem.channel).
   const { role } = useWorkspaceAccess()
-  const coreNav = navItemsForRole(CORE_NAV, role)
-  const navGroups = navForRole(NAV_GROUPS, role)
+  const { data: channels } = useChannels()
+  const coreNav = navItemsFor(CORE_NAV, { role, channels })
+  const navGroups = navFor(NAV_GROUPS, { role, channels })
   const navRef = useRef<HTMLElement | null>(null)
   useTrackRecents(pathname)
 

@@ -16,6 +16,8 @@ import {
   toast,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { ChannelNotice } from "@/components/channel-notice"
+import { useChannel } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   BackLink,
@@ -73,7 +75,8 @@ export default function EmailThreadDetailPage() {
   const router = useRouter()
   const id = params.id
   const access = useWorkspaceAccess()
-  const canSend = access.can("send_external")
+  const channel = useChannel("email")
+  const canSend = access.can("send_external") && channel.available
   const canUpdate = access.can("update")
   const updateDenied = access.reason("update") ?? undefined
   const [detail, setDetail] = useState<EmailThreadDetailResponse | null>(null)
@@ -180,6 +183,7 @@ export default function EmailThreadDetailPage() {
   return (
     <div className="mx-auto max-w-[1440px]">
       <BackLink href="/app/email" label="Email" className="mb-4" />
+      <ChannelNotice channel="email" />
 
       <RecordHero
         name={title}

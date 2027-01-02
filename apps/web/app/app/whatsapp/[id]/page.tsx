@@ -14,6 +14,8 @@ import {
   toast,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { ChannelNotice } from "@/components/channel-notice"
+import { useChannel } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   BackLink,
@@ -108,7 +110,8 @@ export default function WhatsAppThreadPage() {
   const params = useParams<{ id: string }>()
   const id = params.id
   const access = useWorkspaceAccess()
-  const canSend = access.can("send_external")
+  const channel = useChannel("whatsapp")
+  const canSend = access.can("send_external") && channel.available
 
   const [conversation, setConversation] = useState<WhatsAppConversation | null>(null)
   const [messages, setMessages] = useState<WhatsAppMessage[]>([])
@@ -251,6 +254,7 @@ export default function WhatsAppThreadPage() {
   return (
     <div className="mx-auto max-w-[1440px]">
       <BackLink href="/app/whatsapp" label="WhatsApp" className="mb-4" />
+      <ChannelNotice channel="whatsapp" />
 
       <DetailGrid
         main={
@@ -346,11 +350,8 @@ export default function WhatsAppThreadPage() {
                     />
                     {templates.length === 0 ? (
                       <p className="text-[13px] text-ink-secondary">
-                        No approved templates yet for this connection —{" "}
-                        <code className="rounded-md bg-surface-1 px-1.5 py-0.5 text-[12px]">
-                          POST /api/v1/whatsapp/templates
-                        </code>{" "}
-                        to register one.
+                        There are no approved templates for this number yet, so you can write again
+                        once this contact replies.
                       </p>
                     ) : (
                       <>

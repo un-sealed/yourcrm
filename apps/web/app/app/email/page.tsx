@@ -12,6 +12,8 @@ import {
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { ChannelNotice } from "@/components/channel-notice"
+import { useChannel } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   ActionLink,
@@ -96,7 +98,8 @@ function threadColumns(): DataTableColumn<EmailThreadSummary>[] {
 /** Email thread list: search, status filter, cursor pagination, compose. */
 export default function EmailThreadsPage() {
   const access = useWorkspaceAccess()
-  const canSend = access.can("send_external")
+  const channel = useChannel("email")
+  const canSend = access.can("send_external") && channel.available
   const [rows, setRows] = useState<EmailThreadSummary[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -149,6 +152,8 @@ export default function EmailThreadsPage() {
         }
       />
 
+      <ChannelNotice channel="email" />
+
       <ListToolbar
         search={
           <SearchInput
@@ -197,18 +202,17 @@ export default function EmailThreadsPage() {
           empty={
             <EmptyState
               title="No email yet"
-              description="Connect an email integration, then send your first message from here — replies thread automatically."
+              description={
+                channel.available
+                  ? "Write your first message from here. Replies join the same conversation."
+                  : "Once a mailbox is connected, the emails you send from here show up in this list."
+              }
               action={
-                <div className="flex flex-wrap justify-center gap-2">
-                  {canSend ? (
-                    <ActionLink href="/app/email/new" icon={PAGE_ICONS.edit}>
-                      Compose
-                    </ActionLink>
-                  ) : null}
-                  <ActionLink href="/app/integrations" variant="outline">
-                    Connect a provider
+                canSend ? (
+                  <ActionLink href="/app/email/new" icon={PAGE_ICONS.edit}>
+                    Compose
                   </ActionLink>
-                </div>
+                ) : undefined
               }
             />
           }
