@@ -12,6 +12,16 @@ import { publicApiUrl } from "@/lib/env"
 import { HOME_PATH, withNext } from "@/lib/next-path"
 import { AuthError, AuthShell } from "./auth-shell"
 
+/**
+ * Credential failures are deliberately generic. Everything else is NOT: reporting a 500 or a used
+ * up rate limit as "invalid password" sends people hunting for a typo they never made.
+ */
+function failureMessage(status: number): string {
+  if (status === 429) return "Too many attempts. Wait a few minutes, then try again."
+  if (status >= 500) return "Something went wrong on our side. Try again in a moment."
+  return "Invalid email or password."
+}
+
 /** `next` has already been through `safeNextPath`. */
 export function LoginForm({ next }: { next: string | null }) {
   const [email, setEmail] = useState("")
@@ -31,14 +41,7 @@ export function LoginForm({ next }: { next: string | null }) {
         body: JSON.stringify({ email: email.trim(), password }),
       })
       if (!res.ok) {
-        // Credential failures are deliberately generic. Server faults are
-        // NOT: reporting a 500 as "invalid password" sends people hunting
-        // for a typo when the API is actually misconfigured or down.
-        setError(
-          res.status >= 500
-            ? "Something went wrong on our side. Try again in a moment."
-            : "Invalid email or password.",
-        )
+        setError(failureMessage(res.status))
         setPending(false)
         return
       }

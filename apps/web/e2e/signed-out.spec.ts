@@ -57,6 +57,18 @@ test("a wrong password keeps people on the form with a plain message", async ({ 
   expect(nextOf(page.url())).toBe("/app/deals")
 })
 
+test("too many attempts are not called a wrong password", async ({ page }) => {
+  await page.route("**/api/v1/auth/login", (route) =>
+    route.fulfill({ status: 429, json: { error: { code: "RATE_LIMITED", message: "x" } } }),
+  )
+  await page.goto("/login")
+  await page.getByLabel("Email", { exact: true }).fill(EMAIL)
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD)
+  await page.getByRole("button", { name: "Log in" }).click()
+  await expect(page.getByText("Too many attempts. Wait a few minutes")).toBeVisible()
+  await expect(page.getByText("Invalid email or password.")).toHaveCount(0)
+})
+
 for (const next of [
   "https://evil.example/",
   "//evil.example",
