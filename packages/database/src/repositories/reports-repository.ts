@@ -1,4 +1,5 @@
 import {
+  getTableColumns,
   and,
   eq,
   ilike,
@@ -245,12 +246,21 @@ export function resolveReportObject(objectType: unknown): ReportObjectDef {
   return found
 }
 
+/**
+ * Every object has one, and it is not in the catalogue: people choose fields by
+ * what they mean. Programs need it to name the record they found
+ * (`packages/mcp/src/records.ts`).
+ */
+function recordIdOf(object: ReportObjectDef): ReportFieldDef {
+  return field("id", "Record id", "text", getTableColumns(object.table).id as PgColumn)
+}
+
 /** Allowlist gate for a field name. Unknown names never reach SQL. */
 export function resolveReportField(object: ReportObjectDef, name: unknown): ReportFieldDef {
   if (typeof name !== "string") {
     throw new ReportDefinitionError(`reports: field name must be a string on ${object.objectType}`)
   }
-  const found = object.fields[name]
+  const found = name === "id" ? recordIdOf(object) : object.fields[name]
   if (!found) {
     throw new ReportDefinitionError(
       `reports: unknown field '${name}' on ${object.objectType} (allowed: ${Object.keys(object.fields).join(", ")})`,

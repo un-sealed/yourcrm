@@ -114,6 +114,17 @@ describe("reports/registry", () => {
     expect(() => resolveReportField(person, "notes")).toThrow(/unknown field/)
   })
 
+  test("every object can be asked for its record id, which the catalogue leaves out", () => {
+    for (const key of REPORT_OBJECT_TYPES) {
+      const object = resolveReportObject(key)
+      const id = resolveReportField(object, "id")
+      expect(id.column.name, key).toBe("id")
+      expect(id.column.table, key).toBe(object.table)
+    }
+    const names = describeReportObjects().flatMap((object) => object.fields.map((f) => f.name))
+    expect(names).not.toContain("id")
+  })
+
   test("the field catalogue is serialisable (no drizzle columns leak out)", () => {
     const described = describeReportObjects()
     expect(described.map((o) => o.objectType)).toEqual(REPORT_OBJECT_TYPES)
