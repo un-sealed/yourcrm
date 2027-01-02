@@ -30,12 +30,14 @@ const CATALOG = {
     WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relname <> 'schema_migrations'`,
   indexes: `
     SELECT indexname AS name, indexdef AS definition
-    FROM pg_indexes WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`,
+    FROM pg_indexes WHERE schemaname = 'public' AND tablename <> 'schema_migrations'
+      AND indexname NOT IN (SELECT conname FROM pg_constraint WHERE contype = 'x')`,
   // Without their names: Drizzle and Postgres name foreign keys differently.
+  // EXCLUDE constraints (contype 'x') are left out, Drizzle cannot describe them.
   constraints: `
     SELECT conrelid::regclass || ' ' || pg_get_constraintdef(oid) AS name, '' AS definition
     FROM pg_constraint
-    WHERE connamespace = 'public'::regnamespace AND conrelid <> 0
+    WHERE connamespace = 'public'::regnamespace AND conrelid <> 0 AND contype <> 'x'
       AND conrelid::regclass::text <> 'schema_migrations'`,
 }
 

@@ -64,7 +64,7 @@ function slotTakenError(): Error {
 }
 
 /** Hermetic BookingLinksStore port: plain maps, no cross-module DB access. */
-function makeBookingLinksStore() {
+function makeBookingLinksStore(calendar: CalendarService) {
   const links = new Map<string, StoredLink>()
   const rulesByLink = new Map<string, BookingAvailabilityRuleRecord[]>()
   const bookings = new Map<string, StoredBooking>()
@@ -162,16 +162,27 @@ function makeBookingLinksStore() {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit).map(asBooking), pagination: { nextCursor: null, limit } }
     },
-    listActiveBookingsInRange: async (workspaceId, bookingLinkId, fromUtc, toUtc) => {
+    listBusyIntervals: async (workspaceId, link, fromUtc, toUtc) => {
       const out: BookingBusyInterval[] = []
       for (const b of bookings.values()) {
         if (b.workspaceId !== workspaceId) continue
-        if (b.bookingLinkId !== bookingLinkId || b.status !== "confirmed" || b.deletedAt) continue
+        if (b.bookingLinkId !== link.id || b.status !== "confirmed" || b.deletedAt) continue
         const s = new Date(b.startsAt)
         const e = new Date(b.endsAt)
-        if (e.getTime() >= fromUtc.getTime() && s.getTime() <= toUtc.getTime()) {
-          out.push({ startAt: s, endAt: e })
+        if (e.getTime() > fromUtc.getTime() && s.getTime() < toUtc.getTime()) {
+          out.push({ startAt: s, endAt: e, sameLink: true })
         }
+      }
+      const owner = { workspaceId, actorId: link.ownerId, role: "owner" as const }
+      const events = await calendar.list(owner, {
+        from: fromUtc.toISOString(),
+        to: toUtc.toISOString(),
+        status: "confirmed",
+        limit: 200,
+      })
+      for (const event of events.data) {
+        if (event.ownerId !== link.ownerId) continue
+        out.push({ startAt: new Date(String(event.startAt)), endAt: new Date(String(event.endAt)) })
       }
       return out
     },
@@ -325,8 +336,8 @@ function setup(role: "owner" | "admin" | "member" | "viewer" = "owner", workspac
   const session = makeSession({ role, ...(workspaceId === undefined ? {} : { workspaceId }) })
   const ctx = makeServiceContext({ session })
   const audits: BookingLinkAuditInput[] = []
-  const backing = makeBookingLinksStore()
   const calendar = makeCalendarService("America/New_York")
+  const backing = makeBookingLinksStore(calendar)
   backing.setWorkspaceTimezone("America/New_York")
   const service = createBookingLinksService({
     store: backing.store,
@@ -453,6 +464,43 @@ describe("booking-links/service public surface", () => {
     await expect(service.getPublicLink("does-not-exist")).rejects.toMatchObject({
       code: "NOT_FOUND",
     })
+  })
+
+  test("a meeting that began before the first day asked for still blocks it", async () => {
+    const { ctx, service, calendar } = setup()
+    const link = await seedLink(service, ctx, {
+      minNoticeMinutes: 0,
+      rules: [{ dayOfWeek: 1, startMinute: 0, endMinute: 60 }], // Mon 00:00-01:00
+    })
+    await calendar.create(
+      { workspaceId: ctx.workspaceId, actorId: ctx.actorId, role: "owner" },
+      {
+        title: "Night flight",
+        startAt: "2026-06-15T02:00:00.000Z", // Sun 22:00 in New York
+        endAt: "2026-06-15T04:15:00.000Z", // Mon 00:15
+        ownerId: ctx.actorId,
+      },
+    )
+    const slots = await service.getAvailability(link.slug as string, {
+      from: "2026-06-15",
+      to: "2026-06-15",
+      timezone: "America/New_York",
+    })
+    expect(slots.map((s) => s.startAt)).toEqual(["2026-06-15T04:30:00.000Z"])
+  })
+
+  test("refuses a time zone nobody knows instead of failing on it", async () => {
+    const { ctx, service } = setup()
+    const link = await seedLink(service, ctx)
+    const err = await service
+      .getAvailability(link.slug as string, {
+        from: "2026-06-15",
+        to: "2026-06-15",
+        timezone: "Nowhere",
+      })
+      .catch((e: unknown) => e)
+    expect((err as Error).name).toBe("ZodError")
+    expect((err as Error).message).toContain("Unknown time zone")
   })
 
   test("getAvailability returns only start/end instants, excluding busy calendar events", async () => {

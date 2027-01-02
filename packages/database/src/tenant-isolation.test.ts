@@ -71,6 +71,7 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     because: `Accounts belong to no workspace. They are joined to memberships that are limited to it,
       so only the workspace's own members are returned.`,
     statements: [
+      "repositories/active-member.ts findActiveMemberRole: join users",
       "repositories/settings-repository.ts findMember: join users",
       "repositories/settings-repository.ts listMembers: join users",
       "repositories/teams-repository.ts listMembers: join users",

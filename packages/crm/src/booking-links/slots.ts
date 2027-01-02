@@ -63,7 +63,7 @@ export type ComputeBookableSlotsOptions = {
   workspaceTimezone: string
   rangeFromUtc: Date
   rangeToUtc: Date
-  /** Existing commitments (own bookings + the owner's calendar events). */
+  /** What the owner is already committed to: bookings and calendar events. */
   busy: BookingBusyInterval[]
   /** Clock override for tests. Defaults to `new Date()`. */
   now?: Date
@@ -76,6 +76,10 @@ export type ComputeBookableSlotsOptions = {
  * slot start) from weekly availability rules, honoring buffers, minimum
  * notice and the booking horizon, and excluding anything that overlaps
  * `busy`. Sorted ascending by `startAt`.
+ *
+ * Buffers keep the time around a meeting free from both sides: 15 minutes
+ * "after" also hold for the meeting that is already booked, not only for the
+ * one being booked now. A calendar event has no buffers of its own.
  */
 export function computeBookableSlots(opts: ComputeBookableSlotsOptions): BookingSlot[] {
   const now = opts.now ?? new Date()
@@ -131,12 +135,23 @@ export function computeBookableSlots(opts: ComputeBookableSlotsOptions): Booking
         )
         const startMs = startDate.getTime()
         if (startMs < minNoticeThresholdMs) continue
+        // On the day the clocks go forward, 02:00 is the same moment as
+        // 03:00. Only times that exist are offered, each of them once.
+        const local = toWorkspaceLocalParts(startDate.toISOString(), opts.workspaceTimezone)
+        if (local.hour !== hour || local.minute !== min) continue
         if (startMs < rangeFromMs || startMs > rangeToMs) continue
         const endMs = startMs + durationMs
         const bufferedStart = startMs - bufferBeforeMs
         const bufferedEnd = endMs + bufferAfterMs
         const conflicts = opts.busy.some((b) =>
-          overlaps(bufferedStart, bufferedEnd, b.startAt.getTime(), b.endAt.getTime()),
+          b.sameLink
+            ? overlaps(
+                bufferedStart,
+                bufferedEnd,
+                b.startAt.getTime() - Math.max(0, bufferBeforeMs - bufferAfterMs),
+                b.endAt.getTime() + Math.max(0, bufferAfterMs - bufferBeforeMs),
+              )
+            : overlaps(bufferedStart, bufferedEnd, b.startAt.getTime(), b.endAt.getTime()),
         )
         if (conflicts) continue
         slots.push({

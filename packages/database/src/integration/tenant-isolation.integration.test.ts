@@ -85,7 +85,8 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
     target: { entityType: "person", entityId: id },
     field: "title",
   },
-  "BookingLinks.listActiveBookingsInRange": {
+  "BookingLinks.listBusyIntervals": {
+    link: { id, ownerId: id },
     fromUtc: new Date("2000-01-01"),
     toUtc: new Date("2100-01-01"),
   },

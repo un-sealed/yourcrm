@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
+import { isTimeZone } from "../calendar"
 
 /**
  * Booking Links zod schemas. Services validate inputs with these; API
@@ -14,7 +15,13 @@ const slugSchema = z
   .min(3)
   .max(160)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug must be lowercase, alphanumeric and hyphen-separated")
-const timezoneSchema = z.string().trim().min(1).max(64)
+/** Checked here: an unknown zone is otherwise a RangeError deep in the slot maths. */
+const timezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine(isTimeZone, { error: "Unknown time zone" })
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD")
 
 export const BOOKING_LINK_STATUSES = ["active", "archived"] as const

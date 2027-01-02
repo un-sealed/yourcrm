@@ -23,7 +23,7 @@ import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
-import type { Context, Env } from "hono"
+import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
 import { requireSession } from "../../middleware/auth"
@@ -164,7 +164,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   throw err
 }
 
-function invalidBody(c: Context<Env>, result: { error: z.core.$ZodError }) {
+function invalidBody(c: Context, result: { error: z.core.$ZodError }) {
   return c.json(
     errorEnvelope(
       "VALIDATION_ERROR",
@@ -176,7 +176,7 @@ function invalidBody(c: Context<Env>, result: { error: z.core.$ZodError }) {
   )
 }
 
-function invalidQuery(c: Context<Env>, result: { error: z.core.$ZodError }) {
+function invalidQuery(c: Context, result: { error: z.core.$ZodError }) {
   return c.json(
     errorEnvelope(
       "VALIDATION_ERROR",

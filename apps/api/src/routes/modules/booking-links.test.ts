@@ -68,7 +68,7 @@ function slotTakenError(): Error {
   })
 }
 
-function makeBookingLinksStore() {
+function makeBookingLinksStore(calendar: CalendarService) {
   const links = new Map<string, StoredLink>()
   const rulesByLink = new Map<string, BookingAvailabilityRuleRecord[]>()
   const bookings = new Map<string, StoredBooking>()
@@ -165,16 +165,27 @@ function makeBookingLinksStore() {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit).map(asBooking), pagination: { nextCursor: null, limit } }
     },
-    listActiveBookingsInRange: async (workspaceId, bookingLinkId, fromUtc, toUtc) => {
+    listBusyIntervals: async (workspaceId, link, fromUtc, toUtc) => {
       const out: BookingBusyInterval[] = []
       for (const b of bookings.values()) {
         if (b.workspaceId !== workspaceId) continue
-        if (b.bookingLinkId !== bookingLinkId || b.status !== "confirmed" || b.deletedAt) continue
+        if (b.bookingLinkId !== link.id || b.status !== "confirmed" || b.deletedAt) continue
         const s = new Date(b.startsAt)
         const e = new Date(b.endsAt)
-        if (e.getTime() >= fromUtc.getTime() && s.getTime() <= toUtc.getTime()) {
-          out.push({ startAt: s, endAt: e })
+        if (e.getTime() > fromUtc.getTime() && s.getTime() < toUtc.getTime()) {
+          out.push({ startAt: s, endAt: e, sameLink: true })
         }
+      }
+      const owner = { workspaceId, actorId: link.ownerId, role: "owner" as const }
+      const events = await calendar.list(owner, {
+        from: fromUtc.toISOString(),
+        to: toUtc.toISOString(),
+        status: "confirmed",
+        limit: 200,
+      })
+      for (const event of events.data) {
+        if (event.ownerId !== link.ownerId) continue
+        out.push({ startAt: new Date(String(event.startAt)), endAt: new Date(String(event.endAt)) })
       }
       return out
     },
@@ -304,8 +315,8 @@ function makeCalendarService(timezone: string): CalendarService {
 }
 
 function makeFakeService() {
-  const backing = makeBookingLinksStore()
   const calendar = makeCalendarService("America/New_York")
+  const backing = makeBookingLinksStore(calendar)
   const service = createBookingLinksService({
     store: backing.store,
     audit: async () => undefined,

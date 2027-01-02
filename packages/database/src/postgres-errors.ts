@@ -21,6 +21,7 @@ export function databaseErrorCode(err: unknown): string | null {
 /** SQLSTATEs the package reacts to, by name. */
 export const PG_ERROR = {
   uniqueViolation: "23505",
+  exclusionViolation: "23P01",
   foreignKeyViolation: "23503",
   lockNotAvailable: "55P03",
   deadlockDetected: "40P01",
@@ -31,6 +32,11 @@ export const PG_ERROR = {
 
 export function isUniqueViolation(err: unknown): boolean {
   return databaseErrorCode(err) === PG_ERROR.uniqueViolation
+}
+
+/** A row that overlaps another one where an EXCLUDE constraint forbids it. */
+export function isExclusionViolation(err: unknown): boolean {
+  return databaseErrorCode(err) === PG_ERROR.exclusionViolation
 }
 
 /**

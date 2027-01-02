@@ -67,13 +67,12 @@ function mockDbRejecting(err: unknown): Database {
 }
 
 /** What a query really rejects with: drizzle's wrapper around the driver's error. */
-function makePostgresUniqueViolation(): DrizzleQueryError {
+function makePostgresViolation(code: string): DrizzleQueryError {
   const err = Object.create(postgres.PostgresError.prototype) as postgres.PostgresError
   Object.assign(err, {
     name: "PostgresError",
-    message: 'duplicate key value violates unique constraint "bookings_link_start_uidx"',
-    code: "23505",
-    constraint_name: "bookings_link_start_uidx",
+    message: "conflicting row",
+    code,
   })
   return new DrizzleQueryError("insert into bookings ...", [], err)
 }
@@ -118,6 +117,7 @@ function makeBooking(overrides: Partial<Booking> = {}): Booking {
     inviteeEmail: "grace@example.com",
     inviteeTimezone: "America/New_York",
     status: "confirmed",
+    hostId: null,
     calendarEventId: null,
     notes: null,
     cancellationReason: null,
@@ -253,29 +253,27 @@ describe("booking-links/repository", () => {
   })
 
   test("createBooking rejects a concurrent duplicate slot with BookingSlotTakenError", async () => {
-    // Models the losing side of a real race: two invitees submit the same
-    // slot at once, the database's partial unique index
-    // (bookings_link_start_uidx) lets exactly one confirmed row through, and
-    // the loser's insert fails with Postgres 23505 (unique_violation). This
-    // is the property the double-booking guard depends on — the repository
-    // must surface it as a typed, catchable domain error rather than an
-    // unhandled driver exception.
+    // The losing side of a race, as the driver reports it. That the database
+    // lets exactly one visitor in is proven with parallel inserts in
+    // src/integration/booking-slots.integration.test.ts.
     const repo = createBookingLinksRepository()
     const startsAt = new Date("2026-06-15T14:00:00.000Z")
     const endsAt = new Date("2026-06-15T14:30:00.000Z")
-    const db = mockDb([PARENT, makePostgresUniqueViolation()])
-    const err = await repo
-      .createBooking(db, WS, LINK_ID, {
-        startsAt,
-        endsAt,
-        inviteeName: "Second Invitee",
-        inviteeEmail: "second@example.com",
-        inviteeTimezone: "UTC",
-      })
-      .catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(BookingSlotTakenError)
-    expect((err as BookingSlotTakenError).code).toBe("BOOKING_SLOT_TAKEN")
-    expect((err as Error).message).toContain(startsAt.toISOString())
+    for (const code of ["23505", "23P01"]) {
+      const db = mockDb([PARENT, makePostgresViolation(code)])
+      const err = await repo
+        .createBooking(db, WS, LINK_ID, {
+          startsAt,
+          endsAt,
+          inviteeName: "Second Invitee",
+          inviteeEmail: "second@example.com",
+          inviteeTimezone: "UTC",
+        })
+        .catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(BookingSlotTakenError)
+      expect((err as BookingSlotTakenError).code).toBe("BOOKING_SLOT_TAKEN")
+      expect((err as Error).message).toBe("This time was just taken. Please choose another one.")
+    }
   })
 
   test("createBooking rejects endsAt before startsAt before touching the db", async () => {
@@ -307,19 +305,26 @@ describe("booking-links/repository", () => {
     expect(err).toBe(boom)
   })
 
-  test("listActiveBookingsInRange returns start/end pairs only (no invitee PII)", async () => {
+  test("listBusyIntervals returns times only and marks what came through the same link", async () => {
     const repo = createBookingLinksRepository()
-    const rows = await repo.listActiveBookingsInRange(
+    const at = (time: string) => new Date(`2026-06-15T${time}:00Z`)
+    const rows = await repo.listBusyIntervals(
       mockDb([
-        [{ startsAt: new Date("2026-06-15T14:00:00Z"), endsAt: new Date("2026-06-15T14:30:00Z") }],
+        [
+          { startAt: at("14:00"), endAt: at("14:30"), bookingLinkId: LINK_ID },
+          { startAt: at("15:00"), endAt: at("15:30"), bookingLinkId: "another-link" },
+        ],
+        [{ startAt: at("16:00"), endAt: at("17:00") }],
       ]),
       WS,
-      LINK_ID,
-      new Date("2026-06-15T00:00:00Z"),
-      new Date("2026-06-16T00:00:00Z"),
+      { id: LINK_ID, ownerId: "owner" },
+      at("00:00"),
+      at("23:59"),
     )
     expect(rows).toEqual([
-      { startsAt: new Date("2026-06-15T14:00:00Z"), endsAt: new Date("2026-06-15T14:30:00Z") },
+      { startAt: at("14:00"), endAt: at("14:30"), sameLink: true },
+      { startAt: at("15:00"), endAt: at("15:30"), sameLink: false },
+      { startAt: at("16:00"), endAt: at("17:00"), sameLink: false },
     ])
   })
 
@@ -341,7 +346,7 @@ describe("booking-links/migration", () => {
     expect(sql).toContain("REFERENCES booking_links (id) ON DELETE CASCADE")
   })
 
-  test("the double-booking guard is a partial unique index, not just app logic", async () => {
+  test("the database itself refuses a second booking of the same start", async () => {
     const sql = await readFile(MIGRATION, "utf8")
     expect(sql).toContain(
       "CREATE UNIQUE INDEX IF NOT EXISTS bookings_link_start_uidx\n  ON bookings (booking_link_id, starts_at) WHERE status = 'confirmed';",

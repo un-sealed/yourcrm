@@ -70,11 +70,11 @@ export class BookingNotFoundError extends Error {
   }
 }
 
-/** The requested `startAt` is not (or no longer) a real bookable slot. */
+/** The requested `startAt` is not (or no longer) a real bookable slot. The visitor reads the message. */
 export class BookingSlotUnavailableError extends Error {
   readonly code = "BOOKING_SLOT_UNAVAILABLE"
-  constructor(startAt: string) {
-    super(`booking.book: ${startAt} is not an available slot`)
+  constructor() {
+    super("This time is no longer available. Please choose another one.")
     this.name = "BookingSlotUnavailableError"
   }
 }
@@ -302,45 +302,23 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     return after
   }
 
-  /** Busy intervals for the owner in `[fromUtc, toUtc]`: own bookings + confirmed calendar events. */
-  async function collectBusyIntervals(
+  /** What the owner is committed to in `[fromUtc, toUtc]`, with room for the buffers. */
+  function collectBusyIntervals(
     bookingLink: BookingLinkRecord,
     fromUtc: Date,
     toUtc: Date,
   ): Promise<BookingBusyInterval[]> {
-    const ownBookings = await deps.store.listActiveBookingsInRange(
+    // A slot can start just before `toUtc`, and a meeting outside the range
+    // can reach into a slot's buffer.
+    const before = num(bookingLink, "bufferBeforeMinutes")
+    const after = num(bookingLink, "durationMinutes") + num(bookingLink, "bufferAfterMinutes")
+    const margin = Math.max(before, after) * 60_000
+    return deps.store.listBusyIntervals(
       bookingLink.workspaceId,
-      bookingLink.id,
-      fromUtc,
-      toUtc,
+      { id: bookingLink.id, ownerId: str(bookingLink, "ownerId") ?? "" },
+      new Date(fromUtc.getTime() - margin),
+      new Date(toUtc.getTime() + margin),
     )
-    const ctx = ownerCtx(bookingLink)
-    const ownerId = str(bookingLink, "ownerId")
-    const busyFromCalendar: BookingBusyInterval[] = []
-    let cursor: string | undefined
-    let pages = 0
-    do {
-      const page = await deps.calendar.list(ctx, {
-        from: fromUtc.toISOString(),
-        to: toUtc.toISOString(),
-        status: "confirmed",
-        limit: 200,
-        ...(cursor === undefined ? {} : { cursor }),
-      })
-      for (const evt of page.data as Record<string, unknown>[]) {
-        if (ownerId !== undefined && str(evt, "ownerId") !== ownerId) continue
-        const startAt = str(evt, "startAt")
-        const endAt = str(evt, "endAt")
-        if (!startAt || !endAt) continue
-        busyFromCalendar.push({ startAt: new Date(startAt), endAt: new Date(endAt) })
-      }
-      cursor = page.pagination.nextCursor ?? undefined
-      pages += 1
-    } while (cursor && pages < 25)
-    return [
-      ...ownBookings.map((b) => ({ startAt: b.startAt, endAt: b.endAt })),
-      ...busyFromCalendar,
-    ]
   }
 
   /** Public: active-link-only lookup with no owner-identifying fields. */
@@ -405,8 +383,8 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
   /**
    * Public: create a booking. Re-derives bookability server-side from the
    * same rule grid the availability list uses (never trusts the client's
-   * chosen `startAt` at face value), then relies on the database's partial
-   * unique index for the actual double-booking guarantee — see
+   * chosen `startAt` at face value), then relies on the database for the
+   * actual double-booking guarantee — see
    * `booking-links-repository.ts#createBooking`.
    */
   async function submitBooking(
@@ -422,7 +400,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       str(bookingLink, "workspaceId") ?? "",
     )
     const startAt = new Date(input.startAt)
-    if (Number.isNaN(startAt.getTime())) throw new BookingSlotUnavailableError(input.startAt)
+    if (Number.isNaN(startAt.getTime())) throw new BookingSlotUnavailableError()
     const durationMinutes = num(bookingLink, "durationMinutes")
     const endAt = new Date(startAt.getTime() + durationMinutes * 60_000)
 
@@ -445,10 +423,10 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       rangeToUtc: windowTo,
       busy,
     }
-    if (!isBookableSlot(slotOpts, startAt)) throw new BookingSlotUnavailableError(input.startAt)
+    if (!isBookableSlot(slotOpts, startAt)) throw new BookingSlotUnavailableError()
 
-    // The database's partial unique index is the actual double-booking
-    // guard: this insert either wins the slot or rejects with
+    // Two visitors can pass the check above at the same moment. The database
+    // decides: this insert either wins the slot or rejects with
     // BOOKING_SLOT_TAKEN (see booking-links-repository.ts).
     const booking = await deps.store.createBooking(
       str(bookingLink, "workspaceId") ?? "",
