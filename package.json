@@ -10,7 +10,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun run ./packages/database/src/dev-check.ts && turbo run dev",
+    "dev": "bun run ./scripts/dev.ts",
     "build": "turbo run build",
     "test": "turbo run test",
     "lint": "turbo run lint",

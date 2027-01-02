@@ -21,15 +21,22 @@ describe("dev check", () => {
 
   test("names everything that does not answer, its variable and the way out", async () => {
     // Port 1 is never used. What does answer is not mentioned.
-    const missing = await whatIsMissing({
+    const missing = await whatIsMissing(() => ({
       DATABASE_URL: "postgres://crm:secret@127.0.0.1:1/crm",
       REDIS_URL: `redis://127.0.0.1:${listener.port}`,
       STORAGE_ENDPOINT: "http://127.0.0.1:1",
-    })
+    }))
     expect(missing).toContain("Postgres: 127.0.0.1:1 (DATABASE_URL)")
     expect(missing).toContain("File storage: 127.0.0.1:1 (STORAGE_ENDPOINT)")
     expect(missing).toContain("docker compose up -d")
     expect(missing).not.toContain("Redis")
     expect(missing).not.toContain("secret")
+  })
+
+  test("a wrong value is reported before anything is contacted", async () => {
+    const missing = await whatIsMissing(() => {
+      throw new Error("Invalid environment configuration:\n- API_PORT: expected number")
+    })
+    expect(missing).toContain("API_PORT")
   })
 })

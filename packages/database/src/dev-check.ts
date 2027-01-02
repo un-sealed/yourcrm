@@ -1,12 +1,10 @@
 /**
- * Runs before `bun run dev` starts the apps.
+ * What `bun run dev` (scripts/dev.ts) asks before it starts the apps.
  *
  * They start side by side, so one missing piece used to show up as several
  * different errors in several windows. This looks first and names what is
- * missing, with the command that fixes it. `bunx turbo run dev` starts the
- * apps without it, for example to work without file storage.
+ * missing, with the command that fixes it.
  */
-import { existsSync } from "node:fs"
 import { connect } from "node:net"
 import { loadEnv, type Env } from "@unsealed-crm/config"
 import { readMigrationStatus } from "./migrate"
@@ -47,7 +45,15 @@ function answers({ host, port }: Service): Promise<boolean> {
 }
 
 /** What has to be done first, in words for the person at the terminal, or null. */
-export async function whatIsMissing(env: Addresses): Promise<string | null> {
+export async function whatIsMissing(read: () => Addresses = loadEnv): Promise<string | null> {
+  let env: Addresses
+  try {
+    env = read()
+  } catch (err) {
+    // A wrong value in .env. The message lists every one of them by name.
+    return err instanceof Error ? err.message : String(err)
+  }
+
   const services = neededServices(env)
   const answered = await Promise.all(services.map(answers))
   const silent = services.filter((_, index) => !answered[index])
@@ -69,21 +75,3 @@ export async function whatIsMissing(env: Addresses): Promise<string | null> {
     return `The database cannot be used: ${err instanceof Error ? err.message : err} (DATABASE_URL)`
   }
 }
-
-async function main(): Promise<number> {
-  if (!existsSync(".env")) {
-    console.warn("There is no .env file, so the built-in development values are used.")
-    console.warn("To change one, start from the example: cp .env.example .env")
-  }
-  try {
-    const missing = await whatIsMissing(loadEnv())
-    if (missing === null) return 0
-    console.error(missing)
-  } catch (err) {
-    // A wrong value in .env. The message lists every one of them by name.
-    console.error(err instanceof Error ? err.message : err)
-  }
-  return 1
-}
-
-if (import.meta.main) process.exit(await main())
