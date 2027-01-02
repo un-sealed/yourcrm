@@ -25,6 +25,7 @@
         "@unsealed-crm/events": "workspace:*",
         "@unsealed-crm/integrations": "workspace:*",
         "@unsealed-crm/mailer": "workspace:*",
+        "@unsealed-crm/mcp": "workspace:*",
         "@unsealed-crm/notifications": "workspace:*",
         "@unsealed-crm/observability": "workspace:*",
         "@unsealed-crm/permissions": "workspace:*",
@@ -39,6 +40,7 @@
         "zod": "^4.6.7",
       },
       "devDependencies": {
+        "@modelcontextprotocol/sdk": "^1.32.3",
         "@types/bun": "latest",
         "@unsealed-crm/testing": "workspace:*",
         "eslint": "^9.39.5",
@@ -46,17 +48,10 @@
       },
     },
     "apps/mcp": {
-      "name": "@unsealed-crm/mcp",
+      "name": "@unsealed-crm/mcp-stdio",
       "version": "0.1.0",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.3",
-        "@unsealed-crm/auth": "workspace:*",
-        "@unsealed-crm/config": "workspace:*",
-        "@unsealed-crm/crm": "workspace:*",
-        "@unsealed-crm/events": "workspace:*",
-        "@unsealed-crm/permissions": "workspace:*",
-        "@unsealed-crm/validation": "workspace:*",
-        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -235,6 +230,23 @@
       "dependencies": {
         "@unsealed-crm/config": "workspace:*",
         "nodemailer": "^11.4.1",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+        "eslint": "^9.39.5",
+        "typescript": "^5.9.2",
+      },
+    },
+    "packages/mcp": {
+      "name": "@unsealed-crm/mcp",
+      "version": "0.1.0",
+      "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.32.3",
+        "@unsealed-crm/auth": "workspace:*",
+        "@unsealed-crm/crm": "workspace:*",
+        "@unsealed-crm/permissions": "workspace:*",
+        "@unsealed-crm/validation": "workspace:*",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -745,7 +757,9 @@
 
     "@unsealed-crm/mailer": ["@unsealed-crm/mailer@workspace:packages/mailer"],
 
-    "@unsealed-crm/mcp": ["@unsealed-crm/mcp@workspace:apps/mcp"],
+    "@unsealed-crm/mcp": ["@unsealed-crm/mcp@workspace:packages/mcp"],
+
+    "@unsealed-crm/mcp-stdio": ["@unsealed-crm/mcp-stdio@workspace:apps/mcp"],
 
     "@unsealed-crm/mobile": ["@unsealed-crm/mobile@workspace:apps/mobile"],
 

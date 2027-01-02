@@ -12,9 +12,10 @@ import {
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { Icon, PAGE_ICONS, PageHeader } from "@/components/page"
+import { CopyButton } from "@/components/copy-button"
 import { WaxIcon } from "@/components/wax-icon"
 import { WAX } from "@/lib/wax"
-import { AnswerBody, CopyButton, SourcesPanel, type SourceEntry } from "./answer-view"
+import { AnswerBody, SourcesPanel, type SourceEntry } from "./answer-view"
 import { parseToolDataset } from "./answer"
 import {
   describeAttribution,

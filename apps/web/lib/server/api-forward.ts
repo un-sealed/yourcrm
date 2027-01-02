@@ -1,11 +1,11 @@
 import { PEER_ADDRESS_HEADER } from "./client-address"
 
 /**
- * Passes a browser's `/api/*` request on to the API and the answer back, unchanged.
+ * Passes a request for `/api/*` or `/mcp` on to the API and the answer back, unchanged.
  *
- * Browsers always call the page's own origin. Behind a reverse proxy that routes `/api/*` itself
- * this code never runs; it serves the setups without one (local development, a single
- * container). `next.config` rewrites cannot do this job: their target is fixed at build time,
+ * Browsers always call the page's own origin, and AI assistants are told to. Behind a reverse
+ * proxy that routes both addresses itself this code never runs; it serves the setups without one
+ * (local development, a single container). `next.config` rewrites cannot do this job: their target is fixed at build time,
  * they give up after 30 seconds and an unreachable API becomes a bare "Internal Server Error".
  */
 
@@ -40,7 +40,7 @@ export async function forwardToApi(request: Request, options: ForwardOptions): P
 
   // `/api/%2e%2e/metrics` is a legal address that resolves to `/metrics`. Only the public part
   // of the API may be reached through here.
-  if (!target.pathname.startsWith("/api/")) {
+  if (!target.pathname.startsWith("/api/") && target.pathname !== "/mcp") {
     return errorResponse(404, "NOT_FOUND", "There is nothing at this address.", requestId)
   }
 

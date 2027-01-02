@@ -113,6 +113,7 @@ function makeApiKey(overrides: Partial<PublicApiKeyRow> = {}): PublicApiKeyRow {
     keyPrefix: "ycrm_sk",
     lastFour: "mple",
     role: "viewer",
+    scope: "api",
     expiresAt: null,
     lastUsedAt: null,
     revokedAt: null,
@@ -200,6 +201,7 @@ describe("database/api-webhooks-repository/api-keys", () => {
     const row = await repo.createApiKey(mockDb([[makeApiKey({ keyHash: digest })]]), WS, {
       name: "CI",
       role: "viewer",
+      scope: "api",
       rawKey: raw,
       keyPrefix: "ycrm_sk",
       lastFour: raw.slice(-4),
@@ -209,17 +211,18 @@ describe("database/api-webhooks-repository/api-keys", () => {
     expect(JSON.stringify(row)).not.toContain(raw)
   })
 
-  test("an unknown role is refused before it reaches the CHECK constraint", async () => {
+  test("an unknown role or scope is refused before it reaches the CHECK constraint", async () => {
     const repo = createApiWebhooksRepository(createIntegrationCipher(KEY))
-    await expect(
+    const create = (input: { role: string; scope: string }) =>
       repo.createApiKey(mockDb([[makeApiKey()]]), WS, {
         name: "Bad",
-        role: "superuser",
         rawKey: "ycrm_sk_x",
         keyPrefix: "ycrm_sk",
         lastFour: "k_x",
-      }),
-    ).rejects.toThrow(/role must be one of/)
+        ...input,
+      })
+    await expect(create({ role: "superuser", scope: "api" })).rejects.toThrow(/role must be one of/)
+    await expect(create({ role: "viewer", scope: "all" })).rejects.toThrow(/scope must be one of/)
   })
 
   test("resolution returns the row's workspace and role, or null", async () => {
@@ -232,6 +235,7 @@ describe("database/api-webhooks-repository/api-keys", () => {
             workspaceId: WS,
             name: "CI",
             role: "viewer",
+            scope: "mcp",
             createdBy: "u1",
             expiresAt: null,
           },
@@ -242,6 +246,7 @@ describe("database/api-webhooks-repository/api-keys", () => {
     )
     expect(resolved?.workspaceId).toBe(WS)
     expect(resolved?.role).toBe("viewer")
+    expect(resolved?.scope).toBe("mcp")
     expect(await repo.findApiKeyByRawKey(mockDb([[]]), "ycrm_sk_nope", new Date())).toBeNull()
   })
 })

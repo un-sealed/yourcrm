@@ -62,6 +62,18 @@ export function isPublicApiKeyRoleValue(value: unknown): value is PublicApiKeyRo
   return typeof value === "string" && (PUBLIC_API_KEY_ROLES as readonly string[]).includes(value)
 }
 
+/**
+ * Where a key may be used. `api` is the public API and `/mcp`; `mcp` is only
+ * the address for AI assistants, where every change waits for a person.
+ */
+export const PUBLIC_API_KEY_SCOPES = ["api", "mcp"] as const
+
+export type PublicApiKeyScopeValue = (typeof PUBLIC_API_KEY_SCOPES)[number]
+
+export function isPublicApiKeyScopeValue(value: unknown): value is PublicApiKeyScopeValue {
+  return typeof value === "string" && (PUBLIC_API_KEY_SCOPES as readonly string[]).includes(value)
+}
+
 /** One recorded delivery attempt. Bounded by `max_attempts`. */
 export type WebhookDeliveryAttemptRecord = {
   attempt: number
@@ -172,6 +184,7 @@ export const publicApiKeys = pgTable(
     keyPrefix: varchar("key_prefix", { length: 32 }).notNull(),
     lastFour: varchar("last_four", { length: 8 }).notNull(),
     role: varchar("role", { length: 32 }).notNull().default("viewer"),
+    scope: varchar("scope", { length: 16 }).notNull().default("api"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),

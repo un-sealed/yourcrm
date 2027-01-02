@@ -192,7 +192,6 @@ export const envSchema = z.object({
   AI_WORKSPACE_MONTHLY_TOKEN_LIMIT: z.coerce.number().int().min(0).default(0),
 
   MCP_PORT: z.coerce.number().int().positive().default(4100),
-  MCP_API_TOKEN: z.string().optional(),
 })
 
 export type Env = z.infer<typeof envSchema>

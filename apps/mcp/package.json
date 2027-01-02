@@ -1,11 +1,11 @@
 {
-  "name": "@unsealed-crm/mcp",
+  "name": "@unsealed-crm/mcp-stdio",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run --watch src/index.ts",
-    "build": "bun build src/index.ts --target bun --env=disable --sourcemap=linked --outdir dist",
+    "dev": "bun run src/index.ts",
+    "build": "bun build src/index.ts --target node --env=disable --sourcemap=linked --outdir dist",
     "start": "bun run dist/index.js",
     "test": "bun test",
     "lint": "eslint src --max-warnings=0",
@@ -13,14 +13,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.3",
-    "@unsealed-crm/auth": "workspace:*",
-    "@unsealed-crm/config": "workspace:*",
-    "@unsealed-crm/crm": "workspace:*",
-    "@unsealed-crm/events": "workspace:*",
-    "@unsealed-crm/permissions": "workspace:*",
-    "@unsealed-crm/validation": "workspace:*",
-    "zod": "^4.6.7"
+    "@modelcontextprotocol/sdk": "^1.32.3"
   },
   "devDependencies": {
     "@types/bun": "latest",

@@ -260,6 +260,7 @@ function makeHarness(
           workspaceId,
           name: input.name,
           role: input.role,
+          scope: input.scope,
           keyPrefix: input.keyPrefix,
           lastFour: input.lastFour,
           expiresAt: input.expiresAt ?? null,
@@ -281,6 +282,7 @@ function makeHarness(
           workspaceId: row.workspaceId,
           name: row.name,
           role: row.role,
+          scope: row.scope,
           createdBy: (row.createdBy as string | null) ?? null,
           expiresAt,
         }
@@ -813,6 +815,26 @@ describe("api-webhooks/api-keys", () => {
 
     await h.service.revokeApiKey(ownerCtx(), created.apiKey.id)
     expect(await h.service.resolveApiKey(created.key)).toBeNull()
+  })
+
+  test("a key says where it may be used, and does so wherever it turns up", async () => {
+    const created = await h.service.createApiKey(ownerCtx(), {
+      name: "Claude on my laptop",
+      role: "member",
+      scope: "mcp",
+    })
+    expect(created.apiKey.scope).toBe("mcp")
+    expect((await h.service.resolveApiKey(created.key))?.scope).toBe("mcp")
+    expect((await h.service.listApiKeys(ownerCtx(), {})).data[0]?.scope).toBe("mcp")
+    expect(h.emitted.at(-1)?.after).toMatchObject({ scope: "mcp" })
+    expect(h.audits.at(-1)?.after).toMatchObject({ scope: "mcp" })
+
+    // Clients from before the choice existed do not send it.
+    const plain = await h.service.createApiKey(ownerCtx(), { name: "CI" })
+    expect(plain.apiKey.scope).toBe("api")
+    await expect(
+      h.service.createApiKey(ownerCtx(), { name: "CI", scope: "everything" }),
+    ).rejects.toThrow()
   })
 
   test("unknown, malformed and expired keys all resolve to null", async () => {

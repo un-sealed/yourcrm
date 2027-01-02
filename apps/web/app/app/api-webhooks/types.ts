@@ -72,6 +72,8 @@ export type PublicApiKey = {
   workspaceId: string
   name: string
   role: string
+  /** `api`, or `mcp` for a key that only works for AI assistants. */
+  scope: string
   keyPrefix: string
   lastFour: string
   expiresAt?: string | null
@@ -166,4 +168,9 @@ export function describeAttempt(attempt: WebhookDeliveryAttempt): string {
 /** A delivery can only be replayed once it has stopped retrying itself. */
 export function canReplay(delivery: WebhookDelivery): boolean {
   return delivery.status === "succeeded" || delivery.status === "dead_lettered"
+}
+
+/** What a key is for, as the list of keys says it. */
+export function keyUseLabel(key: Pick<PublicApiKey, "scope">): string {
+  return key.scope === "mcp" ? "AI assistants only" : "API"
 }
