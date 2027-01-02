@@ -39,6 +39,7 @@ import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
 import { rateLimitAddressOf } from "../../lib/client-ip"
 import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -268,19 +269,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
 
   app.get(
     "/public/:slug/availability",
-    zValidator("query", bookingAvailabilityQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", bookingAvailabilityQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const slots = await service().getAvailability(c.req.param("slug"), c.req.valid("query"))
@@ -293,19 +282,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
 
   app.post(
     "/public/:slug/book",
-    zValidator("json", createBookingSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createBookingSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const slug = c.req.param("slug")
@@ -334,19 +311,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", bookingLinkQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", bookingLinkQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -369,19 +334,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createBookingLinkSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createBookingLinkSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const link = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -395,19 +348,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateBookingLinkSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateBookingLinkSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const link = await service().update(
@@ -443,19 +384,11 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
   app.put(
     "/:id/rules",
     requireSession(),
-    zValidator("json", replaceBookingAvailabilityRulesSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator(
+      "json",
+      replaceBookingAvailabilityRulesSchema,
+      rejectInvalid("Invalid request body"),
+    ),
     async (c) => {
       try {
         const rules = await service().replaceRules(
@@ -473,19 +406,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
   app.get(
     "/:id/bookings",
     requireSession(),
-    zValidator("query", bookingQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", bookingQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().listBookings(
@@ -503,19 +424,7 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
   app.post(
     "/:id/bookings/:bookingId/cancel",
     requireSession(),
-    zValidator("json", cancelBookingSchema.optional(), (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", cancelBookingSchema.optional(), rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const booking = await service().cancelBooking(

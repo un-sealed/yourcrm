@@ -16,11 +16,12 @@ import type {
 } from "@unsealed-crm/database/src/repositories/calendar-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -154,19 +155,7 @@ export function createRoutes(deps: CalendarRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", calendarEventQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", calendarEventQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const ctx = serviceContextOf(c)
@@ -200,19 +189,7 @@ export function createRoutes(deps: CalendarRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createCalendarEventSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createCalendarEventSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const event = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -226,19 +203,7 @@ export function createRoutes(deps: CalendarRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateCalendarEventSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateCalendarEventSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const event = await service().update(

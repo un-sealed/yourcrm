@@ -292,7 +292,7 @@ function invalidBody(c: Context, result: { error: z.core.$ZodError }) {
     errorEnvelope(
       "VALIDATION_ERROR",
       "Invalid request body",
-      c.req.header("x-request-id") ?? undefined,
+      c.get("requestId"),
       validationDetails(result.error),
     ),
     400,
@@ -304,7 +304,7 @@ function invalidQuery(c: Context, result: { error: z.core.$ZodError }) {
     errorEnvelope(
       "VALIDATION_ERROR",
       "Invalid query parameters",
-      c.req.header("x-request-id") ?? undefined,
+      c.get("requestId"),
       validationDetails(result.error),
     ),
     400,

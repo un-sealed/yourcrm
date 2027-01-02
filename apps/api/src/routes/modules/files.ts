@@ -19,11 +19,12 @@ import type {
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { StorageService, storageConfigFromEnv } from "@unsealed-crm/storage"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -145,19 +146,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", fileQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", fileQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -171,19 +160,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
   app.post(
     "/upload-url",
     requireSession(),
-    zValidator("json", uploadUrlRequestSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", uploadUrlRequestSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const result = await service().getUploadUrl(serviceContextOf(c), c.req.valid("json"))
@@ -215,19 +192,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createFileSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createFileSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const file = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -241,19 +206,7 @@ export function createRoutes(deps: FilesRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateFileSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateFileSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const file = await service().update(

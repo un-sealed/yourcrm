@@ -181,10 +181,7 @@ function serviceContextOf(c: Context<AppEnv>) {
 
 // Takes a bare `Context`: zod-validator's hook hands back an untyped one.
 function invalid(c: Context, message: string, details?: unknown) {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", message, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", message, c.get("requestId"), details), 400)
 }
 
 function mapError(c: Context<AppEnv>, err: unknown) {

@@ -16,11 +16,12 @@ import type {
 } from "@unsealed-crm/database/src/repositories/companies-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -113,19 +114,7 @@ export function createRoutes(deps: CompaniesRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", companyQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", companyQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -150,19 +139,7 @@ export function createRoutes(deps: CompaniesRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createCompanySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createCompanySchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const company = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -176,19 +153,7 @@ export function createRoutes(deps: CompaniesRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateCompanySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateCompanySchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const company = await service().update(

@@ -215,7 +215,7 @@ function validationHook(message: string) {
         errorEnvelope(
           "VALIDATION_ERROR",
           message,
-          c.req.header("x-request-id") ?? undefined,
+          c.get("requestId"),
           result.error && validationDetails(result.error),
         ),
         400,

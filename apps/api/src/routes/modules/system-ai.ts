@@ -90,12 +90,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 
 function invalidBody(c: Context, details: unknown) {
   return c.json(
-    errorEnvelope(
-      "VALIDATION_ERROR",
-      "Invalid request body",
-      c.req.header("x-request-id") ?? undefined,
-      details,
-    ),
+    errorEnvelope("VALIDATION_ERROR", "Invalid request body", c.get("requestId"), details),
     400,
   )
 }

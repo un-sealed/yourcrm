@@ -20,4 +20,20 @@ export default tseslint.config(
       "no-console": "off",
     },
   },
+  {
+    // The raw header is whatever the caller typed. `middleware/request-id.ts`
+    // checks it once; everything else reads the result.
+    files: ["apps/api/src/**/*.ts"],
+    ignores: ["apps/api/src/middleware/request-id.ts", "**/*.test.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name='header'] > Literal[value=/^x-request-id$/i]",
+          message: 'Use c.get("requestId"): the header has not been checked.',
+        },
+      ],
+    },
+  },
 )

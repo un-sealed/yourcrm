@@ -35,7 +35,7 @@ export function createRoutes() {
             error: {
               code: "VALIDATION_ERROR",
               message: "Invalid request body",
-              requestId: c.req.header("x-request-id") ?? undefined,
+              requestId: c.get("requestId"),
               details: validationDetails(result.error),
             },
           },

@@ -20,11 +20,12 @@ import type {
 } from "@unsealed-crm/database/src/repositories/deals-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -135,19 +136,7 @@ export function createRoutes(deps: DealsRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", dealQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", dealQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -170,19 +159,7 @@ export function createRoutes(deps: DealsRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createDealSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createDealSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const deal = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -196,19 +173,7 @@ export function createRoutes(deps: DealsRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateDealSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateDealSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const deal = await service().update(
@@ -226,19 +191,7 @@ export function createRoutes(deps: DealsRouteDeps = {}) {
   app.post(
     "/:id/stage",
     requireSession(),
-    zValidator("json", changeDealStageSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", changeDealStageSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const deal = await service().changeStage(
@@ -256,19 +209,7 @@ export function createRoutes(deps: DealsRouteDeps = {}) {
   app.post(
     "/:id/win",
     requireSession(),
-    zValidator("json", closeDealSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", closeDealSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const deal = await service().markWon(
@@ -286,19 +227,7 @@ export function createRoutes(deps: DealsRouteDeps = {}) {
   app.post(
     "/:id/lose",
     requireSession(),
-    zValidator("json", closeDealSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", closeDealSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const deal = await service().markLost(

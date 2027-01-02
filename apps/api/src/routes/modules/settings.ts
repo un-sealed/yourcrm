@@ -196,16 +196,13 @@ function serviceContextOf(c: Context<AppEnv>) {
 }
 
 function invalid(c: Context, message: string, details?: unknown) {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", message, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", message, c.get("requestId"), details), 400)
 }
 
 /** Shared zValidator hook: one error envelope shape for every endpoint. */
 function onInvalid(kind: "query parameters" | "request body") {
   // `Context` (not `Context<AppEnv>`): zValidator types its hook against the
-  // generic Hono env, and this helper only reads the request id header.
+  // generic Hono env.
   return (result: { success: boolean; error?: z.core.$ZodError }, c: Context) => {
     if (!result.success)
       return invalid(c, `Invalid ${kind}`, result.error && validationDetails(result.error))

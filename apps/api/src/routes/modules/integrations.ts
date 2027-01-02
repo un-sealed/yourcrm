@@ -220,10 +220,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 /** Shared zValidator failure hook. `Context` stays ungenerified: the hook
  *  receives Hono's base context, not the app-typed one. */
 function invalidBody(c: Context, details: unknown, what = "Invalid request body") {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", what, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", what, c.get("requestId"), details), 400)
 }
 
 export function createRoutes(deps: IntegrationsRouteDeps = {}) {

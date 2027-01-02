@@ -18,11 +18,12 @@ import type {
   UpdateSupportTicketInput,
 } from "@unsealed-crm/database/src/repositories/support-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -145,19 +146,7 @@ export function createRoutes(deps: SupportRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", supportTicketQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", supportTicketQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -180,19 +169,7 @@ export function createRoutes(deps: SupportRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createSupportTicketSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createSupportTicketSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const ticket = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -206,19 +183,7 @@ export function createRoutes(deps: SupportRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateSupportTicketSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateSupportTicketSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const ticket = await service().update(
@@ -254,19 +219,7 @@ export function createRoutes(deps: SupportRouteDeps = {}) {
   app.post(
     "/:id/status",
     requireSession(),
-    zValidator("json", transitionSupportTicketSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", transitionSupportTicketSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const ticket = await service().transition(
@@ -284,19 +237,7 @@ export function createRoutes(deps: SupportRouteDeps = {}) {
   app.post(
     "/:id/comments",
     requireSession(),
-    zValidator("json", createSupportTicketCommentSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createSupportTicketCommentSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const result = await service().addComment(

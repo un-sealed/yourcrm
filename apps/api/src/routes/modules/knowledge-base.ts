@@ -26,11 +26,12 @@ import type {
 import { createSearchRepository } from "@unsealed-crm/database/src/repositories/search-repository"
 import type { UpsertSearchDocumentInput } from "@unsealed-crm/database/src/repositories/search-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -186,10 +187,6 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   throw err
 }
 
-function invalidBody(requestId: string | undefined, message: string, details: unknown) {
-  return errorEnvelope("VALIDATION_ERROR", message, requestId, details)
-}
-
 export function createRoutes(deps: KnowledgeBaseRouteDeps = {}) {
   const app = new Hono<AppEnv>()
   // Lazy default wiring: route construction must never touch the database —
@@ -211,18 +208,7 @@ export function createRoutes(deps: KnowledgeBaseRouteDeps = {}) {
   app.post(
     "/categories",
     requireSession(),
-    zValidator("json", createKbCategorySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          invalidBody(
-            c.req.header("x-request-id") ?? undefined,
-            "Invalid request body",
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createKbCategorySchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const category = await service().createCategory(serviceContextOf(c), c.req.valid("json"))
@@ -245,18 +231,7 @@ export function createRoutes(deps: KnowledgeBaseRouteDeps = {}) {
   app.patch(
     "/categories/:id",
     requireSession(),
-    zValidator("json", updateKbCategorySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          invalidBody(
-            c.req.header("x-request-id") ?? undefined,
-            "Invalid request body",
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateKbCategorySchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const category = await service().updateCategory(
@@ -285,18 +260,7 @@ export function createRoutes(deps: KnowledgeBaseRouteDeps = {}) {
   app.get(
     "/articles",
     requireSession(),
-    zValidator("query", kbArticleQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          invalidBody(
-            c.req.header("x-request-id") ?? undefined,
-            "Invalid query parameters",
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", kbArticleQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().listArticles(serviceContextOf(c), c.req.valid("query"))
@@ -310,18 +274,7 @@ export function createRoutes(deps: KnowledgeBaseRouteDeps = {}) {
   app.post(
     "/articles",
     requireSession(),
-    zValidator("json", createKbArticleSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          invalidBody(
-            c.req.header("x-request-id") ?? undefined,
-            "Invalid request body",
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createKbArticleSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const article = await service().createArticle(serviceContextOf(c), c.req.valid("json"))
@@ -344,18 +297,7 @@ export function createRoutes(deps: KnowledgeBaseRouteDeps = {}) {
   app.patch(
     "/articles/:id",
     requireSession(),
-    zValidator("json", updateKbArticleSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          invalidBody(
-            c.req.header("x-request-id") ?? undefined,
-            "Invalid request body",
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateKbArticleSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const article = await service().updateArticle(

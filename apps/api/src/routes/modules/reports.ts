@@ -125,10 +125,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 
 /** Shared 400 body for the zValidator hooks (hook contexts are generic). */
 function invalidBody(c: Context, message: string, details: unknown) {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", message, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", message, c.get("requestId"), details), 400)
 }
 
 export function createRoutes(deps: ReportsRouteDeps = {}) {
