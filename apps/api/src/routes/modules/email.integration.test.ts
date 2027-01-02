@@ -541,7 +541,12 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
           },
         }
         // The list names the photo, its link does not work yet.
-        const photo = { id: "f2", content: new Uint8Array(20_000), broken: true }
+        const photo = {
+          id: "f2",
+          content: new Uint8Array(20_000),
+          broken: true,
+          wait: () => Promise.resolve(),
+        }
         receivedFiles.in_2.push(photo)
         expect((await deliver(event)).first.status).toBe(500)
 
@@ -562,8 +567,20 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
           { fileName: "photo.jpg", fileId: null },
         ])
 
+        // Resend gave up waiting and delivers again, and both deliveries fetch the photo.
         photo.broken = false
-        expect((await deliver(event)).first.status).toBe(202)
+        const both = Promise.withResolvers<void>()
+        let fetching = 0
+        photo.wait = () => {
+          fetching += 1
+          if (fetching === 2) both.resolve()
+          return both.promise
+        }
+        const deliveries = await Promise.all([deliver(event), deliver(event)])
+        expect(deliveries.map(({ first }) => first.status)).toEqual([202, 202])
+        expect(fetching).toBe(2)
+        const photos = (await api.get("/api/v1/files?query=photo.jpg")).expectSuccess()
+        expect(photos.data).toMatchObject([{ attachedTo: { type: "email", id: thread?.id } }])
         const second = await files()
         expect(second?.[0]?.fileId).toBe(contract ?? "")
         expect(second?.[1]?.fileId).toBeNull()

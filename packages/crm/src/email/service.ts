@@ -987,10 +987,15 @@ export function createEmailService(deps: EmailServiceDeps) {
       const [attachment] = at < 0 ? [] : waiting.splice(at, 1)
       if (!attachment) continue
       try {
-        const stored = await deps.files.storeReceived(workspaceId, file)
-        if (!stored) continue
-        const { id: fileId, mimeType, sizeBytes } = stored
-        await deps.messages.attachFile(workspaceId, attachment.id, { fileId, mimeType, sizeBytes })
+        const { fileName, mimeType, load } = file
+        await deps.files.storeReceived(workspaceId, {
+          fileName,
+          mimeType,
+          load,
+          // The provider may deliver again while we are still busy with the first delivery.
+          attach: ({ id: fileId, mimeType, sizeBytes }) =>
+            deps.messages.attachFile(workspaceId, attachment.id, { fileId, mimeType, sizeBytes }),
+        })
       } catch (error) {
         missing += 1
         cause ??= error

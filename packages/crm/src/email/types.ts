@@ -329,11 +329,16 @@ export type EmailFilesPort = {
   read(ctx: EmailServiceContext, fileId: string): Promise<{ content: Uint8Array }>
   /** Called once the email with these drafts is stored: they are files for everybody now. */
   draftsSent(ctx: EmailServiceContext, fileIds: readonly string[]): Promise<void>
-  /** Null for a file we do not keep. */
+  /**
+   * Null for a file we do not keep. `attach` links the stored file to its
+   * email. False = the email has it already, and this copy is thrown away.
+   */
   storeReceived(
     workspaceId: string,
-    incoming: Pick<InboundEmailFile, "fileName" | "mimeType" | "load">,
-  ): Promise<{ id: string; mimeType: string | null; sizeBytes: number } | null>
+    incoming: Pick<InboundEmailFile, "fileName" | "mimeType" | "load"> & {
+      attach: (file: { id: string; mimeType: string | null; sizeBytes: number }) => Promise<boolean>
+    },
+  ): Promise<unknown>
 }
 
 export type EmailServiceDeps = {

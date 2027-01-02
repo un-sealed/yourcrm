@@ -15,7 +15,14 @@ export type FakeResendOptions = {
   /** Their files, by the id of the email. */
   receivedFiles?: Record<
     string,
-    Array<{ id: string; content: Uint8Array; announced?: number; broken?: boolean }>
+    Array<{
+      id: string
+      content: Uint8Array
+      announced?: number
+      broken?: boolean
+      /** The download begins when this is done. */
+      wait?: () => Promise<unknown>
+    }>
   >
 }
 
@@ -100,6 +107,7 @@ export async function startFakeResendServer(
     if (wanted) {
       const file = options.receivedFiles?.[wanted[1] ?? ""]?.find((f) => f.id === wanted[2])
       if (!file || file.broken) return refuse(404, "not_found", "Not found")
+      await file.wait?.()
       response.writeHead(200, { "content-type": "application/octet-stream" })
       response.end(file.content)
       return

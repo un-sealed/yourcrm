@@ -461,18 +461,25 @@ describe("files/service trash", () => {
 
 describe("files/service: files that came with an email", () => {
   const incoming = (
+    { store }: ReturnType<typeof setup>,
     fileName: string,
     content: Uint8Array | null,
-    mimeType: string | null = null,
   ) => ({
     fileName,
-    mimeType,
+    mimeType: null,
     load: async (maxBytes: number) => (content && content.byteLength <= maxBytes ? content : null),
+    /** What linking it to the email does. */
+    attach: async ({ id }: { id: string }) => {
+      expect(store.rows.get(id)?.status).toBe("draft")
+      Object.assign(store.rows.get(id)!, { status: "ready", discardAfter: null })
+      return true
+    },
   })
 
   test("are stored under a name that does not pretend, and belong to nobody", async () => {
-    const { service, as } = setup()
-    const file = await service.storeReceived(WS, incoming("../of\nfer.pdf", BODY))
+    const all = setup()
+    const { service, as } = all
+    const file = await service.storeReceived(WS, incoming(all, "../of\nfer.pdf", BODY))
     expect(file).toMatchObject({
       fileName: ".._of fer.pdf",
       mimeType: "application/pdf",
@@ -486,21 +493,57 @@ describe("files/service: files that came with an email", () => {
   })
 
   test("programs, empty and too large ones are not kept", async () => {
-    const { service, as } = setup()
+    const all = setup()
+    const { service, as } = all
     let asked = 0
-    const program = incoming("invoice.pdf.exe", BODY)
+    const program = incoming(all, "invoice.pdf.exe", BODY)
     const counted = { ...program, load: async () => ((asked += 1), BODY) }
     expect(await service.storeReceived(WS, counted)).toBeNull()
     expect(asked).toBe(0)
-    expect(await service.storeReceived(WS, incoming("empty.pdf", new Uint8Array()))).toBeNull()
-    expect(await service.storeReceived(WS, incoming("film.pdf", new Uint8Array(101)))).toBeNull()
+    for (const [name, size] of [
+      ["empty.pdf", 0],
+      ["film.pdf", 101],
+    ] as const) {
+      expect(await service.storeReceived(WS, incoming(all, name, new Uint8Array(size)))).toBeNull()
+    }
     expect((await service.list(as("admin"), {})).data).toEqual([])
   })
 
   test("strangers cannot fill the last tenth of the space", async () => {
-    const { service, as } = setup({ maxFileBytes: 100, workspaceBytes: 100 })
-    expect(await service.storeReceived(WS, incoming("a.pdf", new Uint8Array(91)))).toBeNull()
-    expect(await service.storeReceived(WS, incoming("b.pdf", new Uint8Array(90)))).not.toBeNull()
+    const all = setup({ maxFileBytes: 100, workspaceBytes: 100 })
+    const { service, as } = all
+    const keep = (size: number) =>
+      service.storeReceived(WS, incoming(all, "a.pdf", new Uint8Array(size)))
+    expect(await keep(91)).toBeNull()
+    expect(await keep(90)).not.toBeNull()
     expect((await service.limits(as("member"))).usedBytes).toBe(90)
+  })
+
+  test("the copy of a second delivery is thrown away, without a word", async () => {
+    const all = setup()
+    const { service, storage, audits, as } = all
+    const events = captureEvents()
+    try {
+      const late = { ...incoming(all, "offer.pdf", BODY), attach: async () => false }
+      expect(await service.storeReceived(WS, late)).toBeNull()
+      expect((await service.limits(as("member"))).usedBytes).toBe(0)
+      expect([storage.objects.size, events.events.length, audits.length]).toEqual([0, 0, 0])
+    } finally {
+      events.release()
+    }
+  })
+
+  test("one that could not be linked is left to the clean-up, not to the list of files", async () => {
+    const all = setup()
+    const { service, storage, maintenance, clock, as } = all
+    const broken = {
+      ...incoming(all, "offer.pdf", BODY),
+      attach: () => Promise.reject(new Error("database is down")),
+    }
+    await expect(service.storeReceived(WS, broken)).rejects.toThrow("database is down")
+    expect((await service.list(as("admin"), {})).data).toEqual([])
+    clock.now = new Date(clock.now.getTime() + 25 * 3_600_000)
+    expect(await maintenance.removeUnfinishedUploads()).toEqual({ removed: 1, failed: 0 })
+    expect(storage.objects.size).toBe(0)
   })
 })

@@ -377,8 +377,9 @@ export function createFilesService(deps: FilesServiceDeps) {
 
     /**
      * Keep a file that came by itself, with an email. Nobody is asking, so there is no permission
-     * to check; who may open it follows from the email. Null for one we do not keep: a program,
-     * too large, or no room. Throws when it could be kept another time.
+     * to check; who may open it follows from the email, and `attach` is what hangs it there and
+     * makes it a file. Null for one we do not keep: a program, too large, no room, or `attach`
+     * said that the email has it already. Throws when it could be kept another time.
      */
     async storeReceived(
       workspaceId: string,
@@ -387,6 +388,7 @@ export function createFilesService(deps: FilesServiceDeps) {
         mimeType?: string | null
         /** Null when it is larger than `maxBytes`. */
         load: (maxBytes: number) => Promise<Uint8Array | null>
+        attach: (file: FileDto) => Promise<boolean>
       },
     ): Promise<FileDto | null> {
       const fileName = cleanFileName(incoming.fileName)
@@ -418,9 +420,15 @@ export function createFilesService(deps: FilesServiceDeps) {
       )
       if (!upload) return null
       await storage.put({ key: upload.storageKey, body: content, contentType: mimeType })
-      const confirmed = await deps.store.confirmUpload(workspaceId, upload.id, null)
-      if (!confirmed) return null
-      const file = toFileDto(confirmed)
+      // Until it hangs on the email it is a draft: if we stop here, the clean-up finds it.
+      const draft = await deps.store.confirmUpload(workspaceId, upload.id, inMs(UNFINISHED_MS))
+      if (!draft) return null
+      const file = toFileDto(draft)
+      if (!(await incoming.attach(file))) {
+        await deps.store.giveUp(workspaceId, file.id, now())
+        await storage.remove(upload.storageKey)
+        return null
+      }
       await events.emit(
         createEvent({
           event: FileEvents.FileUploaded,

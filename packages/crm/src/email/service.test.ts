@@ -1156,11 +1156,12 @@ describe("email/service/inbound", () => {
         getForEmail: async () => Promise.reject(new FileNotFoundError()),
         draftsSent: async () => undefined,
         read: async () => Promise.reject(new FileNotFoundError()),
-        storeReceived: async (_workspaceId, { fileName, load }) => {
+        storeReceived: async (_workspaceId, { fileName, load, attach }) => {
           const content = await load(10)
           if (!content) return null
           stored.push(fileName)
-          return { id: `file-${stored.length}`, mimeType: "image/png", sizeBytes: content.length }
+          const id = `file-${stored.length}`
+          return attach({ id, mimeType: "image/png", sizeBytes: content.length })
         },
       },
     })

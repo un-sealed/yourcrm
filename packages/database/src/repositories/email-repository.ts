@@ -286,6 +286,20 @@ function toMessageValues(
   return values
 }
 
+/** These files hang on an email now: no drafts any more, everybody who reads it may open them. */
+async function endDrafts(db: Database, workspaceId: string, fileIds: string[]): Promise<void> {
+  await db
+    .update(files)
+    .set({ status: "ready", discardAfter: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(files.workspaceId, workspaceId),
+        inArray(files.id, fileIds),
+        eq(files.status, "draft"),
+      ),
+    )
+}
+
 /**
  * Workspace-scoped email threads, messages, participants and attachment
  * metadata. Threading lookups (`findThreadIdsByMessageIds`,
@@ -547,19 +561,7 @@ export function createEmailRepository() {
         if (row) attachments.push(row)
       }
       const chosen = attachments.flatMap(({ fileId }) => fileId ?? [])
-      if (chosen.length > 0) {
-        // From now on they belong to this email: everybody who reads it may open them.
-        await db
-          .update(files)
-          .set({ status: "ready", discardAfter: null, updatedAt: new Date() })
-          .where(
-            and(
-              eq(files.workspaceId, workspaceId),
-              inArray(files.id, chosen),
-              eq(files.status, "draft"),
-            ),
-          )
-      }
+      if (chosen.length > 0) await endDrafts(db, workspaceId, chosen)
 
       return { message, participants, attachments }
     },
@@ -657,19 +659,22 @@ export function createEmailRepository() {
       attachmentId: string,
       file: { fileId: string; mimeType: string | null; sizeBytes: number },
     ): Promise<boolean> {
-      await assertReference(db, files, workspaceId, file.fileId, "file")
-      const changed = await db
-        .update(emailAttachments)
-        .set({ ...file, updatedAt: new Date() })
-        .where(
-          and(
-            eq(emailAttachments.workspaceId, workspaceId),
-            eq(emailAttachments.id, attachmentId),
-            isNull(emailAttachments.fileId),
-          ),
-        )
-        .returning({ id: emailAttachments.id })
-      return changed.length > 0
+      return db.transaction(async (tx) => {
+        await assertReference(tx, files, workspaceId, file.fileId, "file")
+        const changed = await tx
+          .update(emailAttachments)
+          .set({ ...file, updatedAt: new Date() })
+          .where(
+            and(
+              eq(emailAttachments.workspaceId, workspaceId),
+              eq(emailAttachments.id, attachmentId),
+              isNull(emailAttachments.fileId),
+            ),
+          )
+          .returning({ id: emailAttachments.id })
+        if (changed.length > 0) await endDrafts(tx, workspaceId, [file.fileId])
+        return changed.length > 0
+      })
     },
 
     async softDeleteMessage(
