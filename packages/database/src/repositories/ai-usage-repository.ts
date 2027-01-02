@@ -150,7 +150,10 @@ export function createAiUsageRepository() {
         })
       const row = rows[0]
       if (!row) throw new Error("ai_usage.countRequest: upsert returned no row")
-      return { count: row.count, secondsLeft: Math.max(1, Number(row.secondsLeft)) }
+      // Another request may have opened the window a moment after this one
+      // began, which would put its end just past a full window from here.
+      const secondsLeft = Math.min(input.windowSeconds, Math.max(1, Number(row.secondsLeft)))
+      return { count: row.count, secondsLeft }
     },
 
     /** Set a workspace's own allowance; null puts it back on the default. */
