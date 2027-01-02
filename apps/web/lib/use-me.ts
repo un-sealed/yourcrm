@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { ApiError, apiFetchRaw } from "./api-client"
 import { CURRENT_USER_PATH } from "./session-expiry"
+import { useHydrated } from "./use-hydrated"
 import {
   deniedReason,
   roleCan,
@@ -36,8 +37,11 @@ type MeResponse = {
  * an error: an API that cannot be reached says nothing about the person.
  */
 export function useCurrentUser() {
+  // Until then this is a query nobody has asked yet, which is what the server rendered.
+  const hydrated = useHydrated()
   return useQuery({
-    queryKey: ["me"],
+    queryKey: hydrated ? ["me"] : ["me-before-hydration"],
+    enabled: hydrated,
     queryFn: async ({ signal }): Promise<CurrentUser | null> => {
       try {
         const res = await apiFetchRaw<MeResponse>(CURRENT_USER_PATH, { signal })
