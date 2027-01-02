@@ -367,3 +367,49 @@ describe("files/service trash", () => {
     expect([store.rows.size, storage.objects.size]).toEqual([0, 0])
   })
 })
+
+describe("files/service: files that came with an email", () => {
+  const incoming = (
+    fileName: string,
+    content: Uint8Array | null,
+    mimeType: string | null = null,
+  ) => ({
+    fileName,
+    mimeType,
+    load: async (maxBytes: number) => (content && content.byteLength <= maxBytes ? content : null),
+  })
+
+  test("are stored under a name that does not pretend, and belong to nobody", async () => {
+    const { service, as } = setup()
+    const file = await service.storeReceived(WS, incoming("../of\nfer.pdf", BODY))
+    expect(file).toMatchObject({
+      fileName: ".._of fer.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: BODY.length,
+      createdBy: null,
+      ownerId: null,
+      attachedTo: null,
+    })
+    const { content } = await service.read(as("admin"), file!.id)
+    expect(new TextDecoder().decode(content)).toBe("%PDF-1.7 hello")
+  })
+
+  test("programs, empty and too large ones are not kept", async () => {
+    const { service, as } = setup()
+    let asked = 0
+    const program = incoming("invoice.pdf.exe", BODY)
+    const counted = { ...program, load: async () => ((asked += 1), BODY) }
+    expect(await service.storeReceived(WS, counted)).toBeNull()
+    expect(asked).toBe(0)
+    expect(await service.storeReceived(WS, incoming("empty.pdf", new Uint8Array()))).toBeNull()
+    expect(await service.storeReceived(WS, incoming("film.pdf", new Uint8Array(101)))).toBeNull()
+    expect((await service.list(as("admin"), {})).data).toEqual([])
+  })
+
+  test("strangers cannot fill the last tenth of the space", async () => {
+    const { service, as } = setup({ maxFileBytes: 100, workspaceBytes: 100 })
+    expect(await service.storeReceived(WS, incoming("a.pdf", new Uint8Array(91)))).toBeNull()
+    expect(await service.storeReceived(WS, incoming("b.pdf", new Uint8Array(90)))).not.toBeNull()
+    expect((await service.limits(as("member"))).usedBytes).toBe(90)
+  })
+})

@@ -12,6 +12,8 @@ export type FakeResendOptions = {
   domains?: Array<{ name: string; status: string; sending?: boolean }>
   /** Received emails by id, as `GET /emails/receiving/:id` returns them. */
   received?: Record<string, unknown>
+  /** Their files, by the id of the email. */
+  receivedFiles?: Record<string, Array<{ id: string; content: Uint8Array; announced?: number }>>
 }
 
 export type FakeResendServer = {
@@ -90,6 +92,15 @@ export async function startFakeResendServer(
       )
     }
     if (!headers["user-agent"]) return refuse(403, "forbidden", "error code: 1010")
+    // The link is signed, so this one works without a key.
+    const wanted = /^\/download\/([^/]+)\/([^/]+)$/.exec(url.pathname)
+    if (wanted) {
+      const file = options.receivedFiles?.[wanted[1] ?? ""]?.find((f) => f.id === wanted[2])
+      if (!file) return refuse(404, "not_found", "Not found")
+      response.writeHead(200, { "content-type": "application/octet-stream" })
+      response.end(file.content)
+      return
+    }
     const key = headers.authorization?.replace(/^Bearer /, "") ?? ""
     const access = keys[key]
     if (!key) return refuse(401, "missing_api_key", "Missing API Key")
@@ -130,6 +141,20 @@ export async function startFakeResendServer(
             sending: domain.sending === false ? "disabled" : "enabled",
             receiving: "disabled",
           },
+        })),
+      })
+    }
+    const withFiles = /^\/emails\/receiving\/([^/]+)\/attachments$/.exec(url.pathname)?.[1]
+    if (withFiles) {
+      const files = options.receivedFiles?.[withFiles] ?? []
+      return reply(200, {
+        object: "list",
+        has_more: false,
+        data: files.map(({ id, content, announced }) => ({
+          id,
+          size: announced ?? content.byteLength,
+          download_url: `${state.baseUrl}/download/${withFiles}/${id}?signature=sig`,
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
         })),
       })
     }

@@ -631,6 +631,31 @@ export function createEmailRepository() {
       return detail ?? { message, participants: [], attachments: [] }
     },
 
+    /**
+     * The stored file behind an attachment that was known by name only.
+     * False when it has one already, so a repeated webhook changes nothing.
+     */
+    async attachFile(
+      db: Database,
+      workspaceId: string,
+      attachmentId: string,
+      file: { fileId: string; mimeType: string | null; sizeBytes: number },
+    ): Promise<boolean> {
+      await assertReference(db, files, workspaceId, file.fileId, "file")
+      const changed = await db
+        .update(emailAttachments)
+        .set({ ...file, updatedAt: new Date() })
+        .where(
+          and(
+            eq(emailAttachments.workspaceId, workspaceId),
+            eq(emailAttachments.id, attachmentId),
+            isNull(emailAttachments.fileId),
+          ),
+        )
+        .returning({ id: emailAttachments.id })
+      return changed.length > 0
+    },
+
     async softDeleteMessage(
       db: Database,
       workspaceId: string,

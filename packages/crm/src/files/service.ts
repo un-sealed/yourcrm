@@ -43,6 +43,8 @@ export const OPEN_LINK_SECONDS = 5 * 60
 const UNFINISHED_MS = 24 * 60 * 60_000
 /** After this no link works any more and no transfer is still on its way. */
 const GIVEN_UP_MS = 60 * 60_000
+/** Anybody can send an email. The rest of the space is left for the people who work here. */
+const SHARE_FOR_STRANGERS = 0.9
 
 /**
  * Files domain service.
@@ -346,6 +348,65 @@ export function createFilesService(deps: FilesServiceDeps) {
       const file = await visibleFile(ctx, id)
       if (previewOf(file.mimeType) === null) throw new FilePreviewUnavailableError()
       return openLink(file, "inline")
+    },
+
+    /**
+     * Keep a file that came by itself, with an email. Nobody is asking, so there is no permission
+     * to check; who may open it follows from the email. Null for one we do not keep: a program,
+     * too large, or no room. Throws when it could be kept another time.
+     */
+    async storeReceived(
+      workspaceId: string,
+      incoming: {
+        fileName: string
+        mimeType?: string | null
+        /** Null when it is larger than `maxBytes`. */
+        load: (maxBytes: number) => Promise<Uint8Array | null>
+      },
+    ): Promise<FileDto | null> {
+      const fileName = cleanFileName(incoming.fileName)
+      const mimeType = mimeTypeOf(fileName, incoming.mimeType)
+      if (isProgram(fileName, mimeType)) return null
+      const content = await incoming.load(limits.maxFileBytes)
+      if (!content || content.byteLength === 0) return null
+
+      const storage = deps.storage.forWorkspace(workspaceId)
+      const upload = await deps.store.reserveUpload(
+        workspaceId,
+        {
+          fileName,
+          mimeType,
+          sizeBytes: content.byteLength,
+          storageKey: storage.createKey(fileName),
+          subjectType: null,
+          subjectId: null,
+          description: null,
+        },
+        undefined,
+        {
+          limitBytes:
+            limits.workspaceBytes === null
+              ? null
+              : Math.floor(limits.workspaceBytes * SHARE_FOR_STRANGERS),
+          discardAfter: inMs(UNFINISHED_MS),
+        },
+      )
+      if (!upload) return null
+      await storage.put({ key: upload.storageKey, body: content, contentType: mimeType })
+      const confirmed = await deps.store.confirmUpload(workspaceId, upload.id)
+      if (!confirmed) return null
+      const file = toFileDto(confirmed)
+      await events.emit(
+        createEvent({
+          event: FileEvents.FileUploaded,
+          workspaceId,
+          actorType: "integration",
+          entityType: "file",
+          entityId: file.id,
+          after: file,
+        }),
+      )
+      return file
     },
 
     /** The bytes of a file the caller may open, for something the server sends on. */

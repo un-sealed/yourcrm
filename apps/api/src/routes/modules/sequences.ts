@@ -224,6 +224,8 @@ function defaultEmailService(): EmailService {
       findByMessageId: (workspaceId, messageId) =>
         repository.findMessageByMessageId(db, workspaceId, messageId),
       findWithDetail: (workspaceId, id) => repository.findMessageWithDetail(db, workspaceId, id),
+      attachFile: (workspaceId, attachmentId, file) =>
+        repository.attachFile(db, workspaceId, attachmentId, file),
     },
     connections: {
       findSendable: async (workspaceId, connectionId) => {

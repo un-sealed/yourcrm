@@ -373,6 +373,7 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
       for (const provider of createEmailProviders({
         handlers: {
           onInboundEmail: (input) => email.receiveInboundEmail(input),
+          onInboundFiles: (input) => email.receiveFiles(input),
           onDeliveryUpdate: (input) => email.recordDelivery(input),
         },
         resend: {

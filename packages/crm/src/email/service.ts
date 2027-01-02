@@ -18,6 +18,7 @@ import { emailDisplayText, emailSnippetOf, sanitizeEmailHtml } from "./sanitize"
 import {
   emailDeliveryUpdateSchema,
   emailThreadQuerySchema,
+  inboundEmailAttachmentSchema,
   inboundEmailMessageSchema,
   sendEmailMessageSchema,
   updateEmailThreadSchema,
@@ -45,6 +46,7 @@ import type {
   EmailTransportAttachment,
   EmailTransportPort,
   EmailTransportSendResult,
+  InboundEmailFiles,
 } from "./types"
 
 /* ------------------------------- errors ------------------------------- */
@@ -947,6 +949,48 @@ export function createEmailService(deps: EmailServiceDeps) {
   }
 
   /**
+   * Keep the files of an email that is stored already: no file is worth
+   * losing the email for. Called from a provider's webhook `handle()` — no
+   * session (see the service header).
+   *
+   * `missing` counts those that may work another time. The ones we do not
+   * keep stay known by name, and so does everything without file storage.
+   */
+  async function receiveFiles(input: InboundEmailFiles): Promise<{
+    missing: number
+    cause?: unknown
+  }> {
+    const { workspaceId, messageId } = input
+    const detail = await deps.messages.findWithDetail(workspaceId, messageId)
+    if (!deps.files || detail?.message.direction !== "inbound") return { missing: 0 }
+    const waiting = detail.attachments.filter((attachment) => !attachment.fileId)
+    let missing = 0
+    let cause: unknown
+    for (const file of input.files) {
+      const known = inboundEmailAttachmentSchema.parse(
+        toStorable({ fileName: file.fileName, contentId: file.contentId }),
+      )
+      const at = waiting.findIndex(
+        (attachment) =>
+          attachment.fileName === known.fileName &&
+          (attachment.contentId ?? null) === (known.contentId ?? null),
+      )
+      const [attachment] = at < 0 ? [] : waiting.splice(at, 1)
+      if (!attachment) continue
+      try {
+        const stored = await deps.files.storeReceived(workspaceId, file)
+        if (!stored) continue
+        const { id: fileId, mimeType, sizeBytes } = stored
+        await deps.messages.attachFile(workspaceId, attachment.id, { fileId, mimeType, sizeBytes })
+      } catch (error) {
+        missing += 1
+        cause ??= error
+      }
+    }
+    return { missing, cause }
+  }
+
+  /**
    * What became of an email after the provider took it. Called from a
    * provider's webhook `handle()` — no session (see the service header).
    *
@@ -1066,6 +1110,7 @@ export function createEmailService(deps: EmailServiceDeps) {
     updateThread,
     sendMessage,
     receiveInboundEmail,
+    receiveFiles,
     recordDelivery,
     deleteThread,
   }

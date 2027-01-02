@@ -136,6 +136,12 @@ export type EmailMessageStore = {
   /** Idempotency probe for webhook re-delivery, on the normalised Message-ID. */
   findByMessageId(workspaceId: string, messageId: string): Promise<EmailMessageRecord | null>
   findWithDetail(workspaceId: string, id: string): Promise<EmailMessageDetail | null>
+  /** Puts a stored file behind an attachment that was known by name only. */
+  attachFile(
+    workspaceId: string,
+    attachmentId: string,
+    file: { fileId: string; mimeType: string | null; sizeBytes: number },
+  ): Promise<boolean>
 }
 
 /* ------------------------------ transport ----------------------------- */
@@ -247,12 +253,34 @@ export type EmailTransportPort = {
 /** Lifecycle, webhook and sending on one object, as the connector registry holds it. */
 export type EmailProvider = IntegrationProviderPort & EmailTransportPort
 
+/** A file of a received email that is still at the provider. */
+export type InboundEmailFile = {
+  /** Name and content id as given to `onInboundEmail`, which is how the two are matched. */
+  fileName: string
+  contentId: string | null
+  mimeType: string | null
+  /** Null when it is larger than `maxBytes`. Throws when it cannot be had right now. */
+  load: (maxBytes: number) => Promise<Uint8Array | null>
+}
+
+export type InboundEmailFiles = {
+  workspaceId: string
+  /** What `onInboundEmail` answered. */
+  messageId: string
+  files: readonly InboundEmailFile[]
+}
+
 /**
- * What a provider calls when its verified webhook brings news. Both are
+ * What a provider calls when its verified webhook brings news. All are
  * methods of the email service.
  */
 export type EmailProviderHandlers = {
-  onInboundEmail: (input: InboundEmailMessageInput) => Promise<unknown>
+  onInboundEmail: (input: InboundEmailMessageInput) => Promise<{ messageId: string }>
+  /**
+   * The files of an email that is stored already. May be called again for the
+   * same email: then only the files that are still missing are fetched.
+   */
+  onInboundFiles: (input: InboundEmailFiles) => Promise<{ missing: number; cause?: unknown }>
   onDeliveryUpdate: (
     input: EmailDeliveryUpdateInput,
   ) => Promise<{ status: "updated" | "ignored"; detail?: string }>
@@ -288,13 +316,19 @@ export type EmailAuditInput = {
 
 export type EmailServiceContext = ServiceContext
 
-/** What sending needs of `FilesService`. Both calls throw for a file the caller may not open. */
+/** What email needs of `FilesService`. */
 export type EmailFilesPort = {
+  /** This and `read` throw for a file the caller may not open. */
   get(
     ctx: EmailServiceContext,
     fileId: string,
   ): Promise<{ fileName: string; mimeType: string | null; sizeBytes: number }>
   read(ctx: EmailServiceContext, fileId: string): Promise<{ content: Uint8Array }>
+  /** Null for a file we do not keep. */
+  storeReceived(
+    workspaceId: string,
+    incoming: Pick<InboundEmailFile, "fileName" | "mimeType" | "load">,
+  ): Promise<{ id: string; mimeType: string | null; sizeBytes: number } | null>
 }
 
 export type EmailServiceDeps = {

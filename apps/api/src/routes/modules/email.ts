@@ -180,6 +180,8 @@ export function createDefaultEmailService(options: DefaultEmailServiceOptions = 
       findByMessageId: (workspaceId, messageId) =>
         repository.findMessageByMessageId(db, workspaceId, messageId),
       findWithDetail: (workspaceId, id) => repository.findMessageWithDetail(db, workspaceId, id),
+      attachFile: (workspaceId, attachmentId, file) =>
+        repository.attachFile(db, workspaceId, attachmentId, file),
     },
     connections: {
       // When nobody names a connection it is the oldest one: connecting a
@@ -236,6 +238,7 @@ function registerEmailProviders(): void {
   const registry = getIntegrationProviderRegistry()
   const handlers: EmailProviderHandlers = {
     onInboundEmail: (input) => resolveModuleService().receiveInboundEmail(input),
+    onInboundFiles: (input) => resolveModuleService().receiveFiles(input),
     onDeliveryUpdate: (input) => resolveModuleService().recordDelivery(input),
   }
   const providers = [

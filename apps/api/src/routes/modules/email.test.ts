@@ -215,6 +215,7 @@ function makeFakeService() {
       const row = messages.get(id, workspaceId)
       return row ? detailOf(row) : null
     },
+    attachFile: async () => false,
   }
 
   const service = createEmailService({

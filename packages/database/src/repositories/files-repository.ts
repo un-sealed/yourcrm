@@ -9,9 +9,10 @@ import {
   like,
   lt,
   ne,
+  notExists,
   or,
-  sql,
   type SQL,
+  sql,
 } from "drizzle-orm"
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
@@ -188,6 +189,24 @@ export function createFilesRepository() {
     return or(loose, ...onRecord, exists(email))
   }
 
+  /**
+   * Logos and other pictures in the text of an email. They can be opened from
+   * that email. In a list of files, every signature would add another
+   * `image001.png`.
+   */
+  function shownInsideEmail(db: Database, workspaceId: string) {
+    return db
+      .select({ found: sql`1` })
+      .from(emailAttachments)
+      .where(
+        and(
+          eq(emailAttachments.fileId, files.id),
+          eq(emailAttachments.workspaceId, workspaceId),
+          eq(emailAttachments.isInline, true),
+        ),
+      )
+  }
+
   /** What the files of one page hang on, by the name people know it by. */
   async function withRecords(
     db: Database,
@@ -286,6 +305,7 @@ export function createFilesRepository() {
             opts.subjectType ? eq(files.subjectType, opts.subjectType) : undefined,
             opts.subjectId ? eq(files.subjectId, opts.subjectId) : undefined,
             accessible(db, opts),
+            notExists(shownInsideEmail(db, opts.workspaceId)),
             page.after,
           ),
         )
