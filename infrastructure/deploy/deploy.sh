@@ -76,8 +76,11 @@ compose() { "$site/infrastructure/deploy/compose.sh" --ansi never --progress qui
 
 # start: replaces the containers that changed, and succeeds when the site works from outside.
 start() {
-  compose up -d --wait --wait-timeout 180 caddy web api worker || return 1
+  # Caddy first, while nobody waits: when its settings change, it drops the requests that are
+  # waiting for a program to come back.
+  compose up -d --no-deps --wait --wait-timeout 60 caddy || return 1
   compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile 2> /dev/null || { echo "Caddy refused its settings." >&2; return 1; }
+  compose up -d --wait --wait-timeout 180 web api worker || return 1
   compose up -d --remove-orphans || return 1
   # Read at start only, and mounted, so compose does not notice a change.
   if compose config --services | grep -qx prometheus && ! diff -rq "$deploy/releases/$1/infrastructure/observability" "$deploy/releases/$2/infrastructure/observability" > /dev/null 2>&1; then
@@ -108,6 +111,8 @@ finish() {
     exit 1
   fi
   say "going back to $old_version"
+  # Here people are waiting already, so the programs come before Caddy.
+  compose up -d --wait --wait-timeout 180 web api worker || true
   if start "$old_version" "$version"; then
     say "$version does not work. The site runs $old_version again."
     exit 1
