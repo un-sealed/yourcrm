@@ -19,6 +19,7 @@ const OUR_OWN_KEYS = [
   "cs_playbook_tasks_task_uidx",
   "custom_field_values_definition_record_uidx",
   "email_messages_message_id_uidx",
+  "event_outbox_event_uidx",
   "inbox_item_states_item_uidx",
   "integration_credentials_slot_uidx",
   "integration_webhook_events_idempotency_uidx",
