@@ -1,5 +1,7 @@
 import { fromWorkspaceLocalParts } from "../calendar"
+import { createDomainEventEmitter } from "../domain-events"
 import type { ServiceContext } from "../index"
+import { BookingEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
 import {
   bookingAvailabilityQuerySchema,
@@ -34,17 +36,12 @@ import type {
  *  2. does the work through the injected `BookingLinksStore` port;
  *  3. writes the audit row with before/after (mutations only).
  *
- * DOMAIN EVENTS (blocker — see the PR report): `@unsealed-crm/events` has no
- * booking event group (`BookingEvents`), unlike every sibling module
- * (`CrmEvents`, `CalendarEvents`, `FormEvents`, ...). Per the module's hard
- * rules, event constants must come from the `@unsealed-crm/events` package root
- * and string literals are not an acceptable workaround, so `booking.created`
- * / `booking.rescheduled` / `booking.cancelled` (spec section 9) are NOT
- * emitted here. Audit rows (which are free-form strings, not a shared enum)
- * still cover every mutation below. The calendar event created for a
- * confirmed booking goes through the real `CalendarService`, so
- * `calendar.event_created` (an existing, real constant) DOES fire for that
- * half of the flow.
+ * DOMAIN EVENTS: `booking_link.created`, `booking.created` and
+ * `booking.cancelled`. A booking event carries the link's title and owner
+ * next to the booking, see `bookingState`. There is no `booking.rescheduled`:
+ * a booking cannot be moved, only cancelled and made again. The calendar
+ * event of a confirmed booking goes through the real `CalendarService`, so
+ * `calendar.event_created` fires for that half of the flow.
  *
  * `getPublicLink` / `getAvailability` / `submitBooking` are the
  * unauthenticated public surface (mirrors `../forms/service.ts`'s
@@ -103,7 +100,25 @@ function str(record: Record<string, unknown>, key: string): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
+/**
+ * What a booking event carries: the booking, plus the title and the owner of
+ * its link. The stored row only knows the link's id, and whoever reads the
+ * event has to tell the right person what was booked.
+ */
+function bookingState(
+  booking: BookingRecord,
+  bookingLink: BookingLinkRecord,
+): Record<string, unknown> {
+  return {
+    ...booking,
+    title: str(bookingLink, "title") ?? null,
+    ownerId: str(bookingLink, "ownerId") ?? null,
+  }
+}
+
 export function createBookingLinksService(deps: BookingLinksServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
   /**
    * Act "as the link owner" for calls into the calendar service. A booking
    * link's confirmed booking creates an event on its owner's calendar
@@ -147,6 +162,12 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       input as Record<string, unknown>,
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: BookingEvents.LinkCreated,
+      entityType: "booking_link",
+      entityId: bookingLink.id,
+      after: bookingLink,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -287,6 +308,16 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     if (calendarEventId) {
       await deps.calendar.update(ownerCtx(link, ctx.correlationId), calendarEventId, {
         status: "cancelled",
+      })
+    }
+    // Cancelling twice changes nothing, so it is not news the second time.
+    if (before.status !== "cancelled") {
+      await emit(ctx, {
+        event: BookingEvents.Cancelled,
+        entityType: "booking",
+        entityId: bookingId,
+        before: bookingState(before, link),
+        after: bookingState(after, link),
       })
     }
     await deps.audit({
@@ -467,6 +498,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     // domain service (never a second event model), acting as the link
     // owner. If that fails, release the slot instead of leaving a
     // confirmed booking with no calendar event.
+    let confirmed: BookingRecord
     try {
       const ctx = ownerCtx(bookingLink, meta?.correlationId)
       const calendarEvent = await deps.calendar.create(ctx, {
@@ -494,7 +526,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
         correlationId: meta?.correlationId,
         source: "user",
       })
-      return { ...booking, calendarEventId: calendarEvent.id }
+      confirmed = { ...booking, calendarEventId: calendarEvent.id }
     } catch (err) {
       await deps.store.cancelBooking(
         str(bookingLink, "workspaceId") ?? "",
@@ -503,6 +535,19 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       )
       throw err
     }
+    // Announced outside the block above: from here on the booking stands, and
+    // a listener that fails must not take the slot back. No actor, because
+    // the visitor is not a member of the workspace.
+    await emit(
+      { workspaceId: bookingLink.workspaceId, correlationId: meta?.correlationId },
+      {
+        event: BookingEvents.Booked,
+        entityType: "booking",
+        entityId: confirmed.id,
+        after: bookingState(confirmed, bookingLink),
+      },
+    )
+    return confirmed
   }
 
   return {

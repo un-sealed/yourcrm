@@ -116,12 +116,5 @@ export type UnifiedInboxServiceContext = ServiceContext
 export type UnifiedInboxServiceDeps = {
   store: InboxStore
   audit: AuditWriter<InboxAuditInput>
-  /**
-   * Reserved. The inbox emits no domain events in P0: `@unsealed-crm/events`
-   * exposes no `conversation.assigned` / `conversation.archived` /
-   * `conversation.read` constant, and this module may not add one (see the
-   * BLOCKER note in `service.ts`). Wiring stays here so adding the constants
-   * is a change to `service.ts` alone.
-   */
   events?: EventEmitter
 }

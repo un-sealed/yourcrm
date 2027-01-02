@@ -1,5 +1,5 @@
 import type { ServiceContext } from "../index"
-import type { AuditWriter } from "../ports"
+import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Settings, security & compliance ports (specs 40 + 41, P0).
@@ -136,7 +136,7 @@ export type WorkspaceMemberStore = {
     membershipId: string,
     role: string,
     actorId?: string,
-  ): Promise<WorkspaceMemberRecord | null>
+  ): Promise<WorkspaceMemberChange | null>
   /**
    * In one transaction: the membership ends, and with it the API keys the
    * person made and the invitations they sent. Those do not come back.
@@ -153,11 +153,13 @@ export type WorkspaceMemberStore = {
   ): Promise<WorkspaceMemberRecord | null>
 }
 
-export type WorkspaceMemberDeactivation = {
+export type WorkspaceMemberChange = {
   member: WorkspaceMemberRecord
-  revokedApiKeys: number
-  revokedInvites: number
+  /** What they had sent, withdrawn because they may no longer invite anybody. */
+  revokedInvites: WorkspaceInviteRecord[]
 }
+
+export type WorkspaceMemberDeactivation = WorkspaceMemberChange & { revokedApiKeys: number }
 
 export type WorkspaceInviteStore = {
   listInvites(
@@ -403,6 +405,7 @@ export type WorkspaceSettingsServiceDeps = {
   tokens: WorkspaceInviteTokenPort
   inviteMail: WorkspaceInviteMailPort
   audit: AuditWriter<SettingsAuditInput>
+  events?: EventEmitter
   /**
    * Somebody is out of the workspace: close what is still open for them, such
    * as live connections. Everything that asks again is refused already.
@@ -417,6 +420,7 @@ export type WorkspaceSettingsServiceDeps = {
 export type WorkspaceTeamServiceDeps = {
   store: WorkspaceTeamStore
   audit: AuditWriter<SettingsAuditInput>
+  events?: EventEmitter
 }
 
 export type ComplianceServiceDeps = {
@@ -424,4 +428,5 @@ export type ComplianceServiceDeps = {
   requests: DataRequestStore
   subjects: DataSubjectPort
   audit: AuditWriter<SettingsAuditInput>
+  events?: EventEmitter
 }

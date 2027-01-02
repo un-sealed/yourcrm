@@ -194,7 +194,15 @@ export type AuthStore = {
     tokenHash: string
     person: { userId: string } | { name: string; passwordHash: string }
   }): Promise<
-    { status: "accepted"; userId: string; workspaceId: string } | { status: "gone" | "email_taken" }
+    | {
+        status: "accepted"
+        userId: string
+        workspaceId: string
+        membershipId: string
+        /** False for somebody who was in the workspace already. */
+        joined: boolean
+      }
+    | { status: "gone" | "email_taken" }
   >
 
   /**

@@ -144,6 +144,17 @@ export class EmailSendFailedError extends Error {
 
 /* ------------------------------ helpers ------------------------------- */
 
+/**
+ * True when a conversation was tied to a person, company or deal it was not
+ * tied to before. Taking a link away is not "linked".
+ */
+function isNewThreadLink(before: EmailThreadRecord, after: EmailThreadRecord): boolean {
+  return ["personId", "companyId", "dealId"].some((key) => {
+    const linked = readStringField(after, key)
+    return linked !== null && linked !== readStringField(before, key)
+  })
+}
+
 function readStringField(record: Record<string, unknown>, key: string): string | null {
   const value = record[key]
   return typeof value === "string" && value.length > 0 ? value : null
@@ -481,6 +492,20 @@ export function createEmailService(deps: EmailServiceDeps) {
     if (!before) throw new EmailThreadNotFoundError(id)
     const after = await deps.threads.update(ctx.workspaceId, id, { ...patch }, ctx.actorId)
     if (!after) throw new EmailThreadNotFoundError(id)
+    if (isNewThreadLink(before, after)) {
+      await events.emit(
+        createEvent({
+          event: CommunicationEvents.EmailThreadLinked,
+          workspaceId: ctx.workspaceId,
+          actorId: ctx.actorId,
+          entityType: "email_thread",
+          entityId: id,
+          before,
+          after,
+          correlationId: ctx.correlationId,
+        }),
+      )
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

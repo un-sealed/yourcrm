@@ -1,4 +1,6 @@
+import { SecurityEvents } from "@unsealed-crm/events"
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   checkWorkspaceInviteRole,
   checkWorkspaceLeave,
@@ -64,11 +66,10 @@ import type {
  * None is stubbed here — a stub would look like a security control that is
  * not one.
  *
- * BLOCKER (reported, not worked around): `@unsealed-crm/events` has no
- * settings/team/security event group (no `security.setting_changed`,
- * `user.invited`, `role.updated`, `team.member_added`), and this module may
- * not add one or use string literals. So it emits no domain events in P0 and
- * audits every mutation instead.
+ * EVENTS: the `SecurityEvents` group. An invite event never carries the
+ * token or its hash, so nobody can join a workspace with what a webhook
+ * receiver got. Sending an invite again is audited and not announced: the
+ * same person is still invited to the same role.
  */
 
 const DEFAULT_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -158,7 +159,21 @@ async function withLastOwnerGuard<T>(
   }
 }
 
+/** An invite as events show it: who, as what, until when. Nothing that lets anybody in. */
+function inviteState(invite: WorkspaceInviteRecord): Record<string, unknown> {
+  return {
+    id: invite.id,
+    email: invite.email,
+    role: invite.role,
+    invitedBy: invite.invitedBy,
+    expiresAt: invite.expiresAt,
+    acceptedAt: invite.acceptedAt,
+    revokedAt: invite.revokedAt,
+  }
+}
+
 export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
   const now = deps.now ?? (() => new Date())
   const ttl = deps.inviteTtlMs ?? DEFAULT_INVITE_TTL_MS
 
@@ -185,6 +200,13 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
     if (!before) throw new WorkspaceSettingsNotFoundError(ctx.workspaceId)
     const after = await deps.store.updateWorkspace(ctx.workspaceId, patch, ctx.actorId)
     if (!after) throw new WorkspaceSettingsNotFoundError(ctx.workspaceId)
+    await emit(ctx, {
+      event: SecurityEvents.SettingChanged,
+      entityType: "workspace_settings",
+      entityId: ctx.workspaceId,
+      before,
+      after,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -253,10 +275,19 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       }),
       membershipId,
     )
-    const after = await withLastOwnerGuard(ctx, membershipId, () =>
+    const changed = await withLastOwnerGuard(ctx, membershipId, () =>
       deps.store.updateMemberRole(ctx.workspaceId, membershipId, role, ctx.actorId),
     )
-    if (!after) throw new WorkspaceMemberNotFoundError(membershipId)
+    if (!changed) throw new WorkspaceMemberNotFoundError(membershipId)
+    const { member: after, revokedInvites } = changed
+    await emit(ctx, {
+      event: SecurityEvents.RoleUpdated,
+      entityType: "membership",
+      entityId: membershipId,
+      before,
+      after,
+    })
+    await announceWithdrawn(ctx, revokedInvites)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -264,7 +295,10 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       object: "membership",
       recordId: membershipId,
       before: { role: before.role },
-      after: { role: after.role },
+      after: {
+        role: after.role,
+        ...(revokedInvites.length > 0 ? { revokedInvites: revokedInvites.length } : {}),
+      },
       correlationId: ctx.correlationId,
     })
     return after
@@ -298,7 +332,7 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       membershipId,
     )
     if (!active) {
-      const ended = await endMembership(ctx, membershipId)
+      const ended = await endMembership(ctx, before)
       await deps.audit({
         workspaceId: ctx.workspaceId,
         actorId: ctx.actorId,
@@ -309,7 +343,7 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
         after: {
           active: false,
           revokedApiKeys: ended.revokedApiKeys,
-          revokedInvites: ended.revokedInvites,
+          revokedInvites: ended.revokedInvites.length,
         },
         correlationId: ctx.correlationId,
       })
@@ -317,6 +351,15 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
     }
     const after = await deps.store.reactivateMember(ctx.workspaceId, membershipId, ctx.actorId)
     if (!after) throw new WorkspaceMemberNotFoundError(membershipId)
+    if (before.active !== after.active) {
+      await emit(ctx, {
+        event: SecurityEvents.MemberActivated,
+        entityType: "membership",
+        entityId: membershipId,
+        before,
+        after,
+      })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -332,14 +375,39 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
 
   async function endMembership(
     ctx: SettingsServiceContext,
-    membershipId: string,
+    before: WorkspaceMemberRecord,
   ): Promise<WorkspaceMemberDeactivation> {
+    const { membershipId } = before
     const ended = await withLastOwnerGuard(ctx, membershipId, () =>
       deps.store.deactivateMember(ctx.workspaceId, membershipId, ctx.actorId),
     )
     if (!ended) throw new WorkspaceMemberNotFoundError(membershipId)
     await deps.onAccessEnded?.(ctx.workspaceId, ended.member.userId)
+    await emit(ctx, {
+      event: SecurityEvents.MemberDeactivated,
+      entityType: "membership",
+      entityId: membershipId,
+      before,
+      after: ended.member,
+    })
+    await announceWithdrawn(ctx, ended.revokedInvites)
     return ended
+  }
+
+  /** Invitations that ended together with the rights of whoever sent them. */
+  async function announceWithdrawn(
+    ctx: SettingsServiceContext,
+    invites: WorkspaceInviteRecord[],
+  ): Promise<void> {
+    for (const invite of invites) {
+      await emit(ctx, {
+        event: SecurityEvents.InviteRevoked,
+        entityType: "workspace_invite",
+        entityId: invite.id,
+        before: inviteState({ ...invite, revokedAt: null }),
+        after: inviteState(invite),
+      })
+    }
   }
 
   /**
@@ -352,7 +420,7 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
     if (!own) throw new WorkspaceMemberNotFoundError(ctx.actorId)
     const activeOwnerCount = await deps.store.countActiveOwners(ctx.workspaceId)
     enforce(ctx, "membership", checkWorkspaceLeave(own.role, activeOwnerCount), own.membershipId)
-    const ended = await endMembership(ctx, own.membershipId)
+    const ended = await endMembership(ctx, own)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -363,7 +431,7 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       after: {
         active: false,
         revokedApiKeys: ended.revokedApiKeys,
-        revokedInvites: ended.revokedInvites,
+        revokedInvites: ended.revokedInvites.length,
       },
       correlationId: ctx.correlationId,
     })
@@ -453,6 +521,12 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       },
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: SecurityEvents.UserInvited,
+      entityType: "workspace_invite",
+      entityId: created.id,
+      after: inviteState(created),
+    })
     const issued = await deliver(ctx, created, token)
     await deps.audit({
       workspaceId: ctx.workspaceId,
@@ -528,6 +602,13 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
     if (!before) throw new WorkspaceInviteNotFoundError(id)
     const revoked = await deps.store.revokeInvite(ctx.workspaceId, id, ctx.actorId)
     if (!revoked) throw new WorkspaceInviteNotFoundError(id)
+    await emit(ctx, {
+      event: SecurityEvents.InviteRevoked,
+      entityType: "workspace_invite",
+      entityId: id,
+      before: inviteState(before),
+      after: inviteState(revoked),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

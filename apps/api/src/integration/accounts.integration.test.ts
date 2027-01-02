@@ -15,6 +15,7 @@ import {
   type AccountMailMessage,
   type AccountService,
   type AuthStore,
+  type JoinedMember,
   type Session,
 } from "@unsealed-crm/auth"
 import { closeDb, getDb, type Database } from "@unsealed-crm/database"
@@ -46,6 +47,7 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
   const settings = createWorkspaceSettingsRepository()
   const sent: AccountMailMessage[] = []
   const background: Promise<void>[] = []
+  const joined: JoinedMember[] = []
   let people = 0
 
   beforeAll(async () => {
@@ -59,6 +61,7 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
       limiters: createAccountRateLimiters(),
       loginLimiters: createLoginRateLimiters(),
       inBackground: (_task, work) => void background.push(work()),
+      onJoined: async (member) => void joined.push(member),
     })
   })
   afterAll(async () => {
@@ -219,6 +222,36 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
     }
   })
 
+  test("joining counts once, coming back again, and being there already not at all", async () => {
+    const owner = await signUp()
+    const workspaceId = owner.session.workspaceId ?? ""
+    const guest = await signUp()
+    const accept = async (role: string) => {
+      const { token } = await inviteTo(owner.session, guest.email, role)
+      await account.acceptInvitation({ token }, await sessionOf(guest.token))
+      return joined.filter((member) => member.workspaceId === workspaceId)
+    }
+    const member = async () =>
+      (await settings.findActiveMemberByUser(db, workspaceId, guest.session.user.id)) ?? null
+
+    expect(await accept("member")).toHaveLength(1)
+    const membershipId = (await member())?.membershipId ?? ""
+    expect(joined.at(-1)).toMatchObject({ membershipId, userId: guest.session.user.id })
+    expect(await accept("admin")).toHaveLength(1)
+    expect(await member()).toMatchObject({ role: "member" })
+
+    await settings.deactivateMember(db, workspaceId, membershipId)
+    expect(await accept("admin")).toHaveLength(2)
+    expect(await member()).toMatchObject({ membershipId, role: "admin" })
+
+    await inviteTo({ ...guest.session, workspaceId }, "friend@example.com")
+    const demoted = await settings.updateMemberRole(db, workspaceId, membershipId, "member")
+    expect(demoted).toMatchObject({
+      member: { role: "member" },
+      revokedInvites: [{ email: "friend@example.com" }],
+    })
+  })
+
   test("with a membership end its keys and invitations, and they do not come back", async () => {
     const owner = await signUp()
     const workspaceId = owner.session.workspaceId ?? ""
@@ -240,7 +273,11 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
 
     const member = await settings.findActiveMemberByUser(db, workspaceId, admin.session.user.id)
     const ended = await settings.deactivateMember(db, workspaceId, member?.membershipId ?? "")
-    expect(ended).toMatchObject({ revokedApiKeys: 1, revokedInvites: 1 })
+    expect(ended).toMatchObject({
+      member: { active: false },
+      revokedApiKeys: 1,
+      revokedInvites: [{ email: "accomplice@example.com", revokedAt: expect.any(String) }],
+    })
     // At once: no workspace any more, though still signed in to their own account.
     expect((await sessionOf(admin.token)).workspaceId).toBeUndefined()
 

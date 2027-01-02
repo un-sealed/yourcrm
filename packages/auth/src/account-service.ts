@@ -76,7 +76,16 @@ export type AccountServiceDeps = {
   loginLimiters: LoginRateLimiters
   /** Work the answer must not wait for. Reports its own failures. */
   inBackground: (task: string, work: () => Promise<void>) => void
+  /** Somebody is in a workspace who was not before. */
+  onJoined: (member: JoinedMember) => Promise<void>
   now?: () => number
+}
+
+export type JoinedMember = {
+  workspaceId: string
+  membershipId: string
+  userId: string
+  correlationId?: string
 }
 
 export type SessionView = {
@@ -797,7 +806,10 @@ export function createAccountService(deps: AccountServiceDeps) {
       await findUsableInvitation(input.token)
       throw linkUsed()
     }
-    const { userId, workspaceId } = outcome
+    const { userId, workspaceId, membershipId } = outcome
+    if (outcome.joined) {
+      await deps.onJoined({ workspaceId, membershipId, userId, correlationId: meta.requestId })
+    }
     await store.recordAccountChange({
       userId,
       action: "invite.accepted",

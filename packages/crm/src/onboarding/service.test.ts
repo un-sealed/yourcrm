@@ -1,5 +1,12 @@
-import { describe, expect, test } from "bun:test"
-import { expectAllowed, expectDenied, makeServiceContext, makeSession } from "@unsealed-crm/testing"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import {
+  captureEvents,
+  expectAllowed,
+  expectDenied,
+  makeServiceContext,
+  makeSession,
+  type CapturedEvents,
+} from "@unsealed-crm/testing"
 import {
   createOnboardingService,
   NoSampleDataError,
@@ -46,14 +53,14 @@ function makeStore(initialSignals: Partial<OnboardingSignals> = {}) {
   const store: OnboardingStore = {
     getSignals: async () => ({ ...signals }),
     getOrCreateProgress: async (workspaceId) => {
-      row = { ...row, workspaceId: row.workspaceId || workspaceId }
-      return row
+      if (row.workspaceId) return row
+      row = { ...row, workspaceId }
+      return { ...row, created: true }
     },
     markStepObservedDone: async (_workspaceId, stepKey, atIso) => {
-      if (!row.stepCompletedAt[stepKey]) {
-        row = { ...row, stepCompletedAt: { ...row.stepCompletedAt, [stepKey]: atIso } }
-      }
-      return row
+      if (row.stepCompletedAt[stepKey]) return row
+      row = { ...row, stepCompletedAt: { ...row.stepCompletedAt, [stepKey]: atIso } }
+      return { ...row, recorded: true }
     },
     setDismissed: async (_workspaceId, dismissed, actorId) => {
       row = {
@@ -251,5 +258,56 @@ describe("onboarding/service", () => {
       const { ctx, service } = setup("member", {}, port)
       await expectDenied(() => service.seedSampleData(ctx))
     })
+  })
+})
+
+describe("onboarding/events", () => {
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  const names = () => events.events.map((e) => e.event)
+
+  test("the start, each step and the end are announced once, however often somebody looks", async () => {
+    const { ctx, service, backing } = setup()
+    await service.getProgress(ctx)
+    await service.getProgress(ctx)
+    expect(names()).toEqual(["onboarding.started"])
+    expect(events.events[0]).toMatchObject({
+      workspaceId: ctx.workspaceId,
+      actorId: ctx.actorId,
+      entityType: "onboarding",
+      entityId: "prog_1",
+      after: { totalSteps: 5 },
+    })
+    events.clear()
+
+    backing.setSignal("dealsCount", 1)
+    await service.getProgress(ctx)
+    await service.getProgress(ctx)
+    expect(names()).toEqual(["onboarding.step_completed"])
+    expect(events.events[0]?.after).toMatchObject({
+      step: "first_deal",
+      completedSteps: 1,
+      totalSteps: 5,
+      completedAt: expect.any(String),
+    })
+    events.clear()
+
+    backing.setSignal("workspaceTimezone", "Europe/Berlin")
+    backing.setSignal("pipelinesCount", 1)
+    backing.setSignal("membershipsCount", 2)
+    backing.setSignal("peopleCount", 1)
+    await service.getProgress(ctx)
+    await service.getProgress(ctx)
+    expect(names().filter((name) => name === "onboarding.step_completed")).toHaveLength(4)
+    expect(names().filter((name) => name === "onboarding.completed")).toHaveLength(1)
+    expect(names().at(-1)).toBe("onboarding.completed")
   })
 })

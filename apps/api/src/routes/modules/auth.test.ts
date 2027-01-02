@@ -30,7 +30,7 @@ function testApp(store: AuthStore, deps: Omit<AuthRouteDeps, "store"> = {}) {
     await next()
   })
   app.use("*", auth(store))
-  app.route("/api/v1/auth", createRoutes({ store, ...deps }))
+  app.route("/api/v1/auth", createRoutes({ store, onJoined: async () => {}, ...deps }))
   return app
 }
 

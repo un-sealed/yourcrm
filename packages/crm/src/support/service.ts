@@ -1,7 +1,10 @@
+import { SupportEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   createSupportTicketCommentSchema,
   createSupportTicketSchema,
+  SUPPORT_TICKET_PRIORITY_VALUES,
   supportTicketQuerySchema,
   transitionSupportTicketSchema,
   updateSupportTicketSchema,
@@ -20,21 +23,13 @@ import type {
  * reference module's shape; status lifecycle mirrors `quotes/service.ts`'s
  * explicit-transition pattern.
  *
- * EVENTS BLOCKER — read before wiring automation or notifications to this
- * module. `packages/events/src/envelope.ts` defines `CrmEvents`, `QuoteEvents`,
- * `InvoiceEvents`, `ConversationEvents`, etc., but there is currently no
- * ticket/support event group (spec 21 section 9 wants `ticket.created`,
- * `ticket.assigned`, `ticket.escalated`, `ticket.resolved`). Per the module's
- * hard rules, event names must come from a constant exported by
- * `@unsealed-crm/events`, string literals are forbidden, and this agent may not
- * add the missing group itself (`packages/events` is out of this worktree's
- * scope and is shared across every module). So every mutation below writes
- * an audit row (the `AuditWriter` port, backed by `writeAudit` in the route
- * file) but DOES NOT call `deps.events.emit(...)` — the `events` dependency
- * stays on `SupportTicketServiceDeps` only so wiring a `TicketEvents` group
- * later is a one-line change here, not a new port. Automation triggers listed
- * in spec 21 section 10 are blocked on the same gap, since automation listens
- * on the event bus. THIS IS A REPORTED BLOCKER, not a silent omission.
+ * EVENTS. Every change is announced after the write, with a constant from
+ * `SupportEvents`. One change can be more than one event, because different
+ * people wait for it: handing a ticket to somebody is `ticket.assigned` next
+ * to `ticket.created` or `ticket.updated`, and a raised priority is
+ * `ticket.escalated` next to `ticket.updated`. Resolving and closing have
+ * their own names and are sent INSTEAD of `ticket.updated`, as a won deal is
+ * (`deals/service.ts`).
  */
 
 export class SupportTicketNotFoundError extends Error {
@@ -137,6 +132,22 @@ function assertSupportTicketTransition(from: string, to: string): void {
   }
 }
 
+/** Who the ticket belongs to, or null while it is nobody's. */
+function assigneeOf(ticket: SupportTicketRecord): string | null {
+  return typeof ticket.assigneeId === "string" && ticket.assigneeId !== ""
+    ? ticket.assigneeId
+    : null
+}
+
+/** True when the priority went up. `SUPPORT_TICKET_PRIORITY_VALUES` runs from low to urgent. */
+function isSupportTicketEscalation(
+  before: SupportTicketRecord,
+  after: SupportTicketRecord,
+): boolean {
+  const ranks: readonly unknown[] = SUPPORT_TICKET_PRIORITY_VALUES
+  return ranks.indexOf(after.priority) > ranks.indexOf(before.priority)
+}
+
 /** Accepts either a `Date` (real repository rows) or an ISO string (test fixtures). */
 function toDate(value: unknown): Date {
   if (value instanceof Date) return value
@@ -167,11 +178,22 @@ export function filterPublicSupportTicketComments(
  * Every method:
  *  1. calls `requirePermission()` FIRST, before any read or write;
  *  2. does the work through the injected `SupportTicketStore` port;
- *  3. writes the audit row with before/after (mutations only) — see the
- *     EVENTS BLOCKER note above for why there is no event emission yet.
+ *  3. emits the domain event(s), then writes the audit row with
+ *     before/after (mutations only).
  */
 export function createSupportTicketService(deps: SupportTicketServiceDeps) {
   const now = () => deps.now?.() ?? new Date()
+  const emit = createDomainEventEmitter(deps.events)
+
+  /** Announce one change to a ticket. */
+  function emitTicket(
+    ctx: SupportTicketServiceContext,
+    event: string,
+    id: string,
+    change: { before?: unknown; after?: unknown },
+  ): Promise<void> {
+    return emit(ctx, { event, entityType: "ticket", entityId: id, ...change })
+  }
 
   async function list(
     ctx: SupportTicketServiceContext,
@@ -224,6 +246,10 @@ export function createSupportTicketService(deps: SupportTicketServiceDeps) {
       } as Record<string, unknown>,
       ctx.actorId,
     )
+    await emitTicket(ctx, SupportEvents.TicketCreated, ticket.id, { after: ticket })
+    if (assigneeOf(ticket) !== null) {
+      await emitTicket(ctx, SupportEvents.TicketAssigned, ticket.id, { after: ticket })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -265,6 +291,13 @@ export function createSupportTicketService(deps: SupportTicketServiceDeps) {
       ctx.actorId,
     )
     if (!after) throw new SupportTicketNotFoundError(id)
+    await emitTicket(ctx, SupportEvents.TicketUpdated, id, { before, after })
+    if (assigneeOf(after) !== null && assigneeOf(after) !== assigneeOf(before)) {
+      await emitTicket(ctx, SupportEvents.TicketAssigned, id, { before, after })
+    }
+    if (isSupportTicketEscalation(before, after)) {
+      await emitTicket(ctx, SupportEvents.TicketEscalated, id, { before, after })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -286,6 +319,7 @@ export function createSupportTicketService(deps: SupportTicketServiceDeps) {
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new SupportTicketNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
+    await emitTicket(ctx, SupportEvents.TicketDeleted, id, { before })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -306,6 +340,7 @@ export function createSupportTicketService(deps: SupportTicketServiceDeps) {
     await deps.store.restore(ctx.workspaceId, id)
     const after = await deps.store.findById(ctx.workspaceId, id)
     if (!after) throw new SupportTicketNotFoundError(id)
+    await emitTicket(ctx, SupportEvents.TicketUpdated, id, { after })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -346,6 +381,13 @@ export function createSupportTicketService(deps: SupportTicketServiceDeps) {
     }
     const after = await deps.store.update(ctx.workspaceId, id, patch, ctx.actorId)
     if (!after) throw new SupportTicketNotFoundError(id)
+    const event =
+      to === "resolved"
+        ? SupportEvents.TicketResolved
+        : to === "closed"
+          ? SupportEvents.TicketClosed
+          : SupportEvents.TicketUpdated
+    await emitTicket(ctx, event, id, { before, after })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -391,6 +433,21 @@ export function createSupportTicketService(deps: SupportTicketServiceDeps) {
       )
       if (updated) ticket = updated
     }
+    // The ticket as it stands plus what was said, so a reader knows whose
+    // ticket it is without a lookup. An internal note is announced without its
+    // text: a webhook or an automation that passes replies on must not be able
+    // to leak one by forgetting to look at `isInternal`.
+    await emitTicket(ctx, SupportEvents.TicketCommented, ticketId, {
+      after: {
+        ...ticket,
+        comment: {
+          id: comment.id,
+          authorId: comment.authorId ?? ctx.actorId,
+          isInternal: input.isInternal,
+          ...(input.isInternal ? {} : { body: comment.body ?? input.body }),
+        },
+      },
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

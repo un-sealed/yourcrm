@@ -1,4 +1,4 @@
-import type { BadgeTone, FilterFieldDef, FilterTree } from "@unsealed-crm/ui"
+import type { BadgeTone, FilterTree } from "@unsealed-crm/ui"
 
 /**
  * Client-side contracts for the automation module.
@@ -81,9 +81,33 @@ export type WorkflowRunsListResponse = {
   pagination: { nextCursor: string | null; limit: number }
 }
 
+export type WorkflowTriggerField = {
+  /** As a condition and a `{{placeholder}}` write it. */
+  name: string
+  label: string
+  /** `user` and `record` hold an id, which nobody can type. */
+  type: "text" | "number" | "date" | "select" | "user" | "record"
+  options?: { value: string; label: string }[]
+}
+
+export type WorkflowTrigger = {
+  event: string
+  label: string
+  domain: string
+  /** The kind of record the event is about, which is not always its prefix. */
+  entityType: string
+  fields: WorkflowTriggerField[]
+  /** True when a condition can also look at the record before the change. */
+  hasBefore: boolean
+  /** The actions that can work for this trigger. */
+  actions: WorkflowActionType[]
+}
+
 /** `GET /api/v1/automation/catalogue` — the server's own vocabulary. */
 export type WorkflowCatalogue = {
-  triggers: { event: string; label: string; domain: string }[]
+  triggers: WorkflowTrigger[]
+  /** Names a saved automation may still have although nothing causes them any more. */
+  unavailableTriggers: { event: string; label: string }[]
   actions: { type: string; label: string }[]
   targets: { objectType: string; fields: string[] }[]
   maxActions: number
@@ -133,68 +157,72 @@ export function describeActionProblem(action: WorkflowAction): string | null {
   }
 }
 
+export function triggerOf(
+  catalogue: WorkflowCatalogue | null | undefined,
+  event: string,
+): WorkflowTrigger | undefined {
+  return catalogue?.triggers.find((trigger) => trigger.event === event)
+}
+
+/**
+ * A trigger in words. `available` is false when nothing causes the event any
+ * more, so an automation that waits for it never runs.
+ */
+export function describeTrigger(
+  event: string,
+  catalogue?: WorkflowCatalogue | null,
+): { label: string; available: boolean } {
+  const offered = triggerOf(catalogue, event)
+  if (offered !== undefined) return { label: offered.label, available: true }
+  const retired = catalogue?.unavailableTriggers.find((trigger) => trigger.event === event)
+  const words = event.replace(/[._]/g, " ")
+  return {
+    label: retired?.label ?? words.charAt(0).toUpperCase() + words.slice(1),
+    // While the catalogue is missing nobody can say that it is gone.
+    available: catalogue === null || catalogue === undefined,
+  }
+}
+
+/** "Ticket created" becomes "ticket created", but WhatsApp and SKU keep their spelling. */
+export function midSentence(label: string): string {
+  const first = label.split(" ")[0] ?? ""
+  return /[A-Z]/.test(first.slice(1)) ? label : label.charAt(0).toLowerCase() + label.slice(1)
+}
+
 /** One-line human summary of an action, for list rows and run history. */
-export function describeAction(action: WorkflowAction): string {
+export function describeAction(action: WorkflowAction, trigger?: WorkflowTrigger): string {
   switch (action.type) {
     case "create_task":
       return `Create task "${action.title}"`
-    case "update_field":
-      return `Set ${action.field} to ${String(action.value)}`
+    case "update_field": {
+      const field = trigger?.fields.find((candidate) => candidate.name === action.field)
+      const label = field === undefined ? action.field : midSentence(field.label)
+      if (field?.type === "user" || field?.type === "record") return `Change ${label}`
+      const value = String(action.value)
+      return `Set ${label} to ${field?.options?.find((o) => o.value === value)?.label ?? value}`
+    }
     case "add_tag":
       return `Add tag "${action.tag}"`
     case "notify":
-      return `Notify ${action.userId ?? "the workflow owner"}: "${action.title}"`
+      return `Notify ${action.userId ? "a colleague" : "the workflow owner"}: "${action.title}"`
   }
 }
 
 /** Human summary of a whole definition, e.g. on the list page. */
 export function describeWorkflow(
   workflow: Pick<Workflow, "triggerEvent" | "actions">,
-  catalogue?: WorkflowCatalogue,
+  catalogue?: WorkflowCatalogue | null,
 ): string {
-  const trigger =
-    catalogue?.triggers.find((t) => t.event === workflow.triggerEvent)?.label ??
-    workflow.triggerEvent
-  const actions = workflow.actions ?? []
-  if (actions.length === 0) return `When ${trigger.toLowerCase()}`
-  const first = describeAction(actions[0] as WorkflowAction)
-  const rest = actions.length - 1
-  return rest === 0
-    ? `When ${trigger.toLowerCase()} → ${first}`
-    : `When ${trigger.toLowerCase()} → ${first} +${rest} more`
+  const when = `When ${midSentence(describeTrigger(workflow.triggerEvent, catalogue).label)}`
+  const [first, ...rest] = workflow.actions ?? []
+  if (first === undefined) return when
+  const then = `${when} → ${describeAction(first, triggerOf(catalogue, workflow.triggerEvent))}`
+  return rest.length === 0 ? then : `${then} +${rest.length} more`
 }
 
-/**
- * Fields a condition may test. The engine flattens the triggering event
- * into `field`, `before.field`, `after.field` and `event.*`, so the
- * builder offers the target object's own fields plus the event metadata.
- */
-export function toConditionFields(
-  catalogue: WorkflowCatalogue | null,
-  objectType: string | null,
-): FilterFieldDef[] {
-  const target = catalogue?.targets.find((t) => t.objectType === objectType)
-  const own = (target?.fields ?? []).map<FilterFieldDef>((name) => ({
-    name,
-    label: name,
-    type: "text",
-  }))
-  return [
-    ...own,
-    ...(target?.fields ?? []).map<FilterFieldDef>((name) => ({
-      name: `before.${name}`,
-      label: `${name} (before)`,
-      type: "text",
-    })),
-    { name: "event.entityType", label: "Record type", type: "text" },
-    { name: "event.actorType", label: "Changed by", type: "text" },
-  ]
-}
-
-/** Guess the object a trigger event is about, e.g. `deal.won` -> `deal`. */
-export function objectTypeOfTrigger(triggerEvent: string): string | null {
-  const domain = triggerEvent.split(".")[0]
-  return domain === undefined || domain === "" ? null : domain
+/** An action in words, for the run history. */
+export function describeActionType(type: string): string {
+  return ACTION_TYPE_OPTIONS.find((option) => option.value === type)?.label ?? type
 }
 
 export function formatRunTimestamp(value: string | null): string {

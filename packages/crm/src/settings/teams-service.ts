@@ -1,4 +1,6 @@
+import { TeamEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   workspaceTeamCreateSchema,
   workspaceTeamMemberAddSchema,
@@ -65,6 +67,8 @@ function permissionOf(ctx: SettingsServiceContext) {
 }
 
 export function createWorkspaceTeamService(deps: WorkspaceTeamServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
   async function list(
     ctx: SettingsServiceContext,
     rawQuery: unknown,
@@ -100,6 +104,12 @@ export function createWorkspaceTeamService(deps: WorkspaceTeamServiceDeps) {
       },
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: TeamEvents.Created,
+      entityType: "team",
+      entityId: team.id,
+      after: team,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -132,6 +142,13 @@ export function createWorkspaceTeamService(deps: WorkspaceTeamServiceDeps) {
       ctx.actorId,
     )
     if (!after) throw new WorkspaceTeamNotFoundError(id)
+    await emit(ctx, {
+      event: TeamEvents.Updated,
+      entityType: "team",
+      entityId: id,
+      before,
+      after,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -151,6 +168,12 @@ export function createWorkspaceTeamService(deps: WorkspaceTeamServiceDeps) {
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new WorkspaceTeamNotFoundError(id)
     await deps.store.softDelete(ctx.workspaceId, id, ctx.actorId)
+    await emit(ctx, {
+      event: TeamEvents.Deleted,
+      entityType: "team",
+      entityId: id,
+      before,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -183,6 +206,12 @@ export function createWorkspaceTeamService(deps: WorkspaceTeamServiceDeps) {
       ctx.actorId,
     )
     if (!added) throw new WorkspaceTeamMembershipError(input.membershipId)
+    await emit(ctx, {
+      event: TeamEvents.MemberAdded,
+      entityType: "team",
+      entityId: teamId,
+      after: { ...team, member: added },
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -209,6 +238,15 @@ export function createWorkspaceTeamService(deps: WorkspaceTeamServiceDeps) {
       membershipId,
       ctx.actorId,
     )
+    if (removed) {
+      await emit(ctx, {
+        event: TeamEvents.MemberRemoved,
+        entityType: "team",
+        entityId: teamId,
+        before: { ...team, member: { membershipId } },
+        after: team,
+      })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

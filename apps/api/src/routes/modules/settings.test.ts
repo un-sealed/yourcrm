@@ -154,9 +154,9 @@ function makeFixture(): Fixture {
       updateMemberRole: async (_workspaceId, membershipId, role) => {
         const current = members.get(membershipId)
         if (!current) return null
-        const next = { ...current, role }
-        members.set(membershipId, next)
-        return next
+        const member = { ...current, role }
+        members.set(membershipId, member)
+        return { member, revokedInvites: [] }
       },
       findActiveMemberByUser: async (_workspaceId, userId) =>
         [...members.values()].find((m) => m.userId === userId && m.active) ?? null,
@@ -167,7 +167,7 @@ function makeFixture(): Fixture {
         if (!current) return null
         const member = { ...current, active: false }
         members.set(membershipId, member)
-        return { member, revokedApiKeys: 0, revokedInvites: 0 }
+        return { member, revokedApiKeys: 0, revokedInvites: [] }
       },
       reactivateMember: async (_workspaceId, membershipId) => {
         const current = members.get(membershipId)

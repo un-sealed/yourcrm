@@ -16,6 +16,7 @@ import {
   totpCode,
   totpStepAt,
   type AccountMailMessage,
+  type JoinedMember,
   type Session,
 } from "./index"
 
@@ -29,6 +30,7 @@ function setUp(options: { delivers?: boolean; now?: () => number } = {}) {
   const store = createMemoryAuthStore()
   const sent: AccountMailMessage[] = []
   const background: Promise<void>[] = []
+  const joined: JoinedMember[] = []
   const loginLimiters = createLoginRateLimiters()
   const account = createAccountService({
     store,
@@ -40,6 +42,7 @@ function setUp(options: { delivers?: boolean; now?: () => number } = {}) {
     limiters: createAccountRateLimiters(),
     loginLimiters,
     inBackground: (_task, work) => void background.push(work()),
+    onJoined: async (member) => void joined.push(member),
     now: options.now,
   })
 
@@ -65,7 +68,7 @@ function setUp(options: { delivers?: boolean; now?: () => number } = {}) {
   const logIn = (password = PASSWORD, email = "ada@example.com") =>
     loginUser(store, { email, password }, META, loginLimiters)
 
-  return { account, store, mails, tokenFor, signUp, sessionOf, logIn }
+  return { account, store, mails, tokenFor, signUp, sessionOf, logIn, joined }
 }
 
 async function codeOf(attempt: Promise<unknown>): Promise<string> {
@@ -527,6 +530,14 @@ describe("auth/account invitations", () => {
     expect(await codeOf(t.account.acceptInvitation({ token: t.token, ...PERSON }, null))).toBe(
       "LINK_USED",
     )
+    expect(t.joined).toMatchObject([{ workspaceId: t.invite.workspaceId, userId: session.user.id }])
+  })
+
+  test("somebody who is in the workspace already does not join it again", async () => {
+    const t = await withInvitation()
+    t.invite.email = "owner@example.com"
+    await t.account.acceptInvitation({ token: t.token }, t.owner.session)
+    expect(t.joined).toEqual([])
   })
 
   test("a link that an admin passed on does not prove the address", async () => {

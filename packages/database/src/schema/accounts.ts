@@ -638,6 +638,8 @@ export type AcceptedInvitationRow = {
   workspaceId: string
   membershipId: string
   role: string
+  /** False for somebody who was in the workspace already. */
+  joined: boolean
 }
 
 /**
@@ -700,6 +702,16 @@ export async function acceptInvitation(
       await tx.insert(credentials).values({ userId, passwordHash: input.person.passwordHash })
     }
 
+    const [active] = await tx
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(
+        and(
+          eq(memberships.workspaceId, invite.workspaceId),
+          eq(memberships.userId, userId),
+          isNull(memberships.deletedAt),
+        ),
+      )
     const [membership] = await tx
       .insert(memberships)
       .values({
@@ -737,6 +749,7 @@ export async function acceptInvitation(
       workspaceId: invite.workspaceId,
       membershipId: membership.id,
       role: membership.role,
+      joined: active === undefined,
     }
   })
 }

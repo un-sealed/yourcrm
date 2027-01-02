@@ -46,6 +46,7 @@ import { createAccountMail } from "../../lib/account-mail"
 import { createAuthStore } from "../../lib/auth-store"
 import { inBackground as runInBackground } from "../../lib/background"
 import { rateLimitAddressOf } from "../../lib/client-ip"
+import { announceJoined } from "../../lib/member-events"
 import {
   createRateLimiter,
   createSharedAccountLimiters,
@@ -79,6 +80,7 @@ export type AuthRouteDeps = {
   signupMode?: SignupMode
   mail?: AccountMail
   inBackground?: typeof runInBackground
+  onJoined?: typeof announceJoined
 }
 
 function requestMetaOf(c: Context<AppEnv>) {
@@ -166,6 +168,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
       limiters: accountLimiters,
       loginLimiters: limiters,
       inBackground,
+      onJoined: deps.onJoined ?? announceJoined,
     }))
 
   /** Creating another workspace is signing up once more, without a new person. */

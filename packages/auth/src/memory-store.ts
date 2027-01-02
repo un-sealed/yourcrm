@@ -313,10 +313,10 @@ export function createMemoryAuthStore(seed?: {
       }
       invite.acceptedAt = new Date()
       const { workspaceId, role } = invite
-      if (!memberships.some((m) => m.userId === userId && m.workspaceId === workspaceId)) {
-        memberships.push({ userId, workspaceId, role })
-      }
-      return { status: "accepted", userId, workspaceId }
+      const joined = !memberships.some((m) => m.userId === userId && m.workspaceId === workspaceId)
+      if (joined) memberships.push({ userId, workspaceId, role })
+      const membershipId = `${workspaceId}:${userId}`
+      return { status: "accepted", userId, workspaceId, membershipId, joined }
     },
 
     async recordAccountChange(input) {

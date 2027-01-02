@@ -91,6 +91,7 @@ export {
   type AccountView,
   type InvitationView,
   type SessionView,
+  type JoinedMember,
 } from "./account-service"
 export { createSecretBox, type SecretBox } from "./secret-box"
 export { describeDevice } from "./device"

@@ -183,11 +183,12 @@ export class LastWorkspaceOwnerError extends Error {
   }
 }
 
-export type DeactivatedMemberRow = {
+export type ChangedMemberRow = {
   member: WorkspaceMemberRow
-  revokedApiKeys: number
-  revokedInvites: number
+  revokedInvites: WorkspaceInviteRow[]
 }
+
+export type DeactivatedMemberRow = ChangedMemberRow & { revokedApiKeys: number }
 
 export type CreateWorkspaceInviteInput = {
   email: string
@@ -247,7 +248,7 @@ async function revokeInvitesFrom(
   userId: string,
   actorId: string | undefined,
   now: Date,
-): Promise<number> {
+): Promise<WorkspaceInviteRow[]> {
   const rows = await tx
     .update(workspaceInvites)
     .set({ revokedAt: now, revokedBy: actorId ?? null, updatedAt: now })
@@ -260,8 +261,8 @@ async function revokeInvitesFrom(
         isNull(workspaceInvites.deletedAt),
       ),
     )
-    .returning({ id: workspaceInvites.id })
-  return rows.length
+    .returning()
+  return rows.map(toInviteRow)
 }
 
 export function createWorkspaceSettingsRepository() {
@@ -402,8 +403,8 @@ export function createWorkspaceSettingsRepository() {
       membershipId: string,
       role: string,
       actorId?: string,
-    ): Promise<WorkspaceMemberRow | null> {
-      await db.transaction(async (tx) => {
+    ): Promise<ChangedMemberRow | null> {
+      const revokedInvites = await db.transaction(async (tx) => {
         if (role !== "owner") await requireAnotherOwner(tx, workspaceId, membershipId)
         const now = new Date()
         const changed = await tx
@@ -422,11 +423,11 @@ export function createWorkspaceSettingsRepository() {
           )
           .returning({ userId: memberships.userId })
         // An invitation is only as good as the rights of whoever sent it.
-        if (changed[0] && role !== "owner" && role !== "admin") {
-          await revokeInvitesFrom(tx, workspaceId, changed[0].userId, actorId, now)
-        }
+        if (!changed[0] || role === "owner" || role === "admin") return []
+        return revokeInvitesFrom(tx, workspaceId, changed[0].userId, actorId, now)
       })
-      return this.findMember(db, workspaceId, membershipId)
+      const member = await this.findMember(db, workspaceId, membershipId)
+      return member ? { member, revokedInvites } : null
     },
 
     /**

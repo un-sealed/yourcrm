@@ -115,7 +115,8 @@ export function createAuthStore(db: Database): AuthStore {
       )
       if (accepted === null) return { status: "email_taken" }
       if (accepted === "gone") return { status: "gone" }
-      return { status: "accepted", userId: accepted.userId, workspaceId: accepted.workspaceId }
+      const { userId, workspaceId, membershipId, joined } = accepted
+      return { status: "accepted", userId, workspaceId, membershipId, joined }
     },
 
     recordAccountChange: async ({ workspaceId, userId, action, after, correlationId }) => {
