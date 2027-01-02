@@ -10,6 +10,7 @@ import {
   type WhatsAppService,
   type WhatsAppTemplateRecord,
 } from "@unsealed-crm/crm/src/whatsapp"
+import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
 import {
   createApiClient,
   createStore,
@@ -408,6 +409,45 @@ describe("api/whatsapp", () => {
     const data = res.expectSuccess().data as { status: string; providerMessageId: string }
     expect(data.status).toBe("sent")
     expect(data.providerMessageId).toBeTruthy()
+  })
+
+  test("a message nobody can deliver is refused in plain words, not recorded as sent", async () => {
+    const api = createApiClient({ app: makeTestApp(session, service), session: owner })
+    const created = await api.post("/api/v1/whatsapp/conversations", {
+      connectionId: "conn_gone",
+      contactPhone: "+14155552672",
+    })
+    const id = (created.expectSuccess().data as { id: string }).id
+    await service.ingestInboundMessage({
+      workspaceId,
+      connectionId: "conn_gone",
+      from: "+14155552672",
+      providerMessageId: "wamid.in.gone",
+      text: "hi",
+      occurredAt: new Date(),
+    })
+    const path = `/api/v1/whatsapp/conversations/${id}/messages`
+    const refusal = async () => {
+      const res = await api.post(path, { kind: "text", body: "Hello!" })
+      expect(res.status).toBe(409)
+      return res.expectError("WHATSAPP_NOT_CONNECTED").error.message
+    }
+    expect(await refusal()).toBe(
+      "WhatsApp is not connected yet. An admin can connect it under Integrations.",
+    )
+
+    // What production looks like: the simulated provider is not in the registry.
+    const registry = getIntegrationProviderRegistry()
+    const simulated = registry.require("whatsapp-console")
+    registry.unregister(simulated.id)
+    try {
+      expect(await refusal()).toBe("WhatsApp is not available yet.")
+    } finally {
+      registry.register(simulated)
+    }
+
+    const messages = (await api.get(path)).expectSuccess().data as { direction: string }[]
+    expect(messages.map((message) => message.direction)).toEqual(["inbound"])
   })
 
   test("sending requires send_external — a viewer is denied even inside the window", async () => {

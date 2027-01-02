@@ -11,9 +11,12 @@ import {
   whatsAppConversationSchema,
   whatsAppMessageQuerySchema,
   whatsAppMessageSchema,
+  WhatsAppNotConnectedError,
   whatsAppTemplateSchema,
+  type WhatsAppProviderAdapter,
   type WhatsAppService,
 } from "@unsealed-crm/crm/src/whatsapp"
+import { integrationChannelReason } from "@unsealed-crm/crm/src/integrations"
 import {
   defineIntegrationProvider,
   getIntegrationProviderRegistry,
@@ -48,14 +51,12 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * INBOUND WEBHOOKS deliberately have NO route here. Per the integrations
  * framework contract, there is exactly one webhook endpoint in the whole
  * app — `POST /api/v1/integrations/:connectionId/webhook`, owned by
- * `./integrations.ts` — which resolves the connection's provider and calls
- * its `webhook.handle`. This module's provider
- * (`createWhatsAppConsoleProvider`, below) is NOT yet in that route's
- * `defaultIntegrationProviders()` list; see the "WIRING GAP" note in
- * `packages/crm/src/whatsapp/providers/console-provider.ts` for the exact
- * one-line change that closes it. Until then, inbound processing
- * (`service.ingestInboundMessage` / `ingestStatusUpdate`) is fully covered
- * by unit tests but not reachable from a live HTTP request.
+ * `./integrations.ts` — which resolves the connection's provider in the
+ * connector registry and calls its `webhook.handle`.
+ *
+ * The only provider so far is the simulated one, which production does not
+ * have. There sending refuses, and the app hides WhatsApp because
+ * `GET /integrations/channels` says so.
  */
 
 export const basePath = "/whatsapp"
@@ -71,18 +72,16 @@ export type WhatsAppRouteDeps = {
   service?: WhatsAppService
 }
 
+type WhatsAppProvider = IntegrationProvider & WhatsAppProviderAdapter
+
+/** A registered provider that can also send WhatsApp messages. */
+function whatsAppProviderOf(provider: IntegrationProvider | null): WhatsAppProvider | null {
+  return provider && "sendTemplate" in provider ? (provider as WhatsAppProvider) : null
+}
+
 /**
- * Default provider wiring: the dev/console provider, so `POST
- * /conversations/:id/messages` works with zero real credentials once a
- * `whatsapp-console` connection is installed via `/api/v1/integrations`
- * (spec requirement: "the module must be fully testable with no real
- * credentials"). A real Meta Cloud API adapter would be registered the same
- * way, selected by the connection's `providerId`.
- */
-/**
- * Module-scoped lazy service, so provider registration below stays
- * side-effect free at import time (no getDb() until a webhook actually
- * arrives). Same shape as apps/api/src/routes/modules/email.ts.
+ * One service for the routes below and for the webhooks. Lazy, so that
+ * importing this file never touches the database.
  */
 let moduleService: WhatsAppService | null = null
 const resolveModuleService = (): WhatsAppService => (moduleService ??= defaultService())
@@ -91,7 +90,20 @@ function defaultService(): WhatsAppService {
   const db = getDb()
   const repository = createWhatsAppRepository()
   const integrations = createIntegrationsRepository()
-  const provider = createWhatsAppConsoleProvider()
+  const registry = getIntegrationProviderRegistry()
+
+  /** The connection together with its provider; null when this server does not have that one. */
+  async function findConnection(workspaceId: string, connectionId: string) {
+    const row = await integrations.findConnectionById(db, workspaceId, connectionId)
+    const provider = row ? whatsAppProviderOf(registry.get(row.providerId)) : null
+    return row && provider ? { row, provider } : null
+  }
+
+  async function providerOf(input: { workspaceId: string; connectionId: string }) {
+    const connection = await findConnection(input.workspaceId, input.connectionId)
+    if (!connection) throw new WhatsAppNotConnectedError(input.connectionId)
+    return connection.provider
+  }
 
   return createWhatsAppService({
     conversations: {
@@ -172,7 +184,7 @@ function defaultService(): WhatsAppService {
     },
     connections: {
       findById: async (workspaceId, connectionId) => {
-        const row = await integrations.findConnectionById(db, workspaceId, connectionId)
+        const row = (await findConnection(workspaceId, connectionId))?.row
         if (!row) return null
         return {
           id: row.id,
@@ -185,7 +197,12 @@ function defaultService(): WhatsAppService {
       readSecret: (workspaceId, connectionId) =>
         integrations.readCredentialSecret(db, workspaceId, connectionId, "api_key"),
     },
-    provider,
+    // The service talks to one provider. Which one that is depends on the
+    // connection the conversation belongs to.
+    provider: {
+      sendText: async (input) => (await providerOf(input)).sendText(input),
+      sendTemplate: async (input) => (await providerOf(input)).sendTemplate(input),
+    },
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
@@ -208,7 +225,6 @@ const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 409 | 500 | 502> = {
   NOT_FOUND: 404,
   WHATSAPP_SESSION_WINDOW_CLOSED: 409,
   TEMPLATE_NOT_APPROVED: 409,
-  WHATSAPP_NOT_CONNECTED: 409,
   WHATSAPP_SEND_FAILED: 502,
 }
 
@@ -222,6 +238,14 @@ function mapError(c: Context<AppEnv>, err: unknown) {
       errorEnvelope("VALIDATION_ERROR", "Invalid request body", requestId, err.flatten()),
       400,
     )
+  }
+  // Nobody can send: the connection is gone, or its provider is one this
+  // server does not have (the simulated one, in production). The caller gets
+  // the same sentence `GET /integrations/channels` has for it.
+  if (err instanceof WhatsAppNotConnectedError) {
+    const offered = getIntegrationProviderRegistry().byCapability("messaging.send").length > 0
+    const reason = integrationChannelReason("whatsapp", offered ? "not_connected" : "not_offered")
+    return c.json(errorEnvelope(err.code, reason, requestId), 409)
   }
   if (err instanceof Error) {
     const code = (err as { code?: string }).code
@@ -243,7 +267,7 @@ export function createRoutes(deps: WhatsAppRouteDeps = {}) {
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
   let cached: WhatsAppService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  const service = () => (cached ??= resolveModuleService())
 
   app.get(
     "/conversations",
@@ -461,9 +485,10 @@ export {
 }
 
 /**
- * Vendor adapters must be in the registry before `defaultIntegrationProviders()`
- * builds the catalogue, otherwise no connection can be created for this
- * provider and inbound webhooks have nothing to resolve.
+ * The catalogue, the webhook endpoint and the service above find a WhatsApp
+ * provider in the connector registry, so this is where one is added. The
+ * simulated provider is the only one yet, and the registry leaves it out in
+ * production.
  */
 function registerWhatsAppProviders(): void {
   const registry = getIntegrationProviderRegistry()
@@ -475,10 +500,10 @@ function registerWhatsAppProviders(): void {
       await resolveModuleService().ingestStatusUpdate(input)
     },
   })
-  // Idempotent: a duplicate id just means the module graph was evaluated
-  // twice (hot reload, or a test importing this alongside another route).
-  if (registry.has(consoleProvider.id)) return
-  registry.register(defineIntegrationProvider(consoleProvider as unknown as IntegrationProvider))
+  // Idempotent: see `registerEmailProviders()` in `./email.ts`.
+  if (!registry.has(consoleProvider.id)) {
+    registry.register(defineIntegrationProvider(consoleProvider))
+  }
 }
 
 registerWhatsAppProviders()
