@@ -12,7 +12,7 @@ describe("problemText", () => {
   })
 
   test("trouble on our side is explained only when the person can do something about it", () => {
-    const useRecoveryCode = "To log in, use a recovery code."
+    const useRecoveryCode = "Log in with a recovery code."
     expect(problemText(new ApiError("TWO_STEP_UNAVAILABLE", useRecoveryCode, 503))).toBe(
       useRecoveryCode,
     )

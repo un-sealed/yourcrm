@@ -423,7 +423,7 @@ describe("auth/account two-step sign-in", () => {
     const refusal = await t.account.finishSignIn({ challenge, code: t.code() }).catch((err) => err)
     expect(refusal).toMatchObject({ code: "TWO_STEP_UNAVAILABLE", status: 503 })
     // The person is told what to do, the log what is wrong.
-    expect(refusal.message).toContain("use a recovery code")
+    expect(refusal.message).toContain("Log in with a recovery code")
     expect(String(refusal.cause)).toContain("ENCRYPTION_KEY")
     await t.account.finishSignIn({ challenge, code: first })
 

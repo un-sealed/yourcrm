@@ -544,7 +544,7 @@ export function createAccountService(deps: AccountServiceDeps) {
     } catch (cause) {
       throw new AuthError(
         "TWO_STEP_UNAVAILABLE",
-        "We can't check codes from your app any more. Set up two-step sign-in again. To log in, use a recovery code.",
+        "We can't check codes from your app any more. Log in with a recovery code, then set up two-step sign-in again.",
         503,
         {
           cause: new Error("a two-step secret does not open: was ENCRYPTION_KEY changed?", {
