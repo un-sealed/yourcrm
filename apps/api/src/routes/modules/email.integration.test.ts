@@ -1,0 +1,348 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { createEmailProviders } from "@unsealed-crm/crm/src/email"
+import { signIntegrationSvixWebhook } from "@unsealed-crm/crm/src/integrations"
+import { closeDb } from "@unsealed-crm/database"
+import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
+import { createResendClient } from "@unsealed-crm/mailer"
+import {
+  startFakeResendServer,
+  type FakeResendServer,
+} from "@unsealed-crm/mailer/src/testing/fake-resend-server"
+import { createMailCatcher } from "@unsealed-crm/mailer/src/testing/mail-catcher"
+import { createApiClient, makeSession, type ApiResponse } from "@unsealed-crm/testing"
+import { Hono } from "hono"
+import type { AppEnv } from "../../hono-env"
+import { createDefaultEmailService, createRoutes as createEmailRoutes } from "./email"
+import { channelsEnvelope, createRoutes as createIntegrationRoutes } from "./integrations"
+
+/**
+ * Workspace email the way an admin and a colleague use it: connect an account
+ * over the HTTP API, write, get an answer. Real routes, services, tables and
+ * encryption. Needs a migrated database and a Mailpit, from the repo root:
+ *
+ *   MAIL_CATCHER_URL=http://127.0.0.1:8025 bun --env-file=.env \
+ *     test apps/api/src/routes/modules/email.integration
+ *
+ * Resend itself is never contacted: its stand-in holds us to the documented
+ * rules. Every run works in a workspace of its own.
+ */
+const catcherUrl = process.env.MAIL_CATCHER_URL
+
+/** Mailpit looks up the name of whoever connects first, which takes seconds on a slow network. */
+const TIMEOUT_MS = 30_000
+
+type Message = { id: string; threadId: string; status: string; messageId: string } & Record<
+  string,
+  unknown
+>
+
+describe.if(Boolean(catcherUrl))("workspace email through the HTTP API", () => {
+  const catcher = createMailCatcher(catcherUrl ?? "")
+  const run = crypto.randomUUID().slice(0, 8)
+
+  function makeApi() {
+    const session = makeSession({
+      role: "owner",
+      workspaceId: crypto.randomUUID(),
+      userId: crypto.randomUUID(),
+    })
+    const app = new Hono<AppEnv>()
+    app.use("*", async (c, next) => {
+      c.set("session", session)
+      await next()
+    })
+    app.route("/api/v1/integrations", createIntegrationRoutes())
+    app.route("/api/v1/email", createEmailRoutes())
+    return createApiClient({ app, session })
+  }
+
+  const messageOf = (response: ApiResponse): Message =>
+    (response.expectSuccess().data as { message: Message }).message
+  const threadOf = (response: ApiResponse) =>
+    response.expectSuccess().data as {
+      thread: Record<string, unknown>
+      messages: { message: Message }[]
+    }
+
+  afterAll(closeDb)
+
+  describe("smtp", () => {
+    const api = makeApi()
+    const smtp = {
+      providerId: "smtp",
+      displayName: "Sales",
+      apiKey: "not asked for by the catcher",
+      config: {
+        host: process.env.SMTP_HOST ?? "127.0.0.1",
+        port: Number(process.env.SMTP_PORT ?? 1025),
+        security: "none",
+        fromAddress: "sales@example.test",
+        fromName: "Zoë from Sales",
+        replyToAddress: "answers@example.test",
+      },
+    }
+
+    test(
+      "an account is only connected when the server really answers",
+      async () => {
+        const channels = async () =>
+          channelsEnvelope.parse((await api.get("/api/v1/integrations/channels")).body).data.email
+        expect(await channels()).toMatchObject({ available: false, status: "not_connected" })
+
+        const closed = await api.post("/api/v1/integrations", {
+          ...smtp,
+          config: { ...smtp.config, port: 1 },
+        })
+        expect(closed.status).toBe(502)
+        closed.expectError("INTEGRATION_CONNECT_FAILED")
+        expect(await channels()).toMatchObject({ available: false, status: "not_connected" })
+
+        const before = await api.post("/api/v1/email/messages", {
+          to: [{ address: "ada@example.org" }],
+          bodyText: "Too early",
+        })
+        expect(before.status).toBe(422)
+        expect(before.expectError("EMAIL_CONNECTION_UNAVAILABLE").error.message).toBe(
+          "No email account is connected yet. An admin can connect one under Integrations.",
+        )
+
+        const connected = await api.post("/api/v1/integrations", smtp)
+        expect(connected.status).toBe(201)
+        expect(JSON.stringify(connected.body)).not.toContain(smtp.apiKey)
+        expect(await channels()).toMatchObject({ available: true, simulated: false, reason: null })
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      "a conversation arrives as one thread, with every header in its place",
+      async () => {
+        const to = `ada-${run}@example.org`
+        const cc = `cc-${run}@example.org`
+        const bcc = `bcc-${run}@example.org`
+        const first = await api.post("/api/v1/email/messages", {
+          subject: "Angebot für Zoë & Söhne 👋",
+          to: [{ address: to, name: "Ada Lovelace" }],
+          cc: [{ address: cc }],
+          bcc: [{ address: bcc }],
+          bodyText: "Hello Ada,\n\nhere is the offer.",
+          bodyHtml:
+            '<p>Hello Ada,</p><p>here is the <a href="https://example.test/offer">offer</a>.</p><script>x()</script>',
+        })
+        expect(first.status).toBe(201)
+        const one = messageOf(first)
+        expect(one.status).toBe("sent")
+        expect(one).not.toHaveProperty("bodyHtml")
+
+        const [caught] = await catcher.mailTo(to)
+        expect(caught).toMatchObject({
+          messageId: one.messageId,
+          subject: "Angebot für Zoë & Söhne 👋",
+          from: "Zoë from Sales <sales@example.test>",
+          to: [`Ada Lovelace <${to}>`],
+          cc: [cc],
+          replyTo: ["Zoë from Sales <answers@example.test>"],
+        })
+        expect(caught?.text).toContain("here is the offer.")
+        expect(caught?.html).toContain('<a href="https://example.test/offer"')
+        expect(caught?.html).not.toContain("script")
+        // The catcher lists whoever is on the envelope only. That no header
+        // names them is tested in packages/mailer, on the raw bytes.
+        expect(caught?.bcc).toEqual([bcc])
+        expect(caught?.headers).not.toHaveProperty("In-Reply-To")
+
+        // A colleague goes on in the thread, then answers that email.
+        const two = messageOf(
+          await api.post("/api/v1/email/messages", {
+            threadId: one.threadId,
+            subject: "Re: Angebot für Zoë & Söhne 👋",
+            to: [{ address: to }],
+            bodyText: "Any questions?",
+          }),
+        )
+        const three = messageOf(
+          await api.post("/api/v1/email/messages", {
+            replyToMessageId: two.id,
+            subject: "Re: Angebot für Zoë & Söhne 👋",
+            to: [{ address: to }],
+            bodyText: "A last try.",
+          }),
+        )
+        const all = await catcher.mailTo(to, 3)
+        expect(all.map((mail) => mail.messageId)).toEqual([
+          one.messageId,
+          two.messageId,
+          three.messageId,
+        ])
+        expect(all[1]?.headers).toMatchObject({
+          "In-Reply-To": [`<${one.messageId}>`],
+          References: [`<${one.messageId}>`],
+        })
+        expect(all[2]?.headers).toMatchObject({
+          "In-Reply-To": [`<${two.messageId}>`],
+          References: [`<${one.messageId}> <${two.messageId}>`],
+        })
+
+        const { thread, messages } = threadOf(
+          await api.get(`/api/v1/email/threads/${one.threadId}`),
+        )
+        expect(thread.messageCount).toBe(3)
+        expect(messages.map(({ message }) => message.id)).toEqual([one.id, two.id, three.id])
+        expect(JSON.stringify(messages)).not.toContain("bodyHtml")
+        await catcher.remove(all)
+      },
+      TIMEOUT_MS,
+    )
+  })
+
+  describe("resend", () => {
+    const api = makeApi()
+    const secret = `whsec_${Buffer.from("a signing secret of 24 b").toString("base64")}`
+    const received: Record<string, unknown> = {}
+    let resend: FakeResendServer
+    let connectionId = ""
+
+    beforeAll(async () => {
+      resend = await startFakeResendServer({ received })
+      // The provider of the app, pointed at the stand-in.
+      const email = createDefaultEmailService()
+      for (const provider of createEmailProviders({
+        handlers: {
+          onInboundEmail: (input) => email.receiveInboundEmail(input),
+          onDeliveryUpdate: (input) => email.recordDelivery(input),
+        },
+        resend: {
+          createClient: (options) => createResendClient({ ...options, baseUrl: resend.baseUrl }),
+        },
+      })) {
+        if (provider.id === "resend") getIntegrationProviderRegistry().replace(provider)
+      }
+    })
+    afterAll(() => resend.close())
+
+    async function deliver(event: unknown, signWith = secret) {
+      const rawBody = JSON.stringify(event)
+      const id = `msg_${crypto.randomUUID()}`
+      const headers = signIntegrationSvixWebhook({
+        secret: signWith,
+        id,
+        sentAt: new Date(),
+        rawBody,
+      })
+      const post = () =>
+        api.request(`/api/v1/integrations/${connectionId}/webhook`, {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: rawBody,
+        })
+      return { first: await post(), again: await post() }
+    }
+
+    const statusOf = async (id: string) =>
+      messageOf(await api.get(`/api/v1/email/messages/${id}`)).status
+
+    test("a wrong key and a foreign domain are refused when connecting", async () => {
+      const connect = (apiKey: string, fromAddress: string) =>
+        api.post("/api/v1/integrations", {
+          providerId: "resend",
+          displayName: "Resend",
+          apiKey,
+          webhookSecret: secret,
+          config: { fromAddress, fromName: "Sales" },
+        })
+      expect((await connect("re_wrong", "sales@example.test")).status).toBe(502)
+      expect((await connect("re_full", "sales@not-ours.test")).status).toBe(502)
+
+      const connected = await connect("re_full", "sales@example.test")
+      expect(connected.status).toBe(201)
+      const detail = connected.expectSuccess().data as { connection: { id: string } }
+      connectionId = detail.connection.id
+    })
+
+    test("an email is followed from sending to the answer, in one thread", async () => {
+      const sent = messageOf(
+        await api.post("/api/v1/email/messages", {
+          subject: "Offer",
+          to: [{ address: "ada@example.org" }],
+          bodyText: "Here it is.",
+        }),
+      )
+      expect(sent.status).toBe("sent")
+      const [accepted] = resend.emails
+      expect(accepted?.body).toMatchObject({
+        from: "Sales <sales@example.test>",
+        to: ["ada@example.org"],
+        subject: "Offer",
+        text: "Here it is.",
+        tags: [{ name: "crm_message", value: sent.id }],
+      })
+
+      const news = (type: string, data: Record<string, unknown> = {}) => ({
+        type,
+        created_at: new Date().toISOString(),
+        data: { email_id: accepted?.id, tags: { crm_message: sent.id }, ...data },
+      })
+      const forged = await deliver(news("email.bounced"), `whsec_${btoa("somebody else's secret")}`)
+      expect(forged.first.status).toBe(401)
+      expect(await statusOf(sent.id)).toBe("sent")
+
+      const delivered = await deliver(news("email.delivered"))
+      expect([delivered.first.status, delivered.again.status]).toEqual([202, 200])
+      expect(await statusOf(sent.id)).toBe("delivered")
+
+      // Ada answers. Her program quotes the id Resend gave the email, and the
+      // references we sent along, which is how the thread is found again.
+      const references = (accepted?.body.headers as Record<string, string>).References
+      received.in_1 = {
+        id: "in_1",
+        html: '<p onclick="steal()">Yes please</p><img src="https://tracker.example/p.gif">',
+        text: "Yes please\n\u0000",
+        headers: {
+          from: "Ada Lovelace <ada@example.org>",
+          references: `${references} <resend-own-id@example.test>`,
+          "in-reply-to": "<resend-own-id@example.test>",
+        },
+      }
+      const inbound = await deliver({
+        type: "email.received",
+        created_at: new Date().toISOString(),
+        data: {
+          email_id: "in_1",
+          created_at: new Date().toISOString(),
+          from: "ada@example.org",
+          to: ["sales@example.test"],
+          cc: [],
+          bcc: [],
+          message_id: `<answer-${run}@mail.example.org>`,
+          subject: "Re: Offer\u0000",
+          attachments: [],
+        },
+      })
+      expect([inbound.first.status, inbound.again.status]).toEqual([202, 200])
+
+      const { messages } = threadOf(await api.get(`/api/v1/email/threads/${sent.threadId}`))
+      expect(messages.map(({ message }) => message.direction)).toEqual(["outbound", "inbound"])
+      expect(messages[1]?.message).toMatchObject({
+        status: "received",
+        subject: "Re: Offer",
+        fromAddress: "ada@example.org",
+        bodyText: "Yes please",
+      })
+
+      const bounced = await deliver(
+        news("email.bounced", { bounce: { type: "Permanent", message: "No such mailbox" } }),
+      )
+      expect(bounced.first.status).toBe(202)
+      expect(await statusOf(sent.id)).toBe("bounced")
+    })
+
+    test("an id that is none is an unknown connection, not a database error", async () => {
+      const res = await api.request("/api/v1/integrations/not-a-uuid/webhook", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      })
+      expect(res.status).toBe(401)
+    })
+  })
+})
