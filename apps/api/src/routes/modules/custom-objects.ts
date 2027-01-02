@@ -542,7 +542,10 @@ export const openApiPaths = {
       operationId: "createCustomObjectRecord",
       requestBody: {
         content: {
-          "application/json": { schema: zodToJsonSchema(createCustomObjectRecordSchema) },
+          "application/json": {
+            // Clients are told to send `values`; leaving it out is only tolerated.
+            schema: zodToJsonSchema(createCustomObjectRecordSchema.required({ values: true })),
+          },
         },
       },
     },
