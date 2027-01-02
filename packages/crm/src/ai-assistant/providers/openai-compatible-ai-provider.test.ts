@@ -398,6 +398,30 @@ describe("ai-assistant/openai-compatible-provider", () => {
     expect(usage.totalTokens).toBe(usage.promptTokens + usage.completionTokens)
   })
 
+  test("half an emoji never reaches the endpoint or comes back from it", async () => {
+    const call = { name: `${"n".repeat(58)}😀 and more`, arguments: '{"q":"😀 \\ud83d"}' }
+    const { provider, calls } = makeProvider(() =>
+      jsonResponse(
+        completionBody({
+          choices: [
+            { message: { content: "😀 \ud83d!", tool_calls: [{ id: "c", function: call }] } },
+          ],
+        }),
+      ),
+    )
+    // What cutting a long tool result in the wrong place leaves behind.
+    const cut = "😀 and a half \ud83d"
+    const completion = await provider.complete([
+      { role: "user", content: cut },
+      { role: "tool", content: cut, toolCallId: "c", name: "t" },
+    ])
+    const sent = (bodyOf(calls[0]).messages as { content: string }[]).map((m) => m.content)
+    expect(sent).toEqual(["😀 and a half \ufffd", "😀 and a half \ufffd"])
+    expect(completion.text).toBe("😀 \ufffd!")
+    expect(completion.toolCalls[0]?.arguments).toEqual({ q: "😀 \ufffd" })
+    expect(completion.toolCalls[0]?.name).toBe(`${"n".repeat(58)}\ufffd`)
+  })
+
   test("characters Postgres cannot store are dropped from text and arguments", async () => {
     const { provider } = makeProvider(() =>
       jsonResponse(

@@ -1,4 +1,5 @@
 import type { AiMessage } from "@unsealed-crm/ai"
+import { wellFormed } from "../ai-assistant/text"
 import { AI_UNTRUSTED_DATA_RULE } from "../ai-assistant/untrusted"
 import type { BoundedConversationText } from "./bounds"
 import type { ConversationActionItem, ConversationAnalysisType, ConversationSource } from "./types"
@@ -152,9 +153,10 @@ export function buildConversationAnalysisMessages(input: {
 
 /* -------------------------------- parsing ------------------------------- */
 
+/** Every text that ends up in the stored output passes here. */
 function clamp(value: string, max: number): string {
   const trimmed = value.trim()
-  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed
+  return wellFormed(trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed)
 }
 
 function asString(value: unknown): string | null {

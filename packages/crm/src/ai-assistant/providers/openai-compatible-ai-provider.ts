@@ -1,5 +1,6 @@
 import { AiProviderError, type AiProviderErrorOptions } from "@unsealed-crm/ai"
 import { redactIntegrationSecrets } from "../../integrations/service"
+import { wellFormed } from "../text"
 import type {
   AiCompleteOptions,
   AiCompletionResult,
@@ -70,8 +71,8 @@ const DEFAULT_RETRY_DELAY_MS = 500
 /** A longer `Retry-After` than this is not worth keeping a person waiting. */
 const MAX_RETRY_DELAY_MS = 10_000
 const DETAIL_MAX_CHARS = 500
-/** The limit the OpenAI contract sets on function names. */
-const TOOL_NAME_MAX_CHARS = 64
+/** An audit row has 64 characters for its action, `tool.<name>`. Our own names are far shorter. */
+const TOOL_NAME_MAX_CHARS = 59
 /** Rule of thumb for English text and JSON, used only when usage is missing. */
 const CHARS_PER_TOKEN = 4
 
@@ -113,6 +114,7 @@ type WireToolCall = {
 }
 
 function toWireMessage(message: AiProviderMessage, dialect: Dialect): Record<string, unknown> {
+  const content = wellFormed(message.content)
   if (message.role === "assistant") {
     const toolCalls = message.toolCalls ?? []
     const reasoning =
@@ -120,11 +122,11 @@ function toWireMessage(message: AiProviderMessage, dialect: Dialect): Record<str
         ? { reasoning_content: message.reasoningContent }
         : {}
     if (toolCalls.length === 0) {
-      return { role: "assistant", content: message.content, ...reasoning }
+      return { role: "assistant", content, ...reasoning }
     }
     return {
       role: "assistant",
-      content: message.content === "" ? null : message.content,
+      content: content === "" ? null : content,
       ...reasoning,
       tool_calls: toolCalls.map((call) => ({
         id: call.id,
@@ -134,9 +136,9 @@ function toWireMessage(message: AiProviderMessage, dialect: Dialect): Record<str
     }
   }
   if (message.role === "tool") {
-    return { role: "tool", tool_call_id: message.toolCallId, content: message.content }
+    return { role: "tool", tool_call_id: message.toolCallId, content }
   }
-  return { role: message.role, content: message.content }
+  return { role: message.role, content }
 }
 
 function toWireTool(tool: AiProviderToolDefinition): Record<string, unknown> {
@@ -150,16 +152,11 @@ function toWireTool(tool: AiProviderToolDefinition): Record<string, unknown> {
   }
 }
 
-/** Postgres refuses NUL in text and JSON, and some models emit it. */
-function withoutNul(text: string): string {
-  return text.replaceAll("\u0000", "")
-}
-
 function parseToolArguments(raw: unknown): Record<string, unknown> {
   if (typeof raw !== "string" || raw.trim() === "") return {}
   try {
     const parsed: unknown = JSON.parse(raw, (_key, value: unknown) =>
-      typeof value === "string" ? withoutNul(value) : value,
+      typeof value === "string" ? wellFormed(value) : value,
     )
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
@@ -181,7 +178,7 @@ function readToolCalls(value: unknown): AiProviderToolCall[] {
     calls.push({
       id: typeof call.id === "string" && call.id !== "" ? call.id : `call_${String(index)}`,
       // Longer than any real tool, so it was invented and will be refused.
-      name: name.slice(0, TOOL_NAME_MAX_CHARS),
+      name: wellFormed(name.slice(0, TOOL_NAME_MAX_CHARS)),
       arguments: parseToolArguments(call.function?.arguments),
     })
   })
@@ -475,7 +472,7 @@ export function createOpenAiCompatibleAiProvider(
     }
     const first = (choices[0] ?? {}) as Record<string, unknown>
     const message = (first.message ?? {}) as Record<string, unknown>
-    const text = typeof message.content === "string" ? withoutNul(message.content) : ""
+    const text = typeof message.content === "string" ? wellFormed(message.content) : ""
     const reasoning = message.reasoning_content
     const answerChars = JSON.stringify(message).length
     return {

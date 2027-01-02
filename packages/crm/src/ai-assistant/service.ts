@@ -60,6 +60,8 @@ const TOOL_RESULT_MAX_CHARS = 12_000
 const ALL_TOOL_RESULTS_MAX_CHARS = 48_000
 /** Each call is a database query; a confused model can ask for hundreds. */
 const MAX_TOOL_CALLS = 12
+/** The column's width. Some gateways pack signatures of thousands of characters into the id. */
+const STORED_CALL_ID_MAX_CHARS = 128
 
 /**
  * Micro-USD for one run, or null when the model has no configured price.
@@ -591,7 +593,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
               role: "tool",
               content,
               runId,
-              toolCallId: call.id,
+              toolCallId: call.id.slice(0, STORED_CALL_ID_MAX_CHARS),
               toolName: call.name,
               toolCalls: { outcome: report.outcome, summary: report.summary },
             },
