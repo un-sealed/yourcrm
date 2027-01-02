@@ -1,5 +1,5 @@
 import type { ServiceContext } from "../index"
-import type { AuditWriter } from "../ports"
+import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Knowledge Base service ports (spec 22-knowledge-base, P0), mirroring the
@@ -140,5 +140,6 @@ export type KnowledgeBaseServiceDeps = {
   articles: KbArticleStore
   categories: KbCategoryStore
   audit: AuditWriter<KbAuditInput>
+  events?: EventEmitter
   search?: KbSearchIndexPort
 }
