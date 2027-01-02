@@ -436,6 +436,19 @@ describe("email/resend: replies", () => {
     expect(inbound[0]?.references?.at(-1)).toBe("m399@example.org")
   })
 
+  test("a line break hidden in an encoded subject or file name does not survive", async () => {
+    const hidden = "=?UTF-8?Q?Offer=0D=0ABcc:_all@example.org?="
+    const { deliver, inbound } = await setup({
+      received: { "in-1": { ...full, headers: { From: `${hidden} <joerg@example.org>` } } },
+    })
+    await deliver(event({ subject: hidden, attachments: [{ filename: hidden }] }))
+    expect(inbound[0]).toMatchObject({
+      subject: "Offer Bcc: all@example.org",
+      from: { name: "Offer Bcc: all@example.org" },
+      attachments: [{ fileName: "Offer Bcc: all@example.org" }],
+    })
+  })
+
   test("mail for another domain of the account is not even fetched", async () => {
     const { deliver, inbound, server } = await setup({ received: { "in-1": full } })
     const other = { to: ["hr@other.test"], cc: [], received_for: ["hr@other.test"] }

@@ -793,6 +793,31 @@ describe("email/service/sending once", () => {
     expect(inputs).toHaveLength(1)
   })
 
+  test("a doubt another call wrote down gives way to the answer this call got", async () => {
+    // A job taken for dead runs twice. The provider is still busy with the
+    // first request, so it turns the second one away without an answer.
+    let calls = 0
+    const fixture = setup({
+      transport: {
+        id: "slow",
+        idempotentSends: true,
+        sendEmail: async () => {
+          calls += 1
+          if (calls > 1) throw lost(true)
+          await fixture.service.sendMessage(fixture.ctx, sendInput(), once).catch(() => undefined)
+          return { status: "sent", providerMessageId: "prov-1", sentAt: fixture.clock.now }
+        },
+      },
+    })
+    const sent = await fixture.service.sendMessage(fixture.ctx, sendInput(), once)
+    expect(calls).toBe(2)
+    expect(sent.message).toMatchObject({
+      status: "sent",
+      providerMessageId: "prov-1",
+      lastError: null,
+    })
+  })
+
   test("two calls at the same moment send one email", async () => {
     const backing = makeEmailStores()
     const create = backing.messageStore.create
@@ -1080,6 +1105,24 @@ describe("email/service/inbound", () => {
     const detail = await service.getThread(fixture.ctx, first.threadId)
     expect(detail.messages).toHaveLength(3)
     expect(detail.thread.messageCount).toBe(3)
+  })
+
+  test("an answer to a deleted conversation starts a new one instead of getting lost", async () => {
+    const { ctx, service } = setup()
+    const first = await service.receiveInboundEmail(inboundInput(ctx.workspaceId))
+    await service.deleteThread(ctx, first.threadId)
+
+    const answer = await service.receiveInboundEmail(
+      inboundInput(ctx.workspaceId, {
+        messageId: "<in-2@example.com>",
+        inReplyTo: "<in-1@example.com>",
+        references: "<in-1@example.com>",
+        subject: "Re: Q3 Budget",
+      }),
+    )
+    expect(answer).toMatchObject({ status: "created", threadReason: "new" })
+    const { messages } = await service.getThread(ctx, answer.threadId)
+    expect(messages.map(({ message }) => message.id)).toEqual([answer.messageId])
   })
 
   test("two unrelated messages with the same subject do NOT share a thread", async () => {

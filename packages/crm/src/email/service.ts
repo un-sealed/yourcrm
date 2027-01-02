@@ -28,6 +28,7 @@ import {
   normalizeEmailMessageId,
   parseEmailReferenceChain,
   resolveEmailThread,
+  type EmailThreadLookupPort,
 } from "./threading"
 import { EMAIL_OUTCOME_UNKNOWN, EmailTransportError } from "./transport-error"
 import type {
@@ -291,6 +292,23 @@ export function createEmailService(deps: EmailServiceDeps) {
   }
 
   /**
+   * Where the resolver looks. An answer can name an email of a conversation
+   * that was deleted. Nobody would see the answer there, so those do not count.
+   */
+  const conversations: EmailThreadLookupPort = {
+    findThreadByMatch: (workspaceId, match) => deps.threads.findThreadByMatch(workspaceId, match),
+    async findThreadIdsByMessageIds(workspaceId, messageIds) {
+      const matches = await deps.threads.findThreadIdsByMessageIds(workspaceId, messageIds)
+      const threadIds = [...new Set(matches.map((match) => match.threadId))]
+      const threads = await Promise.all(
+        threadIds.map((id) => deps.threads.findById(workspaceId, id)),
+      )
+      const visible = new Set(threads.map((thread) => thread?.id))
+      return matches.filter((match) => visible.has(match.threadId))
+    },
+  }
+
+  /**
    * Place a message in a thread, creating one when nothing matches. Returns
    * the thread id and how it was chosen. The keys frozen onto a new thread
    * come from the resolver — see `threading.ts`.
@@ -308,7 +326,7 @@ export function createEmailService(deps: EmailServiceDeps) {
       occurredAt: Date
     },
   ): Promise<{ threadId: string; reason: "reference" | "subject" | "new" }> {
-    const resolution = await resolveEmailThread(deps.threads, {
+    const resolution = await resolveEmailThread(conversations, {
       workspaceId,
       subject: input.subject,
       inReplyTo: input.inReplyTo,
@@ -640,9 +658,10 @@ export function createEmailService(deps: EmailServiceDeps) {
     }
 
     // A webhook can be faster than the answer to our own request. What it
-    // reported is newer, so it stays.
+    // reported is newer, so it stays. That another call for the same email
+    // could not tell what became of it is no report: this answer settles it.
     const current = await deps.messages.findById(workspaceId, detail.message.id)
-    const reported = current !== null && current.status !== "queued"
+    const reported = current !== null && current.status !== "queued" && !isEmailUndecided(current)
     if (sent === null && !reported) {
       throw await recordSendFailure(ctx, detail.message, failure, {
         secret,

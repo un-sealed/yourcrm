@@ -152,7 +152,7 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
         `${data.email_id}@${RESEND_EMAIL_PROVIDER_ID}.invalid`,
       inReplyTo: parseEmailReferenceChain(email.headers["in-reply-to"])[0] ?? null,
       references: parseEmailReferenceChain(email.headers.references).slice(-MAX_REFERENCES),
-      subject: data.subject ? decodeEmailHeaderText(singleLine(data.subject)).slice(0, 998) : null,
+      subject: headerText(data.subject)?.slice(0, 998) ?? null,
       from,
       to: receivedAddresses(data.to),
       cc: receivedAddresses(data.cc),
@@ -161,9 +161,7 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
       bodyText: email.text?.slice(0, MAX_TEXT) ?? null,
       bodyHtml: email.html?.slice(0, MAX_HTML) ?? null,
       attachments: data.attachments.slice(0, MAX_ATTACHMENTS).map((attachment) => ({
-        fileName:
-          decodeEmailHeaderText(singleLine(attachment.filename ?? "")).slice(0, 255) ||
-          "attachment",
+        fileName: headerText(attachment.filename)?.slice(0, 255) ?? "attachment",
         mimeType: attachment.content_type?.slice(0, 128) ?? null,
         contentId: normalizeEmailMessageId(attachment.content_id)?.slice(0, 255) ?? null,
         isInline: attachment.content_disposition === "inline",
@@ -378,17 +376,20 @@ function deliveryNews(
   }
 }
 
+/** Readable text on one line. Encoded words can hide line breaks, so those go last. */
+function headerText(value: string | null | undefined): string | null {
+  return singleLine(decodeEmailHeaderText(value ?? "")) || null
+}
+
 function receivedAddress(value: string | null | undefined): EmailTransportAddress | null {
   const text = singleLine(value ?? "")
   const named = /^(.*?)<([^<>]+)>$/.exec(text)
-  const name = decodeEmailHeaderText(
-    (named?.[1] ?? "")
-      .trim()
-      .replace(/^"(.*)"$/, (_, quoted: string) => quoted.replace(/\\(.)/g, "$1")),
-  )
+  const name = (named?.[1] ?? "")
+    .trim()
+    .replace(/^"(.*)"$/, (_, quoted: string) => quoted.replace(/\\(.)/g, "$1"))
   const parsed = receivedEmailAddressSchema.safeParse({
     address: named?.[2] ?? text,
-    name: singleLine(name).slice(0, 255) || null,
+    name: headerText(name)?.slice(0, 255) ?? null,
   })
   return parsed.data ?? null
 }
