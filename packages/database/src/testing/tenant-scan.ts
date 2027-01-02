@@ -201,6 +201,9 @@ function isScoped(
     if (seen.has(node)) return false
     seen.add(node)
     if (ts.isCallExpression(node)) {
+      // Limits whose row may serve as cursor, not the list. There is no cursor
+      // on the first page, and then it is no condition at all.
+      if (/^(keyset|settingsKeysetCondition)$/.test(node.expression.getText())) return false
       if (/^(eq|inArray)$/.test(node.expression.getText())) {
         // Compared with something else: a column always equals itself.
         if (node.arguments.filter((argument) => argument.getText() === column).length === 1) {
