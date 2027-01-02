@@ -6,6 +6,7 @@ import {
   type ResolvedPublicApiKey,
 } from "@unsealed-crm/crm/src/api-webhooks"
 import { captureException } from "@unsealed-crm/observability"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import type { AppEnv } from "../hono-env"
 import { serviceUnavailable } from "../middleware/errors"
 import { bearerTokenFrom } from "./bearer"
@@ -144,6 +145,11 @@ export async function checkApiKey(
  * Middleware: authenticate `Authorization: Bearer <api key>` when no
  * session is present yet. A refused key leaves the request without a
  * session, and protected routes answer 401.
+ *
+ * A key made for an AI assistant stops here with a 403. Behind `/mcp` a
+ * person approves every change; one direct write with the same key would make
+ * that promise worthless. Only `api` passes, so a kind of key added later
+ * stays out until somebody decides otherwise.
  */
 export function publicApiKeyAuth(deps: PublicApiKeyAuthDeps) {
   return createMiddleware<AppEnv>(async (c, next) => {
@@ -153,7 +159,19 @@ export function publicApiKeyAuth(deps: PublicApiKeyAuthDeps) {
     const check = await checkApiKey(token, deps, c.get("requestId"))
     if (check.outcome === "limited") return tooManyRequests(c, check.retryAfterMs)
     if (check.outcome === "unavailable") return serviceUnavailable(c)
-    if (check.outcome === "accepted") c.set("session", check.session)
+    if (check.outcome === "accepted") {
+      if (check.key.scope !== "api") {
+        return c.json(
+          errorEnvelope(
+            "API_KEY_NOT_ALLOWED",
+            "This key only works for AI assistants. Create a key for the API instead.",
+            c.get("requestId"),
+          ),
+          403,
+        )
+      }
+      c.set("session", check.session)
+    }
     await next()
   })
 }

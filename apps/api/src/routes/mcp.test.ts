@@ -46,6 +46,7 @@ function setup({
               workspaceId: "ws_1",
               name: "Claude on my laptop",
               role,
+              scope: "mcp",
               createdBy: "user_1",
               expiresAt: null,
             }

@@ -11,6 +11,7 @@ const storedKey = (overrides: Partial<ResolvedPublicApiKey> = {}): ResolvedPubli
   workspaceId: "ws_1",
   name: "CI",
   role: "admin",
+  scope: "api",
   createdBy: "user_1",
   expiresAt: null,
   ...overrides,
@@ -80,4 +81,17 @@ describe("api/lib/api-key-auth: the session a key acts as", () => {
       })
     },
   )
+
+  test.each([
+    ["api", 200],
+    ["mcp", 403],
+    // Written by a newer release than this one: not ours to let in.
+    ["something newer", 403],
+  ])("a key with scope '%s' gets %i", async (scope, status) => {
+    const app = new Hono<AppEnv>()
+    app.use(publicApiKeyAuth({ resolve: async () => storedKey({ scope }) }))
+    app.get("/", (c) => c.json(c.get("session")))
+    const res = await app.request("/", { headers: { authorization: `Bearer ${RAW}` } })
+    expect(res.status).toBe(status)
+  })
 })

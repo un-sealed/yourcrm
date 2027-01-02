@@ -111,10 +111,20 @@ export const publicApiKeyRoleSchema = z.enum(["owner", "admin", "member", "viewe
 
 export type PublicApiKeyRole = z.infer<typeof publicApiKeyRoleSchema>
 
+/**
+ * Where a key may be used. `api` is the public API and the address for AI
+ * assistants, `mcp` only the latter. A program that holds an `mcp` key can
+ * suggest changes but never make one, whatever its role is.
+ */
+export const publicApiKeyScopeSchema = z.enum(["api", "mcp"])
+
+export type PublicApiKeyScope = z.infer<typeof publicApiKeyScopeSchema>
+
 export const createPublicApiKeySchema = z.object({
   name: z.string().trim().min(1).max(255),
   /** Clamped against the creator's own role by the service (spec 32 §8). */
   role: publicApiKeyRoleSchema.default("viewer"),
+  scope: publicApiKeyScopeSchema.default("api"),
   expiresAt: z.coerce.date().nullish(),
 })
 
@@ -205,6 +215,7 @@ export const publicApiKeySchema = z.object({
   workspaceId: z.string(),
   name: z.string(),
   role: z.string(),
+  scope: z.string(),
   keyPrefix: z.string(),
   lastFour: z.string(),
   expiresAt: z.unknown(),
