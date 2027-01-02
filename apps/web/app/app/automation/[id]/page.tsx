@@ -13,7 +13,7 @@ import {
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
-import { useCurrentUser, useWorkspaceAccess } from "@/lib/use-me"
+import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   BackLink,
   Card,
@@ -26,6 +26,7 @@ import {
   RecordHero,
 } from "@/components/page"
 import {
+  describeTrigger,
   formatRunTimestamp,
   RUN_STATUS_TONES,
   type Workflow,
@@ -35,7 +36,7 @@ import {
 } from "../types"
 import {
   isWorkflowDraftValid,
-  toWorkflowPayload,
+  toWorkflowPatch,
   WorkflowEditor,
   type WorkflowDraft,
 } from "../workflow-editor"
@@ -88,7 +89,6 @@ export default function AutomationDetailPage() {
   const id = params.id
   const router = useRouter()
   const access = useWorkspaceAccess()
-  const me = useCurrentUser()
   const canUpdate = access.can("update")
   const canDelete = access.can("delete")
   // Enabling and test runs need run_automation (admin); disabling only update.
@@ -165,14 +165,14 @@ export default function AutomationDetailPage() {
 
   const save = () =>
     call(async () => {
-      if (draft === null) return
+      if (draft === null || workflow === null) return
       await apiFetch<Workflow>(`/api/v1/automation/${id}`, {
         method: "PATCH",
-        body: toWorkflowPayload(draft),
+        body: toWorkflowPatch(draft, workflow),
       })
       setNotice("Saved.")
       await load()
-    }, "You do not have permission to edit automations.")
+    }, "Only its owner or an admin can change what this automation does. You can still change its name and description.")
 
   const toggle = () =>
     call(async () => {
@@ -227,12 +227,7 @@ export default function AutomationDetailPage() {
   }
 
   const enabled = workflow.status === "enabled"
-  // It works with its owner's rights, so nobody else but an admin may change it.
-  const isMine = me.data != null && workflow.ownerId === me.data.id
-  const canEdit = canUpdate && (isMine || access.can("admin"))
-  const trigger =
-    catalogue?.triggers.find((t) => t.event === workflow.triggerEvent)?.label ??
-    workflow.triggerEvent
+  const trigger = describeTrigger(workflow.triggerEvent, catalogue)
 
   return (
     <div className="mx-auto max-w-[1440px]">
@@ -303,18 +298,13 @@ export default function AutomationDetailPage() {
               <WorkflowEditor
                 draft={draft}
                 catalogue={catalogue}
-                disabled={working || !canEdit}
+                disabled={working || !canUpdate}
                 onChange={setDraft}
               />
-              {canUpdate && !canEdit ? (
-                <p className="mt-3 text-[13px] text-ink-muted">
-                  Only the owner of this automation and admins can change it.
-                </p>
-              ) : null}
-              {canEdit ? (
+              {canUpdate ? (
                 <FormActions>
                   <Button
-                    disabled={working || !isWorkflowDraftValid(draft)}
+                    disabled={working || !isWorkflowDraftValid(draft, catalogue, workflow)}
                     onClick={() => void save()}
                   >
                     {working ? "Saving…" : "Save changes"}
@@ -346,7 +336,17 @@ export default function AutomationDetailPage() {
             <PropertyList
               items={[
                 { label: "Status", value: <span className="capitalize">{workflow.status}</span> },
-                { label: "Trigger", value: trigger },
+                {
+                  label: "Trigger",
+                  value: trigger.available ? (
+                    trigger.label
+                  ) : (
+                    <span className="flex flex-wrap items-center gap-2">
+                      {trigger.label}
+                      <Badge tone="warning">Not available</Badge>
+                    </span>
+                  ),
+                },
                 { label: "Last run", value: formatRunTimestamp(workflow.lastRunAt) },
                 { label: "Created", value: new Date(workflow.createdAt).toLocaleDateString() },
                 {

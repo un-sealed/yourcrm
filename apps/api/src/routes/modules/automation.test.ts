@@ -10,10 +10,12 @@ import {
   type WorkflowRunListQuery,
   type WorkflowRunRecord,
   type WorkflowRunStepRecord,
+  WORKFLOW_WRITABLE_RECORDS,
 } from "@unsealed-crm/crm/src/automation"
 import {
   validateWorkflowActions,
   WorkflowDefinitionError,
+  describeWorkflowTargets,
 } from "@unsealed-crm/database/src/repositories/automation-repository"
 import { CrmEvents, createEvent } from "@unsealed-crm/events"
 import {
@@ -302,6 +304,12 @@ describe("api/automation", () => {
     ])
     expect(data.targets.map((t) => t.objectType)).toContain("person")
     expect(data.maxCascadeDepth).toBe(WORKFLOW_MAX_CASCADE_DEPTH)
+  })
+
+  test("a field can be written exactly where the builder offers to write one", () => {
+    expect(describeWorkflowTargets().map((target) => target.objectType)).toEqual([
+      ...WORKFLOW_WRITABLE_RECORDS,
+    ])
   })
 
   test("create validates the body and returns 201, disabled", async () => {

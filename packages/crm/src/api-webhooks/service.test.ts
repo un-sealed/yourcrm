@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { createEvent, CrmEvents, EventBus, type DomainEvent } from "@unsealed-crm/events"
+import {
+  createEvent,
+  CrmEvents,
+  EventBus,
+  UnavailableEvents,
+  type DomainEvent,
+} from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { makeServiceContext } from "@unsealed-crm/testing"
 import {
@@ -401,6 +407,23 @@ describe("api-webhooks/subscriptions", () => {
     await expect(
       seedSubscription(h, { eventNames: [WebhookEvents.DeliveryFailed] }),
     ).rejects.toThrow()
+  })
+
+  test("a name that is no longer on offer may stay, but nobody can add one", async () => {
+    const { id } = (await seedSubscription(h)).subscription
+    const change = (eventNames: string[]) =>
+      h.service.updateSubscription(ownerCtx(), id, { eventNames })
+    await expect(change([CrmEvents.PersonCreated, UnavailableEvents.PersonMerged])).rejects.toThrow(
+      "not a known domain event",
+    )
+
+    const stored = h.subscriptions.get(id) as WebhookSubscriptionRecord
+    h.subscriptions.set(id, { ...stored, eventNames: [UnavailableEvents.PersonMerged] })
+    const both = [CrmEvents.DealWon, UnavailableEvents.PersonMerged]
+    expect((await change(both)).eventNames).toEqual(both)
+    expect((await change([CrmEvents.DealWon])).eventNames).toEqual([CrmEvents.DealWon])
+    await expect(change(both)).rejects.toThrow("not a known domain event")
+    await expect(change([])).rejects.toThrow("subscribe to at least one event")
   })
 
   test("PERMISSIONS: a viewer is denied reads and writes alike", async () => {

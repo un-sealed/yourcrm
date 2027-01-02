@@ -377,6 +377,26 @@ export function createCallingService(deps: CallingServiceDeps) {
       },
       ctx.actorId,
     )
+    // Without the address of the recording: whoever has it can listen, and
+    // an event travels to places that were never asked for consent.
+    await events.emit(
+      createEvent({
+        event: CommunicationEvents.CallRecordingReady,
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        entityType: "call",
+        entityId: callId,
+        after: {
+          ...call,
+          recording: {
+            id: recording.id,
+            durationSeconds: input.durationSeconds ?? null,
+            sizeBytes: input.sizeBytes ?? null,
+          },
+        },
+        correlationId: ctx.correlationId,
+      }),
+    )
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -480,13 +500,10 @@ export function createCallingService(deps: CallingServiceDeps) {
   }
 
   /**
-   * `CommunicationEvents` (`@unsealed-crm/events`) only exports `CallCompleted`
-   * today — there is no `call.started`/`call.answered`/`call.recording_ready`
-   * constant yet (spec 17-calling §9 lists all four; only one exists in the
-   * shared package `@unsealed-crm/crm` does not own). Per this agent's hard
-   * rules, a missing event constant is a blocker to report, not a string
-   * literal to invent — so only the transition INTO `completed` emits an
-   * event; every other mutation still writes an audit row.
+   * Only the transition INTO `completed` is announced. Spec 17-calling §9 also
+   * asks for `call.started` and `call.answered`; both need a phone provider
+   * that reports a call while it happens, and there is none yet (see
+   * `UnavailableEvents` in `@unsealed-crm/events`).
    */
   async function emitIfCompleted(input: {
     workspaceId: string

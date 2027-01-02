@@ -5,19 +5,44 @@ import {
   describeActionProblem,
   describeWorkflow,
   emptyWorkflowAction,
+  describeTrigger,
   formatRunTimestamp,
-  objectTypeOfTrigger,
   RUN_STATUS_TONES,
-  toConditionFields,
+  type Workflow,
   type WorkflowCatalogue,
 } from "./types"
-import { isWorkflowDraftValid, toWorkflowPayload, type WorkflowDraft } from "./workflow-editor"
+import {
+  isWorkflowDraftValid,
+  toWorkflowPatch,
+  toWorkflowPayload,
+  type WorkflowDraft,
+} from "./workflow-editor"
 
 const catalogue: WorkflowCatalogue = {
   triggers: [
-    { event: "person.created", label: "Person created", domain: "person" },
-    { event: "deal.stage_changed", label: "Deal stage changed", domain: "deal" },
+    {
+      event: "person.created",
+      label: "Person created",
+      domain: "person",
+      entityType: "person",
+      fields: [
+        { name: "status", label: "Status", type: "text" },
+        { name: "ownerId", label: "Owner", type: "user" },
+      ],
+      hasBefore: false,
+      actions: ["create_task", "update_field", "add_tag", "notify"],
+    },
+    {
+      event: "message.received",
+      label: "WhatsApp message received",
+      domain: "message",
+      entityType: "whatsapp_message",
+      fields: [{ name: "body", label: "Text", type: "text" }],
+      hasBefore: false,
+      actions: ["create_task", "notify"],
+    },
   ],
+  unavailableTriggers: [{ event: "person.merged", label: "People merged" }],
   actions: [{ type: "create_task", label: "Create a task" }],
   targets: [
     { objectType: "person", fields: ["status", "ownerId"] },
@@ -47,6 +72,17 @@ describe("automation/action-drafts", () => {
       "Set status to hot",
     )
     expect(describeAction({ type: "notify", title: "Hi" })).toContain("the workflow owner")
+    expect(describeAction({ type: "notify", title: "Hi", userId: "u1" })).toBe(
+      'Notify a colleague: "Hi"',
+    )
+  })
+
+  test("a field is called what the trigger calls it, and nobody reads an id", () => {
+    const trigger = catalogue.triggers[0]
+    const set = (field: string) =>
+      describeAction({ type: "update_field", field, value: "0b9f" }, trigger)
+    expect(set("status")).toBe("Set status to 0b9f")
+    expect(set("ownerId")).toBe("Change owner")
   })
 })
 
@@ -72,8 +108,28 @@ describe("automation/summaries", () => {
     ).toContain("+1 more")
   })
 
-  test("an unknown trigger falls back to the raw event name", () => {
-    expect(describeWorkflow({ triggerEvent: "quote.sent", actions: [] })).toBe("When quote.sent")
+  test("a trigger reads as words in every state", () => {
+    const when = (triggerEvent: string, from?: WorkflowCatalogue) =>
+      describeWorkflow({ triggerEvent, actions: [] }, from)
+    expect(when("message.received", catalogue)).toBe("When WhatsApp message received")
+    expect(when("person.merged", catalogue)).toBe("When people merged")
+    expect(when("quote.sent")).toBe("When quote sent")
+  })
+
+  test("a trigger that is gone is marked, but not while the catalogue is missing", () => {
+    expect(describeTrigger("person.created", catalogue)).toEqual({
+      label: "Person created",
+      available: true,
+    })
+    expect(describeTrigger("person.merged", catalogue)).toEqual({
+      label: "People merged",
+      available: false,
+    })
+    expect(describeTrigger("old.thing_done", catalogue)).toEqual({
+      label: "Old thing done",
+      available: false,
+    })
+    expect(describeTrigger("person.merged", null).available).toBe(true)
   })
 
   test("timestamps render an em dash when absent", () => {
@@ -86,26 +142,6 @@ describe("automation/summaries", () => {
     for (const status of statuses) {
       expect(RUN_STATUS_TONES[status], status).toBeDefined()
     }
-  })
-})
-
-describe("automation/condition-fields", () => {
-  test("the builder offers the target's fields plus before-state and event metadata", () => {
-    const fields = toConditionFields(catalogue, objectTypeOfTrigger("person.created"))
-    const names = fields.map((f) => f.name)
-    expect(names).toContain("status")
-    expect(names).toContain("before.status")
-    expect(names).toContain("event.actorType")
-  })
-
-  test("an unknown object still offers the event metadata", () => {
-    const names = toConditionFields(catalogue, "quote").map((f) => f.name)
-    expect(names).toEqual(["event.entityType", "event.actorType"])
-  })
-
-  test("the object type comes from the event domain", () => {
-    expect(objectTypeOfTrigger("deal.stage_changed")).toBe("deal")
-    expect(objectTypeOfTrigger("")).toBeNull()
   })
 })
 
@@ -133,5 +169,50 @@ describe("automation/draft-validation", () => {
     const payload = toWorkflowPayload({ ...valid, name: "  Welcome  ", description: "  " })
     expect(payload.name).toBe("Welcome")
     expect(payload.description).toBeNull()
+  })
+
+  const saved = {
+    name: "Old one",
+    description: null,
+    triggerEvent: "person.merged",
+    conditions: null,
+    actions: [{ type: "add_tag", tag: "vip" }],
+  } as Workflow
+  const unchanged: WorkflowDraft = {
+    name: saved.name,
+    description: "",
+    triggerEvent: saved.triggerEvent,
+    conditions: saved.conditions,
+    actions: [...saved.actions],
+  }
+
+  test("a change sends only what changed, so an old automation can be renamed", () => {
+    expect(toWorkflowPatch({ ...unchanged, name: "New name" }, saved)).toEqual({
+      name: "New name",
+      description: null,
+    })
+    expect(toWorkflowPatch({ ...unchanged, triggerEvent: "person.created" }, saved)).toEqual({
+      name: "Old one",
+      description: null,
+      triggerEvent: "person.created",
+    })
+    expect(isWorkflowDraftValid({ ...unchanged, name: "New name" }, catalogue, saved)).toBe(true)
+  })
+
+  test("an action has to fit the trigger once one of them changes", () => {
+    const moved = { ...unchanged, triggerEvent: "message.received" }
+    expect(isWorkflowDraftValid(moved, catalogue, saved)).toBe(false)
+    const fixed: WorkflowDraft = { ...moved, actions: [{ type: "notify", title: "Hi" }] }
+    expect(isWorkflowDraftValid(fixed, catalogue, saved)).toBe(true)
+  })
+
+  test("a condition without a value cannot be saved, because it would never match", () => {
+    const conditions: WorkflowDraft["conditions"] = {
+      type: "group",
+      id: "g",
+      combinator: "and",
+      children: [{ type: "condition", id: "c", field: "status", operator: "eq", value: "" }],
+    }
+    expect(isWorkflowDraftValid({ ...valid, conditions }, catalogue)).toBe(false)
   })
 })

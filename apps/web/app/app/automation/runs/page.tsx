@@ -14,8 +14,11 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { Card, CardHeader, ListToolbar, PageHeader } from "@/components/page"
 import {
+  describeActionType,
+  describeTrigger,
   formatRunTimestamp,
   RUN_STATUS_TONES,
+  type WorkflowCatalogue,
   type WorkflowRun,
   type WorkflowRunDetail,
   type WorkflowRunsListResponse,
@@ -28,6 +31,7 @@ import {
  */
 export default function AutomationRunsPage() {
   const [rows, setRows] = useState<WorkflowRun[]>([])
+  const [catalogue, setCatalogue] = useState<WorkflowCatalogue | null>(null)
   const [status, setStatus] = useState("")
   const [selected, setSelected] = useState<WorkflowRunDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -54,6 +58,14 @@ export default function AutomationRunsPage() {
     void load()
   }, [load])
 
+  useEffect(() => {
+    apiFetch<WorkflowCatalogue>("/api/v1/automation/catalogue")
+      .then(setCatalogue)
+      .catch(() => {
+        // Only for the names of the triggers; the history works without it.
+      })
+  }, [])
+
   const open = useCallback(async (runId: string) => {
     try {
       setSelected(await apiFetch<WorkflowRunDetail>(`/api/v1/automation/runs/${runId}`))
@@ -75,7 +87,9 @@ export default function AutomationRunsPage() {
         id: "trigger",
         header: "Trigger",
         accessor: (row) => (
-          <span className="font-semibold text-ink-primary">{row.triggerEvent}</span>
+          <span className="font-semibold text-ink-primary">
+            {describeTrigger(row.triggerEvent, catalogue).label}
+          </span>
         ),
       },
       {
@@ -124,7 +138,7 @@ export default function AutomationRunsPage() {
         ),
       },
     ],
-    [open],
+    [catalogue, open],
   )
 
   const header = (
@@ -225,7 +239,7 @@ export default function AutomationRunsPage() {
                         {step.stepIndex + 1}
                       </span>
                       <span className="min-w-0 flex-1 font-semibold text-ink-primary">
-                        {step.actionType}
+                        {describeActionType(step.actionType)}
                       </span>
                       <Badge tone={RUN_STATUS_TONES[step.status] ?? "secondary"}>
                         {step.status}

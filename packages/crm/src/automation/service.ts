@@ -2,10 +2,13 @@ import { AutomationEvents, createEvent, cutText, getEventBus } from "@unsealed-c
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import { ZodError } from "zod"
 import {
+  assertMayInstructWorkflow,
   assertWorkflowActionAllowed,
   assertWorkflowActorResolved,
   ownerMaySeeRecord,
+  visibleWorkflowRun,
   workflowPermission,
+  workflowRunsAs,
   WORKFLOW_OBJECT,
 } from "./access"
 import {
@@ -24,6 +27,7 @@ import {
   WORKFLOW_MAX_CASCADE_DEPTH,
   type WorkflowActionInput,
 } from "./schemas"
+import { explainImpossibleAction, explainWhyItCannotRun } from "./triggers"
 import type {
   WorkflowActionTarget,
   WorkflowAutomationServiceContext,
@@ -93,6 +97,15 @@ export class WorkflowRunNotFoundError extends Error {
   }
 }
 
+/** A definition that could never do its work. The message is for its author. */
+export class WorkflowDefinitionError extends Error {
+  readonly code = "INVALID_WORKFLOW"
+  constructor(message: string) {
+    super(message)
+    this.name = "WorkflowDefinitionError"
+  }
+}
+
 export class WorkflowActionError extends Error {
   readonly code = "WORKFLOW_ACTION_FAILED"
   constructor(message: string) {
@@ -125,19 +138,6 @@ export function parseWorkflowRunCorrelationId(correlationId?: string | null): st
 
 function stringOrNull(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null
-}
-
-/** Whose rights a workflow has. Null when it names nobody. */
-function runsAs(workflow: WorkflowRecord): string | null {
-  return stringOrNull(workflow.ownerId) ?? stringOrNull(workflow.createdBy)
-}
-
-/**
- * The run history is open to every member, and the event behind a run holds a
- * record that not all of them may see.
- */
-function withoutRecord(run: WorkflowRunRecord): WorkflowRunRecord {
-  return { ...run, triggerPayload: undefined }
 }
 
 /** Why it failed, for the run history. People read it there. */
@@ -175,6 +175,23 @@ function renderText(template: string, record: Record<string, unknown>): string {
   return cutText(renderWorkflowTemplate(template, record), MAX_TEXT_LENGTH)
 }
 
+/** The parts of a workflow that decide what it does, and with whose access. */
+const WHAT_IT_DOES = [
+  "triggerEvent",
+  "triggerEntityType",
+  "conditions",
+  "actions",
+  "ownerId",
+] as const
+
+/** The actions of a saved workflow. They are JSON, so nothing about them is certain. */
+function storedActions(workflow: WorkflowRecord): { type: string }[] {
+  return (Array.isArray(workflow.actions) ? workflow.actions : []).filter(
+    (action): action is { type: string } =>
+      typeof action === "object" && action !== null && typeof action.type === "string",
+  )
+}
+
 export function createWorkflowAutomationService(deps: WorkflowAutomationServiceDeps) {
   const events = deps.events ?? getEventBus()
   const now = deps.now ?? (() => new Date())
@@ -203,6 +220,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
   ): Promise<WorkflowRecord> {
     requirePermission(workflowPermission(ctx, "create"))
     const input = createWorkflowSchema.parse(rawInput)
+    refuse(explainImpossibleAction(input.triggerEvent, input.actions))
     // A workflow runs as its owner, so letting an author hand ownership to
     // a more privileged colleague would be an escalation. Ownership is the
     // author unless an automation admin says otherwise.
@@ -227,6 +245,10 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     return workflow
   }
 
+  function refuse(problem: string | null): void {
+    if (problem !== null) throw new WorkflowDefinitionError(problem)
+  }
+
   function assertMayAssignOwner(ctx: WorkflowAutomationServiceContext, ownerId: string): string {
     requirePermission(workflowPermission(ctx, "admin"))
     return ownerId
@@ -241,12 +263,24 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     const patch = updateWorkflowSchema.parse(rawPatch)
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new WorkflowNotFoundError(id)
-    // It works with its owner's rights, so nobody else may decide what it does.
-    if (runsAs(before) !== ctx.actorId) requirePermission(workflowPermission(ctx, "admin"))
+    // Only when one of the two is being changed: renaming an old workflow must
+    // not fail because of something its author did not touch.
+    if (patch.triggerEvent !== undefined || patch.actions !== undefined) {
+      refuse(
+        explainImpossibleAction(
+          patch.triggerEvent ?? String(before.triggerEvent),
+          patch.actions ?? storedActions(before),
+        ),
+      )
+    }
     const ownerId =
       patch.ownerId == null || patch.ownerId === ctx.actorId
         ? patch.ownerId
         : assertMayAssignOwner(ctx, patch.ownerId)
+    // Its name and description are anybody's to improve, what it does is not.
+    if (WHAT_IT_DOES.some((key) => patch[key] !== undefined)) {
+      assertMayInstructWorkflow(ctx, workflowRunsAs({ ...before, ...patch }))
+    }
     const after = await deps.store.update(
       ctx.workspaceId,
       id,
@@ -282,6 +316,9 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     requirePermission(workflowPermission(ctx, enabled ? "run_automation" : "update"))
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new WorkflowNotFoundError(id)
+    // A workflow whose trigger was retired stays readable and can be switched
+    // off, but switching it on would promise something that never happens.
+    if (enabled) refuse(explainWhyItCannotRun(String(before.triggerEvent), storedActions(before)))
     const after = await deps.store.update(
       ctx.workspaceId,
       id,
@@ -351,7 +388,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     requirePermission(workflowPermission(ctx, "read"))
     const query = workflowRunQuerySchema.parse(rawQuery)
     const page = await deps.store.listRuns(ctx.workspaceId, query)
-    return { ...page, data: page.data.map(withoutRecord) }
+    return { ...page, data: page.data.map((run) => visibleWorkflowRun(ctx, run)) }
   }
 
   async function getRun(
@@ -362,7 +399,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     const run = await deps.store.findRunById(ctx.workspaceId, runId)
     if (!run) throw new WorkflowRunNotFoundError(runId)
     const steps = await deps.store.listRunSteps(ctx.workspaceId, runId)
-    return { run: withoutRecord(run), steps }
+    return { run: visibleWorkflowRun(ctx, run), steps }
   }
 
   /* ------------------------------- dispatch ------------------------------- */
@@ -403,7 +440,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         status: tooDeep ? "skipped" : "queued",
         depth,
         parentRunId,
-        actorId: runsAs(workflow),
+        actorId: workflowRunsAs(workflow),
         correlationId: event.correlationId ?? null,
         error: tooDeep ? TOO_DEEP : null,
       })
@@ -533,7 +570,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
 
     // PERMISSION INHERITANCE: resolve the owner's role NOW, not when the
     // workflow was written, and refuse to run at all if they have left.
-    const ownerId = runsAs(workflow) ?? ""
+    const ownerId = workflowRunsAs(workflow) ?? ""
     let actorRole: string
     try {
       const resolved = ownerId === "" ? null : await deps.resolveActorRole(workspaceId, ownerId)

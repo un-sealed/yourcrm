@@ -35,6 +35,8 @@ export interface FilterFieldDef {
   label: string
   type: FilterFieldType
   options?: { value: string; label: string }[]
+  /** Only these, for a field where not every operator of its type makes sense. */
+  operators?: FilterOperator[]
 }
 
 export interface FilterCondition {
@@ -87,6 +89,11 @@ const OPERATORS_BY_TYPE: Record<FilterFieldType, FilterOperator[]> = {
 /** Operators valid for a field type (drives the operator dropdown). */
 export function operatorsForFieldType(type: FilterFieldType): FilterOperator[] {
   return [...(OPERATORS_BY_TYPE[type] ?? [])]
+}
+
+/** Operators to offer for one field. */
+export function operatorsForField(field: FilterFieldDef): FilterOperator[] {
+  return field.operators === undefined ? operatorsForFieldType(field.type) : [...field.operators]
 }
 
 let filterIdCounter = 0
@@ -287,6 +294,9 @@ function fieldFor(fields: FilterFieldDef[], name: string): FilterFieldDef | unde
   return fields.find((field) => field.name === name)
 }
 
+/** Without it a select shows its first option although nothing is chosen yet. */
+const CHOOSE = "Choose"
+
 interface ValueEditorProps {
   field: FilterFieldDef
   operator: FilterOperator
@@ -336,7 +346,11 @@ function ValueEditor({
         aria-label={label}
         className="h-9 w-28 text-[13px]"
         value={toValueString(value)}
-        onChange={(event) => onChange(event.currentTarget.value === "true")}
+        placeholder={CHOOSE}
+        onChange={(event) => {
+          const chosen = event.currentTarget.value
+          onChange(chosen === "" ? "" : chosen === "true")
+        }}
         options={[
           { value: "true", label: "True" },
           { value: "false", label: "False" },
@@ -350,6 +364,7 @@ function ValueEditor({
         aria-label={label}
         className="h-9 w-auto min-w-28 flex-1 text-[13px]"
         value={toValueString(value)}
+        placeholder={CHOOSE}
         onChange={(event) => onChange(event.currentTarget.value)}
         options={field.options ?? []}
       />
@@ -405,7 +420,7 @@ function ConditionRow({
   fields,
 }: ConditionRowProps): React.ReactElement {
   const field = fieldFor(fields, condition.field) ?? fields[0]
-  const operators = field !== undefined ? operatorsForFieldType(field.type) : []
+  const operators = field !== undefined ? operatorsForField(field) : []
   return (
     <div
       data-slot="filter-condition"
@@ -420,8 +435,11 @@ function ConditionRow({
         value={condition.field}
         onChange={(event) => {
           const next = fieldFor(fields, event.currentTarget.value)
-          const nextOperators = next !== undefined ? operatorsForFieldType(next.type) : []
+          const nextOperators = next !== undefined ? operatorsForField(next) : []
           const fallback = nextOperators[0] ?? "eq"
+          // A value of another type, or a choice of another list, would stay
+          // behind unseen and never match.
+          const keepsValue = next?.type === field?.type && next?.type !== "select"
           onChange(
             updateFilterNode(tree, condition.id, (node) =>
               node.type === "condition"
@@ -429,6 +447,7 @@ function ConditionRow({
                     ...node,
                     field: event.currentTarget.value,
                     operator: nextOperators.includes(node.operator) ? node.operator : fallback,
+                    value: keepsValue ? node.value : "",
                   }
                 : node,
             ),
@@ -550,7 +569,7 @@ function GroupView({
                   group.id,
                   createFilterCondition(
                     defaultField.name,
-                    operatorsForFieldType(defaultField.type)[0] ?? "eq",
+                    operatorsForField(defaultField)[0] ?? "eq",
                   ),
                 ),
               )

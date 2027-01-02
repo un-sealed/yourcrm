@@ -13,6 +13,7 @@ import {
 } from "@unsealed-crm/crm/src/knowledge-base"
 import { createSearchService } from "@unsealed-crm/crm/src/search"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { getEventBus } from "@unsealed-crm/events"
 import {
   createKbArticleRepository,
   createKbCategoryRepository,
@@ -134,6 +135,7 @@ function defaultService(): KnowledgeBaseService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
+    events: getEventBus(),
     search: {
       indexArticle: (ctx, article) =>
         searchService.indexRecord(ctx, {
