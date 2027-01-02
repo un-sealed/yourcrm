@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { AutomationEvents, createEvent, CrmEvents, EventBus } from "@unsealed-crm/events"
+import { AutomationEvents, createEvent, CrmEvents } from "@unsealed-crm/events"
 import type { DomainEvent } from "@unsealed-crm/events"
-import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import {
   createStore,
   expectDenied,
