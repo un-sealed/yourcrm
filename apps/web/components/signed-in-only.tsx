@@ -8,7 +8,8 @@ import { ServiceUnavailable } from "./service-unavailable"
  *
  * It decides what to show, not what may be read: pages hold no data of their own, and the API
  * checks the session on every call. A layout is not rendered again while people move between
- * its pages, so a session that ends in the meantime is noticed by `lib/session-expiry.ts`.
+ * its pages, so a session that ends in the meantime is noticed by `lib/session-expiry.ts`. That
+ * also covers an "unknown" session, which this server cannot check.
  */
 export async function SignedInOnly({ children }: { children: React.ReactNode }) {
   const status = await getSessionStatus()

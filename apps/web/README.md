@@ -26,7 +26,9 @@ that cannot work stops the server at start):
 | `TRUSTED_PROXY_HOPS`                                                                        | `0`                     | Reverse proxies in front of this server, to find the visitor. |
 
 `NEXT_PUBLIC_API_URL` is only for an API that browsers must reach at an address of its own. It is
-fixed while building. Leave it out otherwise.
+fixed while building. Leave it out otherwise. On another host than `APP_URL`, browsers keep the
+session cookie from this server, so the sign-in guard leaves the decision to the browser: signed-out
+visitors then see the empty app for a moment before they get to the sign-in page.
 
 `GET /health` answers 200 while the web server works, and says whether it reaches the API.
 

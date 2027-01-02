@@ -1,5 +1,6 @@
 import { cache } from "react"
 import { cookies, headers } from "next/headers"
+import { publicApiUrl } from "./env"
 import { clientAddress } from "./server/client-address"
 import { REQUESTED_PATH_HEADER } from "./server/request-headers"
 import { getWebSettings } from "./server/settings"
@@ -20,18 +21,30 @@ const SESSION_CHECK_TIMEOUT_MS = 8_000
 /**
  * "Signed out" and "could not find out" need different pages: sending a signed-in person to the
  * sign-in form because the API is restarting looks like their account is gone.
+ *
+ * "unknown" means only the browser can tell, see `receivesSessionCookie`.
  */
-export type SessionStatus = "signed_in" | "signed_out" | "unavailable"
+export type SessionStatus = "signed_in" | "signed_out" | "unavailable" | "unknown"
 
 /** Asks at most once per page view, however many components want to know. */
 export const getSessionStatus = cache(async (): Promise<SessionStatus> => {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value
+  const settings = getWebSettings()
+  if (!receivesSessionCookie(settings.APP_URL, publicApiUrl())) return "unknown"
   if (!token) return "signed_out"
 
-  const settings = getWebSettings()
   const visitor = clientAddress(await headers(), settings.TRUSTED_PROXY_HOPS)
   return checkSession(token, { apiUrl: settings.API_URL, clientAddress: visitor })
 })
+
+/**
+ * Browsers keep the session cookie for the host that set it, whatever the port. An API published
+ * on another host (NEXT_PUBLIC_API_URL) sets it there, and this server never gets to see it. Taking
+ * that for "signed out" would send people back to the sign-in form right after they signed in.
+ */
+export function receivesSessionCookie(appUrl: string, publicApi: string): boolean {
+  return publicApi === "" || new URL(publicApi).hostname === new URL(appUrl).hostname
+}
 
 export async function checkSession(
   token: string,

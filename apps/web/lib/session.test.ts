@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { checkSession } from "./session"
+import { checkSession, receivesSessionCookie } from "./session"
 
 type Sent = { url: string; headers: Headers }
 
@@ -38,5 +38,14 @@ describe("web/session check", () => {
       throw new TypeError("fetch failed")
     })
     expect(status).toBe("unavailable")
+  })
+
+  test("knows when the session cookie belongs to another host", () => {
+    const app = "https://crm.example.com"
+    expect(receivesSessionCookie(app, "")).toBe(true)
+    expect(receivesSessionCookie(app, "https://crm.example.com/")).toBe(true)
+    // Cookies do not care about the port: the usual setup while developing.
+    expect(receivesSessionCookie("http://localhost:3000", "http://localhost:4000")).toBe(true)
+    expect(receivesSessionCookie(app, "https://api.example.com")).toBe(false)
   })
 })
