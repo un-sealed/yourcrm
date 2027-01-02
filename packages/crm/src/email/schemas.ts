@@ -27,6 +27,21 @@ export const emailAddressInputSchema = z.object({
 export type EmailAddressInput = z.infer<typeof emailAddressInputSchema>
 
 /**
+ * An address on mail we received. Looser than the one above: the message is
+ * already here, and a sender with an unusual address is still a person who
+ * wrote to somebody.
+ */
+export const receivedEmailAddressSchema = z.object({
+  address: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(320)
+    .regex(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/),
+  name: z.string().trim().max(255).nullish(),
+})
+
+/**
  * Attachment METADATA. `storageKey` points at an object already uploaded
  * through `@unsealed-crm/storage` — there is deliberately no field to POST bytes
  * or base64 through this API.
@@ -88,11 +103,11 @@ export const inboundEmailMessageSchema = z.object({
   /** Raw `References` header or an already-split list. */
   references: z.union([z.string().max(8000), z.array(z.string().max(998)).max(200)]).nullish(),
   subject: z.string().max(998).nullish(),
-  from: emailAddressInputSchema,
-  to: z.array(emailAddressInputSchema).max(200).default([]),
-  cc: z.array(emailAddressInputSchema).max(200).default([]),
-  bcc: z.array(emailAddressInputSchema).max(200).default([]),
-  replyTo: emailAddressInputSchema.nullish(),
+  from: receivedEmailAddressSchema,
+  to: z.array(receivedEmailAddressSchema).max(200).default([]),
+  cc: z.array(receivedEmailAddressSchema).max(200).default([]),
+  bcc: z.array(receivedEmailAddressSchema).max(200).default([]),
+  replyTo: receivedEmailAddressSchema.nullish(),
   bodyText: z.string().max(1_000_000).nullish(),
   bodyHtml: z.string().max(2_000_000).nullish(),
   attachments: z.array(emailAttachmentInputSchema).max(50).default([]),

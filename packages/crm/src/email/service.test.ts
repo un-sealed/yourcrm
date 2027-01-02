@@ -12,11 +12,14 @@ import type { BaseRecord } from "@unsealed-crm/validation"
 import { createConsoleEmailProvider } from "./console-email-provider"
 import {
   createEmailService,
+  EmailAttachmentsUnavailableError,
   EmailConnectionUnavailableError,
+  EmailSenderNotAllowedError,
   EmailSendFailedError,
   EmailThreadNotFoundError,
   type EmailService,
 } from "./service"
+import { EMAIL_OUTCOME_UNKNOWN, EmailTransportError } from "./transport-error"
 import { createEmailTransportCatalog } from "./types"
 import type {
   EmailAttachmentRecord,
@@ -25,10 +28,12 @@ import type {
   EmailMessageRecord,
   EmailMessageStore,
   EmailParticipantRecord,
+  EmailServiceDeps,
   EmailThreadListQuery,
   EmailThreadRecord,
   EmailThreadStore,
   EmailTransportPort,
+  EmailTransportSendInput,
 } from "./types"
 
 const CONNECTION_ID = "conn_email_1"
@@ -278,6 +283,8 @@ type SetupOptions = {
   transport?: EmailTransportPort
   /** No connected email integration in this workspace. */
   noConnection?: boolean
+  connectionConfig?: Record<string, unknown>
+  loadAttachment?: EmailServiceDeps["loadAttachment"]
   workspaceId?: string
   backing?: ReturnType<typeof makeEmailStores>
 }
@@ -299,6 +306,7 @@ function setup(options: SetupOptions = {}) {
   const transport = options.transport ?? provider
   /** Every secret the transport was handed — proves the one-hop contract. */
   const secretsSeen: (string | null)[] = []
+  const clock = { now: new Date("2026-03-01T10:00:00.000Z") }
 
   const service = createEmailService({
     threads: backing.threadStore,
@@ -313,7 +321,11 @@ function setup(options: SetupOptions = {}) {
         return {
           id: CONNECTION_ID,
           providerId: transport.id,
-          config: { fromAddress: "sales@unsealed.test", fromName: "Unsealed CRM Sales" },
+          config: {
+            fromAddress: "sales@unsealed.test",
+            fromName: "Unsealed CRM Sales",
+            ...options.connectionConfig,
+          },
         }
       },
     },
@@ -328,6 +340,7 @@ function setup(options: SetupOptions = {}) {
         if (!found) return null
         return {
           id: found.id,
+          idempotentSends: found.idempotentSends,
           sendEmail: async (input, transportCtx) => {
             secretsSeen.push(transportCtx.secret)
             return found.sendEmail(input, transportCtx)
@@ -336,14 +349,16 @@ function setup(options: SetupOptions = {}) {
       },
     },
     audit: async (input) => void audits.push(input),
-    now: () => new Date("2026-03-01T10:00:00.000Z"),
+    now: () => clock.now,
     newMessageId: () => {
       messageIdCounter += 1
       return `out-${messageIdCounter}@unsealed.test`
     },
+    messageIdDomain: "app.unsealed.test",
+    loadAttachment: options.loadAttachment,
   })
 
-  return { ctx, service, audits, backing, provider, secretsSeen, session }
+  return { ctx, service, audits, backing, provider, secretsSeen, session, clock }
 }
 
 function sendInput(overrides: Record<string, unknown> = {}) {
@@ -495,11 +510,92 @@ describe("email/service/send", () => {
     expect(audits.map((a) => a.action)).toContain("send_failed")
   })
 
-  test("no connected email integration is a clean domain error", async () => {
-    const { ctx, service } = setup({ noConnection: true })
-    await expect(service.sendMessage(ctx, sendInput())).rejects.toBeInstanceOf(
-      EmailConnectionUnavailableError,
+  test("without a connected account the person reads what to do", async () => {
+    const { ctx, service, backing } = setup({ noConnection: true })
+    const error = await service.sendMessage(ctx, sendInput()).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(EmailConnectionUnavailableError)
+    expect((error as Error).message).toBe(
+      "No email account is connected yet. An admin can connect one under Integrations.",
     )
+    expect(backing.messages.list(ctx.workspaceId)).toHaveLength(0)
+  })
+
+  test("the sender has to be on the domain of the account", async () => {
+    const { ctx, service } = setup()
+    const sent = await service.sendMessage(
+      ctx,
+      sendInput({ from: { address: "bo@unsealed.test" } }),
+    )
+    expect(sent.message.fromAddress).toBe("bo@unsealed.test")
+    await expect(
+      service.sendMessage(ctx, sendInput({ from: { address: "bo@bank.test" } })),
+    ).rejects.toBeInstanceOf(EmailSenderNotAllowedError)
+  })
+
+  test("replies go where the account says, unless the email says otherwise", async () => {
+    const { ctx, service, provider } = setup({
+      connectionConfig: { replyToAddress: "inbox@unsealed.test" },
+    })
+    const sent = await service.sendMessage(ctx, sendInput())
+    await service.sendMessage(ctx, sendInput({ replyTo: { address: "bo@unsealed.test" } }))
+    expect(provider.outbox.map((entry) => entry.input.replyTo?.address)).toEqual([
+      "inbox@unsealed.test",
+      "bo@unsealed.test",
+    ])
+    expect(sent.participants.at(-1)).toMatchObject({
+      role: "reply_to",
+      address: "inbox@unsealed.test",
+    })
+  })
+
+  test("somebody named twice gets one email", async () => {
+    const { ctx, service, provider } = setup()
+    const twice = [{ address: "ada@example.com" }, { address: "Ada@Example.com", name: "Ada" }]
+    const sent = await service.sendMessage(ctx, sendInput({ to: twice }))
+    expect(provider.outbox[0]?.input.to).toEqual([{ address: "ada@example.com", name: "Ada" }])
+    expect(sent.participants.filter((entry) => entry.role === "to")).toHaveLength(1)
+  })
+
+  test("attachments are sent with their bytes or not at all", async () => {
+    const attachments = [
+      { fileName: "q3.pdf", mimeType: "application/pdf", storageKey: "ws/q3.pdf" },
+    ]
+    const without = setup()
+    await expect(
+      without.service.sendMessage(without.ctx, sendInput({ attachments })),
+    ).rejects.toBeInstanceOf(EmailAttachmentsUnavailableError)
+    expect(without.provider.outbox).toHaveLength(0)
+
+    const { ctx, service, provider } = setup({
+      loadAttachment: async (workspaceId, attachment) =>
+        new TextEncoder().encode(`${workspaceId}:${attachment.storageKey}`),
+    })
+    await service.sendMessage(ctx, sendInput({ attachments }))
+    const [attachment] = provider.outbox[0]?.input.attachments ?? []
+    expect(attachment).toMatchObject({ fileName: "q3.pdf", contentType: "application/pdf" })
+    expect(new TextDecoder().decode(attachment?.content)).toBe(`${ctx.workspaceId}:ws/q3.pdf`)
+  })
+
+  test("recipients the server refused are named on the email", async () => {
+    const { ctx, service } = setup({
+      transport: {
+        id: "partial",
+        sendEmail: async () => ({ status: "sent", rejected: ["bob@example.com"] }),
+      },
+    })
+    const sent = await service.sendMessage(ctx, sendInput({ cc: [{ address: "bob@example.com" }] }))
+    expect(sent.message.status).toBe("sent")
+    expect(sent.message.lastError).toContain("bob@example.com")
+  })
+
+  test("a message that cannot be stored leaves no empty conversation", async () => {
+    const backing = makeEmailStores()
+    backing.messageStore.create = async () => {
+      throw new Error("database is down")
+    }
+    const { ctx, service } = setup({ backing })
+    await expect(service.sendMessage(ctx, sendInput())).rejects.toThrow("database is down")
+    expect(backing.threads.list(ctx.workspaceId)).toHaveLength(0)
   })
 
   test("an unknown explicit thread id is NOT_FOUND", async () => {
@@ -541,6 +637,314 @@ describe("email/service/send", () => {
     expect(reply.message.threadId).toBe(first.message.threadId)
     expect(reply.message.inReplyTo).toBe(String(first.message.messageId))
     expect(reply.message.referenceIds).toEqual([String(first.message.messageId)])
+  })
+
+  test("a follow-up that only names the thread answers its latest message", async () => {
+    const { ctx, service, clock } = setup()
+    const first = await service.sendMessage(ctx, sendInput())
+    const threadId = first.message.threadId
+    clock.now = new Date("2026-03-02T10:00:00.000Z")
+    await service.receiveInboundEmail(
+      inboundInput(ctx.workspaceId, {
+        messageId: "<CAF+Reply@mail.example.com>",
+        inReplyTo: `<${String(first.message.messageId)}>`,
+      }),
+    )
+    clock.now = new Date("2026-03-03T10:00:00.000Z")
+    const followUp = await service.sendMessage(ctx, sendInput({ threadId }))
+    expect(followUp.message.inReplyTo).toBe("CAF+Reply@mail.example.com")
+    expect(followUp.message.referenceIds).toEqual([
+      String(first.message.messageId),
+      "CAF+Reply@mail.example.com",
+    ])
+  })
+})
+
+/** A provider whose answers are scripted, one per try. */
+function scriptedTransport(
+  answers: (EmailTransportError | "sent")[],
+  options: { idempotentSends?: boolean } = {},
+) {
+  const inputs: EmailTransportSendInput[] = []
+  const transport: EmailTransportPort = {
+    id: "scripted",
+    ...options,
+    sendEmail: async (input) => {
+      inputs.push(input)
+      const answer = answers.shift() ?? "sent"
+      if (answer !== "sent") throw answer
+      return { status: "sent", providerMessageId: `prov-${inputs.length}` }
+    },
+  }
+  return { transport, inputs }
+}
+
+describe("email/service/sending once", () => {
+  const once = { idempotencyKey: "sequence:e1:step-2" }
+  const busy = () => new EmailTransportError("Try again in a few minutes.", { retryable: true })
+  const lost = (retryable: boolean) =>
+    new EmailTransportError(EMAIL_OUTCOME_UNKNOWN, { maybeSent: true, retryable })
+
+  test("the same key never sends a second email", async () => {
+    const { transport, inputs } = scriptedTransport([])
+    const { ctx, service, backing } = setup({ transport })
+    const first = await service.sendMessage(ctx, sendInput(), once)
+    const again = await service.sendMessage(ctx, sendInput(), once)
+    expect(again.message.id).toBe(first.message.id)
+    expect(again.participants).toEqual(first.participants)
+    expect(inputs).toHaveLength(1)
+    expect(backing.messages.list(ctx.workspaceId)).toHaveLength(1)
+    expect(String(first.message.messageId)).toMatch(/^[0-9a-f]{32}@app\.unsealed\.test$/)
+
+    await service.sendMessage(ctx, sendInput(), { idempotencyKey: "sequence:e1:step-3" })
+    expect(inputs).toHaveLength(2)
+  })
+
+  test("another workspace may use the same key", async () => {
+    const backing = makeEmailStores()
+    const one = setup({ backing })
+    const two = setup({ backing })
+    const a = await one.service.sendMessage(one.ctx, sendInput(), once)
+    const b = await two.service.sendMessage(two.ctx, sendInput(), once)
+    expect(a.message.messageId).not.toBe(b.message.messageId)
+  })
+
+  test("a clear no is tried again on the same row, with a new key for the provider", async () => {
+    const { transport, inputs } = scriptedTransport([busy()], { idempotentSends: true })
+    const { ctx, service, backing } = setup({ transport })
+    const error = await service.sendMessage(ctx, sendInput(), once).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: "EMAIL_SEND_FAILED", retryable: true, maybeSent: false })
+    expect((error as Error).message).toBe("Try again in a few minutes.")
+
+    const sent = await service.sendMessage(ctx, sendInput(), once)
+    expect(sent.message).toMatchObject({ status: "sent", lastError: null })
+    expect(backing.messages.list(ctx.workspaceId)).toHaveLength(1)
+    expect(inputs[1]?.messageId).toBe(String(inputs[0]?.messageId))
+    expect(inputs[1]?.idempotencyKey).not.toBe(inputs[0]?.idempotencyKey)
+  })
+
+  test("with an unknown outcome a provider that recognises repeats is asked again", async () => {
+    const { transport, inputs } = scriptedTransport([busy(), lost(true)], {
+      idempotentSends: true,
+    })
+    const { ctx, service, backing } = setup({ transport })
+    await service.sendMessage(ctx, sendInput(), once).catch(() => undefined)
+    const error = await service.sendMessage(ctx, sendInput(), once).catch((e: unknown) => e)
+    expect(error).toMatchObject({ retryable: true, maybeSent: true })
+    expect(backing.messages.list(ctx.workspaceId)[0]?.status).toBe("failed")
+
+    const sent = await service.sendMessage(ctx, sendInput(), once)
+    expect(sent.message.status).toBe("sent")
+    expect(inputs).toHaveLength(3)
+    // The provider must see the very same request, or it cannot recognise it.
+    expect(inputs[2]).toEqual(inputs[1] as EmailTransportSendInput)
+  })
+
+  test("the provider forgets the key after a day, so nothing is sent again then", async () => {
+    const { transport, inputs } = scriptedTransport([lost(true)], { idempotentSends: true })
+    const { ctx, service, backing, clock } = setup({ transport })
+    await service.sendMessage(ctx, sendInput(), once).catch(() => undefined)
+    const createdAt = backing.messages.list(ctx.workspaceId)[0]?.createdAt ?? ""
+    clock.now = new Date(new Date(createdAt).getTime() + 24 * 3_600_000)
+    const error = await service.sendMessage(ctx, sendInput(), once).catch((e: unknown) => e)
+    expect(error).toMatchObject({ retryable: false, maybeSent: true })
+    expect((error as Error).message).toBe(EMAIL_OUTCOME_UNKNOWN)
+    expect(inputs).toHaveLength(1)
+  })
+
+  test("a mail server cannot recognise a repeat, so an unknown outcome is final", async () => {
+    const { transport, inputs } = scriptedTransport([lost(false)])
+    const { ctx, service } = setup({ transport })
+    for (let call = 0; call < 2; call += 1) {
+      const error = await service.sendMessage(ctx, sendInput(), once).catch((e: unknown) => e)
+      expect(error).toMatchObject({ retryable: false, maybeSent: true })
+    }
+    expect(inputs).toHaveLength(1)
+  })
+
+  test("without a key an unknown outcome is never called retryable", async () => {
+    const { transport } = scriptedTransport([lost(true)], { idempotentSends: true })
+    const { ctx, service } = setup({ transport })
+    const error = await service.sendMessage(ctx, sendInput()).catch((e: unknown) => e)
+    expect(error).toMatchObject({ retryable: false, maybeSent: true })
+  })
+
+  test("a row another call is sending right now is left alone, an abandoned one is closed", async () => {
+    const { transport, inputs } = scriptedTransport([])
+    const { ctx, service, backing, clock } = setup({ transport })
+    const sent = await service.sendMessage(ctx, sendInput(), once)
+    // As a crash in the middle of the send leaves it.
+    backing.messages.update(sent.message.id, ctx.workspaceId, {
+      status: "queued",
+      providerMessageId: null,
+    })
+    clock.now = new Date(Date.now() + 60_000)
+    const error = await service.sendMessage(ctx, sendInput(), once).catch((e: unknown) => e)
+    expect(error).toMatchObject({ retryable: true, maybeSent: false, retryAfterSeconds: 60 })
+    expect(backing.messages.list(ctx.workspaceId)[0]?.status).toBe("queued")
+
+    clock.now = new Date(Date.now() + 20 * 60_000)
+    const later = await service.sendMessage(ctx, sendInput(), once).catch((e: unknown) => e)
+    expect(later).toMatchObject({ retryable: false, maybeSent: true })
+    expect(backing.messages.list(ctx.workspaceId)[0]).toMatchObject({
+      status: "failed",
+      lastError: EMAIL_OUTCOME_UNKNOWN,
+    })
+    expect(inputs).toHaveLength(1)
+  })
+
+  test("two calls at the same moment send one email", async () => {
+    const backing = makeEmailStores()
+    const create = backing.messageStore.create
+    const { transport, inputs } = scriptedTransport([])
+    const { ctx, service } = setup({ transport, backing })
+    // The unique index of the real table, hit by a call that came in between.
+    backing.messageStore.create = async (workspaceId, input, actorId) => {
+      await create(workspaceId, input, actorId)
+      throw new Error("duplicate key value violates unique constraint")
+    }
+    const error = await service.sendMessage(ctx, sendInput(), once).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: "EMAIL_SEND_FAILED", retryable: true })
+    expect(inputs).toHaveLength(0)
+  })
+
+  test("the unsubscribe button of mail programs", async () => {
+    const { ctx, service, provider } = setup()
+    await service.sendMessage(ctx, sendInput(), {
+      unsubscribeUrl: "https://app.unsealed.test/u/abc?x=1",
+    })
+    expect(provider.outbox[0]?.input.headers).toEqual({
+      "List-Unsubscribe": "<https://app.unsealed.test/u/abc?x=1>",
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    })
+    await expect(
+      service.sendMessage(ctx, sendInput(), { unsubscribeUrl: "javascript:alert(1)" }),
+    ).rejects.toThrow(TypeError)
+  })
+})
+
+describe("email/service/delivery news", () => {
+  async function sentEmail(overrides: Record<string, unknown> = {}) {
+    const fixture = setup()
+    const sent = await fixture.service.sendMessage(
+      fixture.ctx,
+      sendInput({ personId: "person_1", ...overrides }),
+    )
+    const report = (status: string, more: Record<string, unknown> = {}) =>
+      fixture.service.recordDelivery({
+        workspaceId: fixture.ctx.workspaceId,
+        connectionId: CONNECTION_ID,
+        emailMessageId: sent.message.id,
+        status,
+        ...more,
+      })
+    const stored = () => fixture.backing.messages.get(sent.message.id, fixture.ctx.workspaceId)
+    return { ...fixture, sent, report, stored }
+  }
+
+  test("delivered, then bounced, and never back", async () => {
+    const { report, stored } = await sentEmail()
+    expect(await report("delivered")).toEqual({ status: "updated" })
+    expect(stored()?.status).toBe("delivered")
+    expect(await report("delivered")).toMatchObject({ status: "ignored" })
+    expect(await report("failed")).toMatchObject({ status: "ignored" })
+    expect(await report("bounced", { permanent: true, reason: "No such mailbox." })).toEqual({
+      status: "updated",
+    })
+    expect(stored()).toMatchObject({ status: "bounced", lastError: "No such mailbox." })
+    expect(await report("delivered")).toMatchObject({ status: "ignored" })
+    expect(stored()?.status).toBe("bounced")
+  })
+
+  test("only a bounce that will repeat tells others to stop writing", async () => {
+    const events = captureEvents()
+    try {
+      const full = await sentEmail()
+      await full.report("bounced", { reason: "Mailbox full." })
+      expect(full.stored()?.status).toBe("bounced")
+      expect(events.count("email.bounced")).toBe(0)
+
+      const gone = await sentEmail()
+      await gone.report("bounced", { permanent: true })
+      const bounced = events.expectEmitted("email.bounced")
+      expect(bounced.after).toMatchObject({
+        threadId: gone.sent.message.threadId,
+        personId: "person_1",
+      })
+      expect(gone.audits.some((a) => a.action === "bounced" && a.source === "integration")).toBe(
+        true,
+      )
+    } finally {
+      events.release()
+    }
+  })
+
+  test("with several recipients the bounce is not blamed on the linked person", async () => {
+    const events = captureEvents()
+    try {
+      const { report } = await sentEmail({ cc: [{ address: "bob@example.com" }] })
+      await report("bounced", { permanent: true })
+      expect(events.expectEmitted("email.bounced").after).toMatchObject({ personId: null })
+    } finally {
+      events.release()
+    }
+  })
+
+  test("a spam complaint keeps the email delivered and has its own event", async () => {
+    const events = captureEvents()
+    try {
+      const { report, stored } = await sentEmail()
+      await report("complained", { reason: "Marked as spam." })
+      expect(stored()).toMatchObject({ status: "delivered", lastError: "Marked as spam." })
+      expect(await report("complained", { reason: "Marked as spam." })).toMatchObject({
+        status: "ignored",
+      })
+      expect(events.count("email.complained")).toBe(1)
+      expect(events.count("email.bounced")).toBe(0)
+    } finally {
+      events.release()
+    }
+  })
+
+  test("news about an email of another connection, workspace or try changes nothing", async () => {
+    const { report, stored } = await sentEmail()
+    for (const other of [
+      { connectionId: "conn_other" },
+      { workspaceId: "ws_other" },
+      { emailMessageId: "missing" },
+      { providerMessageId: "prov-other" },
+    ]) {
+      expect(await report("bounced", other)).toMatchObject({ status: "ignored" })
+    }
+    expect(stored()?.status).toBe("sent")
+  })
+
+  test("a webhook that is faster than the answer to our request is not undone", async () => {
+    const backing = makeEmailStores()
+    const report = (messageId: string, workspaceId: string) =>
+      fixture.service.recordDelivery({
+        workspaceId,
+        connectionId: CONNECTION_ID,
+        emailMessageId: messageId,
+        providerMessageId: "prov-1",
+        status: "delivered",
+      })
+    const fixture = setup({
+      backing,
+      transport: {
+        id: "fast",
+        sendEmail: async (input, context) => {
+          await report(input.emailMessageId ?? "", context.workspaceId)
+          throw new EmailTransportError(EMAIL_OUTCOME_UNKNOWN, { maybeSent: true })
+        },
+      },
+    })
+    const sent = await fixture.service.sendMessage(fixture.ctx, sendInput())
+    expect(sent.message).toMatchObject({
+      status: "delivered",
+      providerMessageId: "prov-1",
+      lastError: null,
+    })
   })
 })
 
@@ -598,10 +1002,14 @@ describe("email/service/inbound", () => {
       expect(stored?.status).toBe("received")
       expect(stored?.messageId).toBe("in-1@example.com")
 
-      events.expectEmitted("email.received", {
+      const received = events.expectEmitted("email.received", {
         workspaceId: fixture.ctx.workspaceId,
         entityType: "email_message",
         entityId: result.messageId,
+      })
+      expect(received.after).toMatchObject({
+        threadId: result.threadId,
+        fromAddress: "ada@example.com",
       })
       expect(fixture.audits.some((a) => a.action === "receive" && a.source === "integration")).toBe(
         true,
