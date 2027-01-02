@@ -1,3 +1,4 @@
+import { isNull } from "drizzle-orm"
 import { index, integer, pgTable, text, uuid, varchar } from "drizzle-orm/pg-core"
 import { baseColumns, ownerColumn, workspaceColumn } from "./base"
 
@@ -59,6 +60,17 @@ export const leads = pgTable(
   },
   (t) => [
     index("leads_workspace_idx").on(t.workspaceId),
+    index("leads_created_idx").on(t.workspaceId, t.createdAt, t.id).where(isNull(t.deletedAt)),
+    index("leads_search_idx")
+      .using(
+        "gin",
+        t.firstName.op("gin_trgm_ops"),
+        t.lastName.op("gin_trgm_ops"),
+        t.email.op("gin_trgm_ops"),
+        t.companyName.op("gin_trgm_ops"),
+      )
+      .with({ gin_pending_list_limit: 512 })
+      .where(isNull(t.deletedAt)),
     index("leads_status_idx").on(t.workspaceId, t.status),
     index("leads_source_idx").on(t.workspaceId, t.source),
     index("leads_person_idx").on(t.personId),

@@ -164,9 +164,9 @@ export function dealWeightedValue(
 }
 
 /**
- * Workspace-scoped deals. `pipelineId` / `stageId` / `personId` / `companyId`
- * stay plain columns (no joins here) until their owning modules land; tags,
- * custom fields and relationships attach via the shared repositories.
+ * Workspace-scoped deals. `personId` / `companyId` are plain ids of other
+ * modules and are not joined here; tags, custom fields and relationships
+ * attach via the shared repositories.
  */
 export function createDealsRepository() {
   const base = createBaseRepository(deals)

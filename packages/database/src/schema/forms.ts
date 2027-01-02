@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm"
+import { isNull, sql } from "drizzle-orm"
 import {
   boolean,
   index,
@@ -118,6 +118,9 @@ export const formSubmissions = pgTable(
   (t) => [
     index("form_submissions_form_idx").on(t.formId),
     index("form_submissions_workspace_idx").on(t.workspaceId),
+    index("form_submissions_created_idx")
+      .on(t.formId, t.createdAt, t.id)
+      .where(isNull(t.deletedAt)),
     index("form_submissions_lead_idx").on(t.leadId),
   ],
 )

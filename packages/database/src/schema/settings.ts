@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm"
+import { isNotNull, sql } from "drizzle-orm"
 import {
   check,
   index,
@@ -109,6 +109,7 @@ export const workspaceTeamMembers = pgTable(
   },
   (t) => [
     index("team_members_workspace_idx").on(t.workspaceId),
+    index("team_members_team_idx").on(t.teamId),
     index("team_members_membership_idx").on(t.membershipId),
     uniqueIndex("team_members_team_membership_uidx")
       .on(t.teamId, t.membershipId)
@@ -146,7 +147,14 @@ export const workspaceInvites = pgTable(
   },
   (t) => [
     index("workspace_invites_workspace_idx").on(t.workspaceId),
+    index("workspace_invites_invited_by_idx").on(t.invitedBy).where(isNotNull(t.invitedBy)),
+    index("workspace_invites_accepted_by_idx").on(t.acceptedBy).where(isNotNull(t.acceptedBy)),
+    index("workspace_invites_revoked_by_idx").on(t.revokedBy).where(isNotNull(t.revokedBy)),
     uniqueIndex("workspace_invites_token_uidx").on(t.tokenHash),
+    // One open invitation per address and workspace.
+    uniqueIndex("workspace_invites_pending_email_uidx")
+      .on(t.workspaceId, sql`lower(${t.email})`)
+      .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL AND ${t.deletedAt} IS NULL`),
     check("workspace_invites_role_chk", sql`${t.role} IN ('owner', 'admin', 'member', 'viewer')`),
   ],
 )
@@ -181,6 +189,8 @@ export const dataRequests = pgTable(
   },
   (t) => [
     index("data_requests_workspace_idx").on(t.workspaceId),
+    index("data_requests_requested_by_idx").on(t.requestedBy).where(isNotNull(t.requestedBy)),
+    index("data_requests_completed_by_idx").on(t.completedBy).where(isNotNull(t.completedBy)),
     index("data_requests_subject_idx").on(t.workspaceId, t.subjectType, t.subjectId),
     index("data_requests_status_idx").on(t.workspaceId, t.status),
     check("data_requests_kind_chk", sql`${t.kind} IN ('export', 'deletion')`),

@@ -92,6 +92,7 @@ export const customObjectRecords = pgTable(
   },
   (t) => [
     index("custom_object_records_object_idx").on(t.workspaceId, t.objectId),
+    index("custom_object_records_created_idx").on(t.objectId, t.createdAt, t.id),
     index("custom_object_records_owner_idx").on(t.ownerId),
     index("custom_object_records_display_name_idx").on(t.workspaceId, t.displayName),
     index("custom_object_records_field_values_idx").using("gin", t.fieldValues),

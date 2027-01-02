@@ -1,4 +1,4 @@
-import { isNull, sql } from "drizzle-orm"
+import { isNotNull, isNull, sql } from "drizzle-orm"
 import {
   index,
   integer,
@@ -119,6 +119,9 @@ export const whatsappConversations = pgTable(
   },
   (t) => [
     index("whatsapp_conversations_workspace_idx").on(t.workspaceId),
+    index("whatsapp_conversations_inbox_idx")
+      .on(t.workspaceId, sql`COALESCE(${t.lastMessageAt}, ${t.createdAt})`, t.id)
+      .where(isNull(t.deletedAt)),
     index("whatsapp_conversations_person_idx").on(t.personId),
     index("whatsapp_conversations_company_idx").on(t.companyId),
     index("whatsapp_conversations_last_message_idx").on(t.workspaceId, t.lastMessageAt),
@@ -189,6 +192,7 @@ export const whatsappMessages = pgTable(
   },
   (t) => [
     index("whatsapp_messages_workspace_idx").on(t.workspaceId),
+    index("whatsapp_messages_template_idx").on(t.templateId).where(isNotNull(t.templateId)),
     index("whatsapp_messages_conversation_idx").on(t.conversationId, t.createdAt),
     // Idempotency key for both inbound dedup and status-update lookups.
     uniqueIndex("whatsapp_messages_provider_message_uidx")

@@ -9,7 +9,8 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core"
-import { baseColumns, workspaceColumn } from "./base"
+import { baseColumns } from "./base"
+import { workspaces } from "./core"
 
 /**
  * Customer portal (spec 45-customer-portal, P0). Migration `0330_customer_portal.sql`.
@@ -84,7 +85,9 @@ export const portalIdentities = pgTable(
   "portal_identities",
   {
     ...baseColumns,
-    ...workspaceColumn,
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
     /** `people.id`. Plain uuid, no FK — see header. */
     personId: uuid("person_id").notNull(),
     email: varchar("email", { length: 320 }).notNull(),
@@ -120,7 +123,9 @@ export const portalAccessGrants = pgTable(
   "portal_access_grants",
   {
     ...baseColumns,
-    ...workspaceColumn,
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
     portalIdentityId: uuid("portal_identity_id")
       .notNull()
       .references(() => portalIdentities.id, { onDelete: "cascade" }),
@@ -135,6 +140,7 @@ export const portalAccessGrants = pgTable(
   },
   (t) => [
     index("portal_access_grants_workspace_idx").on(t.workspaceId),
+    index("portal_access_grants_portal_identity_idx").on(t.portalIdentityId),
     index("portal_access_grants_identity_idx").on(t.workspaceId, t.portalIdentityId),
     index("portal_access_grants_scope_idx").on(t.workspaceId, t.scopeType, t.scopeId),
     uniqueIndex("portal_access_grants_identity_scope_uidx")
@@ -155,7 +161,9 @@ export const portalSessions = pgTable(
   "portal_sessions",
   {
     ...baseColumns,
-    ...workspaceColumn,
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
     portalIdentityId: uuid("portal_identity_id")
       .notNull()
       .references(() => portalIdentities.id, { onDelete: "cascade" }),
@@ -174,6 +182,7 @@ export const portalSessions = pgTable(
     // tenant is known.
     uniqueIndex("portal_sessions_token_hash_uidx").on(t.tokenHash),
     index("portal_sessions_identity_idx").on(t.workspaceId, t.portalIdentityId),
+    index("portal_sessions_portal_identity_idx").on(t.portalIdentityId),
     index("portal_sessions_expires_idx").on(t.expiresAt),
     check("portal_sessions_kind_chk", sql`${t.kind} IN ('magic_link', 'session')`),
     check("portal_sessions_consumed_chk", sql`${t.consumedAt} IS NULL OR ${t.kind} = 'magic_link'`),

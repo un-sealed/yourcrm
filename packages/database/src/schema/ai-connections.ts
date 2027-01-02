@@ -67,5 +67,5 @@ export const systemAuditEvents = pgTable(
     after: jsonb("after"),
     correlationId: varchar("correlation_id", { length: 128 }),
   },
-  (t) => [index("system_audit_events_created_idx").on(t.createdAt)],
+  (t) => [index("system_audit_events_created_idx").on(t.createdAt.desc().nullsFirst())],
 )

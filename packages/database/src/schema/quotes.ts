@@ -1,5 +1,6 @@
 import { isNull } from "drizzle-orm"
 import {
+  bigint,
   date,
   index,
   integer,
@@ -97,7 +98,7 @@ export const quoteLineItems = pgTable(
     productId: uuid("product_id"),
     description: text("description").notNull(),
     quantity: integer("quantity").notNull().default(1),
-    unitAmountCents: integer("unit_amount_cents").notNull().default(0),
+    unitAmountCents: bigint("unit_amount_cents", { mode: "number" }).notNull().default(0),
     position: integer("position").notNull().default(0),
   },
   (t) => [
