@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { createServer } from "node:http"
-import { createServer as createSocket, type AddressInfo } from "node:net"
+import { createServer as createSocket } from "node:net"
 import { join } from "node:path"
 
 /**
@@ -12,12 +12,27 @@ import { join } from "node:path"
 
 const APP_DIR = join(import.meta.dirname, "..")
 
+/**
+ * Ports 4300 to 4399, which none of the app's own services use. Every Playwright worker has ten
+ * of its own, so two specs that look for one at the same moment cannot pick the same.
+ */
+const FIRST_PORT = 4300 + (Number(process.env.TEST_PARALLEL_INDEX ?? 0) % 10) * 10
+let handedOut = 0
+
 export async function freePort(): Promise<number> {
-  const socket = createSocket()
-  await new Promise<void>((resolve) => socket.listen(0, "127.0.0.1", resolve))
-  const { port } = socket.address() as AddressInfo
-  await new Promise((resolve) => socket.close(resolve))
-  return port
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const port = FIRST_PORT + (handedOut++ % 10)
+    if (await isFree(port)) return port
+  }
+  throw new Error(`Ports ${FIRST_PORT} to ${FIRST_PORT + 9} are all in use.`)
+}
+
+function isFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createSocket()
+    socket.once("error", () => resolve(false))
+    socket.listen(port, () => socket.close(() => resolve(true)))
+  })
 }
 
 export type Running = { url: string; stop: () => Promise<void> }
