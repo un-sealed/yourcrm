@@ -1,5 +1,5 @@
 import type { ServiceContext } from "../index"
-import type { AuditWriter } from "../ports"
+import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Customer Success service ports (mirrors the `people` reference module and
@@ -11,17 +11,8 @@ import type { AuditWriter } from "../ports"
  * (`customer-success-repository.ts`) and `writeAudit` to them, and the
  * hermetic test fakes satisfy them the same way.
  *
- * NO `EventEmitter` PORT HERE ON PURPOSE. Every other module emits its
- * mutations through a `<Domain>Events` constant from `@unsealed-crm/events`
- * (`CrmEvents`, `ReportEvents`, ...) — there is no `CsEvents` group in that
- * package. Inventing `cs.account.created` etc. as string literals would
- * violate the "no string literals, allowlist only" rule this module is
- * held to, so account/health-score/renewal/playbook mutations write an
- * audit row (via `AuditWriter` below) but do not emit a domain event in
- * P0. This is a reported blocker, not a silent gap — see the module
- * report. Playbook task application is the one exception: it goes through
- * the tasks module's own service via `TasksPort`, so a real
- * `CrmEvents.TaskCreated` event still fires for every task it creates.
+ * Playbook tasks go through the tasks module's own service (`TasksPort`), so
+ * every task a playbook creates is announced as `CrmEvents.TaskCreated`.
  */
 
 /** Pass-through record: inputs are zod-validated, outputs flow to envelopes. */
@@ -232,4 +223,5 @@ export type CustomerSuccessServiceDeps = {
   store: CustomerSuccessStore
   tasks: TasksPort
   audit: AuditWriter<CsAuditInput>
+  events?: EventEmitter
 }

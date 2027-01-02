@@ -239,8 +239,12 @@ describe("api/api-webhooks", () => {
   test("the event catalogue comes from @unsealed-crm/events", async () => {
     const res = await app.request("/api-webhooks/events")
     expect(res.status).toBe(200)
-    const body = (await res.json()) as Envelope<{ name: string; domain: string }[]>
-    expect(body.data.some((e) => e.name === "person.created" && e.domain === "person")).toBe(true)
+    const body = (await res.json()) as Envelope<{ name: string; label: string; domain: string }[]>
+    expect(body.data).toContainEqual({
+      name: "person.created",
+      label: "Person created",
+      domain: "person",
+    })
     expect(body.data.some((e) => e.name === "webhook.delivery_failed")).toBe(false)
   })
 

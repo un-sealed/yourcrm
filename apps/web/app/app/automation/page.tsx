@@ -24,6 +24,7 @@ import {
   SearchInput,
 } from "@/components/page"
 import {
+  describeTrigger,
   describeWorkflow,
   formatRunTimestamp,
   type Workflow,
@@ -133,8 +134,11 @@ export default function AutomationListPage() {
         id: "definition",
         header: "Does",
         accessor: (row) => (
-          <span className="text-ink-secondary">
-            {describeWorkflow(row, catalogue ?? undefined)}
+          <span className="flex flex-wrap items-center gap-2 text-ink-secondary">
+            {describeWorkflow(row, catalogue)}
+            {describeTrigger(row.triggerEvent, catalogue).available ? null : (
+              <Badge tone="warning">Not available</Badge>
+            )}
           </span>
         ),
       },

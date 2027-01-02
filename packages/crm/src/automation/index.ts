@@ -3,6 +3,7 @@ export {
   parseWorkflowRunCorrelationId,
   subscribeWorkflowDispatcher,
   WorkflowActionError,
+  WorkflowDefinitionError,
   WorkflowNotFoundError,
   WorkflowRunNotFoundError,
   workflowRunCorrelationId,
@@ -25,7 +26,6 @@ export {
 } from "./conditions"
 export {
   createWorkflowSchema,
-  describeWorkflowCatalogue,
   isWorkflowTriggerEvent,
   runWorkflowSchema,
   updateWorkflowSchema,
@@ -97,3 +97,11 @@ export type {
 } from "./types"
 // Shared across every CRM module — see ../ports.ts for why they live there.
 export type { AuditWriter, EventEmitter } from "../ports"
+export {
+  describeEventName,
+  describeWorkflowCatalogue,
+  describeWorkflowTrigger,
+  explainImpossibleAction,
+  explainWhyItCannotRun,
+  WORKFLOW_WRITABLE_RECORDS,
+} from "./triggers"

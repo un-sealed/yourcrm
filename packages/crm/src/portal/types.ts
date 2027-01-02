@@ -1,4 +1,4 @@
-import type { AuditWriter } from "../ports"
+import type { AuditWriter, EventEmitter } from "../ports"
 
 /**
  * Customer portal ports (spec 45-customer-portal, P0).
@@ -247,6 +247,7 @@ export type PortalServiceDeps = {
   tickets?: PortalTicketReader
   deliverMagicLink: PortalMagicLinkDelivery
   audit: AuditWriter<PortalAuditInput>
+  events?: EventEmitter
   /** Injectable clock so expiry is testable without sleeping. */
   now?: () => Date
   magicLinkTtlMs?: number

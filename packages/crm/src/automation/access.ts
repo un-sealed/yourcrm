@@ -1,4 +1,6 @@
 import {
+  canSeeRecord,
+  checkPermission,
   PermissionDeniedError,
   requirePermission,
   type PermissionAction,
@@ -6,7 +8,7 @@ import {
 } from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { WorkflowActionType } from "./schemas"
-import type { WorkflowActionTarget } from "./types"
+import type { WorkflowActionTarget, WorkflowRecord, WorkflowRunRecord } from "./types"
 
 /**
  * Workflow automation access policy.
@@ -80,6 +82,44 @@ export function workflowActionPermission(
   const object = rule.object === "target" ? (target?.entityType ?? WORKFLOW_OBJECT) : rule.object
   const base = workflowPermission(actorCtx, rule.action, object)
   return target === null ? base : { ...base, recordId: target.entityId }
+}
+
+/** Whose access a workflow works with. Null for a row that names nobody. */
+export function workflowRunsAs(workflow: WorkflowRecord): string | null {
+  const named = [workflow.ownerId, workflow.createdBy]
+  return named.find((id): id is string => typeof id === "string" && id !== "") ?? null
+}
+
+/**
+ * Whoever decides what a workflow does acts with its owner's access: a member
+ * who rewrites an admin's workflow could have it change, or send them, records
+ * they may not open. So that takes the owner or an admin, as for AI agents
+ * (`assertMayInstructAiAgent`). `runsAs` is who the workflow will run as once
+ * the change is made, so taking it over and changing it in one go is fine.
+ */
+export function assertMayInstructWorkflow(ctx: ServiceContext, runsAs: string | null): void {
+  if (runsAs === ctx.actorId) return
+  const permission = workflowPermission(ctx, "admin")
+  if (checkPermission(permission).allowed) return
+  throw new PermissionDeniedError(
+    permission,
+    "This automation works with somebody else's access. Only that person or an admin can change what it does.",
+  )
+}
+
+/**
+ * A run keeps the whole event, and with it a copy of the record. Somebody who
+ * may only open their own records sees that a run happened and how it ended,
+ * but the copy only where they could open the record itself.
+ */
+export function visibleWorkflowRun(ctx: ServiceContext, run: WorkflowRunRecord): WorkflowRunRecord {
+  const event = (run.triggerPayload ?? {}) as { before?: unknown; after?: unknown }
+  const record = event.after ?? event.before
+  const visible = canSeeRecord(
+    { ...ctx, role: ctx.role ?? "viewer" },
+    typeof record === "object" && record !== null ? (record as Record<string, unknown>) : {},
+  )
+  return visible ? run : { ...run, triggerPayload: null }
 }
 
 /**
