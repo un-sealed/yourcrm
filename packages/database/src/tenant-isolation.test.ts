@@ -93,6 +93,11 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     ],
   },
   {
+    because: `The clean-up job works through the files of every workspace. It gets ids and storage keys,
+      and each removal names the workspace of its file again.`,
+    statements: ["repositories/files-repository.ts listRemovable: select files"],
+  },
+  {
     because: `Part of a larger statement that is limited: the position of a page's cursor (its
       \`within\` is the caller's workspace condition), and the merge of the inbox channels, each of
       which was limited when it was selected.`,

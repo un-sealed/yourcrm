@@ -1,28 +1,32 @@
-import { isNull, sql } from "drizzle-orm"
-import { bigint, index, pgTable, text, uuid, varchar } from "drizzle-orm/pg-core"
+import { eq, isNotNull, isNull, sql } from "drizzle-orm"
+import { bigint, check, index, pgTable, text, uuid, varchar } from "drizzle-orm/pg-core"
 import { baseColumns, ownerColumn, workspaceColumn } from "./base"
 
 /**
  * Files module tables (spec 29-files, P0).
  *
- * - `files`: one metadata row per stored object. Bytes live in S3/MinIO
- *   (`@unsealed-crm/storage`); Postgres keeps metadata only. The API mints
- *   presigned upload/download URLs and never proxies bytes.
- * - `subject_type` + `subject_id` are PLAIN columns with NO foreign key: the
- *   people/companies/deals tables may not exist yet when this migration runs
- *   (same rule as people.company_id). `subject_id` holds the id of the
- *   attached record — a person, company or deal — and `subject_type` names
- *   which one. Foreign keys across modules are added in a later integration
- *   pass.
+ * - `files`: one row per stored object. Bytes live in S3-compatible storage
+ *   (`@unsealed-crm/storage`). `storage_key` says where, is made up by the server
+ *   and never leaves it.
+ * - `status`: a row exists from the moment somebody asks for an upload link
+ *   (`pending`), which also reserves its space. It is a file for other people
+ *   only once the server has seen the object (`ready`).
+ * - `subject_type` + `subject_id`: the record the file hangs on. Plain columns
+ *   without a foreign key, because they point at one of several tables (same
+ *   rule as taggables.record_id). Who may open that record may open the file.
  */
 
-export const FILE_SUBJECT_TYPES = ["person", "company", "deal"] as const
+export const FILE_SUBJECT_TYPES = ["person", "company", "deal", "ticket"] as const
 
 export type FileSubjectType = (typeof FILE_SUBJECT_TYPES)[number]
 
 export function isFileSubjectType(value: unknown): value is FileSubjectType {
   return typeof value === "string" && (FILE_SUBJECT_TYPES as readonly string[]).includes(value)
 }
+
+export const FILE_STATUSES = ["pending", "ready"] as const
+
+export type FileStatus = (typeof FILE_STATUSES)[number]
 
 export const files = pgTable(
   "files",
@@ -34,6 +38,7 @@ export const files = pgTable(
     mimeType: varchar("mime_type", { length: 128 }),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
     storageKey: text("storage_key").notNull(),
+    status: varchar("status", { length: 16, enum: FILE_STATUSES }).notNull().default("ready"),
     subjectType: varchar("subject_type", { length: 64 }),
     subjectId: uuid("subject_id"),
     description: text("description"),
@@ -44,6 +49,12 @@ export const files = pgTable(
     index("files_subject_idx").on(t.subjectType, t.subjectId),
     index("files_mime_idx").on(t.workspaceId, t.mimeType),
     index("files_name_idx").on(t.workspaceId, sql`lower(${t.fileName})`),
+    index("files_pending_idx")
+      .on(t.updatedAt)
+      .where(eq(t.status, sql`'pending'`)),
+    index("files_deleted_idx").on(t.deletedAt).where(isNotNull(t.deletedAt)),
+    index("files_usage_idx").on(t.workspaceId, t.sizeBytes),
+    check("files_status_chk", sql`${t.status} IN ('pending', 'ready')`),
   ],
 )
 

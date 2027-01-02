@@ -1,0 +1,219 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { randomUUID } from "node:crypto"
+import postgres from "postgres"
+import { closeDb, getDb, type Database } from "../client"
+import { createFilesRepository } from "../repositories/files-repository"
+import { createMigratedDatabase, TEST_DATABASE_URL, type ScratchDatabase } from "./scratch-database"
+
+/** Who may see which file, and how much a workspace may store: both are decided in SQL. */
+describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
+  const WS = randomUUID()
+  const OTHER_WS = randomUUID()
+  const ANNA = randomUUID()
+  const BEN = randomUUID()
+  const repository = createFilesRepository()
+  let database: ScratchDatabase
+  let admin: postgres.Sql
+  let db: Database
+
+  const upload = (fileName: string, more: object = {}, actorId = ANNA, workspaceId = WS) =>
+    repository.create(
+      db,
+      workspaceId,
+      { fileName, sizeBytes: 10, storageKey: `${workspaceId}/x/${fileName}`, ...more },
+      actorId,
+    )
+  const namesFor = async (visibleTo: string | null, more: object = {}) => {
+    const page = await repository.search(db, { workspaceId: WS, visibleTo, limit: 100, ...more })
+    return page.data.map((file) => file.fileName).sort()
+  }
+
+  beforeAll(async () => {
+    database = await createMigratedDatabase()
+    admin = postgres(database.url, { max: 1 })
+    db = getDb(database.url)
+    await admin`
+      INSERT INTO workspaces (id, name, slug)
+      VALUES (${WS}, 'A', 'files-a'), (${OTHER_WS}, 'B', 'files-b')`
+  })
+  afterAll(async () => {
+    await closeDb()
+    await admin?.end({ timeout: 5 })
+    await database?.drop()
+  })
+
+  test("a file is seen by whoever may open what it hangs on", async () => {
+    const [person, company, deal, ticket, thread, message] = Array.from({ length: 6 }, randomUUID)
+    await admin`INSERT INTO people (id, workspace_id, owner_id, first_name, last_name)
+      VALUES (${person!}, ${WS}, ${BEN}, 'Ada', 'Lovelace')`
+    await admin`INSERT INTO companies (id, workspace_id, created_by, name)
+      VALUES (${company!}, ${WS}, ${BEN}, 'Acme')`
+    await admin`INSERT INTO deals (id, workspace_id, owner_id, name)
+      VALUES (${deal!}, ${WS}, ${ANNA}, 'Big deal')`
+    await admin`INSERT INTO tickets (id, workspace_id, requester_id, subject)
+      VALUES (${ticket!}, ${WS}, ${person!}, 'Broken')`
+    await admin`INSERT INTO email_threads (id, workspace_id) VALUES (${thread!}, ${WS})`
+    await admin`INSERT INTO email_messages
+      (id, workspace_id, thread_id, direction, status, from_address, subject)
+      VALUES (${message!}, ${WS}, ${thread!}, 'inbound', 'received', 'ada@example.com', 'The offer')`
+
+    await upload("annas-own.txt")
+    await upload("on-bens-person.txt", { subjectType: "person", subjectId: person })
+    await upload("on-bens-company.txt", { subjectType: "company", subjectId: company })
+    await upload("on-annas-deal.txt", { subjectType: "deal", subjectId: deal }, BEN)
+    await upload("on-the-ticket.txt", { subjectType: "ticket", subjectId: ticket }, BEN)
+    const mailed = await upload("mailed.txt", {}, BEN)
+    await admin`INSERT INTO email_attachments (workspace_id, email_message_id, file_name, file_id)
+      VALUES (${WS}, ${message!}, 'mailed.txt', ${mailed.id})`
+    await upload("elsewhere.txt", {}, ANNA, OTHER_WS)
+
+    // Anna uploaded two of Ben's files. That does not keep them open to her.
+    expect(await namesFor(ANNA)).toEqual([
+      "annas-own.txt",
+      "mailed.txt",
+      "on-annas-deal.txt",
+      "on-the-ticket.txt",
+    ])
+    expect(await namesFor(BEN)).toEqual([
+      "mailed.txt",
+      "on-bens-company.txt",
+      "on-bens-person.txt",
+      "on-the-ticket.txt",
+    ])
+    expect(await namesFor(null)).toHaveLength(6)
+    expect(await namesFor(null, { subjectType: "person", subjectId: person })).toEqual([
+      "on-bens-person.txt",
+    ])
+    expect(await namesFor(ANNA, { subjectType: "person", subjectId: person })).toEqual([])
+
+    const byName = new Map(
+      (await repository.search(db, { workspaceId: WS })).data.map((f) => [
+        f.fileName,
+        f.attachedTo,
+      ]),
+    )
+    expect(byName.get("on-bens-person.txt")).toEqual({
+      type: "person",
+      id: person!,
+      name: "Ada Lovelace",
+    })
+    expect(byName.get("on-the-ticket.txt")?.name).toBe("Broken")
+    expect(byName.get("mailed.txt")).toEqual({ type: "email", id: thread!, name: "The offer" })
+    expect(byName.get("annas-own.txt")).toBeNull()
+
+    // One file at a time follows the same rule as the list.
+    const secret = (await repository.search(db, { workspaceId: WS, query: "bens-person" })).data[0]!
+    expect(await repository.findVisible(db, WS, secret.id, { visibleTo: ANNA })).toBeNull()
+    expect((await repository.findVisible(db, WS, secret.id, { visibleTo: BEN }))?.id).toBe(
+      secret.id,
+    )
+    expect(await repository.findVisible(db, OTHER_WS, secret.id)).toBeNull()
+    expect(await repository.findVisible(db, WS, "not-an-id")).toBeNull()
+
+    expect(await repository.isSubjectVisible(db, WS, "person", person!, ANNA)).toBe(false)
+    expect(await repository.isSubjectVisible(db, WS, "person", person!, BEN)).toBe(true)
+    expect(await repository.isSubjectVisible(db, WS, "ticket", ticket!, ANNA)).toBe(true)
+    expect(await repository.isSubjectVisible(db, OTHER_WS, "person", person!)).toBe(false)
+
+    // A record in the trash takes its files with it, and brings them back.
+    await admin`UPDATE deals SET deleted_at = now() WHERE id = ${deal!}`
+    expect(await namesFor(ANNA)).not.toContain("on-annas-deal.txt")
+    expect(await namesFor(null)).not.toContain("on-annas-deal.txt")
+    await admin`UPDATE deals SET deleted_at = NULL WHERE id = ${deal!}`
+    expect(await namesFor(ANNA)).toContain("on-annas-deal.txt")
+  })
+
+  test("uploads that start together cannot take more than there is", async () => {
+    const workspaceId = randomUUID()
+    const limit = 100
+    const start = (size: number) =>
+      repository.reserveUpload(
+        db,
+        workspaceId,
+        { fileName: "part.bin", sizeBytes: size, storageKey: `${workspaceId}/x/part.bin` },
+        ANNA,
+        limit,
+      )
+    const started = await Promise.all(Array.from({ length: 12 }, () => start(30)))
+    expect(started.filter((file) => file !== null)).toHaveLength(3)
+    expect(await repository.usedBytes(db, workspaceId)).toBe(90)
+    expect((await start(10))?.status).toBe("pending")
+    expect(await start(1)).toBeNull()
+
+    // What is in the trash still takes up space, what was given up does not.
+    const [first, second] = started.filter((file) => file !== null)
+    await repository.confirmUpload(db, workspaceId, first!.id)
+    await repository.setDeleted(db, workspaceId, first!.id, true)
+    expect(await start(1)).toBeNull()
+    expect(await repository.discardUpload(db, workspaceId, second!.id)).toBe(true)
+    expect(await start(30)).not.toBeNull()
+  })
+
+  test("an unconfirmed upload is nobody's file, and becomes one only once", async () => {
+    const workspaceId = randomUUID()
+    const input = { fileName: "new.pdf", sizeBytes: 5, storageKey: `${workspaceId}/x/new.pdf` }
+    const { id } = (await repository.reserveUpload(db, workspaceId, input, ANNA, null))!
+    const visible = async () => [
+      (await repository.search(db, { workspaceId })).data.length,
+      await repository.findVisible(db, workspaceId, id),
+      await repository.update(db, workspaceId, id, { fileName: "x" }),
+      await repository.setDeleted(db, workspaceId, id, true),
+    ]
+    expect(await visible()).toEqual([0, null, null, false])
+    expect(await repository.findUpload(db, workspaceId, id, BEN)).toBeNull()
+    expect((await repository.findUpload(db, workspaceId, id, ANNA))?.status).toBe("pending")
+
+    const confirmed = await Promise.all([
+      repository.confirmUpload(db, workspaceId, id),
+      repository.confirmUpload(db, workspaceId, id),
+    ])
+    expect(confirmed.filter((file) => file !== null)).toHaveLength(1)
+    expect(await repository.discardUpload(db, workspaceId, id)).toBe(false)
+    expect((await repository.findVisible(db, workspaceId, id))?.fileName).toBe("new.pdf")
+  })
+
+  test("trash, restore, and what the clean-up may take", async () => {
+    const workspaceId = randomUUID()
+    const keep = await upload("keep.txt", {}, ANNA, workspaceId)
+    const gone = await upload("gone.txt", {}, ANNA, workspaceId)
+    expect(await repository.purge(db, workspaceId, gone.id)).toBe(false)
+    expect(await repository.setDeleted(db, workspaceId, gone.id, true, BEN)).toBe(true)
+    expect(await repository.setDeleted(db, workspaceId, gone.id, true)).toBe(false)
+    expect(await repository.findVisible(db, workspaceId, gone.id)).toBeNull()
+    expect((await repository.findVisible(db, workspaceId, gone.id, { deleted: true }))?.id).toBe(
+      gone.id,
+    )
+    const trash = await repository.search(db, { workspaceId, deleted: true })
+    expect(trash.data.map((file) => file.id)).toEqual([gone.id])
+
+    const input = { fileName: "half.bin", sizeBytes: 5, storageKey: `${workspaceId}/x/half.bin` }
+    const half = (await repository.reserveUpload(db, workspaceId, input, ANNA, null))!
+    const removable = async (kind: "abandoned-uploads" | "deleted-files", before: Date) =>
+      (await repository.listRemovable(db, kind, before, 1_000))
+        .filter((file) => file.workspaceId === workspaceId)
+        .map((file) => file.id)
+    const past = new Date(Date.now() - 60_000)
+    const future = new Date(Date.now() + 60_000)
+    expect(await removable("abandoned-uploads", past)).toEqual([])
+    expect(await removable("abandoned-uploads", future)).toEqual([half.id])
+    expect(await removable("deleted-files", past)).toEqual([])
+    expect(await removable("deleted-files", future)).toEqual([gone.id])
+
+    expect(await repository.setDeleted(db, workspaceId, gone.id, false)).toBe(true)
+    expect(await repository.purge(db, workspaceId, gone.id)).toBe(false)
+    await repository.setDeleted(db, workspaceId, gone.id, true)
+    expect(await repository.purge(db, workspaceId, gone.id)).toBe(true)
+    expect((await repository.search(db, { workspaceId })).data.map((f) => f.id)).toEqual([keep.id])
+  })
+
+  test("the search box finds names with the letters that mean something to SQL", async () => {
+    const workspaceId = randomUUID()
+    for (const name of ["100%.txt", "100 percent.txt", "a_b.txt", "axb.txt"]) {
+      await upload(name, {}, ANNA, workspaceId)
+    }
+    const find = async (query: string) =>
+      (await repository.search(db, { workspaceId, query })).data.map((file) => file.fileName)
+    expect(await find("100%")).toEqual(["100%.txt"])
+    expect(await find("a_b")).toEqual(["a_b.txt"])
+  })
+})

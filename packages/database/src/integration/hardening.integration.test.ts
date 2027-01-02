@@ -47,7 +47,7 @@ describe.skipIf(!TEST_DATABASE_URL)("production hardening (integration)", () => 
     const sizeBytes = 5 * 1024 ** 3
     const file = await createFilesRepository().create(db, WS, {
       fileName: "site-video.mp4",
-      storageKey: "site-video",
+      storageKey: `${WS}/x/site-video.mp4`,
       sizeBytes,
     })
     expect(file.sizeBytes).toBe(sizeBytes)

@@ -111,6 +111,10 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "Email.findThreadByMatch": { match: { normalizedSubject: text, participantKey: text } },
   "Email.findThreadIdsByMessageIds": { messageIds: [text] },
   "Integrations.deleteCredential": { kind: "api_key" },
+  "Files.create": { input: { subjectType: null, subjectId: null, sizeBytes: 1 } },
+  "Files.findUpload": { actorId: id },
+  "Files.reserveUpload": { input: { sizeBytes: 1 }, limitBytes: 1_000_000 },
+  "Files.setDeleted": { deleted: true },
   "Integrations.markWebhookEvent": { status: "processed" },
   "Integrations.putCredential": { input: { connectionId: id, kind: "api_key", secret: text } },
   "Integrations.readCredentialSecret": { kind: "api_key" },
@@ -162,6 +166,12 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
 
 /** What is done to the victim's rows first, so that there is something left to do. */
 const FIRST: Readonly<Record<string, string>> = {
+  "Files.confirmUpload": "UPDATE files SET status = 'pending'",
+  "Files.discardUpload": "UPDATE files SET status = 'pending'",
+  "Files.findUpload": `UPDATE files SET created_by = '${id}'`,
+  "Files.purge": "UPDATE files SET deleted_at = now()",
+  "Files.touchUpload": "UPDATE files SET status = 'pending'",
+  "Files.usedBytes": "UPDATE files SET size_bytes = 7",
   "MarketingRecipients.prepareRecipients": "DELETE FROM campaign_recipients",
 }
 
