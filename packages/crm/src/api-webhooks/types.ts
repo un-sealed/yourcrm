@@ -293,8 +293,8 @@ export type WebhookTransportRequest = {
   body: string
   timeoutMs: number
   /**
-   * Addresses the SSRF guard just vetted. A transport that can pin its
-   * socket should pin one of these — see the TOCTOU note in url-guard.ts.
+   * Addresses the SSRF guard just vetted. A transport connects to one of
+   * these and never looks the name up again, see url-guard.ts.
    */
   resolvedAddresses: string[]
 }

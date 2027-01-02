@@ -99,6 +99,20 @@ describe("api-webhooks/url-guard/ssrf", () => {
     expect(rejected("https://[::ffff:169.254.169.254]/hook")).toContain("169.254.0.0/16")
     expect(rejected("https://[::ffff:10.0.0.1]/hook")).toContain("10.0.0.0/8")
     expect(rejected("https://[64:ff9b::127.0.0.1]/hook")).toContain("127.0.0.0/8")
+    // These can wrap a private IPv4 address: here 10.0.0.1 and 169.254.169.254.
+    expect(rejected("https://[2002:a00:1::1]/hook")).toContain("2002::/16")
+    expect(rejected("https://[64:ff9b:1::a9fe:a9fe]/hook")).toContain("64:ff9b:1::/48")
+    expect(rejected("https://[2001:0:53aa:64c::f5ff:fffe]/hook")).toContain("2001::/23")
+    expect(rejected("https://[3fff::1]/hook")).toContain("3fff::/20")
+    // Nothing outside 2000::/3 is public, named above or not: an IPv4 address
+    // written the old way, and two blocks for use inside a network.
+    for (const address of ["::10.0.0.1", "fec0::1", "5f00::1"]) {
+      expect(rejected(`https://[${address}]/hook`)).toContain("not a public address")
+    }
+    // The last address before and the first one after a blocked range.
+    for (const address of ["2001:200::1", "2001:db7:ffff::1", "2001:db9::1", "2003::1"]) {
+      expect(isBlockedIpAddress(address)).toBe(false)
+    }
     // A public v6 address is allowed.
     expect(checkWebhookUrl("https://[2606:2800:220:1:248:1893:25c8:1946]/hook").allowed).toBe(true)
   })

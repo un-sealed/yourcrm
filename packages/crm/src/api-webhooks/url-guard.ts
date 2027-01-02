@@ -35,17 +35,18 @@
  *    (link-local + metadata), 172.16/12, 192.0.0/24, 192.0.2/24,
  *    192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24,
  *    224/4 (multicast) and 240/4 (reserved, incl. 255.255.255.255).
- *  - IPv6 literals: `::`, `::1`, fc00::/7 (ULA), fe80::/10 (link-local),
- *    ff00::/8 (multicast), 2001:db8::/32, 100::/64, and the IPv4-embedding
- *    prefixes `::ffff:0:0/96` and `64:ff9b::/96` — an IPv4-mapped address
- *    is checked against the IPv4 rules above, so `::ffff:169.254.169.254`
- *    is blocked for the same reason its dotted form is.
+ *  - IPv6 literals: everything outside 2000::/3, the only block handed out
+ *    for public use, and the ranges in `BLOCKED_IPV6`. Some of those can
+ *    wrap an IPv4 address: 2002::/16 (6to4), 2001::/23 (with Teredo) and
+ *    64:ff9b:1::/48 (NAT64 for private networks).
+ *  - `::ffff:0:0/96` and `64:ff9b::/96` stand for the IPv4 address inside
+ *    them and get the IPv4 rules above, so `::ffff:169.254.169.254` is
+ *    blocked for the same reason its dotted form is.
  *
- * REMAINING GAP, stated rather than hidden: between the DNS re-check and
- * the socket connect there is still a TOCTOU window unless the transport
- * connects to a pinned address. `WebhookTransportRequest` therefore carries
- * `resolvedAddresses`, so a hardened transport can pin one; the guard
- * cannot do that itself without owning the socket.
+ * A name may have another answer a moment after the check. So the check
+ * returns the addresses it has seen, and whoever connects must use one of
+ * them instead of looking the name up again: see transport.ts, and the SMTP
+ * provider, which uses this guard too.
  */
 
 const MAX_URL_LENGTH = 2048
@@ -174,6 +175,26 @@ function blockedIpv4Reason(octets: number[]): string | null {
   return hit ? `address ${octets.join(".")} is in the blocked range ${hit.cidr}` : null
 }
 
+function inCidr6(words: number[], prefix: number[], bits: number): boolean {
+  return words.every((word, index) => {
+    const compared = Math.min(16, Math.max(0, bits - index * 16))
+    const mask = (0xffff << (16 - compared)) & 0xffff
+    return (word & mask) === ((prefix[index] ?? 0) & mask)
+  })
+}
+
+const BLOCKED_IPV6: { cidr: string; prefix: number[]; bits: number }[] = [
+  { cidr: "fc00::/7", prefix: [0xfc00], bits: 7 },
+  { cidr: "fe80::/10", prefix: [0xfe80], bits: 10 },
+  { cidr: "ff00::/8", prefix: [0xff00], bits: 8 },
+  { cidr: "100::/64", prefix: [0x0100], bits: 64 },
+  { cidr: "64:ff9b:1::/48", prefix: [0x0064, 0xff9b, 0x0001], bits: 48 },
+  { cidr: "2001::/23", prefix: [0x2001], bits: 23 },
+  { cidr: "2001:db8::/32", prefix: [0x2001, 0x0db8], bits: 32 },
+  { cidr: "2002::/16", prefix: [0x2002], bits: 16 },
+  { cidr: "3fff::/20", prefix: [0x3fff], bits: 20 },
+]
+
 function blockedIpv6Reason(words: number[], original: string): string | null {
   const [w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0, w6 = 0, w7 = 0] = words
   const isZeroPrefix = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0
@@ -192,16 +213,9 @@ function blockedIpv6Reason(words: number[], original: string): string | null {
   if (isZeroPrefix && w5 === 0 && w6 === 0 && w7 === 1) {
     return `address ${original} is the IPv6 loopback ::1`
   }
-  if ((w0 & 0xfe00) === 0xfc00) return `address ${original} is in the blocked range fc00::/7`
-  if ((w0 & 0xffc0) === 0xfe80) return `address ${original} is in the blocked range fe80::/10`
-  if ((w0 & 0xff00) === 0xff00) return `address ${original} is in the blocked range ff00::/8`
-  if (w0 === 0x2001 && w1 === 0x0db8) {
-    return `address ${original} is in the blocked range 2001:db8::/32`
-  }
-  if (w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0) {
-    return `address ${original} is in the blocked range 100::/64`
-  }
-  return null
+  const hit = BLOCKED_IPV6.find((range) => inCidr6(words, range.prefix, range.bits))
+  if (hit) return `address ${original} is in the blocked range ${hit.cidr}`
+  return inCidr6(words, [0x2000], 3) ? null : `address ${original} is not a public address`
 }
 
 /**
@@ -327,11 +341,7 @@ export function createNodeDnsResolver(): WebhookDnsResolverPort {
 
 export type DeliverableWebhookTarget = {
   url: URL
-  /**
-   * Every address the hostname resolved to, all of them vetted. A transport
-   * that can pin a connection should pin one of these — see the TOCTOU note
-   * in the file header.
-   */
+  /** Every address the hostname resolved to, all of them vetted. Connect to one of these. */
   resolvedAddresses: string[]
 }
 
