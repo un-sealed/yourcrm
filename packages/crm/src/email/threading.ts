@@ -42,27 +42,26 @@ import { createHash } from "node:crypto"
 const EMPTY_HEADER_VALUES = new Set(["", "<>", "nil", "null", "undefined"])
 
 /**
- * Canonical form of an RFC 5322 message identifier: angle brackets stripped,
- * trimmed, lower-cased. Returns null when nothing usable is left.
+ * Canonical form of an RFC 5322 message identifier: angle brackets and white
+ * space stripped. Returns null when nothing usable is left.
  *
  * SINGLE SOURCE OF TRUTH. `email_messages.message_id`, `in_reply_to` and
  * `reference_ids` are stored in exactly this form, and
  * `email_messages_message_id_uidx` compares raw column values, so the
- * repository layer deliberately does NOT re-implement this — see the header
- * of `packages/database/src/repositories/email-repository.ts`.
+ * repository layer deliberately does NOT re-implement this.
  *
- * Message-IDs are case-sensitive in the RFC but are compared
- * case-insensitively in practice (and mailers do rewrite the domain part's
- * case), so lower-casing costs nothing and prevents a whole class of
- * fragmentation.
+ * The case is kept. Message-IDs are case-sensitive (Gmail's are mixed case),
+ * and these values go back out in `In-Reply-To` and `References`: in lower
+ * case, the other side would not find the message we answer. Lookups try the
+ * lower-case form as well, see {@link resolveEmailThread}.
  */
 export function normalizeEmailMessageId(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null
   let out = value.trim()
   while (out.startsWith("<")) out = out.slice(1).trim()
   while (out.endsWith(">")) out = out.slice(0, -1).trim()
-  out = out.replace(/\s+/g, "").toLowerCase()
-  if (EMPTY_HEADER_VALUES.has(out)) return null
+  out = out.replace(/\s+/g, "")
+  if (EMPTY_HEADER_VALUES.has(out.toLowerCase())) return null
   return out.length > 998 ? out.slice(0, 998) : out
 }
 
@@ -85,6 +84,28 @@ export function parseEmailReferenceChain(
     if (normalized !== null && !out.includes(normalized)) out.push(normalized)
   }
   return out
+}
+
+/** Mail servers refuse headers that are too long, and a chain grows with every reply. */
+const MAX_REPLY_REFERENCES = 20
+
+/**
+ * The `References` of a reply (RFC 5322 §3.6.4): the chain of the message it
+ * answers, then that message. Long chains keep the first id, which most mail
+ * programs group by, and the latest ones.
+ */
+export function emailReplyReferences(parent: {
+  messageId: string | null
+  inReplyTo: string | null
+  referenceIds: readonly string[]
+}): string[] {
+  const chain = parseEmailReferenceChain(
+    parent.referenceIds.length > 0 ? parent.referenceIds : [parent.inReplyTo ?? ""],
+  ).filter((id) => id !== parent.messageId)
+  if (parent.messageId !== null) chain.push(parent.messageId)
+  return chain.length <= MAX_REPLY_REFERENCES
+    ? chain
+    : [...chain.slice(0, 1), ...chain.slice(1 - MAX_REPLY_REFERENCES)]
 }
 
 /**
@@ -219,14 +240,16 @@ export async function resolveEmailThread(
   const normalizedSubject = normalizeEmailSubject(input.subject)
   const participantKey = emailParticipantKey(input.addresses)
 
-  // 1. Reference chain, nearest ancestor first.
+  // 1. Reference chain, nearest ancestor first. Our own ids are all lower
+  // case, and some mail servers change the case of what they pass on.
   const ancestors = emailAncestorIds(input)
   if (ancestors.length > 0) {
-    const matches = await lookup.findThreadIdsByMessageIds(input.workspaceId, ancestors)
+    const candidates = new Set([...ancestors, ...ancestors.map((id) => id.toLowerCase())])
+    const matches = await lookup.findThreadIdsByMessageIds(input.workspaceId, [...candidates])
     if (matches.length > 0) {
       const byMessageId = new Map(matches.map((match) => [match.messageId, match.threadId]))
       for (const ancestorId of ancestors) {
-        const threadId = byMessageId.get(ancestorId)
+        const threadId = byMessageId.get(ancestorId) ?? byMessageId.get(ancestorId.toLowerCase())
         if (threadId !== undefined) {
           return {
             threadId,

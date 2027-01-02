@@ -211,6 +211,8 @@ export type PutIntegrationCredentialInput = {
   kind: IntegrationCredentialKindValue
   /** Plaintext. Sealed before it reaches SQL; never stored or logged as-is. */
   secret: string
+  /** Stored readable instead of the masked secret, for one of which nothing may be shown. */
+  hint?: string
   scopes?: readonly string[]
   expiresAt?: Date | null
 }
@@ -429,7 +431,7 @@ export function createIntegrationsRepository(cipher: IntegrationCipher = getInte
           ciphertext: sealed.ciphertext,
           iv: sealed.iv,
           authTag: sealed.authTag,
-          hint: maskIntegrationSecret(input.secret),
+          hint: input.hint ?? maskIntegrationSecret(input.secret),
           scopes: [...(input.scopes ?? [])],
           expiresAt: input.expiresAt ?? null,
           ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),

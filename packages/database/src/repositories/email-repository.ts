@@ -534,6 +534,8 @@ export function createEmailRepository() {
       id: string,
       input: UpdateEmailMessageInput,
       actorId?: string,
+      /** Change it only while it is in one of these, or return null. */
+      onlyIfStatus?: readonly string[],
     ): Promise<EmailMessage | null> {
       const rows = await db
         .update(emailMessages)
@@ -543,6 +545,7 @@ export function createEmailRepository() {
             eq(emailMessages.id, id),
             eq(emailMessages.workspaceId, workspaceId),
             isNull(emailMessages.deletedAt),
+            onlyIfStatus ? inArray(emailMessages.status, [...onlyIfStatus]) : undefined,
           ),
         )
         .returning()

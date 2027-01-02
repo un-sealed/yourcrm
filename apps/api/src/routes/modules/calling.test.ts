@@ -11,6 +11,7 @@ import {
   type CallRecord,
   type CallRecordingRecord,
 } from "@unsealed-crm/crm/src/calling"
+import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
 import {
   createApiClient,
   createStore,
@@ -134,11 +135,14 @@ function makeFakeService() {
   })
   serviceRef = service
 
-  function connectConsoleProvider(connectionId = "conn_1") {
+  function connectConsoleProvider(
+    connectionId = "conn_1",
+    providerId = CONSOLE_CALLING_PROVIDER_ID,
+  ) {
     connections.set(connectionId, {
       id: connectionId,
       workspaceId: WS,
-      providerId: CONSOLE_CALLING_PROVIDER_ID,
+      providerId,
       status: "connected",
       config: { callerId: "+14155550100" },
     })
@@ -255,7 +259,35 @@ describe("api/calling", () => {
     const api = createApiClient({ app: makeTestApp(session, fake.service) })
     const res = await api.post("/api/v1/calling/place", { toNumber: "+14155550199" })
     expect(res.status).toBe(409)
-    res.expectError("NO_PROVIDER_CONNECTED")
+    expect(res.expectError("NO_PROVIDER_CONNECTED").error.message).toBe(
+      "No phone service is connected yet. An admin can connect one under Integrations.",
+    )
+  })
+
+  test("without any phone service on the server, a call refuses instead of pretending", async () => {
+    // What production looks like: the simulated provider is missing from the
+    // registry, and a connection to it may be left over from before.
+    const registry = getIntegrationProviderRegistry()
+    const simulated = registry.require(CONSOLE_CALLING_PROVIDER_ID)
+    registry.unregister(simulated.id)
+    try {
+      const api = createApiClient({ app: makeTestApp(session, fake.service) })
+      fake.connectConsoleProvider("conn_left_over", "not-on-this-server")
+      for (const body of [
+        { toNumber: "+14155550199" },
+        { toNumber: "+14155550199", connectionId: "conn_left_over" },
+      ]) {
+        const res = await api.post("/api/v1/calling/place", body)
+        expect(res.status).toBe(409)
+        expect(res.expectError("NO_PROVIDER_CONNECTED").error.message).toBe(
+          "Calling is not available yet. You can still log your calls.",
+        )
+      }
+      const calls = (await api.get("/api/v1/calling")).expectSuccess().data
+      expect(calls).toEqual([])
+    } finally {
+      registry.register(simulated)
+    }
   })
 
   test("PATCH /:id updates disposition/notes", async () => {
