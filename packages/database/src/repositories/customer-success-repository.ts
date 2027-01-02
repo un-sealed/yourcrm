@@ -16,6 +16,8 @@ import {
   type NewCsRenewal,
 } from "../schema/customer-success"
 import { deals, OPEN_DEAL_STAGES } from "../schema/deals"
+import { people } from "../schema/people"
+import { tickets } from "../schema/support"
 import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
@@ -24,7 +26,8 @@ import { assertSameWorkspace, createBaseRepository } from "./base-repository"
  * Mirrors two things from `reports-repository.ts`, the assigned reference
  * for cross-module aggregation:
  *
- *  1. Health scoring reads other modules' tables (`activities`, `deals`)
+ *  1. Health scoring reads other modules' tables (`activities`, `tickets`,
+ *     `people`, `deals`)
  *     READ-ONLY through a fixed factor registry (`computeCsHealthFactors`).
  *     `workspaceId` / `companyId` are always bound query parameters —
  *     never string-interpolated — and the set of factors is a hardcoded
@@ -201,7 +204,7 @@ async function scopedAccountIds(
 
 /* ---------------------------- health scoring ---------------------------- */
 
-/** Trailing window "ticket volume" and recency read from `activities`. */
+/** How far back recency (`activities`) and ticket volume (`tickets`) look. */
 export const CS_HEALTH_LOOKBACK_DAYS = 90
 
 const CS_HEALTH_WEIGHTS = { recency: 0.4, ticketVolume: 0.3, openDeals: 0.3 } as const
@@ -232,13 +235,10 @@ export type CsHealthComputation = { score: number; factors: CsHealthFactor[] }
  * driven by a caller-supplied field name — same discipline as
  * `reports-repository.ts`'s SECURITY MODEL.
  *
- * "Ticket volume": no ticketing table is merged into this branch yet (spec
- * 21-support.md is a separate module agent's scope, out of this worktree).
- * Until it lands, ticket volume is approximated by counting `activities`
- * logged against the account's company in the lookback window — the
- * closest already-existing proxy for customer-contact volume. Swapping in
- * a real ticket count later only changes the query below; the factor
- * shape, weight and storage stay the same.
+ * "Ticket volume" counts the tickets opened in the lookback window by people
+ * of the account's company. A ticket knows its requester and not a company,
+ * so the company comes from the requester. A requester who was deleted since
+ * still counts: the customer did need help.
  */
 export async function computeCsHealthFactors(
   db: Database,
@@ -259,10 +259,21 @@ export async function computeCsHealthFactors(
     .from(activities)
     .where(companyActivity)
 
-  const [recentActivityRow] = await db
+  const [recentTicketsRow] = await db
     .select({ count: count() })
-    .from(activities)
-    .where(and(companyActivity, gte(activities.createdAt, since)))
+    .from(tickets)
+    .innerJoin(
+      people,
+      and(eq(people.id, tickets.requesterId), eq(people.workspaceId, tickets.workspaceId)),
+    )
+    .where(
+      and(
+        eq(tickets.workspaceId, workspaceId),
+        eq(people.companyId, companyId),
+        isNull(tickets.deletedAt),
+        gte(tickets.createdAt, since),
+      ),
+    )
 
   const [openDealsRow] = await db
     .select({ count: count() })
@@ -284,7 +295,7 @@ export async function computeCsHealthFactors(
   const recencyScore =
     recencyDays === null ? 0 : clamp(100 - (recencyDays * 100) / CS_HEALTH_LOOKBACK_DAYS, 0, 100)
 
-  const ticketVolume = recentActivityRow?.count ?? 0
+  const ticketVolume = recentTicketsRow?.count ?? 0
   const ticketVolumeScore = clamp(100 - ticketVolume * 8, 0, 100)
 
   const openDeals = openDealsRow?.count ?? 0
@@ -301,7 +312,7 @@ export async function computeCsHealthFactors(
     },
     {
       key: "ticket_volume",
-      label: `Contact volume (last ${CS_HEALTH_LOOKBACK_DAYS}d)`,
+      label: `Tickets opened (last ${CS_HEALTH_LOOKBACK_DAYS}d)`,
       rawValue: ticketVolume,
       normalizedScore: round2(ticketVolumeScore),
       weight: CS_HEALTH_WEIGHTS.ticketVolume,

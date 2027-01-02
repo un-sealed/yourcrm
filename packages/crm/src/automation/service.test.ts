@@ -402,6 +402,38 @@ describe("automation/authoring", () => {
     )
   })
 
+  test("a member cannot change what a workflow does that runs as somebody else", async () => {
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "admin_1", role: "admin" })
+    const member = makeServiceContext({ workspaceId: WS, actorId: "member_1", role: "member" })
+    const workflow = await h.service.create(admin, {
+      name: "Runs as the admin",
+      triggerEvent: CrmEvents.PersonCreated,
+      actions: [{ type: "notify", title: "New person" }],
+    })
+    const toMe = [{ type: "notify", userId: "member_1", title: "{{firstName}} {{notes}}" }]
+    for (const patch of [
+      { actions: toMe },
+      { triggerEvent: CrmEvents.DealUpdated },
+      { conditions: null },
+      { triggerEntityType: null },
+    ]) {
+      await expectDenied(() => h.service.update(member, workflow.id, patch))
+    }
+    expect((await h.service.update(member, workflow.id, { name: "Better name" })).name).toBe(
+      "Better name",
+    )
+    expect((await h.service.update(admin, workflow.id, { actions: toMe })).actions).toEqual(toMe)
+
+    // Taking it over is fine: from then on it has the member's own access.
+    const taken = await h.service.update(member, workflow.id, {
+      ownerId: "member_1",
+      actions: toMe,
+    })
+    expect(taken.ownerId).toBe("member_1")
+    // Without an owner it runs as whoever made it, which is the admin again.
+    await expectDenied(() => h.service.update(member, workflow.id, { ownerId: null }))
+  })
+
   test("an unauthenticated caller cannot list workflows or runs", async () => {
     const stranger = makeServiceContext({ workspaceId: WS, actorId: "", role: "viewer" })
     await expectDenied(() => h.service.list(stranger, {}))
@@ -558,6 +590,37 @@ describe("automation/execution", () => {
     expect(detail.steps.every((s) => s.status === "succeeded")).toBe(true)
     // notify defaults to the workflow owner.
     expect(h.calls.notify[0]?.userId).toBe("owner_admin")
+  })
+})
+
+describe("automation/run-history", () => {
+  test("a run shows the record that set it off only to people who may open that record", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    seedWorkflow(h)
+    const { decisions } = await h.service.dispatch(
+      createEvent({
+        event: CrmEvents.PersonCreated,
+        workspaceId: WS,
+        entityType: "person",
+        entityId: "person_9",
+        after: { id: "person_9", firstName: "Ada", notes: "private", ownerId: "colleague_1" },
+      }),
+    )
+    const runId = String(decisions[0]?.runId)
+    const reads = async (actorId: string, role: string, recordVisibility?: "own" | "workspace") => {
+      const ctx = { ...makeServiceContext({ workspaceId: WS, actorId, role }), recordVisibility }
+      const { run } = await h.service.getRun(ctx, runId)
+      const { data } = await h.service.listRuns(ctx, {})
+      const seen = [run, ...data].map((one) => JSON.stringify(one).includes("private"))
+      expect(new Set(seen).size).toBe(1)
+      expect(run.status).toBe("queued")
+      return seen[0]
+    }
+    expect(await reads("member_1", "member", "own")).toBe(false)
+    expect(await reads("viewer_1", "viewer")).toBe(false)
+    expect(await reads("colleague_1", "member", "own")).toBe(true)
+    expect(await reads("member_1", "member", "workspace")).toBe(true)
+    expect(await reads("admin_1", "admin", "own")).toBe(true)
   })
 })
 
@@ -805,5 +868,48 @@ describe("automation/bus-subscription", () => {
     unsubscribe()
     stop()
     expect(bus.listenerCount()).toBe(0)
+  })
+})
+
+describe("workflows that could never do their work", () => {
+  const base = { name: "Flow", actions: [{ type: "notify", title: "News" }] }
+
+  function setupPossibility() {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "owner_admin", role: "admin" })
+    /** What a product update does to a workflow somebody saved long ago. */
+    const retire = (id: string, triggerEvent: string) => {
+      h.workflows.update(id, WS, { triggerEvent })
+    }
+    return { service: h.service, admin, retire }
+  }
+
+  test("an action that does not fit the trigger is refused when saving", async () => {
+    const { service, admin } = setupPossibility()
+    const write = { type: "update_field", field: "status", value: "open" }
+    await expect(
+      service.create(admin, { ...base, triggerEvent: "ticket.created", actions: [write] }),
+    ).rejects.toThrow('"Update a field on the record" does not work with the trigger')
+
+    const workflow = await service.create(admin, { ...base, triggerEvent: "deal.won" })
+    await service.update(admin, workflow.id, { actions: [write] })
+    await expect(
+      service.update(admin, workflow.id, { triggerEvent: "ticket.created" }),
+    ).rejects.toThrow("Remove this action or choose another trigger")
+  })
+
+  test("a workflow with a retired trigger can be renamed, switched off and repaired, not switched on", async () => {
+    const { service, admin, retire } = setupPossibility()
+    const workflow = await service.create(admin, { ...base, triggerEvent: "deal.won" })
+    await service.setEnabled(admin, workflow.id, true)
+    retire(workflow.id, "person.merged")
+
+    expect((await service.update(admin, workflow.id, { name: "Renamed" })).name).toBe("Renamed")
+    expect((await service.setEnabled(admin, workflow.id, false)).status).toBe("disabled")
+    await expect(service.setEnabled(admin, workflow.id, true)).rejects.toThrow(
+      'The trigger "People merged" is not available. Choose another trigger first.',
+    )
+    await service.update(admin, workflow.id, { triggerEvent: "person.updated" })
+    expect((await service.setEnabled(admin, workflow.id, true)).status).toBe("enabled")
   })
 })

@@ -46,7 +46,6 @@ export function createEvent(input: {
 export const CrmEvents = {
   PersonCreated: "person.created",
   PersonUpdated: "person.updated",
-  PersonMerged: "person.merged",
   CompanyCreated: "company.created",
   CompanyUpdated: "company.updated",
   LeadCreated: "lead.created",
@@ -76,14 +75,13 @@ export const CommunicationEvents = {
   EmailReceived: "email.received",
   EmailSent: "email.sent",
   EmailBounced: "email.bounced",
+  /** The recipient marked an email as spam. Nobody should write to them again. */
+  EmailComplained: "email.complained",
   EmailThreadLinked: "email.thread_linked",
   MessageReceived: "message.received",
   MessageSent: "message.sent",
-  CallStarted: "call.started",
-  CallAnswered: "call.answered",
   CallCompleted: "call.completed",
   CallRecordingReady: "call.recording_ready",
-  CalendarEventSynced: "calendar.event_synced",
 } as const
 
 export const AutomationEvents = {
@@ -117,7 +115,6 @@ export const ProductEvents = {
   ProductCreated: "product.created",
   ProductUpdated: "product.updated",
   ProductArchived: "product.archived",
-  ProductDeleted: "product.deleted",
 } as const
 
 export const FormEvents = {
@@ -170,11 +167,6 @@ export const DashboardEvents = {
   Updated: "dashboard.updated",
 } as const
 
-export const SearchEvents = {
-  Executed: "search.executed",
-  CommandExecuted: "command.executed",
-} as const
-
 export const IntegrationEvents = {
   Connected: "integration.connected",
   Disconnected: "integration.disconnected",
@@ -202,7 +194,6 @@ export const ConversationEvents = {
   Unassigned: "conversation.unassigned",
   Read: "conversation.read",
   Archived: "conversation.archived",
-  Closed: "conversation.closed",
 } as const
 
 // Notifications module (spec 43-notifications, P0). `Delivered` / `Failed`
@@ -237,6 +228,7 @@ export const SupportEvents = {
   TicketResolved: "ticket.resolved",
   TicketClosed: "ticket.closed",
   TicketCommented: "ticket.commented",
+  TicketDeleted: "ticket.deleted",
 } as const
 
 export const KnowledgeBaseEvents = {
@@ -244,6 +236,7 @@ export const KnowledgeBaseEvents = {
   ArticleUpdated: "article.updated",
   ArticlePublished: "article.published",
   ArticleArchived: "article.archived",
+  ArticleDeleted: "article.deleted",
 } as const
 
 export const SequenceEvents = {
@@ -258,6 +251,7 @@ export const SecurityEvents = {
   UserInvited: "user.invited",
   InviteRevoked: "user.invite_revoked",
   RoleUpdated: "role.updated",
+  MemberActivated: "user.activated",
   MemberDeactivated: "user.deactivated",
   DataRequestCreated: "compliance.data_request_created",
 } as const
@@ -267,6 +261,7 @@ export const TeamEvents = {
   Updated: "team.updated",
   MemberAdded: "team.member_added",
   MemberRemoved: "team.member_removed",
+  Deleted: "team.deleted",
 } as const
 
 export const PortalEvents = {
@@ -291,7 +286,6 @@ export const MarketingEvents = {
 export const CustomerSuccessEvents = {
   AccountCreated: "cs_account.created",
   HealthScored: "cs_account.health_scored",
-  RenewalUpcoming: "cs_account.renewal_upcoming",
 } as const
 
 export const BookingEvents = {
@@ -305,4 +299,34 @@ export const WebhookEvents = {
   DeliverySucceeded: "webhook.delivery_succeeded",
   DeliveryFailed: "webhook.delivery_failed",
   DeliveryDeadLettered: "webhook.delivery_dead_lettered",
+  ApiKeyCreated: "api_key.created",
+} as const
+
+/**
+ * Names that were offered once, or that a specification asks for, although
+ * nothing in the product can cause them today. They belong to no group above,
+ * so no list derived from the groups offers them and no service emits one by
+ * mistake. Workflows and webhook subscriptions saved with such a name stay
+ * readable and are shown as not available.
+ *
+ * When the feature behind a name arrives, move the name into its group and
+ * emit it: the event catalogue test fails until both are done.
+ */
+export const UnavailableEvents = {
+  /** Two people cannot be merged yet. */
+  PersonMerged: "person.merged",
+  /** A product is archived, never deleted: see `ProductEvents.ProductArchived`. */
+  ProductDeleted: "product.deleted",
+  /** Both need a connected phone provider. A call entered by hand is already over. */
+  CallStarted: "call.started",
+  CallAnswered: "call.answered",
+  /** No outside calendar can be connected. */
+  CalendarEventSynced: "calendar.event_synced",
+  /** The inbox archives a conversation, it has no closed state. */
+  ConversationClosed: "conversation.closed",
+  /** Needs a daily check that remembers which renewals it has announced. */
+  RenewalUpcoming: "cs_account.renewal_upcoming",
+  /** Searches and commands are not recorded, on purpose: they say what a person looks for. */
+  SearchExecuted: "search.executed",
+  CommandExecuted: "command.executed",
 } as const

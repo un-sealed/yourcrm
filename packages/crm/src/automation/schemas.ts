@@ -1,16 +1,21 @@
 import { z } from "zod"
 import {
+  BookingEvents,
   CalendarEvents,
   CommunicationEvents,
   CrmEvents,
+  CustomObjectEvents,
   FileEvents,
   FormEvents,
   InvoiceEvents,
+  KnowledgeBaseEvents,
   PipelineEvents,
   ProductEvents,
   QuoteEvents,
+  SupportEvents,
 } from "@unsealed-crm/events"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { WORKFLOW_FIELD_NAME_MAX } from "./conditions"
 import type { WorkflowFilterNode, WorkflowFilterTree } from "./types"
 
 /**
@@ -34,9 +39,14 @@ import type { WorkflowFilterNode, WorkflowFilterTree } from "./types"
  *    own events. This is the cheapest layer of loop protection: the
  *    cascade can only grow through *business* events, which the depth
  *    counter then bounds.
- *  - `AiEvents`, `ReportEvents`, `DashboardEvents`, `SearchEvents`,
- *    `TransferEvents` — read/telemetry events with no useful reaction in
- *    P0. Adding one is a single line here.
+ *  - `AiEvents`, `ReportEvents`, `DashboardEvents`, `TransferEvents` —
+ *    read/telemetry events with no useful reaction in P0. Adding one is a
+ *    single line here.
+ *  - `booking_link.created` and the events about the SHAPE of custom objects:
+ *    an admin sets those up once, nothing has to follow from them.
+ *
+ * What is on offer has to happen: `../event-catalogue.test.ts` drives the
+ * services and fails for every trigger that none of them emits.
  *
  * EXTENSION POINT: cron/schedule triggers are out of scope for P0 (spec 25
  * §3 lists them). They arrive as a second trigger *kind* — a nullable
@@ -54,6 +64,13 @@ export const WORKFLOW_TRIGGER_EVENTS: readonly string[] = [
   ...Object.values(InvoiceEvents),
   ...Object.values(CalendarEvents),
   ...Object.values(CommunicationEvents),
+  ...Object.values(SupportEvents),
+  BookingEvents.Booked,
+  BookingEvents.Cancelled,
+  CustomObjectEvents.RecordCreated,
+  CustomObjectEvents.RecordUpdated,
+  CustomObjectEvents.RecordDeleted,
+  ...Object.values(KnowledgeBaseEvents),
 ]
 
 const TRIGGER_EVENT_SET = new Set(WORKFLOW_TRIGGER_EVENTS)
@@ -99,7 +116,7 @@ const identifierSchema = z.string().trim().min(1).max(128)
 const workflowFilterConditionSchema = z.object({
   type: z.literal("condition"),
   id: z.string().min(1).max(64),
-  field: identifierSchema,
+  field: z.string().trim().min(1).max(WORKFLOW_FIELD_NAME_MAX),
   operator: workflowFilterOperatorSchema,
   value: z.unknown().optional(),
 })
@@ -326,45 +343,44 @@ export const workflowRunStepSchema = z.object({
 
 export type WorkflowRunStepDto = z.infer<typeof workflowRunStepSchema>
 
+const workflowTriggerFieldSchema = z.object({
+  /** As a condition and a placeholder name it: `status`, `comment.isInternal`. */
+  name: z.string(),
+  label: z.string(),
+  /** `user` holds the id of somebody in the workspace, `record` that of another record. */
+  type: z.enum(["text", "number", "date", "select", "user", "record"]),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+})
+
+export type WorkflowTriggerField = z.infer<typeof workflowTriggerFieldSchema>
+
+const workflowTriggerDescriptorSchema = z.object({
+  event: z.string(),
+  label: z.string(),
+  domain: z.string(),
+  entityType: z.string(),
+  fields: z.array(workflowTriggerFieldSchema),
+  /** True when a condition can also look at the record before the change. */
+  hasBefore: z.boolean(),
+  /** The actions that can work for this trigger. */
+  actions: z.array(z.enum(WORKFLOW_ACTION_TYPES)),
+})
+
+export type WorkflowTriggerDescriptor = z.infer<typeof workflowTriggerDescriptorSchema>
+
 /**
  * Catalogue that drives the web builder: which events can be listened to
  * and which actions can be taken. Served by `GET /automation/catalogue` so
- * the UI never hard-codes a vocabulary the server would reject.
+ * the UI never hard-codes a vocabulary the server would reject. Built by
+ * `describeWorkflowCatalogue` in `./triggers`.
  */
 export const workflowCatalogueSchema = z.object({
-  triggers: z.array(z.object({ event: z.string(), label: z.string(), domain: z.string() })),
+  triggers: z.array(workflowTriggerDescriptorSchema),
+  /** Names a saved workflow may still have although nothing causes them. */
+  unavailableTriggers: z.array(z.object({ event: z.string(), label: z.string() })),
   actions: z.array(z.object({ type: z.string(), label: z.string() })),
   maxActions: z.number(),
   maxCascadeDepth: z.number(),
 })
 
 export type WorkflowCatalogue = z.infer<typeof workflowCatalogueSchema>
-
-const ACTION_LABELS: Record<WorkflowActionType, string> = {
-  create_task: "Create a task",
-  update_field: "Update a field on the record",
-  add_tag: "Add a tag",
-  notify: "Send an in-app notification",
-}
-
-function humanizeTriggerEvent(event: string): string {
-  const [domain = event, verb = ""] = event.split(".")
-  const subject = domain.replace(/_/g, " ")
-  const predicate = verb.replace(/_/g, " ")
-  const label = `${subject} ${predicate}`.trim()
-  return label.charAt(0).toUpperCase() + label.slice(1)
-}
-
-/** Build the builder catalogue from the event constants (never literals). */
-export function describeWorkflowCatalogue(): WorkflowCatalogue {
-  return {
-    triggers: WORKFLOW_TRIGGER_EVENTS.map((event) => ({
-      event,
-      label: humanizeTriggerEvent(event),
-      domain: event.split(".")[0] ?? event,
-    })),
-    actions: WORKFLOW_ACTION_TYPES.map((type) => ({ type, label: ACTION_LABELS[type] })),
-    maxActions: WORKFLOW_MAX_ACTIONS,
-    maxCascadeDepth: WORKFLOW_MAX_CASCADE_DEPTH,
-  }
-}

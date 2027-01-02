@@ -11,6 +11,7 @@ import {
   type SupportTicketService,
 } from "@unsealed-crm/crm/src/support"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { getEventBus } from "@unsealed-crm/events"
 import { createSupportTicketRepository } from "@unsealed-crm/database/src/repositories/support-repository"
 import type {
   CreateSupportTicketCommentInput,
@@ -38,12 +39,7 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * transitions as 409, all in the shared error envelope with the request id
  * echoed.
  *
- * NO event emission here (see `service.ts`'s EVENTS BLOCKER note): there is
- * currently no `TicketEvents` group in `@unsealed-crm/events`, so `getEventBus()`
- * is deliberately not wired into `defaultService()` below — nothing to emit
- * yet, and wiring an unused bus would be dead weight.
- *
- * NO requester-facing routes here either: the customer portal (spec 45) is
+ * NO requester-facing routes here: the customer portal (spec 45) is
  * out of scope for this module. `SupportTicketService.getForRequester` is
  * the tested seam that portal work will call; nothing here exposes it over
  * HTTP.
@@ -105,6 +101,7 @@ function defaultService(): SupportTicketService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
+    events: getEventBus(),
   })
 }
 

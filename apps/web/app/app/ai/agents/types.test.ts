@@ -9,6 +9,7 @@ import {
   type AiAgent,
   type AiAgentRun,
 } from "./types"
+import type { WorkflowCatalogue } from "../../automation/types"
 
 function makeAgent(overrides: Partial<AiAgent> = {}): AiAgent {
   return {
@@ -63,9 +64,14 @@ function makeRun(overrides: Partial<AiAgentRun> = {}): AiAgentRun {
 describe("web/ai-agents types", () => {
   test("the trigger reads as a sentence", () => {
     expect(describeAiAgentTrigger(makeAgent())).toBe("Runs when you press Run")
-    expect(
-      describeAiAgentTrigger(makeAgent({ triggerType: "event", triggerEvent: "person.created" })),
-    ).toBe("Runs on person.created")
+    const waitsFor = (triggerEvent: string, catalogue?: WorkflowCatalogue) =>
+      describeAiAgentTrigger(makeAgent({ triggerType: "event", triggerEvent }), catalogue)
+    expect(waitsFor("person.created")).toBe('Runs on "Person created"')
+    const catalogue = {
+      triggers: [],
+      unavailableTriggers: [{ event: "person.merged", label: "People merged" }],
+    } as unknown as WorkflowCatalogue
+    expect(waitsFor("person.merged", catalogue)).toBe('Runs on "People merged" (not available)')
   })
 
   test("cost renders from micro-USD, and an unknown price is not a zero", () => {
