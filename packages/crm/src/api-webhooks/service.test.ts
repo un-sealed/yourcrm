@@ -8,7 +8,7 @@ import {
   WebhookSubscriptionNotFoundError,
   type ApiWebhooksService,
 } from "./service"
-import { roleExceedsCeiling } from "./api-keys"
+import { looksLikePublicApiKey, roleExceedsCeiling } from "./api-keys"
 import { WebhookEvents } from "./event-names"
 import { WEBHOOK_AUTO_DISABLE_AFTER, WEBHOOK_MAX_ATTEMPTS, webhookBackoffMs } from "./retry"
 import { signWebhookDelivery, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER } from "./signing"
@@ -693,7 +693,7 @@ describe("api-webhooks/api-keys", () => {
 
   test("a key is returned once at creation and never again", async () => {
     const created = await h.service.createApiKey(ownerCtx(), { name: "CI", role: "member" })
-    expect(created.key.startsWith("ycrm_sk_")).toBe(true)
+    expect(created.key.startsWith("ucrm_sk_")).toBe(true)
     expect(created.apiKey.lastFour).toBe(created.key.slice(-4))
 
     const listed = await h.service.listApiKeys(ownerCtx(), {})
@@ -726,6 +726,14 @@ describe("api-webhooks/api-keys", () => {
       expiresAt: new Date("2025-01-01T00:00:00.000Z"),
     })
     expect(await h.service.resolveApiKey(expired.key)).toBeNull()
+  })
+
+  test("keys from before the product was renamed are still recognised", () => {
+    for (const prefix of ["ucrm_sk", "ycrm_sk"]) {
+      expect(looksLikePublicApiKey(`${prefix}_${"a".repeat(43)}`)).toBe(true)
+    }
+    // Shaped like a session token: must not cost an API key lookup.
+    expect(looksLikePublicApiKey("a".repeat(43))).toBe(false)
   })
 
   test("A KEY CANNOT EXCEED ITS CREATOR (spec 32 §8)", async () => {

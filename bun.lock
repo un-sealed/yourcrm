@@ -25,6 +25,7 @@
         "@unsealed-crm/events": "workspace:*",
         "@unsealed-crm/integrations": "workspace:*",
         "@unsealed-crm/notifications": "workspace:*",
+        "@unsealed-crm/observability": "workspace:*",
         "@unsealed-crm/permissions": "workspace:*",
         "@unsealed-crm/search": "workspace:*",
         "@unsealed-crm/storage": "workspace:*",
@@ -232,6 +233,15 @@
       "devDependencies": {
         "@types/bun": "latest",
         "eslint": "^9.39.5",
+        "typescript": "^5.9.2",
+      },
+    },
+    "packages/observability": {
+      "name": "@unsealed-crm/observability",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/bun": "latest",
+        "eslint": "^9.34.0",
         "typescript": "^5.9.2",
       },
     },
@@ -672,6 +682,8 @@
     "@unsealed-crm/mobile": ["@unsealed-crm/mobile@workspace:apps/mobile"],
 
     "@unsealed-crm/notifications": ["@unsealed-crm/notifications@workspace:packages/notifications"],
+
+    "@unsealed-crm/observability": ["@unsealed-crm/observability@workspace:packages/observability"],
 
     "@unsealed-crm/permissions": ["@unsealed-crm/permissions@workspace:packages/permissions"],
 
