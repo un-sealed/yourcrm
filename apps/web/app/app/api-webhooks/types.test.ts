@@ -81,6 +81,18 @@ describe("web/api-webhooks/presentation", () => {
         error: "ECONNRESET",
       }),
     ).toContain("no response")
+    // Our worker died. "no response" would blame the customer's server.
+    expect(
+      describeAttempt({
+        attempt: 1,
+        at: "2026-01-01T00:00:00Z",
+        outcome: "interrupted",
+        statusCode: null,
+        durationMs: 0,
+        responseSnippet: null,
+        error: "Our server stopped before an answer was recorded.",
+      }),
+    ).toBe("Attempt 1 · interrupted")
   })
 
   test("replay is offered only once a delivery has stopped retrying itself", () => {

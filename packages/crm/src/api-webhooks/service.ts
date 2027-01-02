@@ -743,7 +743,8 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
     delivery: WebhookDeliveryRecord,
   ): Promise<WebhookDeliveryExecution> {
     const subscription = await deps.store.findById(delivery.workspaceId, delivery.subscriptionId)
-    const error = "Interrupted before an answer was recorded"
+    const error =
+      "Our server stopped before an answer was recorded. Your server may have received this attempt."
     return settle(
       delivery,
       subscription,
