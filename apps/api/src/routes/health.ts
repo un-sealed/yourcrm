@@ -7,22 +7,16 @@ import { StorageService, storageConfigFromEnv } from "@unsealed-crm/storage"
 import { errorEnvelope } from "@unsealed-crm/validation"
 import { getEnv } from "../env"
 import type { AppEnv } from "../hono-env"
+import { WORKER_HEARTBEAT_KEY } from "@unsealed-crm/runtime/src/heartbeat"
+import { isShuttingDown } from "@unsealed-crm/runtime/src/shutdown"
+import { ALL_QUEUES } from "@unsealed-crm/workflows"
 import { getRedis } from "../lib/redis"
-import { isShuttingDown } from "../lib/shutdown"
 
 /** Shown when no RELEASE_VERSION was set at build or deploy time. */
 const API_VERSION = "0.1.0"
 
 /** How long a single readiness check may take before it counts as failed. */
 const READY_TIMEOUT_MS = 2_000
-
-/** Queue names mirror `QueueNames` in apps/worker/src/queues.ts (source of truth). */
-const KNOWN_QUEUES = [
-  "unsealed-crm-default",
-  "unsealed-crm-communications",
-  "unsealed-crm-automation",
-  "unsealed-crm-ai",
-] as const
 
 // ---------------------------------------------------------------------------
 // Readiness: can this process do its job right now?
@@ -38,8 +32,7 @@ type CheckName = keyof ReadinessProbes
 /** Without these no request can be answered. The rest only degrades. */
 const CRITICAL: ReadonlySet<CheckName> = new Set(["database", "redis"])
 
-/** The worker writes `{ "at": <time> }` here every few seconds. */
-const WORKER_HEARTBEAT_KEY = "unsealed-crm:worker:heartbeat"
+/** The worker writes its heartbeat every 15 seconds. */
 const WORKER_STALE_MS = 60_000
 
 /** Throws unless `raw` is a heartbeat from the last minute. */
@@ -145,7 +138,7 @@ async function updateQueueDepths(): Promise<void> {
   const redis = getRedis()
   if (!redis) return
   try {
-    for (const queue of KNOWN_QUEUES) {
+    for (const queue of ALL_QUEUES) {
       const [wait, active] = await Promise.all([
         redis.llen(`bull:${queue}:wait`),
         redis.llen(`bull:${queue}:active`),

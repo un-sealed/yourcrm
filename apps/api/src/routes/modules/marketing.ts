@@ -27,6 +27,8 @@ import {
   createMarketingSegmentsRepository,
 } from "@unsealed-crm/database/src/repositories/marketing-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { enqueueJob } from "@unsealed-crm/runtime/src/queues"
+import { campaignSendBatchJob } from "@unsealed-crm/workflows"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
@@ -45,17 +47,9 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * (`@unsealed-crm/database/src/repositories/marketing-repository.ts`); this file
  * only binds it.
  *
- * SENDING / BULLMQ BLOCKER (same shape as `automation.ts`'s documented
- * one — not a new blocker, the same pre-existing gap): `@unsealed-crm/api` does
- * not declare `bullmq` as a dependency (see `apps/api/package.json`), and
- * agents may not edit `package.json`. `defaultQueue()` below therefore
- * records the enqueue as a structured log line instead of pushing to
- * BullMQ; campaigns stop at `sending` with zero recipients processed until
- * that dependency is added. Batch-to-batch continuation (after the first
- * batch) does NOT need this fix — `apps/worker` already declares `bullmq`
- * and self-enqueues the next batch directly (see
- * `apps/worker/src/jobs/campaigns.ts`). Swapping in the real adapter here
- * is a four-line change: `getQueue(QueueNames.Communications).add(...)`.
+ * SENDING: a campaign is queued as `campaign.send_batch`, but nothing carries
+ * that out yet: see `packages/runtime/src/jobs/index.ts`. Until then the worker
+ * fails the job and says so, and the campaign stays at `sending`.
  *
  * EVENTS: no `MarketingEvents` group exists in `@unsealed-crm/events` yet (see
  * the domain service docs) — mutations are audited via `writeAudit` but do
@@ -73,36 +67,6 @@ export type MarketingRouteDeps = {
   segmentsService?: MarketingSegmentsService
   campaignsService?: MarketingCampaignsService
   consentService?: MarketingConsentService
-}
-
-/**
- * Queue binding — see the BLOCKER note above. Replace the body with, once
- * `bullmq` is declared:
- * ```ts
- * await getQueue(QueueNames.Communications).add("campaign.send_batch", request)
- * ```
- */
-function defaultQueue() {
-  return {
-    enqueueCampaignBatch: async (request: {
-      workspaceId: string
-      campaignId: string
-      batchSize: number
-      correlationId?: string
-    }): Promise<void> => {
-      console.log(
-        JSON.stringify({
-          level: "info",
-          msg: "campaign_batch_enqueued",
-          job: "campaign.send_batch",
-          workspaceId: request.workspaceId,
-          campaignId: request.campaignId,
-          batchSize: request.batchSize,
-          ...(request.correlationId === undefined ? {} : { correlationId: request.correlationId }),
-        }),
-      )
-    },
-  }
 }
 
 function defaultSegmentsService(): MarketingSegmentsService {
@@ -215,7 +179,11 @@ function defaultCampaignsService(): MarketingCampaignsService {
       countsByStatus: (workspaceId, campaignId) =>
         recipientsRepo.countsByStatus(db, workspaceId, campaignId),
     },
-    queue: defaultQueue(),
+    queue: {
+      enqueueCampaignBatch: async (request) => {
+        await enqueueJob(campaignSendBatchJob, request)
+      },
+    },
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },

@@ -227,9 +227,8 @@ export const WORKFLOW_TARGET_UPDATED_EVENTS: Readonly<Record<string, string>> = 
  * The dispatcher refuses to create a *runnable* run past this depth, so a
  * workflow that triggers itself terminates after this many hops.
  *
- * This is the canonical domain value: the queue payload carries it (see
- * `@unsealed-crm/workflows`' `workflowRunJobPayloadSchema`) rather than the
- * transport keeping a second copy that could drift.
+ * This is the only place it is defined. The payload of the `automation.run`
+ * job carries it, so the queue has no second copy that could drift.
  */
 export const WORKFLOW_MAX_CASCADE_DEPTH = 5
 

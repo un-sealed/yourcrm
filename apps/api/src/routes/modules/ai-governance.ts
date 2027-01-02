@@ -44,7 +44,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { logAiFailure } from "../../lib/ai-runtime"
+import { logAiFailure } from "@unsealed-crm/runtime/src/services/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 

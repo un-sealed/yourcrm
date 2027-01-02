@@ -5,10 +5,16 @@ import {
   requirePermission,
   type PermissionAction,
   type PermissionContext,
+  type RecordVisibilityContext,
 } from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { WorkflowActionType } from "./schemas"
-import type { WorkflowActionTarget, WorkflowRecord, WorkflowRunRecord } from "./types"
+import type {
+  WorkflowActionTarget,
+  WorkflowRecord,
+  WorkflowRunRecord,
+  WorkflowTriggerEnvelope,
+} from "./types"
 
 /**
  * Workflow automation access policy.
@@ -113,13 +119,17 @@ export function assertMayInstructWorkflow(ctx: ServiceContext, runsAs: string | 
  * but the copy only where they could open the record itself.
  */
 export function visibleWorkflowRun(ctx: ServiceContext, run: WorkflowRunRecord): WorkflowRunRecord {
-  const event = (run.triggerPayload ?? {}) as { before?: unknown; after?: unknown }
-  const record = event.after ?? event.before
   const visible = canSeeRecord(
     { ...ctx, role: ctx.role ?? "viewer" },
-    typeof record === "object" && record !== null ? (record as Record<string, unknown>) : {},
+    recordOf((run.triggerPayload ?? {}) as { before?: unknown; after?: unknown }),
   )
   return visible ? run : { ...run, triggerPayload: null }
+}
+
+/** The record an event is about. A deleted one is only in `before`. */
+function recordOf(event: { before?: unknown; after?: unknown }): Record<string, unknown> {
+  const record = event.after ?? event.before
+  return typeof record === "object" && record !== null ? (record as Record<string, unknown>) : {}
 }
 
 /**
@@ -133,6 +143,30 @@ export function assertWorkflowActionAllowed(
   target: WorkflowActionTarget | null,
 ): void {
   requirePermission(workflowActionPermission(actorCtx, actionType, target))
+}
+
+/** The records a workspace can hide from its members. */
+const HIDEABLE_RECORDS: ReadonlySet<string> = new Set([
+  "person",
+  "company",
+  "lead",
+  "deal",
+  "task",
+  "activity",
+])
+
+/**
+ * Whether the owner of a workflow may see the record an event is about.
+ *
+ * The event carries the whole record and an action can pass it on, in a title
+ * for example. Without this a workflow would be a way around `canSeeRecord()`.
+ */
+export function ownerMaySeeRecord(
+  owner: RecordVisibilityContext,
+  event: WorkflowTriggerEnvelope,
+): boolean {
+  if (event.manual || !HIDEABLE_RECORDS.has(event.entityType ?? "")) return true
+  return canSeeRecord(owner, recordOf(event))
 }
 
 /**

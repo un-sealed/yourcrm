@@ -121,12 +121,14 @@ export const ACTION_TYPE_OPTIONS: { value: WorkflowActionType; label: string }[]
   { value: "notify", label: "Send an in-app notification" },
 ]
 
+/** For runs and for their steps. Only a step can be `interrupted`. */
 export const RUN_STATUS_TONES: Record<string, BadgeTone> = {
   queued: "secondary",
   running: "info",
   succeeded: "success",
   failed: "destructive",
   skipped: "outline",
+  interrupted: "warning",
 }
 
 /** A blank action of the requested type, so the editor never posts junk. */

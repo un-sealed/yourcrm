@@ -32,8 +32,11 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import {
+  createAiServiceResolver,
+  type AiRuntime,
+} from "@unsealed-crm/runtime/src/services/ai-runtime"
 import { aiErrorResponse } from "../../lib/ai-errors"
-import { createAiServiceResolver, type AiRuntime } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -90,7 +93,7 @@ export type AiRouteDeps = {
 /**
  * Composition root for the assistant.
  *
- * Provider, spend guard and failure log come from `lib/ai-runtime`. The tool
+ * Provider, spend guard and failure log come from `packages/runtime`. The tool
  * set is handed the *reports* repository — the assistant answers questions
  * through the same allowlisted, row-scoped query engine the reports module
  * uses, never through SQL of its own.

@@ -1,6 +1,5 @@
-import { and, asc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
-import { notifications } from "../schema/system"
 import { tags } from "../schema/tags"
 import {
   isWorkflowActionType,
@@ -266,7 +265,7 @@ export type WorkflowTargetDef = {
     id: string,
     patch: Record<string, unknown>,
     actorId?: string,
-  ): Promise<{ id: string } | null>
+  ): Promise<({ id: string } & Record<string, unknown>) | null>
 }
 
 function targetDef(
@@ -395,6 +394,23 @@ export function createAutomationRepository() {
         )
         .returning()
       return rows[0] ?? null
+    },
+
+    /**
+     * Comes back switched off. Restoring takes less than switching on does, so
+     * an automation that was on when it was deleted must not start by itself.
+     */
+    async restore(db: Database, workspaceId: string, id: string): Promise<void> {
+      await db
+        .update(workflows)
+        .set({ deletedAt: null, status: "disabled", updatedAt: new Date() })
+        .where(
+          and(
+            eq(workflows.id, id),
+            eq(workflows.workspaceId, workspaceId),
+            isNotNull(workflows.deletedAt),
+          ),
+        )
     },
 
     async findById(db: Database, workspaceId: string, id: string): Promise<Workflow | null> {
@@ -557,10 +573,45 @@ export function createAutomationRepository() {
       }
     },
 
+    /**
+     * Take a waiting run. One conditional UPDATE, so of two workers exactly one
+     * gets the row. The other gets null and must not do anything.
+     */
+    async claimRun(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      at: Date,
+    ): Promise<WorkflowRun | null> {
+      const rows = await db
+        .update(workflowRuns)
+        .set({
+          status: "running",
+          attempts: sql`${workflowRuns.attempts} + 1`,
+          startedAt: sql`coalesce(${workflowRuns.startedAt}, ${at.toISOString()}::timestamptz)`,
+          updatedAt: at,
+        })
+        .where(
+          and(
+            eq(workflowRuns.id, id),
+            eq(workflowRuns.workspaceId, workspaceId),
+            eq(workflowRuns.status, "queued"),
+          ),
+        )
+        .returning()
+      return rows[0] ?? null
+    },
+
+    /**
+     * Write to a claimed run, also just to say that it is still being worked
+     * on. Null means the run is no longer the caller's: it was given to
+     * somebody else meanwhile, or is finished.
+     */
     async updateRun(
       db: Database,
       workspaceId: string,
       id: string,
+      attempt: number,
       patch: UpdateWorkflowRunInput,
     ): Promise<WorkflowRun | null> {
       if (patch.status !== undefined && !isWorkflowRunStatus(patch.status)) {
@@ -569,9 +620,48 @@ export function createAutomationRepository() {
       const rows = await db
         .update(workflowRuns)
         .set({ ...patch, updatedAt: new Date() })
-        .where(and(eq(workflowRuns.id, id), eq(workflowRuns.workspaceId, workspaceId)))
+        .where(
+          and(
+            eq(workflowRuns.id, id),
+            eq(workflowRuns.workspaceId, workspaceId),
+            eq(workflowRuns.status, "running"),
+            eq(workflowRuns.attempts, attempt),
+          ),
+        )
         .returning()
       return rows[0] ?? null
+    },
+
+    /**
+     * Runs nobody works on, of all workspaces: waiting for so long that their
+     * job must be lost, or started by a worker that has not been heard of
+     * since. All are `queued` afterwards, and it is the caller who queues
+     * their jobs. A run comes back at most once per waiting time.
+     */
+    async requeueStaleRuns(
+      db: Database,
+      input: { queuedBefore: Date; runningBefore: Date; limit: number },
+    ): Promise<WorkflowRun[]> {
+      const stale = db
+        .select({ id: workflowRuns.id })
+        .from(workflowRuns)
+        .where(
+          or(
+            and(eq(workflowRuns.status, "queued"), lt(workflowRuns.updatedAt, input.queuedBefore)),
+            and(
+              eq(workflowRuns.status, "running"),
+              lt(workflowRuns.updatedAt, input.runningBefore),
+            ),
+          ),
+        )
+        .orderBy(asc(workflowRuns.updatedAt))
+        .limit(input.limit)
+        .for("update", { skipLocked: true })
+      return db
+        .update(workflowRuns)
+        .set({ status: "queued", updatedAt: new Date() })
+        .where(inArray(workflowRuns.id, stale))
+        .returning()
     },
 
     /* ---------------------------- run steps ---------------------------- */
@@ -669,7 +759,7 @@ export function createAutomationRepository() {
       field: string,
       value: unknown,
       actorId?: string,
-    ): Promise<{ recordId: string }> {
+    ): Promise<{ recordId: string; record: Record<string, unknown> }> {
       const def = resolveWorkflowTargetField(target.entityType, field)
       const updated = await def.update(
         db,
@@ -683,7 +773,7 @@ export function createAutomationRepository() {
           `${target.entityType} ${target.entityId} was not found or is deleted`,
         )
       }
-      return { recordId: updated.id }
+      return { recordId: updated.id, record: updated }
     },
 
     /**
@@ -700,45 +790,40 @@ export function createAutomationRepository() {
     ): Promise<{ tagId: string }> {
       const repo = createTagsRepository()
       const normalized = normalizeTagName(name)
-      const found = await repo.list(db, {
-        workspaceId,
-        limit: 1,
-        where: [ilike(tags.name, normalized)],
-      })
-      const existing = found.data[0] as { id: string } | undefined
-      const tag = existing ?? (await repo.create(db, workspaceId, { name: normalized }, actorId))
+      // The same comparison as the unique index. `ilike` would read a "%" or
+      // "_" in the name as a pattern and find another tag.
+      const find = async () => {
+        const rows = await db
+          .select({ id: tags.id })
+          .from(tags)
+          .where(
+            and(
+              eq(tags.workspaceId, workspaceId),
+              sql`lower(${tags.name}) = lower(${normalized})`,
+              isNull(tags.deletedAt),
+            ),
+          )
+          .limit(1)
+        return rows[0]
+      }
+      let tag = await find()
+      if (!tag) {
+        // Ten new records start ten runs, and all of them need the same new
+        // tag at the same moment. One creates it, the others use that one.
+        const created = await db
+          .insert(tags)
+          .values({
+            workspaceId,
+            name: normalized,
+            ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+          })
+          .onConflictDoNothing()
+          .returning({ id: tags.id })
+        tag = created[0] ?? (await find())
+      }
+      if (!tag) throw new WorkflowDefinitionError(`tag '${normalized}' was deleted meanwhile`)
       await repo.attach(db, workspaceId, tag.id, target.entityType, target.entityId, actorId)
       return { tagId: tag.id }
-    },
-
-    /**
-     * `notify` — an in-app notification row on the shared `notifications`
-     * table (spec 25 §13: in-app first). Delivery (websocket push, email)
-     * stays a worker concern fed by this row, exactly as
-     * `@unsealed-crm/notifications` documents.
-     */
-    async createNotification(
-      db: Database,
-      workspaceId: string,
-      input: { userId: string; type: string; title: string; body?: string | null },
-      actorId?: string,
-    ): Promise<{ notificationId: string }> {
-      const title = input.title.trim()
-      if (title === "") throw new WorkflowDefinitionError("notification title must not be empty")
-      const rows = await db
-        .insert(notifications)
-        .values({
-          workspaceId,
-          userId: input.userId,
-          type: input.type,
-          title: title.slice(0, 255),
-          body: input.body ?? null,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
-      const row = rows[0]
-      if (!row) throw new WorkflowDefinitionError("notifications: insert returned no rows")
-      return { notificationId: row.id }
     },
   }
 }

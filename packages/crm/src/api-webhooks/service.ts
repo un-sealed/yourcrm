@@ -362,7 +362,9 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
     const subscription = await deps.store.findById(ctx.workspaceId, original.subscriptionId)
     if (!subscription) throw new WebhookSubscriptionNotFoundError(original.subscriptionId)
 
-    const replayEventId = `${original.eventId}:replay:${randomBytes(4).toString("hex")}`
+    // A replay can be replayed again, and its id must not grow every time.
+    const [firstEventId] = original.eventId.split(":replay:")
+    const replayEventId = `${firstEventId}:replay:${randomBytes(4).toString("hex")}`
     const { delivery } = await deps.deliveries.createIfAbsent(ctx.workspaceId, {
       subscriptionId: original.subscriptionId,
       eventId: replayEventId,
@@ -398,7 +400,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
   /* ------------------------------ dispatch ---------------------------- */
 
   /**
-   * Entry point from the in-process event bus.
+   * Entry point for every domain event, called by the worker.
    *
    * NO PERMISSION CHECK, on purpose: there is no caller to authorise. A
    * domain event has already passed the permission check of whatever wrote
@@ -477,7 +479,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       maxAttempts: delivery.maxAttempts,
       detail,
     })
-    await deps.deliveries.recordAttempt(delivery.workspaceId, delivery.id, {
+    const recorded = await deps.deliveries.recordAttempt(delivery.workspaceId, delivery.id, {
       attempt,
       status: decision.status,
       nextAttemptAt:
@@ -485,6 +487,18 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       deadLetterReason: decision.reason,
       at,
     })
+    if (!recorded) {
+      // This worker was silent for so long that its attempt was given up, and
+      // whoever did that has decided how it goes on.
+      return {
+        deliveryId: delivery.id,
+        status: "skipped",
+        attempt: attempt.attempt,
+        statusCode: attempt.statusCode,
+        retryInMs: null,
+        reason: "the attempt was recorded as interrupted meanwhile",
+      }
+    }
 
     if (decision.status === "failed" && decision.retryInMs !== null) {
       await deps.queue.enqueueWebhookDelivery({
@@ -599,12 +613,19 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
    *
    * Idempotent by construction — `claim()` is an atomic
    * `pending|failed -> delivering` transition, so a duplicated or retried
-   * job that arrives after the delivery settled does nothing at all.
+   * job that arrives after the delivery settled does nothing at all. And a
+   * job can only make the attempt it was queued for: a leftover one would
+   * otherwise make the next attempt at once, without the pause before it.
    */
   async function executeDelivery(
     request: WebhookDeliveryJobRequest,
   ): Promise<WebhookDeliveryExecution> {
-    const claimed = await deps.deliveries.claim(request.workspaceId, request.deliveryId, now())
+    const claimed = await deps.deliveries.claim(
+      request.workspaceId,
+      request.deliveryId,
+      request.attempt,
+      now(),
+    )
     if (!claimed) {
       return {
         deliveryId: request.deliveryId,
@@ -612,7 +633,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
         attempt: request.attempt,
         statusCode: null,
         retryInMs: null,
-        reason: "delivery is already settled or in flight",
+        reason: "this attempt was already made or is in flight",
       }
     }
 
@@ -707,6 +728,37 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       // transient — the subscriber never got to reject anything.
       return fail("transient", err instanceof Error ? err.message : String(err), subscription)
     }
+  }
+
+  /**
+   * Settle an attempt whose worker died half way: a claimed delivery can
+   * neither be claimed again nor finish by itself.
+   *
+   * The endpoint may have got the request, so this may send it a second time.
+   * That is what the delivery and event id headers are for, which stay the
+   * same: a receiver that has seen them ignores the repetition. Not sending it
+   * again would silently lose an event whenever a server is restarted.
+   */
+  async function recoverInterruptedDelivery(
+    delivery: WebhookDeliveryRecord,
+  ): Promise<WebhookDeliveryExecution> {
+    const subscription = await deps.store.findById(delivery.workspaceId, delivery.subscriptionId)
+    const error =
+      "Our server stopped before an answer was recorded. Your server may have received this attempt."
+    return settle(
+      delivery,
+      subscription,
+      {
+        attempt: delivery.attemptCount,
+        at: now().toISOString(),
+        outcome: "interrupted",
+        statusCode: null,
+        durationMs: 0,
+        responseSnippet: null,
+        error,
+      },
+      error,
+    )
   }
 
   /* ------------------------------ api keys ---------------------------- */
@@ -836,6 +888,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
     replayDelivery,
     dispatch,
     executeDelivery,
+    recoverInterruptedDelivery,
     listApiKeys,
     createApiKey,
     revokeApiKey,
@@ -844,31 +897,3 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
 }
 
 export type ApiWebhooksService = ReturnType<typeof createApiWebhooksService>
-
-/**
- * Subscribe the dispatcher to the in-process event bus.
- *
- * The composition root (`apps/api/src/index.ts`) owns this call — route
- * factories must not subscribe, because route construction happens in
- * tests that emit unrelated events on the shared bus. Mirrors
- * `subscribeWorkflowDispatcher` in ../automation.
- *
- * Returns the unsubscribe function.
- */
-export function subscribeWebhookDispatcher(
-  bus: {
-    on(event: "*", handler: (event: DomainEvent) => void | Promise<void>): () => void
-  },
-  service: Pick<ApiWebhooksService, "dispatch">,
-  onError?: (err: unknown, event: DomainEvent) => void,
-): () => void {
-  return bus.on("*", async (event: DomainEvent) => {
-    // A webhook subscription must never be able to fail the business write
-    // that triggered it — same rule the automation dispatcher follows.
-    try {
-      await service.dispatch(event)
-    } catch (err) {
-      onError?.(err, event)
-    }
-  })
-}

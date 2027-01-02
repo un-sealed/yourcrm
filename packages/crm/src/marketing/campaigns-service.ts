@@ -58,7 +58,7 @@ function permissionOf(
  * statement (`recipients.prepareRecipients` — see the repository for why
  * an unsubscribed/non-consented person can never appear in it) and hands
  * the first BATCH off through the injected `MarketingQueuePort`. The
- * per-recipient email send happens in `apps/worker/src/jobs/campaigns.ts`
+ * per-recipient email send happens in the `campaign.send_batch` job
  * via `batch-service.ts`'s `sendBatch`, never inline in this request.
  *
  * EVENTS BLOCKER: see `segments-service.ts` — no `MarketingEvents` group

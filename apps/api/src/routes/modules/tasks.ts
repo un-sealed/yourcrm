@@ -1,21 +1,14 @@
 import { zValidator } from "@hono/zod-validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
-  createTasksService,
   createTaskSchema,
   taskQuerySchema,
   taskSchema,
   updateTaskSchema,
   type TasksService,
 } from "@unsealed-crm/crm/src/tasks"
-import { getDb, writeAudit } from "@unsealed-crm/database"
-import { createTasksRepository } from "@unsealed-crm/database/src/repositories/tasks-repository"
-import type {
-  CreateTaskInput,
-  UpdateTaskInput,
-} from "@unsealed-crm/database/src/repositories/tasks-repository"
-import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { getTasksService } from "@unsealed-crm/runtime/src/services/tasks"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
@@ -40,47 +33,6 @@ const taskListEnvelope = paginatedEnvelopeSchema(taskSchema.passthrough())
 
 export type TasksRouteDeps = {
   service?: TasksService
-}
-
-function defaultService(): TasksService {
-  const db = getDb()
-  const repository = createTasksRepository()
-  return createTasksService({
-    store: {
-      list: (workspaceId, query) =>
-        // `mine` is actor-scoped; the service already resolved it to an
-        // assignee id before reaching this adapter.
-        repository.search(db, {
-          visibleTo: query.visibleTo,
-          workspaceId,
-          limit: query.limit,
-          cursor: query.cursor,
-          order: query.order,
-          query: query.query,
-          status: query.status,
-          priority: query.priority,
-          assigneeId: query.assigneeId,
-          overdue: query.overdue,
-          dueBefore: query.dueBefore,
-          dueAfter: query.dueAfter,
-        }),
-      findById: (workspaceId, id) => repository.findById(db, workspaceId, id),
-      create: (workspaceId, input, actorId) =>
-        repository.create(db, workspaceId, input as unknown as CreateTaskInput, actorId),
-      update: (workspaceId, id, input, actorId) =>
-        repository.update(db, workspaceId, id, input as unknown as UpdateTaskInput, actorId),
-      softDelete: async (workspaceId, id, actorId) => {
-        await repository.softDelete(db, workspaceId, id, actorId)
-      },
-      restore: async (workspaceId, id, visibleTo) => {
-        await repository.restore(db, workspaceId, id, visibleTo)
-      },
-    },
-    audit: async (input) => {
-      await writeAudit(db, { ...input, source: input.source ?? "user" })
-    },
-    events: getEventBus(),
-  })
 }
 
 function serviceContextOf(c: Context<AppEnv>) {
@@ -112,7 +64,7 @@ export function createRoutes(deps: TasksRouteDeps = {}) {
   // The connection resolves on the first request that needs it (and then the
   // request fails loudly instead of crashing route setup).
   let cached: TasksService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  const service = () => (cached ??= getTasksService())
 
   app.get(
     "/",

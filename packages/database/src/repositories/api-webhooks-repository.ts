@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   isPublicApiKeyRoleValue,
@@ -512,7 +512,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
     },
 
     /**
-     * Claim a delivery for one attempt.
+     * Claim a delivery for its `attempt`th attempt.
      *
      * A single conditional UPDATE: only `pending` or `failed` rows move to
      * `delivering`, and the count increments in the same statement. Two
@@ -524,13 +524,14 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       db: Database,
       workspaceId: string,
       id: string,
+      attempt: number,
       at: Date,
     ): Promise<WebhookDeliveryRow | null> {
       const rows = await db
         .update(webhookDeliveries)
         .set({
           status: "delivering",
-          attemptCount: sql`${webhookDeliveries.attemptCount} + 1`,
+          attemptCount: attempt,
           updatedAt: at,
         })
         .where(
@@ -538,6 +539,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
             eq(webhookDeliveries.id, id),
             eq(webhookDeliveries.workspaceId, workspaceId),
             inArray(webhookDeliveries.status, ["pending", "failed"]),
+            eq(webhookDeliveries.attemptCount, attempt - 1),
             sql`${webhookDeliveries.attemptCount} < ${webhookDeliveries.maxAttempts}`,
           ),
         )
@@ -545,6 +547,10 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       return rows[0] ?? null
     },
 
+    /**
+     * Record how an attempt ended. Null means it was not this attempt's turn
+     * any more: somebody else has recorded it as interrupted meanwhile.
+     */
     async recordDeliveryAttempt(
       db: Database,
       workspaceId: string,
@@ -566,9 +572,68 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           deadLetterReason: input.deadLetterReason,
           updatedAt: input.at,
         })
-        .where(and(eq(webhookDeliveries.id, id), eq(webhookDeliveries.workspaceId, workspaceId)))
+        .where(
+          and(
+            eq(webhookDeliveries.id, id),
+            eq(webhookDeliveries.workspaceId, workspaceId),
+            eq(webhookDeliveries.status, "delivering"),
+            eq(webhookDeliveries.attemptCount, input.attempt.attempt),
+          ),
+        )
         .returning()
       return rows[0] ?? null
+    },
+
+    /**
+     * Deliveries whose job must be lost, of all workspaces: new ones nobody
+     * picked up, and retries that are overdue. It is the caller who queues
+     * their jobs. A delivery comes back at most once per waiting time.
+     */
+    async requeueStaleDeliveries(
+      db: Database,
+      input: { before: Date; limit: number },
+    ): Promise<WebhookDeliveryRow[]> {
+      const stale = db
+        .select({ id: webhookDeliveries.id })
+        .from(webhookDeliveries)
+        .where(
+          and(
+            lt(webhookDeliveries.updatedAt, input.before),
+            or(
+              eq(webhookDeliveries.status, "pending"),
+              and(
+                eq(webhookDeliveries.status, "failed"),
+                lt(webhookDeliveries.nextAttemptAt, input.before),
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(webhookDeliveries.updatedAt))
+        .limit(input.limit)
+        .for("update", { skipLocked: true })
+      return db
+        .update(webhookDeliveries)
+        .set({ updatedAt: new Date() })
+        .where(inArray(webhookDeliveries.id, stale))
+        .returning()
+    },
+
+    /** Attempts that started before `before` and never ended, of all workspaces. */
+    async listInterruptedDeliveries(
+      db: Database,
+      input: { before: Date; limit: number },
+    ): Promise<WebhookDeliveryRow[]> {
+      return db
+        .select()
+        .from(webhookDeliveries)
+        .where(
+          and(
+            eq(webhookDeliveries.status, "delivering"),
+            lt(webhookDeliveries.updatedAt, input.before),
+          ),
+        )
+        .orderBy(asc(webhookDeliveries.updatedAt))
+        .limit(input.limit)
     },
 
     /* ---------------------------- api keys --------------------------- */
