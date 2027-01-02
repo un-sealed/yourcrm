@@ -552,8 +552,8 @@ export function createEmailService(deps: EmailServiceDeps) {
         : []
 
     const occurredAt = now()
-    const bodyText = emailDisplayText(input.bodyText, input.bodyHtml)
-    const bodyHtml = sanitizeEmailHtml(input.bodyHtml)
+    const bodyText = emailDisplayText(input.bodyText, input.bodyHtml, { linkTargets: true })
+    const bodyHtml = sanitizeEmailHtml(input.bodyHtml, { remoteImages: "keep" })
     const content = {
       status: "queued",
       inReplyTo,
