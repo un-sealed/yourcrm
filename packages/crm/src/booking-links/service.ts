@@ -1,4 +1,4 @@
-import { fromWorkspaceLocalParts } from "../calendar"
+import { CalendarEventNotFoundError, fromWorkspaceLocalParts } from "../calendar"
 import { createDomainEventEmitter } from "../domain-events"
 import type { ServiceContext } from "../index"
 import { BookingEvents } from "@unsealed-crm/events"
@@ -316,6 +316,27 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     return deps.store.listBookings(ctx.workspaceId, bookingLinkId, query)
   }
 
+  /**
+   * The meeting in the owner's calendar follows a cancelled booking, otherwise
+   * the time stays busy and no visitor is offered it again. The owner may have
+   * deleted or cancelled it there already, and then there is nothing to do.
+   */
+  async function cancelMeeting(
+    bookingLink: BookingLinkRecord,
+    booking: BookingRecord,
+    correlationId?: string,
+  ): Promise<void> {
+    const calendarEventId = str(booking, "calendarEventId")
+    if (!calendarEventId) return
+    const ctx = ownerCtx(bookingLink, correlationId)
+    const meeting = await deps.calendar.get(ctx, calendarEventId).catch((err: unknown) => {
+      if (err instanceof CalendarEventNotFoundError) return null
+      throw err
+    })
+    if (!meeting || meeting.event.status === "cancelled") return
+    await deps.calendar.update(ctx, calendarEventId, { status: "cancelled" })
+  }
+
   async function cancelBooking(
     ctx: BookingLinksServiceContext,
     bookingLinkId: string,
@@ -328,33 +349,33 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     if (!link) throw new BookingLinkNotFoundError(bookingLinkId)
     const before = await deps.store.findBookingById(ctx.workspaceId, bookingId)
     if (!before || before.bookingLinkId !== bookingLinkId) throw new BookingNotFoundError(bookingId)
+    if (before.status === "cancelled") {
+      // Nothing to change or to announce. But the earlier attempt may have
+      // stopped before it reached the calendar.
+      await cancelMeeting(link, before, ctx.correlationId)
+      return before
+    }
     const after = await deps.store.cancelBooking(
       ctx.workspaceId,
       bookingId,
       input.reason,
       ctx.actorId,
     )
-    if (!after) throw new BookingNotFoundError(bookingId)
-    // Cancel the linked calendar event too (through the calendar service) so
-    // the slot is genuinely free again — otherwise the owner's calendar
-    // would still show it as busy and future availability queries would
-    // keep excluding it.
-    const calendarEventId = str(before, "calendarEventId")
-    if (calendarEventId) {
-      await deps.calendar.update(ownerCtx(link, ctx.correlationId), calendarEventId, {
-        status: "cancelled",
-      })
+    if (!after) {
+      // Somebody else cancelled it since `before` was read. That request takes
+      // care of the calendar and the announcement.
+      const current = await deps.store.findBookingById(ctx.workspaceId, bookingId)
+      if (!current) throw new BookingNotFoundError(bookingId)
+      return current
     }
-    // Cancelling twice changes nothing, so it is not news the second time.
-    if (before.status !== "cancelled") {
-      await emit(ctx, {
-        event: BookingEvents.Cancelled,
-        entityType: "booking",
-        entityId: bookingId,
-        before: bookingState(before, link),
-        after: bookingState(after, link),
-      })
-    }
+    await cancelMeeting(link, before, ctx.correlationId)
+    await emit(ctx, {
+      event: BookingEvents.Cancelled,
+      entityType: "booking",
+      entityId: bookingId,
+      before: bookingState(before, link),
+      after: bookingState(after, link),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

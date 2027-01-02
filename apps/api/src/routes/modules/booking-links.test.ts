@@ -221,7 +221,7 @@ function makeBookingLinksStore(calendar: CalendarService) {
     },
     cancelBooking: async (workspaceId, id, reason) => {
       const row = bookings.get(id)
-      if (!row || row.workspaceId !== workspaceId) return null
+      if (!row || row.workspaceId !== workspaceId || row.status === "cancelled") return null
       confirmedKeys.delete(`${row.bookingLinkId}|${row.startsAt}`)
       const next: StoredBooking = {
         ...row,

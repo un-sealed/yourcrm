@@ -404,7 +404,7 @@ describe("event catalogue", () => {
       const withRules = async (key: string) => ({ bookingLink: rowIn([key]), rules: wholeDay })
       const service = createBookingLinksService({
         ...common,
-        calendar: port({ getWorkspaceTimezone: async () => "UTC" }),
+        calendar: port(),
         store: port({
           findActiveBySlug: withRules,
           findActiveMembers: async (_workspaceId: string, userIds: string[]) => new Set(userIds),

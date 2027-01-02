@@ -93,6 +93,23 @@ describe.skipIf(!TEST_DATABASE_URL)("booking slots (integration)", () => {
     })
   })
 
+  test("many visitors with overlapping times: each loser reads that it is taken, at once", async () => {
+    const links = [await addLink(), await addLink(), await addLink()]
+    const started = performance.now()
+    for (const hour of ["08", "09", "10", "11", "12", "13", "14", "15"]) {
+      const outcome = await race(
+        links.flatMap((link) => [
+          () => book(link.id, `${hour}:00`, `${hour}:30`),
+          () => book(link.id, `${hour}:10`, `${hour}:40`),
+          () => book(link.id, `${hour}:20`, `${hour}:50`),
+        ]),
+      )
+      expect(outcome).toEqual({ won: 1, lost: 8 })
+    }
+    // Postgres looks for deadlocks after a second, so even one would show.
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
   test("back-to-back meetings and other people's meetings do not get in the way", async () => {
     const colleague = randomUUID()
     const [link, other] = [await addLink(), await addLink(colleague)]
@@ -106,6 +123,22 @@ describe.skipIf(!TEST_DATABASE_URL)("booking slots (integration)", () => {
     const booking = await book(link.id, "10:00", "10:30")
     await repo.cancelBooking(db, workspaceId, booking.id)
     await book(link.id, "10:00", "10:30")
+  })
+
+  test("10 people cancel the same booking at once: one of them did it", async () => {
+    const link = await addLink()
+    const booking = await book(link.id, "10:00", "10:30")
+    const answers = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        repo.cancelBooking(db, workspaceId, booking.id, `reason ${i}`),
+      ),
+    )
+    const [winner, ...others] = answers.filter((row) => row !== null)
+    expect(others).toEqual([])
+    expect(await repo.findBookingById(db, workspaceId, booking.id)).toMatchObject({
+      status: "cancelled",
+      cancellationReason: winner?.cancellationReason ?? "",
+    })
   })
 
   test("everything the database would refuse counts as busy, and every meeting of the owner", async () => {

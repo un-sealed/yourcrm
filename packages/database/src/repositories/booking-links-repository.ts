@@ -463,6 +463,11 @@ export function createBookingLinksRepository() {
      * one of them in: `bookings_host_overlap_excl` refuses a confirmed booking
      * that overlaps another one of the same person, whichever of their links
      * it came through. The loser gets `BookingSlotTakenError`.
+     *
+     * The bookings of one person take turns. Overlapping inserts would
+     * otherwise wait for each other inside the constraint until Postgres ends
+     * one as a deadlock, a second later and with an error that says nothing
+     * about the time being taken.
      */
     async createBooking(
       db: Database,
@@ -489,10 +494,14 @@ export function createBookingLinksRepository() {
         notes: input.notes?.trim() || null,
       }
       try {
-        const rows = await db
-          .insert(bookings)
-          .values({ ...values, hostId: link.ownerId })
-          .returning()
+        const rows = await db.transaction(async (tx) => {
+          const turn = `bookings:${link.ownerId}`
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${turn}, 0))`)
+          return tx
+            .insert(bookings)
+            .values({ ...values, hostId: link.ownerId })
+            .returning()
+        })
         const row = rows[0]
         if (!row) throw new Error("booking-links.book: insert returned no rows")
         return row
@@ -517,6 +526,10 @@ export function createBookingLinksRepository() {
       return rows[0] ?? null
     },
 
+    /**
+     * Null when there is nothing to cancel, which includes a booking somebody
+     * else cancelled a moment ago: of several requests, one gets the row.
+     */
     async cancelBooking(
       db: Database,
       workspaceId: string,
@@ -532,7 +545,13 @@ export function createBookingLinksRepository() {
           updatedAt: new Date(),
           ...(actorId === undefined ? {} : { updatedBy: actorId }),
         })
-        .where(and(eq(bookings.id, id), eq(bookings.workspaceId, workspaceId)))
+        .where(
+          and(
+            eq(bookings.id, id),
+            eq(bookings.workspaceId, workspaceId),
+            ne(bookings.status, "cancelled"),
+          ),
+        )
         .returning()
       return rows[0] ?? null
     },

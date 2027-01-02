@@ -156,6 +156,10 @@ export type BookingLinksStore = {
     input: CreateBookingInput,
   ): Promise<BookingRecord>
   findBookingById(workspaceId: string, id: string): Promise<BookingRecord | null>
+  /**
+   * Null when the booking is unknown or already cancelled. When several
+   * requests cancel it at the same moment, only one of them gets the row.
+   */
   cancelBooking(
     workspaceId: string,
     id: string,
@@ -189,5 +193,5 @@ export type BookingLinksServiceDeps = {
   audit: AuditWriter<BookingLinkAuditInput>
   events?: EventEmitter
   /** The calendar domain service — a confirmed booking creates its event through it. */
-  calendar: Pick<CalendarService, "create" | "update">
+  calendar: Pick<CalendarService, "create" | "get" | "update">
 }

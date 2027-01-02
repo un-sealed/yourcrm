@@ -221,7 +221,7 @@ function makeBookingLinksStore(calendar: CalendarService) {
     },
     cancelBooking: async (workspaceId, id, reason) => {
       const row = bookings.get(id)
-      if (!row || row.workspaceId !== workspaceId) return null
+      if (!row || row.workspaceId !== workspaceId || row.status === "cancelled") return null
       confirmedKeys.delete(`${row.bookingLinkId}|${row.startsAt}`)
       const next: StoredBooking = {
         ...row,
@@ -282,11 +282,11 @@ function makeCalendarService(timezone: string): CalendarService {
       },
       findById: async (workspaceId, id) => {
         const row = events.get(id)
-        return row && row.workspaceId === workspaceId ? asEvent(row) : null
+        return row && row.workspaceId === workspaceId && !row.deletedAt ? asEvent(row) : null
       },
       findWithAttendees: async (workspaceId, id) => {
         const row = events.get(id)
-        if (!row || row.workspaceId !== workspaceId) return null
+        if (!row || row.workspaceId !== workspaceId || row.deletedAt) return null
         return { event: asEvent(row), attendees: attendees.filter((a) => a.eventId === id) }
       },
       create: async (workspaceId, input, actorId) => {
@@ -778,5 +778,50 @@ describe("booking-links/events", () => {
     } finally {
       events.release()
     }
+  })
+
+  test("cancelled by several people at the same moment: one of them did it", async () => {
+    const { ctx, service, audits } = setup()
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    const booking = await service.submitBooking(link.slug as string, visitor)
+    const events = captureEvents()
+    audits.length = 0
+    try {
+      const answers = await Promise.all(
+        ["ill", "on holiday", "double booked"].map((reason) =>
+          service.cancelBooking(ctx, link.id, booking.id, { reason }),
+        ),
+      )
+      // Everybody reads the same outcome, and the meeting is changed once too.
+      expect(answers.map((a) => [a.status, a.cancellationReason])).toEqual(
+        answers.map(() => ["cancelled", "ill"]),
+      )
+      expect(events.count("booking.cancelled")).toBe(1)
+      expect(events.count("calendar.event_updated")).toBe(1)
+      expect(audits.filter((row) => row.action === "cancel")).toHaveLength(1)
+    } finally {
+      events.release()
+    }
+  })
+
+  test("a booking can be cancelled after the owner deleted the meeting", async () => {
+    const { ctx, service, calendar } = setup()
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    const booking = await service.submitBooking(link.slug as string, visitor)
+    await calendar.softDelete(ctx, booking.calendarEventId as string)
+    const cancelled = await service.cancelBooking(ctx, link.id, booking.id, {})
+    expect(cancelled.status).toBe("cancelled")
+  })
+
+  test("cancelling again frees the calendar when the first attempt stopped halfway", async () => {
+    const { ctx, service, backing, calendar } = setup()
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    const booking = await service.submitBooking(link.slug as string, visitor)
+    await backing.store.cancelBooking(ctx.workspaceId, booking.id)
+    const meeting = async () =>
+      (await calendar.get(ctx, booking.calendarEventId as string)).event.status
+    expect(await meeting()).not.toBe("cancelled")
+    await service.cancelBooking(ctx, link.id, booking.id, {})
+    expect(await meeting()).toBe("cancelled")
   })
 })
