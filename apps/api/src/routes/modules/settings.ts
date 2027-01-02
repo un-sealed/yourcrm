@@ -41,10 +41,11 @@ import {
 import { createPeopleRepository } from "@unsealed-crm/database/src/repositories/people-repository"
 import { createWorkspaceSettingsRepository } from "@unsealed-crm/database/src/repositories/settings-repository"
 import { createWorkspaceTeamRepository } from "@unsealed-crm/database/src/repositories/teams-repository"
-import { PermissionDeniedError } from "@unsealed-crm/permissions"
+import { checkPermission, PermissionDeniedError } from "@unsealed-crm/permissions"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
+import { createMiddleware } from "hono/factory"
 import { z } from "zod"
 import { ZodError } from "zod"
 import type { AppEnv } from "../../hono-env"
@@ -267,6 +268,31 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
   const compliance = () => (complianceCache ??= defaultComplianceService())
   const inviteLimiter = createRateLimiter("invite")
 
+  /**
+   * Only what somebody tries who may invite is counted. Otherwise a viewer
+   * could use up the budget of the whole workspace, and nobody could be
+   * invited for an hour. The service refuses them either way.
+   */
+  const limitInvites = createMiddleware<AppEnv>(async (c, next) => {
+    const { workspaceId, actorId, role } = serviceContextOf(c)
+    const mayInvite = checkPermission({
+      workspaceId,
+      actorId,
+      role,
+      object: "workspace_invite",
+      action: "admin",
+    }).allowed
+    const budget = mayInvite ? await inviteLimiter.consume(workspaceId) : null
+    if (budget && !budget.allowed) {
+      return tooManyRequests(
+        c,
+        budget.retryAfterMs,
+        "Your workspace sent many invitations. Wait an hour, then try again.",
+      )
+    }
+    await next()
+  })
+
   /** `token` only exists when the link could not be mailed, and only in this answer. */
   function issuedInvite({ invite, token, delivery, emailFailed }: WorkspaceInviteIssued) {
     return { ...invite, delivery, emailFailed, ...(token === null ? {} : { token }) }
@@ -390,9 +416,8 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     denyApiKeys(),
     requireConfirmedEmail(deps.mailDelivers),
     zValidator("json", workspaceInviteCreateSchema, onInvalid("request body")),
+    limitInvites,
     async (c) => {
-      const budget = await inviteLimiter.consume(serviceContextOf(c).workspaceId)
-      if (!budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
       try {
         const issued = await settings().invite(serviceContextOf(c), c.req.valid("json"))
         return c.json({ data: issuedInvite(issued) }, 201)
@@ -407,9 +432,8 @@ export function createRoutes(deps: SettingsRouteDeps = {}) {
     requireSession(),
     denyApiKeys(),
     requireConfirmedEmail(deps.mailDelivers),
+    limitInvites,
     async (c) => {
-      const budget = await inviteLimiter.consume(serviceContextOf(c).workspaceId)
-      if (!budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
       try {
         const issued = await settings().resendInvite(serviceContextOf(c), c.req.param("id"))
         return c.json({ data: issuedInvite(issued) })

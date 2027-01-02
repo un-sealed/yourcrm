@@ -588,6 +588,23 @@ describe("api/settings/invites", () => {
     escalating.expectError("FORBIDDEN")
   })
 
+  test("somebody who may not invite cannot use up the workspace's invitations", async () => {
+    const api = createApiClient({ app: makeTestApp(session, fixture) })
+    const inviteAs = async (role: "viewer" | "owner", address: string) => {
+      session.current = sessionFor(role, role === "owner" ? OWNER_USER : "somebody-else")
+      return api.post("/api/v1/settings/invites", { email: address })
+    }
+    for (let i = 0; i < 101; i++) {
+      expect((await inviteAs("viewer", `v${i}@example.com`)).status).toBe(403)
+    }
+    for (let i = 0; i < 100; i++) {
+      expect((await inviteAs("owner", `o${i}@example.com`)).status).toBe(201)
+    }
+    const tooMany = await inviteAs("owner", "one-more@example.com")
+    expect(tooMany.status).toBe(429)
+    expect(tooMany.expectError("RATE_LIMITED").error.message).toContain("Wait an hour")
+  })
+
   test("a malformed email never reaches the service", async () => {
     const api = createApiClient({ app: makeTestApp(session, fixture) })
     const res = await api.post("/api/v1/settings/invites", { email: "not-an-email" })
