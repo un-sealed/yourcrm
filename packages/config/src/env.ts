@@ -111,8 +111,9 @@ export const envSchema = z.object({
   /** Lets `x-dev-session: 1` sign in as an owner. Local work only. */
   ALLOW_DEV_SESSION: flag,
   /**
-   * How many reverse proxies in front of the API add to `X-Forwarded-For`.
-   * 0 means the header is ignored, because then the caller wrote it.
+   * How many of our own servers in front of the API write `X-Forwarded-For`:
+   * a reverse proxy, or the web app where it forwards `/api`. 0 means the
+   * header is ignored, because then the caller wrote it.
    */
   TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
   /** Web origins allowed to call the API besides APP_URL. */
