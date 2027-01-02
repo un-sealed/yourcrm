@@ -149,8 +149,7 @@ export const integrationProviderSummarySchema = z.object({
   supportsWebhooks: z.boolean(),
   /** How to set the webhook up at the provider. */
   webhookHelp: z.string().nullable().optional(),
-  /** Live connections in this workspace for this provider. */
-  /** Connections that work right now. */
+  /** Connections of this workspace that work right now. */
   connectionCount: z.number().int().nonnegative(),
 })
 
