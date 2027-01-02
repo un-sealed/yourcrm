@@ -48,6 +48,14 @@ export function Dialog({
   const panelRef = React.useRef<HTMLDivElement | null>(null)
   const previousFocus = React.useRef<Element | null>(null)
 
+  // Most pages pass a new function with every render. It must not make the
+  // effect below run again: that takes the focus out of the field somebody is
+  // typing in, after every single key.
+  const onOpenChangeRef = React.useRef(onOpenChange)
+  React.useEffect(() => {
+    onOpenChangeRef.current = onOpenChange
+  }, [onOpenChange])
+
   React.useEffect(() => {
     if (!open) {
       return
@@ -57,7 +65,7 @@ export function Dialog({
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.stopPropagation()
-        onOpenChange(false)
+        onOpenChangeRef.current(false)
       }
     }
     document.addEventListener("keydown", handleKeyDown, true)
@@ -67,7 +75,7 @@ export function Dialog({
         previousFocus.current.focus()
       }
     }
-  }, [open, onOpenChange])
+  }, [open])
 
   if (!open) {
     return null
