@@ -153,6 +153,8 @@ export const bookingLinkSchema = z.object({
   maxDaysAhead: z.number(),
   location: z.string().nullable().optional(),
   status: z.string(),
+  /** False once the owner has left the workspace: the public page is closed then. */
+  ownerActive: z.boolean(),
   createdAt: z.unknown(),
   updatedAt: z.unknown(),
 })

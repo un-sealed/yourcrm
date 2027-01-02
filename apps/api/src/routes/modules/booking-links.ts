@@ -19,6 +19,7 @@ import {
 } from "@unsealed-crm/crm/src/booking-links"
 import { createCalendarService } from "@unsealed-crm/crm/src/calendar"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { findActiveMembers } from "@unsealed-crm/database/src/repositories/active-member"
 import { createBookingLinksRepository } from "@unsealed-crm/database/src/repositories/booking-links-repository"
 import type {
   AvailabilityRuleInput,
@@ -146,6 +147,7 @@ function defaultService(): BookingLinksService {
       findById: (workspaceId, id) => repository.findById(db, workspaceId, id),
       findWithRules: (workspaceId, id) => repository.findWithRules(db, workspaceId, id),
       findActiveBySlug: (slug) => repository.findActiveBySlug(db, slug),
+      findActiveMembers: (workspaceId, userIds) => findActiveMembers(db, workspaceId, userIds),
       create: (workspaceId, input, actorId) =>
         repository.create(db, workspaceId, input as unknown as CreateBookingLinkInput, actorId),
       update: (workspaceId, id, input, actorId) =>

@@ -238,7 +238,7 @@ export default function PublicBookingPage() {
             {formatSlotLabel(confirmed.startsAt, timezone)} ({timezone})
           </p>
           <p className="relative mt-2 text-sm text-night-ink-muted">
-            A calendar invite has been sent to {confirmed.inviteeEmail}.
+            Please add it to your calendar. You will not get a separate email.
           </p>
         </section>
       </PageFrame>

@@ -72,11 +72,11 @@ function NewArticleForm() {
       toast({ title: "Article created", description: "Saved as a draft." })
       router.push(`/app/knowledge-base/${article.id}`)
     } catch (err) {
+      setSaving(false)
       const taken = fieldErrorOf(err, "slug") ?? null
       setSlugError(taken)
       if (taken !== null) return
       setFieldError(err instanceof ApiError ? err.message : "Could not create the article.")
-      setSaving(false)
     }
   }
 

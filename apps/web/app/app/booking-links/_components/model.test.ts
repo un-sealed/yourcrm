@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   addDays,
+  bookingLinkStatus,
   formatDateTime,
   formatSlotLabel,
   labelToMinutes,
@@ -27,6 +28,20 @@ describe("booking-links web model / minute-of-day labels", () => {
     expect(labelToMinutes("not-a-time")).toBeNull()
     expect(labelToMinutes("25:00")).toBeNull()
     expect(labelToMinutes("09:60")).toBeNull()
+  })
+})
+
+describe("booking-links web model / status badge", () => {
+  test("an active link of somebody who left says it is closed", () => {
+    expect(bookingLinkStatus({ status: "active", ownerActive: true }).label).toBe("active")
+    expect(bookingLinkStatus({ status: "active", ownerActive: false })).toEqual({
+      label: "closed",
+      tone: "warning",
+    })
+  })
+
+  test("an archived link stays archived, whoever owns it", () => {
+    expect(bookingLinkStatus({ status: "archived", ownerActive: false }).label).toBe("archived")
   })
 })
 

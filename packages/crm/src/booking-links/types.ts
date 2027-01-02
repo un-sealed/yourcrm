@@ -125,6 +125,8 @@ export type BookingLinksStore = {
     rules: BookingAvailabilityRuleInput[],
     actorId?: string,
   ): Promise<BookingAvailabilityRuleRecord[]>
+  /** Those of the given people who are active members of the workspace right now. */
+  findActiveMembers(workspaceId: string, userIds: string[]): Promise<Set<string>>
   /** `workspaces.timezone` (IANA name). Defaults to `"UTC"`. */
   getWorkspaceTimezone(workspaceId: string): Promise<string>
   listBookings(

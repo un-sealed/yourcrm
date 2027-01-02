@@ -69,6 +69,7 @@ function makeBookingLinksStore(calendar: CalendarService) {
   const rulesByLink = new Map<string, BookingAvailabilityRuleRecord[]>()
   const bookings = new Map<string, StoredBooking>()
   const confirmedKeys = new Set<string>()
+  const formerMembers = new Set<string>()
   let workspaceTimezone = "UTC"
 
   const asLink = (row: StoredLink) =>
@@ -100,6 +101,8 @@ function makeBookingLinksStore(calendar: CalendarService) {
       if (!row) return null
       return { bookingLink: asLink(row), rules: rulesByLink.get(row.id) ?? [] }
     },
+    findActiveMembers: async (_workspaceId, userIds) =>
+      new Set(userIds.filter((id) => !formerMembers.has(id))),
     create: async (workspaceId, input, actorId) => {
       const base = makeBaseRecord({ workspaceId })
       const record: StoredLink = {
@@ -242,6 +245,7 @@ function makeBookingLinksStore(calendar: CalendarService) {
     setWorkspaceTimezone: (tz: string) => {
       workspaceTimezone = tz
     },
+    removeMember: (userId: string) => void formerMembers.add(userId),
   }
 }
 
@@ -400,6 +404,45 @@ describe("booking-links/service management", () => {
     )
     expect(rules).toHaveLength(1)
     expect(rules[0]?.dayOfWeek).toBe(2)
+  })
+
+  test("says when the owner of a link has left, on the list and on the link", async () => {
+    const { ctx, service, backing } = setup()
+    const mine = await seedLink(service, ctx)
+    const theirs = await seedLink(service, ctx, { ownerId: "user-leaver", slug: "theirs" })
+    expect([mine.ownerActive, theirs.ownerActive]).toEqual([true, true])
+
+    backing.removeMember("user-leaver")
+    const listed = await service.list(ctx, {})
+    expect(Object.fromEntries(listed.data.map((link) => [link.slug, link.ownerActive]))).toEqual({
+      "ada-30min": true,
+      theirs: false,
+    })
+    expect((await service.get(ctx, theirs.id)).bookingLink.ownerActive).toBe(false)
+
+    const takenOver = await service.update(ctx, theirs.id, { ownerId: ctx.actorId })
+    expect(takenOver.ownerActive).toBe(true)
+  })
+
+  test("refuses an owner who is not an active member, but lets a leaver's link be changed", async () => {
+    const { ctx, service, backing } = setup()
+    const link = await seedLink(service, ctx, { ownerId: "user-leaver" })
+    backing.removeMember("user-leaver")
+    const refused = { code: "REFUSED", field: "ownerId" }
+
+    await expect(
+      seedLink(service, ctx, { ownerId: "user-leaver", slug: "another" }),
+    ).rejects.toMatchObject(refused)
+    const mine = await seedLink(service, ctx, { slug: "mine" })
+    await expect(service.update(ctx, mine.id, { ownerId: "user-leaver" })).rejects.toMatchObject(
+      refused,
+    )
+
+    const archived = await service.update(ctx, link.id, {
+      ownerId: "user-leaver",
+      status: "archived",
+    })
+    expect(archived).toMatchObject({ status: "archived", ownerActive: false })
   })
 
   describe("denials", () => {

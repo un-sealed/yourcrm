@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { Button, Checkbox, Field, TextArea, TextField, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
@@ -28,6 +28,8 @@ function slugify(value: string): string {
 }
 
 /** Create-booking-link form: required fields first, advanced fields collapsible. */
+const noSubscription = () => () => {}
+
 function NewBookingLinkForm() {
   const router = useRouter()
   const [title, setTitle] = useState("")
@@ -45,6 +47,7 @@ function NewBookingLinkForm() {
   const [rules, setRules] = useState<RuleRow[]>(DEFAULT_RULES)
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [slugError, setSlugError] = useState<string | null>(null)
+  const [ownerError, setOwnerError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -60,6 +63,12 @@ function NewBookingLinkForm() {
   useUnsavedGuard(dirty && !saving)
 
   const effectiveSlug = slugTouched ? slug : slugify(title)
+  // Known in the browser only, so the address shown is the one visitors will use.
+  const host = useSyncExternalStore(
+    noSubscription,
+    () => window.location.host,
+    () => "",
+  )
 
   const updateRule = (day: number, patch: Partial<RuleRow>) => {
     setRules((prev) => prev.map((r, i) => (i === day ? { ...r, ...patch } : r)))
@@ -97,6 +106,7 @@ function NewBookingLinkForm() {
     }
     setFieldError(null)
     setSlugError(null)
+    setOwnerError(null)
     setSaving(true)
     try {
       const link = await apiFetch<BookingLink>("/api/v1/booking-links", {
@@ -118,11 +128,15 @@ function NewBookingLinkForm() {
       toast({ title: "Booking link created", description: `/book/${link.slug} is ready to share.` })
       router.push(`/app/booking-links/${link.id}`)
     } catch (err) {
-      const taken = fieldErrorOf(err, "slug") ?? null
-      setSlugError(taken)
-      if (taken !== null) return
-      setFieldError(err instanceof ApiError ? err.message : "Could not create the booking link.")
       setSaving(false)
+      const taken = fieldErrorOf(err, "slug") ?? null
+      const owner = fieldErrorOf(err, "ownerId") ?? null
+      setSlugError(taken)
+      setOwnerError(owner)
+      // The owner is one of the settings that start folded away.
+      if (owner !== null) setAdvancedOpen(true)
+      if (taken !== null || owner !== null) return
+      setFieldError(err instanceof ApiError ? err.message : "Could not create the booking link.")
     }
   }
 
@@ -151,7 +165,7 @@ function NewBookingLinkForm() {
               htmlFor="bl-slug"
               required
               error={slugError}
-              hint={`crm.unsealed.dev/book/${effectiveSlug || "your-slug"}`}
+              hint={`${host}/book/${effectiveSlug || "your-slug"}`}
             >
               <TextField
                 id="bl-slug"
@@ -292,6 +306,7 @@ function NewBookingLinkForm() {
                   label="Owner (user id)"
                   htmlFor="bl-owner"
                   hint="Bookings create calendar events on this person's calendar. Defaults to you."
+                  error={ownerError}
                   className="sm:col-span-2"
                 >
                   <TextField

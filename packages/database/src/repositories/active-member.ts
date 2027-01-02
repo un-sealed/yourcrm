@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, inArray, isNull } from "drizzle-orm"
 import type { Database } from "../client"
 import { memberships, users } from "../schema/core"
 
@@ -27,4 +27,26 @@ export async function findActiveMemberRole(
     )
     .limit(1)
   return rows[0]?.role ?? null
+}
+
+/** Those of the given people who are active members of the workspace right now, for a list. */
+export async function findActiveMembers(
+  db: Database,
+  workspaceId: string,
+  userIds: string[],
+): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set()
+  const rows = await db
+    .select({ userId: memberships.userId })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        inArray(memberships.userId, [...new Set(userIds)]),
+        isNull(memberships.deletedAt),
+        isNull(users.deletedAt),
+      ),
+    )
+  return new Set(rows.map((row) => row.userId))
 }

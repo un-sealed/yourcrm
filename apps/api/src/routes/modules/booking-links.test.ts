@@ -73,6 +73,7 @@ function makeBookingLinksStore(calendar: CalendarService) {
   const rulesByLink = new Map<string, BookingAvailabilityRuleRecord[]>()
   const bookings = new Map<string, StoredBooking>()
   const confirmedKeys = new Set<string>()
+  const formerMembers = new Set<string>()
   const workspaceTimezone = "America/New_York"
 
   const asLink = (row: StoredLink) =>
@@ -103,6 +104,8 @@ function makeBookingLinksStore(calendar: CalendarService) {
       if (!row) return null
       return { bookingLink: asLink(row), rules: rulesByLink.get(row.id) ?? [] }
     },
+    findActiveMembers: async (_workspaceId, userIds) =>
+      new Set(userIds.filter((id) => !formerMembers.has(id))),
     create: async (workspaceId, input, actorId) => {
       const base = makeBaseRecord({ workspaceId })
       const record: StoredLink = {

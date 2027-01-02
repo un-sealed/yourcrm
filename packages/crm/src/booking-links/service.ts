@@ -1,6 +1,7 @@
 import { fromWorkspaceLocalParts } from "../calendar"
 import type { ServiceContext } from "../index"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { RefusedError } from "@unsealed-crm/validation"
 import {
   bookingAvailabilityQuerySchema,
   bookingLinkQuerySchema,
@@ -120,20 +121,48 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     }
   }
 
+  /**
+   * The public page of a link is closed while its owner is not an active
+   * member (`findActiveBySlug`). Staff would see an "active" link that does
+   * not work, so every answer to them says whether the owner is still there.
+   */
+  async function withOwnerState(
+    workspaceId: string,
+    links: BookingLinkRecord[],
+  ): Promise<BookingLinkRecord[]> {
+    const ownerOf = (link: BookingLinkRecord) => str(link, "ownerId") ?? ""
+    const active = await deps.store.findActiveMembers(workspaceId, links.map(ownerOf))
+    return links.map((link) => ({ ...link, ownerActive: active.has(ownerOf(link)) }))
+  }
+
+  async function oneWithOwnerState(link: BookingLinkRecord): Promise<BookingLinkRecord> {
+    const [marked] = await withOwnerState(link.workspaceId, [link])
+    return marked ?? link
+  }
+
+  /** A link given to someone who cannot sign in would be closed from the start. */
+  async function assertOwnerIsMember(workspaceId: string, ownerId: string): Promise<void> {
+    const active = await deps.store.findActiveMembers(workspaceId, [ownerId])
+    if (!active.has(ownerId)) {
+      throw new RefusedError("The owner must be an active member of this workspace.", "ownerId")
+    }
+  }
+
   async function list(
     ctx: BookingLinksServiceContext,
     rawQuery: unknown,
   ): Promise<BookingLinkListResult> {
     requirePermission(permissionOf(ctx, "read"))
     const query = bookingLinkQuerySchema.parse(rawQuery)
-    return deps.store.list(ctx.workspaceId, query)
+    const page = await deps.store.list(ctx.workspaceId, query)
+    return { ...page, data: await withOwnerState(ctx.workspaceId, page.data) }
   }
 
   async function get(ctx: BookingLinksServiceContext, id: string): Promise<BookingLinkWithRules> {
     requirePermission(permissionOf(ctx, "read"))
     const found = await deps.store.findWithRules(ctx.workspaceId, id)
     if (!found) throw new BookingLinkNotFoundError(id)
-    return found
+    return { ...found, bookingLink: await oneWithOwnerState(found.bookingLink) }
   }
 
   async function create(
@@ -142,6 +171,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
   ): Promise<BookingLinkRecord> {
     requirePermission(permissionOf(ctx, "create"))
     const input = createBookingLinkSchema.parse(rawInput)
+    await assertOwnerIsMember(ctx.workspaceId, input.ownerId)
     const bookingLink = await deps.store.create(
       ctx.workspaceId,
       input as Record<string, unknown>,
@@ -156,7 +186,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after: bookingLink,
       correlationId: ctx.correlationId,
     })
-    return bookingLink
+    return oneWithOwnerState(bookingLink)
   }
 
   async function update(
@@ -168,6 +198,11 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     const patch = updateBookingLinkSchema.parse(rawPatch)
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new BookingLinkNotFoundError(id)
+    // The same owner sent back unchanged is fine: a link of someone who left
+    // can still be renamed or archived.
+    if (patch.ownerId !== undefined && patch.ownerId !== before.ownerId) {
+      await assertOwnerIsMember(ctx.workspaceId, patch.ownerId)
+    }
     const after = await deps.store.update(
       ctx.workspaceId,
       id,
@@ -185,7 +220,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after,
       correlationId: ctx.correlationId,
     })
-    return after
+    return oneWithOwnerState(after)
   }
 
   async function softDelete(
@@ -222,7 +257,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after,
       correlationId: ctx.correlationId,
     })
-    return after
+    return oneWithOwnerState(after)
   }
 
   async function replaceRules(
