@@ -15,13 +15,21 @@ type PatchShape<Shape extends z.ZodRawShape> = {
  * fields. Zod applies a default even inside an optional field, so `.partial()`
  * turns `PATCH { name }` into `{ name, isActive: true, ... }` and silently
  * resets columns nobody asked to change.
+ *
+ * Call it before `.refine()`: zod refuses to rebuild an object that already
+ * carries rules. Write `.default()` last on a field, or this throws on load.
  */
 export function patchSchema<Shape extends z.ZodRawShape, Config extends z.core.$ZodObjectConfig>(
   schema: z.ZodObject<Shape, Config>,
 ): z.ZodObject<PatchShape<Shape>, Config> {
   const shape: Record<string, z.ZodOptional> = {}
   for (const [key, field] of Object.entries(schema.shape)) {
-    shape[key] = z.optional(field instanceof z.ZodDefault ? field.unwrap() : field)
+    const patch = z.optional(field instanceof z.ZodDefault ? field.unwrap() : field)
+    // `.default(1).nullable()` hides the default one level down, where it still applies.
+    if (patch.safeParse(undefined).data !== undefined) {
+      throw new Error(`patchSchema: "${key}" fills itself in when left out; put .default() last`)
+    }
+    shape[key] = patch
   }
   // `extend` keeps the object's strictness; only the field schemas change.
   return schema.extend(shape) as unknown as z.ZodObject<PatchShape<Shape>, Config>

@@ -31,6 +31,16 @@ describe("validation/patchSchema", () => {
     expect(patch.safeParse({ tags: ["a", "b", "c"] }).success).toBe(false)
   })
 
+  test("a default it cannot take off is an error, not a silent reset", () => {
+    const hidden = z.object({ size: z.number().default(1).nullable() })
+    expect(() => patchSchema(hidden)).toThrow('"size" fills itself in')
+  })
+
+  test("a schema that already has rules is refused instead of losing them", () => {
+    const ruled = create.refine((value) => value.name !== "x", { message: "pick another name" })
+    expect(() => patchSchema(ruled)).toThrow()
+  })
+
   test("a strict create schema gives a strict patch schema", () => {
     expect(patchSchema(create.strict()).safeParse({ surprise: 1 }).success).toBe(false)
     expect(patchSchema(create).parse({ surprise: 1 })).toEqual({})
