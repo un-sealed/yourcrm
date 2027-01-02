@@ -8,9 +8,22 @@ export async function stubWax(page: Page, configured: boolean): Promise<void> {
   await page.route("**/api/v1/ai/provider", (route) =>
     route.fulfill({ json: { data: { configured, providerId: null, model: null, tools: [] } } }),
   )
-  await page.route("**/api/v1/conversation-intelligence/status", async (route) => {
-    const answer = await route.fetch()
-    const body = (await answer.json()) as { data: Record<string, unknown> }
-    await route.fulfill({ response: answer, json: { data: { ...body.data, configured } } })
-  })
+  // Complete answers, without asking the server: a request that is still on its way when a test
+  // ends fails the next one.
+  await page.route("**/api/v1/conversation-intelligence/status", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          configured,
+          providerId: null,
+          model: null,
+          maxSourceChars: 24_000,
+          maxOutputTokens: 1_000,
+          analysisTypes: ["summary", "sentiment", "action_items", "key_topics"],
+          subjectTypes: ["email_thread", "call"],
+          queued: true,
+        },
+      },
+    }),
+  )
 }

@@ -54,12 +54,18 @@ test.describe("without an AI provider", () => {
 
   test("a system admin is led to where a provider is connected", async ({ page }) => {
     await stubWax(page, false)
-    await page.route("**/api/v1/auth/me", async (route) => {
-      const answer = await route.fetch()
-      const body = (await answer.json()) as { data: { user: Record<string, unknown> } }
-      body.data.user.systemRole = "system_admin"
-      await route.fulfill({ response: answer, json: body })
-    })
+    const user = { id: "u", name: "Ada", email: "ada@example.com", systemRole: "system_admin" }
+    await page.route("**/api/v1/auth/me", (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            user,
+            workspaceId: "ws",
+            memberships: [{ workspaceId: "ws", role: "owner" }],
+          },
+        },
+      }),
+    )
     await page.goto("/app/ai")
     await expect(page.getByRole("link", { name: "Set up Wax" })).toHaveAttribute(
       "href",
@@ -261,6 +267,20 @@ test("on a phone the whole proposed value can be read before approving", async (
   // Laid out as blocks it is still a table for screen readers.
   await expect(card.getByRole("table")).toBeVisible()
   await expect(card.getByRole("rowheader", { name: "Job title" })).toBeVisible()
+})
+
+test("an agent is shown even when the person's role is known only later", async ({ page }) => {
+  await stubWax(page, true)
+  await stubAgents(page)
+  // The list arrives first, then who is looking at it.
+  await page.route("**/api/v1/auth/me", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500))
+    await route.continue()
+  })
+  await page.goto("/app/ai/agents")
+  await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible()
+  await expect(page.getByRole("button", { name: "Run", exact: true })).toBeVisible()
+  await expect(page.getByText("Something went wrong")).toHaveCount(0)
 })
 
 test("on a phone the buttons of an agent leave its name alone", async ({ page }) => {

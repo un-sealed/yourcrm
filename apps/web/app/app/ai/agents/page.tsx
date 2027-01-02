@@ -355,7 +355,8 @@ function AiAgentDetail({
   const isSystemAdmin = access.isSystemAdmin
   // Turning an agent on/off and queueing a run both need run_ai.
   const canRunAi = access.can("run_ai")
-  const canRunNow = canRunAi && !useWax().notSetUp
+  const { notSetUp } = useWax()
+  const canRunNow = canRunAi && !notSetUp
   const tools = Array.isArray(agent.tools) ? agent.tools : []
   const budget = [
     { label: "Steps", value: agent.maxSteps },
