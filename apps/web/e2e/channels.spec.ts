@@ -128,7 +128,8 @@ test("the settings of a connection that never worked ask for the secret", async 
     }),
   )
   await page.goto("/app/integrations")
-  await page.getByRole("button", { name: "Settings", exact: true }).click()
+  const card = page.getByRole("article").filter({ hasText: "Team mailbox" })
+  await card.getByRole("button", { name: "Settings", exact: true }).click()
   const form = page.getByRole("dialog")
   await expect(form.locator("#integration-secret")).toHaveAttribute("required", "")
   await expect(form.getByText("Leave it empty to keep the current one.")).toHaveCount(0)
