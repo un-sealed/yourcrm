@@ -1,10 +1,10 @@
 import { zValidator } from "@hono/zod-validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
-import { createOpenAiCompatibleAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
 import {
   createAiGovernanceService,
   type AiActionProposalPort,
 } from "@unsealed-crm/crm/src/ai-governance"
+import type { AiWorkGuard } from "@unsealed-crm/crm/src/ai-assistant"
 import {
   callTranscriptSchema,
   conversationAnalysisQuerySchema,
@@ -56,8 +56,10 @@ import type { AppEnv } from "../../hono-env"
 import { enqueueJob } from "@unsealed-crm/runtime/src/queues"
 import {
   createAiServiceResolver,
-  type AiRuntimeConfig,
+  logAiFailure,
+  type AiRuntime,
 } from "@unsealed-crm/runtime/src/services/ai-runtime"
+import { aiErrorResponse } from "../../lib/ai-errors"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -130,17 +132,6 @@ const statusEnvelope = z.object({ data: conversationIntelligenceStatusSchema })
 
 export type ConversationIntelligenceRouteDeps = {
   service?: ConversationIntelligenceService
-}
-
-/** Raised by the composition root, mapped to 503 — never leaks the key. */
-class ConversationIntelligenceNotConfiguredError extends Error {
-  readonly code = "AI_PROVIDER_NOT_CONFIGURED"
-  constructor() {
-    super(
-      "the AI provider is not configured (a system admin can add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL)",
-    )
-    this.name = "ConversationIntelligenceNotConfiguredError"
-  }
 }
 
 /**
@@ -272,6 +263,7 @@ function defaultGovernance(): AiActionProposalPort {
   const db = getDb()
   const repository = createAiGovernanceRepository()
   const service = createAiGovernanceService({
+    logFailure: logAiFailure,
     store: {
       listPolicies: (workspaceId, query) =>
         repository.searchPolicies(db, {
@@ -308,8 +300,10 @@ function defaultGovernance(): AiActionProposalPort {
           recordId: query.recordId,
           runId: query.runId,
           actorId: query.actorId,
+          visibleTo: query.visibleTo,
         }),
-      findRequestById: (workspaceId, id) => repository.findRequestById(db, workspaceId, id),
+      findRequestById: (workspaceId, id, visibleTo) =>
+        repository.findRequestById(db, workspaceId, id, visibleTo),
       createRequest: (workspaceId, input, actorId) =>
         repository.createRequest(
           db,
@@ -375,7 +369,7 @@ class ConversationIntelligenceApplyNotBoundError extends Error {
   }
 }
 
-function defaultService(config: AiRuntimeConfig): ConversationIntelligenceService {
+function defaultService(runtime: AiRuntime): ConversationIntelligenceService {
   const db = getDb()
   const repository = createConversationIntelligenceRepository()
 
@@ -405,8 +399,14 @@ function defaultService(config: AiRuntimeConfig): ConversationIntelligenceServic
     findAnalysis: (workspaceId: string, id: string) => repository.findAnalysis(db, workspaceId, id),
     createAnalysis: (workspaceId: string, input: unknown, actorId?: string) =>
       repository.createAnalysis(db, workspaceId, input as CreateConversationAnalysisInput, actorId),
-    updateAnalysis: (workspaceId: string, id: string, patch: unknown, actorId?: string) =>
-      repository.updateAnalysis(db, workspaceId, id, patch as Record<string, never>, actorId),
+    updateAnalysis: (
+      workspaceId: string,
+      id: string,
+      when: AiWorkGuard,
+      patch: unknown,
+      actorId?: string,
+    ) =>
+      repository.updateAnalysis(db, workspaceId, id, when, patch as Record<string, never>, actorId),
     listTranscripts: (
       workspaceId: string,
       subjectType: string,
@@ -424,14 +424,9 @@ function defaultService(config: AiRuntimeConfig): ConversationIntelligenceServic
   return createConversationIntelligenceService({
     store,
     sources: createConversationSourceRegistry([emailThreadSource(), callSource(store)]),
-    provider: createOpenAiCompatibleAiProvider({
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.model,
-      // Required: gateways reject unrecognised clients. See the provider.
-      userAgent: config.userAgent,
-      timeoutMs: config.timeoutMs,
-    }),
+    provider: runtime.provider,
+    spend: runtime.spend,
+    logFailure: runtime.logFailure,
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "ai" })
     },
@@ -446,7 +441,16 @@ function defaultService(config: AiRuntimeConfig): ConversationIntelligenceServic
   })
 }
 
-function serviceContextOf(c: Context<AppEnv>): ServiceContext & { systemRole: string | null } {
+/**
+ * The wired service, for code outside a request: the worker calls
+ * `runQueuedConversationAnalysis` on it. Await it per use, so that a switched
+ * connection applies to the next analysis.
+ */
+export const resolveConversationIntelligenceService = createAiServiceResolver(defaultService)
+
+function serviceContextOf(
+  c: Context<AppEnv>,
+): ServiceContext & { systemRole: string | null; signal: AbortSignal } {
   const session = c.get("session") as Session | null
   return {
     workspaceId: session?.workspaceId ?? "",
@@ -456,20 +460,17 @@ function serviceContextOf(c: Context<AppEnv>): ServiceContext & { systemRole: st
     // Gates whether responses name the model, and who may override it; see `canSeeAiModel`.
     systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,
+    // Aborts when the browser goes away, which stops the provider call.
+    signal: c.req.raw.signal,
   }
 }
 
-const PROVIDER_STATUS: Record<string, 502 | 503 | 504> = {
-  AI_PROVIDER_NOT_CONFIGURED: 503,
-  AI_PROVIDER_UNAUTHORIZED: 503,
-  AI_PROVIDER_TIMEOUT: 504,
-  AI_PROVIDER_RATE_LIMITED: 502,
-  AI_PROVIDER_UNAVAILABLE: 502,
-  AI_PROVIDER_INVALID_RESPONSE: 502,
-  CONVERSATION_SOURCE_UNAVAILABLE: 503,
-  CONVERSATION_QUEUE_UNAVAILABLE: 503,
-  CONVERSATION_GOVERNANCE_UNAVAILABLE: 503,
-}
+/** Parts of this module the deployment did not wire. */
+const NOT_WIRED: ReadonlySet<string> = new Set([
+  "CONVERSATION_SOURCE_UNAVAILABLE",
+  "CONVERSATION_QUEUE_UNAVAILABLE",
+  "CONVERSATION_GOVERNANCE_UNAVAILABLE",
+])
 
 function mapError(c: Context<AppEnv>, err: unknown) {
   const requestId = c.get("requestId") as string | undefined
@@ -480,16 +481,16 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   if (code === "NOT_FOUND") {
     return c.json(errorEnvelope("NOT_FOUND", (err as Error).message, requestId), 404)
   }
+  if (code === "CONFLICT") {
+    return c.json(errorEnvelope("CONFLICT", (err as Error).message, requestId), 409)
+  }
   if (code === "CONVERSATION_SOURCE_EMPTY") {
     return c.json(errorEnvelope("VALIDATION_ERROR", (err as Error).message, requestId), 400)
   }
-  if (code !== undefined && code in PROVIDER_STATUS) {
-    // Provider messages are redacted of conversation content by the
-    // domain service before they reach here.
-    return c.json(
-      errorEnvelope(code, (err as Error).message, requestId),
-      PROVIDER_STATUS[code] ?? 502,
-    )
+  const failed = aiErrorResponse(c, err)
+  if (failed) return failed
+  if (code !== undefined && NOT_WIRED.has(code)) {
+    return c.json(errorEnvelope(code, (err as Error).message, requestId), 503)
   }
   if (code === "AI_ACTION_FORBIDDEN" || code === "AI_ACTION_NOT_APPLICABLE") {
     return c.json(errorEnvelope(code, (err as Error).message, requestId), 409)
@@ -516,12 +517,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
   // or read credentials — registry and full-app tests mount every module.
   // The endpoint is chosen by system admins (else the AI_* env), so the
   // service is resolved per request and rebuilt only when it changes.
-  const resolve = createAiServiceResolver(
-    defaultService,
-    () => new ConversationIntelligenceNotConfiguredError(),
-  )
   const service = (_c: Context<AppEnv>): Promise<ConversationIntelligenceService> =>
-    deps.service ? Promise.resolve(deps.service) : resolve()
+    deps.service ? Promise.resolve(deps.service) : resolveConversationIntelligenceService()
 
   app.get("/status", requireSession(), async (c) => {
     try {
@@ -679,7 +676,8 @@ export function createRoutes(deps: ConversationIntelligenceRouteDeps = {}) {
   /**
    * THE SPEECH-TO-TEXT SEAM. A transcript arrives as text — from a
    * notetaker/STT payload or a human paste. Idempotent on `externalId`,
-   * so a re-delivered webhook returns 200 with the existing row.
+   * so a re-delivered webhook returns 200 with the existing row. An id that
+   * already belongs to another conversation is a 409.
    */
   app.post(
     "/transcripts",

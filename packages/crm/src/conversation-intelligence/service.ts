@@ -1,5 +1,17 @@
+import { AiProviderError, emptyAiUsage, type AiProvider, type AiUsage } from "@unsealed-crm/ai"
 import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
-import { requirePermission, requireSystemAdmin } from "@unsealed-crm/permissions"
+import {
+  PermissionDeniedError,
+  requirePermission,
+  requireSystemAdmin,
+} from "@unsealed-crm/permissions"
+import { assertAiAnswered, describeAiFailure, requireAiProvider } from "../ai-assistant/failures"
+import {
+  AI_LEASE_SECONDS,
+  isStaleAiWork,
+  withAiLease,
+  type AiWorkGuard,
+} from "../ai-assistant/lease"
 import { canSeeAiModel, withoutModel } from "../ai-assistant/service"
 import {
   CALL_TRANSCRIPT_OBJECT,
@@ -47,6 +59,7 @@ import {
   type ConversationAnalysisDetail,
   type ConversationAnalysisListResult,
   type ConversationAnalysisRecord,
+  type ConversationAnalysisRequester,
   type ConversationAnalysisSubject,
   type ConversationAnalysisType,
   type ConversationIntelligenceAuditInput,
@@ -100,19 +113,20 @@ import type { AiActionRequestOutcome } from "../ai-governance/types"
  * truncation before a provider is reachable, the completion is capped at
  * {@link CONVERSATION_ANALYSIS_MAX_OUTPUT_TOKENS} (2 000), and a request
  * may ask for at most the four analysis types — ≈32 800 tokens for the
- * largest possible single request. Each row records what was actually
- * spent — `sourceChars`, `analysedChars`, `truncated`, and the provider's
- * own reported `promptTokens` / `completionTokens` / `totalTokens`.
+ * largest possible single request. Every call also passes `deps.spend`,
+ * which counts it against the workspace's month and refuses it when that is
+ * used up. Each row records what was actually spent — `sourceChars`,
+ * `analysedChars`, `truncated`, and the provider's own reported
+ * `promptTokens` / `completionTokens` / `totalTokens`.
  *
  * ## 4. PII stays put
  *
- * Audit rows and events carry METADATA ONLY — subject, analysis type,
- * model, provider, run id, outcome, tokens. Never prompt text, never
- * transcript text, never the model's answer. Every error string that
- * could have touched the conversation goes through
- * `redactConversationContent` before it is stored or raised, and the
- * failure path asserts the result is clean before writing it. Nothing in
- * this module logs.
+ * Audit rows and events carry METADATA ONLY — subject, analysis type, run
+ * id, outcome, tokens. Never prompt text, never transcript text, never the
+ * model's answer. What people read about a failure, on the row and in the
+ * response, is one of our own sentences. The real reason goes to
+ * `deps.logFailure`, and only after `redactConversationContent` and a check
+ * that nothing of the conversation survived.
  *
  * ## Analysis is on-demand or queued, never inline in a request
  *
@@ -121,7 +135,10 @@ import type { AiActionRequestOutcome } from "../ai-governance/types"
  * `queueConversationAnalysis`, which persists `queued` rows and hands
  * them to the BullMQ seam (`ConversationAnalysisQueuePort`, bound in the
  * composition root); the worker calls `runQueuedConversationAnalysis`
- * with the requester's inherited context. No inbound webhook, no event
+ * with the requester's inherited context. Either way a row is `running`
+ * under a lease (`../ai-assistant/lease`) while somebody works on it, so an
+ * analysis is paid for once and one whose process died can be told apart
+ * from one that is slow. No inbound webhook, no event
  * handler and no list view ever triggers a provider call in the request
  * path. Domain code does not import BullMQ.
  *
@@ -200,13 +217,27 @@ export class ConversationActionItemNotFoundError extends Error {
   }
 }
 
-/** Provider failure. The message is already redacted of source text. */
+/** Returning the stored transcript would answer with another conversation. */
+export class CallTranscriptTakenError extends Error {
+  readonly code = "CONFLICT"
+  constructor() {
+    super("This transcript was already added to another conversation.")
+    this.name = "CallTranscriptTakenError"
+  }
+}
+
+/**
+ * An analysis that did not work out. `message` is for whoever asked;
+ * `detail` is for the log and system admins, redacted of source text.
+ */
 export class ConversationAnalysisFailedError extends Error {
   readonly code: string
-  constructor(code: string, message: string) {
+  readonly detail: string | null
+  constructor(code: string, message: string, detail: string | null = null) {
     super(message)
     this.name = "ConversationAnalysisFailedError"
     this.code = code
+    this.detail = detail
   }
 }
 
@@ -222,11 +253,6 @@ export const CONVERSATION_RESPONSE_TRUNCATED_CODE = "AI_PROVIDER_RESPONSE_TRUNCA
 
 /** Identifies this module as the proposer in the spec 38 approval queue. */
 export const CONVERSATION_INTELLIGENCE_AGENT_ID = "conversation-intelligence"
-
-function errorCodeOf(err: unknown): string {
-  const code = (err as { code?: unknown }).code
-  return typeof code === "string" ? code : "AI_PROVIDER_UNAVAILABLE"
-}
 
 /** True for `null`/`undefined`/blank, which every optional field treats alike. */
 function blank(value: string | null | undefined): boolean {
@@ -249,8 +275,6 @@ export function conversationAnalysisAuditPayload(
     subjectId: analysis.subjectId,
     analysisType: analysis.analysisType,
     status: analysis.status,
-    providerId: analysis.providerId ?? null,
-    model: analysis.model ?? null,
     runId: analysis.runId ?? null,
     promptTokens: analysis.promptTokens ?? 0,
     completionTokens: analysis.completionTokens ?? 0,
@@ -289,6 +313,33 @@ function describeSubject(
     analysedChars: bounded.analysedChars,
     truncated: bounded.truncated,
   }
+}
+
+/**
+ * A failure detail with every trace of the conversation taken out. An
+ * endpoint may quote the prompt in its answer, and the prompt is the
+ * conversation. Redacted against every form it could be quoted in — the
+ * prompt we sent, the bare turns and the speaker-prefixed rendering — then
+ * checked, and dropped entirely when anything survived.
+ */
+function withoutConversation(
+  detail: string | null,
+  source: ConversationSource,
+  bounded: BoundedConversationText,
+): string | null {
+  if (detail === null) return null
+  const rawTurns = source.turns.map((turn) => turn.text).join("\n")
+  const prefixedTurns = source.turns.map((turn) => `${turn.speaker}: ${turn.text}`).join("\n")
+  // Names are under the quotation window and need the exact-term rule.
+  const terms = [...source.participants, ...source.turns.map((turn) => turn.speaker), source.title]
+  const redacted = redactConversationTerms(
+    redactConversationContent(detail, bounded.text, rawTurns, prefixedTurns, source.title),
+    terms,
+  )
+  const leaked =
+    containsConversationContent(redacted, bounded.text, rawTurns, prefixedTurns) ||
+    containsConversationTerms(redacted, terms)
+  return leaked ? "(withheld: it quoted the conversation)" : redacted
 }
 
 /* ------------------------------- service -------------------------------- */
@@ -349,8 +400,8 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
   /*
    * Which model and provider ran an analysis is installation configuration:
    * only a system admin sees it (`canSeeAiModel`) or overrides it. These
-   * redact the PUBLIC return paths only — the stored row, the audit trail,
-   * the events and the queued worker path keep the real model.
+   * redact the PUBLIC return paths; the stored row keeps the real model. The
+   * audit trail and events name the run instead.
    */
   function visibleAnalysis(
     ctx: ConversationIntelligenceServiceContext,
@@ -491,10 +542,11 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
   /** Non-secret description of the configured provider and its limits. */
   function describeStatus(ctx: ConversationIntelligenceServiceContext) {
     requirePermission(conversationPermission(ctx, "read"))
-    const visible = canSeeAiModel(ctx)
+    const visible = canSeeAiModel(ctx) ? deps.provider : null
     return {
-      providerId: visible ? deps.provider.id : null,
-      model: visible ? deps.provider.defaultModel : null,
+      configured: deps.provider !== null,
+      providerId: visible?.id ?? null,
+      model: visible?.defaultModel ?? null,
       maxSourceChars,
       maxOutputTokens,
       analysisTypes: [...CONVERSATION_ANALYSIS_TYPE_NAMES],
@@ -506,26 +558,42 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
   /* ------------------------------ analysis ----------------------------- */
 
   /**
-   * Run one analysis against an already-bounded conversation and close its
-   * row. The only place in the module that calls the provider.
+   * Run one analysis this process has claimed against an already-bounded
+   * conversation, and close its row. The only place in the module that calls
+   * the provider. Throws `ConversationAnalysisFailedError` when it failed.
    */
   async function runOne(
     ctx: ConversationIntelligenceServiceContext,
+    provider: AiProvider,
     analysis: ConversationAnalysisRecord,
     source: ConversationSource,
     bounded: BoundedConversationText,
-    model: string | null,
   ): Promise<ConversationAnalysisRecord> {
     const analysisType = analysisTypeOf(analysis)
     const messages = buildConversationAnalysisMessages({ analysisType, source, bounded })
+    const model = typeof analysis.model === "string" ? analysis.model : null
     const startedAt = now()
+    const spent = { usage: emptyAiUsage(), latencyMs: 0 }
 
+    let updated: ConversationAnalysisRecord | null
     try {
-      const completion = await deps.provider.complete(messages, {
-        ...(model === null ? {} : { model }),
-        maxOutputTokens,
-        ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
-      })
+      const completion = await withAiLease(
+        async () =>
+          (await deps.store.updateAnalysis(ctx.workspaceId, analysis.id, "running", {
+            leaseSeconds: AI_LEASE_SECONDS,
+          })) !== null,
+        (lost) =>
+          deps.spend.spend(ctx, () =>
+            provider.complete(messages, {
+              ...(model === null ? {} : { model }),
+              maxOutputTokens,
+              ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
+              signal: ctx.signal === undefined ? lost : AbortSignal.any([lost, ctx.signal]),
+            }),
+          ),
+      )
+      spent.usage = completion.usage
+      spent.latencyMs = completion.latencyMs
       const output = parseConversationAnalysisOutput(analysisType, completion.text)
       /**
        * An answer cut off by `maxOutputTokens` parses into the same empty
@@ -537,113 +605,131 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
        * and an empty truncated answer is a FAILURE, not a finding.
        */
       const cutOff = completion.finishReason === "length"
-      const empty = isEmptyConversationAnalysisOutput(output)
-      const updated = await deps.store.updateAnalysis(
+      if (cutOff && isEmptyConversationAnalysisOutput(output)) {
+        throw new ConversationAnalysisFailedError(
+          CONVERSATION_RESPONSE_TRUNCATED_CODE,
+          "Wax ran out of room before it finished, so there is no result. Please try again.",
+          "the model spent its whole output budget before it finished answering",
+        )
+      }
+      assertAiAnswered(completion)
+      updated = await deps.store.updateAnalysis(
         ctx.workspaceId,
         analysis.id,
+        "running",
         {
-          status: cutOff && empty ? "failed" : "succeeded",
+          status: "succeeded",
           providerId: completion.providerId,
           model: completion.model,
           output,
-          promptTokens: completion.usage.promptTokens,
-          completionTokens: completion.usage.completionTokens,
-          totalTokens: completion.usage.totalTokens,
-          latencyMs: completion.latencyMs,
+          ...accountingOf(spent),
           analysedAt: startedAt,
           errorCode: cutOff ? CONVERSATION_RESPONSE_TRUNCATED_CODE : null,
           errorMessage: null,
         },
         ctx.actorId,
       )
-      if (!updated) throw new ConversationAnalysisNotFoundError(analysis.id)
-      if (cutOff && empty) {
-        throw new ConversationAnalysisFailedError(
-          CONVERSATION_RESPONSE_TRUNCATED_CODE,
-          "the model ran out of output budget before it finished answering",
-        )
-      }
-
-      await events.emit(
-        createEvent({
-          // BLOCKER: no `insight.created` constant exists — see the header.
-          event: AiEvents.AgentCompleted,
-          workspaceId: ctx.workspaceId,
-          actorId: ctx.actorId,
-          actorType: "ai",
-          entityType: CONVERSATION_ANALYSIS_OBJECT,
-          entityId: updated.id,
-          after: conversationAnalysisAuditPayload(updated),
-          ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
-        }),
-      )
-      await audit(ctx, "analyze", CONVERSATION_ANALYSIS_OBJECT, updated.id, {
-        ...conversationAnalysisAuditPayload(updated),
-        latencyMs: completion.latencyMs,
-        outcome: "succeeded",
-      })
-      return updated
     } catch (err) {
-      // Property 4. The provider's message may quote the prompt, which is
-      // the conversation. Redact against BOTH the bounded text that was
-      // sent and the raw turns, then verify — and drop the message
-      // entirely if anything survived.
-      const code = errorCodeOf(err)
-      const raw = err instanceof Error ? err.message : String(err)
-      // Every form the content could have been quoted in: the prompt we
-      // sent, the bare turn text, and the speaker-prefixed rendering.
-      const rawTurns = source.turns.map((turn) => turn.text).join("\n")
-      const prefixedTurns = source.turns.map((turn) => `${turn.speaker}: ${turn.text}`).join("\n")
-      // Names are under the quotation window and need the exact-term rule.
-      const terms = [
-        ...source.participants,
-        ...source.turns.map((turn) => turn.speaker),
-        source.title,
-      ]
-      const redacted = redactConversationTerms(
-        redactConversationContent(raw, bounded.text, rawTurns, prefixedTurns, source.title),
-        terms,
-      )
-      const leaked =
-        containsConversationContent(redacted, bounded.text, rawTurns, prefixedTurns) ||
-        containsConversationTerms(redacted, terms)
-      const safeMessage = leaked
-        ? `${code} (message withheld: it contained conversation content)`
-        : redacted
+      // Given up on after it was sent: the allowance was charged for it.
+      if (err instanceof AiProviderError && err.usage) spent.usage = err.usage
+      const failure =
+        err instanceof ConversationAnalysisFailedError
+          ? { code: err.code, message: err.message, detail: err.detail, status: null }
+          : describeAiFailure(err, {
+              code: "CONVERSATION_ANALYSIS_FAILED",
+              message: "Something went wrong, so there is no result. Please try again.",
+            })
+      const detail = withoutConversation(failure.detail, source, bounded)
+      deps.logFailure({
+        ...failure,
+        detail,
+        work: "analysis",
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        requestId: ctx.correlationId ?? null,
+        runId: analysis.id,
+      })
+      await failAnalysis(ctx, analysis, "running", failure, { ...spent, startedAt })
+      throw new ConversationAnalysisFailedError(failure.code, failure.message, detail)
+    }
+    // Closed by somebody else while the answer was on its way.
+    if (!updated) return currentAnalysis(analysis)
 
-      const failed = await deps.store.updateAnalysis(
-        ctx.workspaceId,
-        analysis.id,
-        {
-          status: "failed",
-          analysedAt: startedAt,
-          errorCode: code,
-          errorMessage: safeMessage,
-        },
-        ctx.actorId,
-      )
-      await audit(
-        ctx,
-        "analyze",
-        CONVERSATION_ANALYSIS_OBJECT,
-        analysis.id,
-        // Metadata only: the code, never the message, never the text.
-        {
-          ...conversationAnalysisAuditPayload(failed ?? analysis),
-          outcome: "failed",
-          errorCode: code,
-        },
-      )
-      throw new ConversationAnalysisFailedError(code, safeMessage)
+    await events.emit(
+      createEvent({
+        // BLOCKER: no `insight.created` constant exists — see the header.
+        event: AiEvents.AgentCompleted,
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        actorType: "ai",
+        entityType: CONVERSATION_ANALYSIS_OBJECT,
+        entityId: updated.id,
+        after: conversationAnalysisAuditPayload(updated),
+        ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
+      }),
+    )
+    await audit(ctx, "analyze", CONVERSATION_ANALYSIS_OBJECT, updated.id, {
+      ...conversationAnalysisAuditPayload(updated),
+      latencyMs: spent.latencyMs,
+      outcome: "succeeded",
+    })
+    return updated
+  }
+
+  function accountingOf(spent: { usage: AiUsage; latencyMs: number }) {
+    return {
+      promptTokens: spent.usage.promptTokens,
+      completionTokens: spent.usage.completionTokens,
+      totalTokens: spent.usage.totalTokens,
+      latencyMs: spent.latencyMs,
     }
   }
 
-  /** Create the `queued` row for one type. Shared by both entry points. */
+  async function currentAnalysis(
+    analysis: ConversationAnalysisRecord,
+  ): Promise<ConversationAnalysisRecord> {
+    return (await deps.store.findAnalysis(analysis.workspaceId, analysis.id)) ?? analysis
+  }
+
+  /** Close a row as failed, unless somebody else already closed it. */
+  async function failAnalysis(
+    ctx: ConversationIntelligenceServiceContext,
+    analysis: ConversationAnalysisRecord,
+    when: AiWorkGuard,
+    failure: { code: string; message: string },
+    spent?: { usage: AiUsage; latencyMs: number; startedAt: Date },
+  ): Promise<ConversationAnalysisRecord> {
+    const failed = await deps.store.updateAnalysis(
+      ctx.workspaceId,
+      analysis.id,
+      when,
+      {
+        status: "failed",
+        ...(spent === undefined ? {} : accountingOf(spent)),
+        analysedAt: spent?.startedAt ?? now(),
+        errorCode: failure.code,
+        errorMessage: failure.message,
+      },
+      ctx.actorId,
+    )
+    if (!failed) return currentAnalysis(analysis)
+    // Metadata only: the code, never the text.
+    await audit(ctx, "analyze", CONVERSATION_ANALYSIS_OBJECT, analysis.id, {
+      ...conversationAnalysisAuditPayload(failed),
+      outcome: "failed",
+      errorCode: failure.code,
+    })
+    return failed
+  }
+
+  /** Create the row for one type. Shared by both entry points. */
   async function createRow(
     ctx: ConversationIntelligenceServiceContext,
     source: ConversationSource,
     bounded: BoundedConversationText,
     analysisType: ConversationAnalysisType,
+    model: string | null | undefined,
+    start: { status: "queued" } | { status: "running"; leaseSeconds: number },
   ): Promise<ConversationAnalysisRecord> {
     return deps.store.createAnalysis(
       ctx.workspaceId,
@@ -651,7 +737,8 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
         subjectType: source.subjectType,
         subjectId: source.subjectId,
         analysisType,
-        status: "queued",
+        ...start,
+        model: model ?? null,
         runId: newId(),
         requestedBy: ctx.actorId,
         correlationId: ctx.correlationId ?? null,
@@ -692,13 +779,19 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
     requirePermission(conversationPermission(ctx, "read"))
     const input = requestConversationAnalysisSchema.parse(rawInput)
     assertMayChooseModel(ctx, input.model)
+    const provider = requireAiProvider(deps.provider)
     const types = input.types.slice(0, maxTypesPerRequest)
     const { source, bounded } = await prepare(ctx, input.subjectType, input.subjectId)
+    // Once per request, before there is a row to fail.
+    await deps.spend.admit(ctx)
 
     const out: ConversationAnalysisRecord[] = []
     for (const analysisType of types) {
-      const row = await createRow(ctx, source, bounded, analysisType)
-      out.push(visibleAnalysis(ctx, await runOne(ctx, row, source, bounded, input.model ?? null)))
+      const row = await createRow(ctx, source, bounded, analysisType, input.model, {
+        status: "running",
+        leaseSeconds: AI_LEASE_SECONDS,
+      })
+      out.push(visibleAnalysis(ctx, await runOne(ctx, provider, row, source, bounded)))
     }
     return out
   }
@@ -717,23 +810,45 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
     requirePermission(conversationPermission(ctx, "read"))
     const input = requestConversationAnalysisSchema.parse(rawInput)
     assertMayChooseModel(ctx, input.model)
+    requireAiProvider(deps.provider)
     const queue = deps.queue
     if (!queue) throw new ConversationAnalysisQueueUnavailableError()
     const types = input.types.slice(0, maxTypesPerRequest)
     const { source, bounded } = await prepare(ctx, input.subjectType, input.subjectId)
+    await deps.spend.admit(ctx)
 
     const out: ConversationAnalysisRecord[] = []
     for (const analysisType of types) {
-      const row = await createRow(ctx, source, bounded, analysisType)
-      await queue.enqueueConversationAnalysis({
-        workspaceId: ctx.workspaceId,
-        analysisId: row.id,
-        subjectType: source.subjectType,
-        subjectId: source.subjectId,
-        analysisType,
-        actorId: ctx.actorId,
-        correlationId: ctx.correlationId ?? null,
+      const row = await createRow(ctx, source, bounded, analysisType, input.model, {
+        status: "queued",
       })
+      try {
+        await queue.enqueueConversationAnalysis({
+          workspaceId: ctx.workspaceId,
+          analysisId: row.id,
+          subjectType: source.subjectType,
+          subjectId: source.subjectId,
+          analysisType,
+          actorId: ctx.actorId,
+          correlationId: ctx.correlationId ?? null,
+        })
+      } catch (err) {
+        // Nothing would ever start it, so the row must not say `queued`.
+        const failure = describeAiFailure(err, {
+          code: "CONVERSATION_ANALYSIS_NOT_QUEUED",
+          message: "This analysis could not be started. Please try again.",
+        })
+        deps.logFailure({
+          ...failure,
+          work: "analysis",
+          workspaceId: ctx.workspaceId,
+          actorId: ctx.actorId,
+          requestId: ctx.correlationId ?? null,
+          runId: row.id,
+        })
+        await failAnalysis(ctx, row, "queued", failure)
+        throw new ConversationAnalysisFailedError(failure.code, failure.message, failure.detail)
+      }
       await audit(ctx, "queue", CONVERSATION_ANALYSIS_OBJECT, row.id, {
         ...conversationAnalysisAuditPayload(row),
         outcome: "queued",
@@ -744,26 +859,80 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
   }
 
   /**
-   * What the worker calls, with the requester's inherited context.
+   * What the worker calls, with the REQUESTER's inherited context. Every gate
+   * runs again here — the queue is a transport, not a permission bypass — and
+   * it is safe to call again at any time:
    *
-   * Idempotent: a row that already reached a terminal status is returned
-   * untouched, so a BullMQ retry after a crash between the provider call
-   * and the acknowledgement cannot bill for a second analysis. Every gate
-   * runs again here — the queue is a transport, not a permission bypass.
+   *  - `queued`: starts it, unless another worker is faster;
+   *  - `running` with a live lease: somebody is on it, so nothing happens;
+   *  - `running` with a lease that passed: that process died. The row is
+   *    closed as failed (`CONVERSATION_ANALYSIS_INTERRUPTED`), not repeated,
+   *    because its provider call was paid for;
+   *  - finished: returned untouched.
+   *
+   * An analysis that fails is a result, not an error: the row says why and
+   * this returns it. It throws only when the row does not exist, belongs to
+   * another requester, or the database fails.
    */
   async function runQueuedConversationAnalysis(
-    ctx: ConversationIntelligenceServiceContext,
+    requester: ConversationAnalysisRequester,
     analysisId: string,
   ): Promise<ConversationAnalysisRecord> {
-    requirePermission(conversationPermission(ctx, "read"))
-    const { analysis, source } = await loadVisibleAnalysis(ctx, analysisId)
-    if (analysis.status !== "queued") return analysis
-    const bounded = boundConversationSource(source, maxSourceChars)
-    if (bounded.text.trim() === "") {
-      throw new ConversationSourceEmptyError(subjectTypeOf(analysis), analysis.subjectId)
+    const ctx = { ...requester, role: requester.role ?? undefined }
+    const analysis = await deps.store.findAnalysis(ctx.workspaceId, analysisId)
+    if (!analysis || analysis.requestedBy !== ctx.actorId) {
+      throw new ConversationAnalysisNotFoundError(analysisId)
     }
-    const model = typeof analysis.model === "string" ? analysis.model : null
-    return runOne(ctx, analysis, source, bounded, model)
+    if (analysis.status === "running") {
+      return failAnalysis(ctx, analysis, "abandoned", {
+        code: "CONVERSATION_ANALYSIS_INTERRUPTED",
+        message: "This analysis was cut off before it finished. Please start it again.",
+      })
+    }
+    if (analysis.status !== "queued") return analysis
+    if (isStaleAiWork(analysis.createdAt, now())) {
+      return failAnalysis(ctx, analysis, "queued", {
+        code: "CONVERSATION_ANALYSIS_EXPIRED",
+        message: "This analysis waited more than a day to start. Please start it again.",
+      })
+    }
+
+    const notAvailable = {
+      code: "CONVERSATION_NOT_AVAILABLE",
+      message: "You can no longer open the conversation this was about.",
+    }
+    if (requester.role === null) return failAnalysis(ctx, analysis, "queued", notAvailable)
+
+    let prepared: { source: ConversationSource; bounded: BoundedConversationText }
+    let provider: AiProvider
+    try {
+      requirePermission(conversationPermission(ctx, "read"))
+      provider = requireAiProvider(deps.provider)
+      prepared = await prepare(ctx, subjectTypeOf(analysis), analysis.subjectId)
+    } catch (err) {
+      const gone =
+        err instanceof PermissionDeniedError ||
+        err instanceof ConversationSubjectNotFoundError ||
+        err instanceof ConversationSourceUnavailableError
+      if (gone) return failAnalysis(ctx, analysis, "queued", notAvailable)
+      if (err instanceof ConversationSourceEmptyError || err instanceof AiProviderError) {
+        return failAnalysis(ctx, analysis, "queued", err)
+      }
+      // A fault of ours, and the row is still queued: retry the job.
+      throw err
+    }
+
+    const claimed = await deps.store.updateAnalysis(ctx.workspaceId, analysis.id, "queued", {
+      status: "running",
+      leaseSeconds: AI_LEASE_SECONDS,
+    })
+    if (!claimed) return currentAnalysis(analysis)
+    try {
+      return await runOne(ctx, provider, claimed, prepared.source, prepared.bounded)
+    } catch (err) {
+      if (err instanceof ConversationAnalysisFailedError) return currentAnalysis(claimed)
+      throw err
+    }
   }
 
   /* ------------------------------ transcripts --------------------------- */
@@ -774,7 +943,8 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
    * against a conversation the caller can already read.
    *
    * Idempotent on `externalId`: a re-delivered webhook returns the
-   * existing row instead of creating a duplicate.
+   * existing row instead of creating a duplicate, also when both
+   * deliveries arrive at the same moment.
    */
   async function ingestCallTranscript(
     ctx: ConversationIntelligenceServiceContext,
@@ -786,13 +956,21 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
     // a transcript is never a way to write into a thread you cannot see.
     await loadSubject(ctx, input.subjectType, input.subjectId)
 
-    if (!blank(input.externalId)) {
+    const findDelivered = async () => {
+      if (blank(input.externalId)) return null
       const existing = await deps.store.findTranscriptByExternalId(
         ctx.workspaceId,
         input.externalId as string,
       )
-      if (existing) return { transcript: existing, created: false }
+      // External ids are unique per workspace, not per conversation.
+      const elsewhere =
+        existing !== null &&
+        (existing.subjectType !== input.subjectType || existing.subjectId !== input.subjectId)
+      if (elsewhere) throw new CallTranscriptTakenError()
+      return existing
     }
+    const delivered = await findDelivered()
+    if (delivered) return { transcript: delivered, created: false }
 
     const segments = normalizeCallTranscriptSegments(input.segments ?? [])
     const body = (
@@ -816,6 +994,11 @@ export function createConversationIntelligenceService(deps: ConversationIntellig
       },
       ctx.actorId,
     )
+    if (!transcript) {
+      const other = await findDelivered()
+      if (!other) throw new Error("call_transcript: the insert was refused, but no row has its id")
+      return { transcript: other, created: false }
+    }
 
     // Metadata only — never the transcript, not even a snippet.
     await audit(

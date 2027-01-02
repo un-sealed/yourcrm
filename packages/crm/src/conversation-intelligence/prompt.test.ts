@@ -74,6 +74,15 @@ describe("conversation-intelligence/prompt", () => {
     })
   })
 
+  test("what the model answers can always be stored", () => {
+    // A JSON column refuses NUL and half an emoji, and a cut can leave one.
+    const long = `${"x".repeat(298)}😀${"y".repeat(50)}`
+    const answer = `{"summary":"a\\u0000b \\ud83d","highlights":["${long}"]}`
+    const output = parseConversationAnalysisOutput("summary", answer)
+    expect(output).toMatchObject({ summary: "ab \ufffd" })
+    expect(JSON.stringify(output)).not.toMatch(/\\u(0000|d8|d9|da|db|dc|dd|de|df)/)
+  })
+
   test("a prose reply still produces a usable summary rather than a failed run", () => {
     const output = parseConversationAnalysisOutput("summary", "Ada asked for the quote again.")
     expect(output).toEqual({

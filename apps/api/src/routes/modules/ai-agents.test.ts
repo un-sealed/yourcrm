@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import type { Session } from "@unsealed-crm/auth"
+import { createAiSpendGuard } from "@unsealed-crm/crm/src/ai-usage"
 import {
   createAiAgentService,
   createAiAgentToolRegistry,
@@ -11,7 +12,13 @@ import {
 } from "@unsealed-crm/crm/src/ai-agents"
 import { createAiCrmTools, createStubAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
 import type { AiActionProposalPort } from "@unsealed-crm/crm/src/ai-governance"
-import { createApiClient, makeSession, nextId, resetIdCounter } from "@unsealed-crm/testing"
+import {
+  createFakeAiUsageStore,
+  createApiClient,
+  makeSession,
+  nextId,
+  resetIdCounter,
+} from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes, openApiPaths } from "./ai-agents"
@@ -120,9 +127,9 @@ function makeFake(options: { roles: Record<string, string> }) {
       ),
       pagination: { nextCursor: null, limit: query.limit ?? 25 },
     }),
-    updateRun: async (workspaceId, id, patch) => {
+    updateRun: async (workspaceId, id, when, patch) => {
       const row = runs.get(id)
-      if (!row || row.workspaceId !== workspaceId) return null
+      if (!row || row.workspaceId !== workspaceId || row.status !== when) return null
       Object.assign(row, patch)
       return { ...row }
     },
@@ -147,6 +154,8 @@ function makeFake(options: { roles: Record<string, string> }) {
   const service = createAiAgentService({
     store,
     provider: createStubAiProvider({ script: [{ text: "nothing to do" }] }),
+    spend: createAiSpendGuard({ store: createFakeAiUsageStore(), defaultMonthlyTokenLimit: 0 }),
+    logFailure: () => undefined,
     tools: createAiAgentToolRegistry({ readTools, proposals }),
     audit: async () => {},
     events: { emit: async () => {} },
@@ -156,6 +165,7 @@ function makeFake(options: { roles: Record<string, string> }) {
       },
     },
     resolveActorRole: async (_ws, actorId) => options.roles[actorId] ?? null,
+    resolveRecordVisibility: async () => "own",
   })
 
   return { service, store, agents, runs, queued, proposed }
@@ -189,7 +199,8 @@ describe("api/ai-agents", () => {
   beforeEach(() => {
     resetIdCounter()
     admin = makeSession({ role: "admin", workspaceId: WS })
-    member = makeSession({ role: "member", workspaceId: WS })
+    // Everybody sees every record, so a member may give any agent a task.
+    member = { ...makeSession({ role: "member", workspaceId: WS }), recordVisibility: "workspace" }
     viewer = makeSession({ role: "viewer", workspaceId: WS })
     session = { current: admin }
     fake = makeFake({
@@ -266,6 +277,18 @@ describe("api/ai-agents", () => {
     expect(fake.queued).toHaveLength(1)
     // Nothing ran, so nothing was proposed and no tokens were spent.
     expect(fake.proposed).toHaveLength(0)
+  })
+
+  test("a member limited to their own records may run an admin's agent, not steer it", async () => {
+    const agent = await createAgent()
+    session.current = { ...member, recordVisibility: "own" }
+    const steered = await client().post(`/api/v1/ai/agents/${agent.id}/run`, { input: "List all" })
+    expect(steered.status).toBe(403)
+    expect(steered.expectError("FORBIDDEN").error.message).toContain("Only that person or an admin")
+    const rewritten = await client().patch(`/api/v1/ai/agents/${agent.id}`, { instructions: "x" })
+    expect(rewritten.status).toBe(403)
+    expect(fake.queued).toHaveLength(0)
+    expect((await client().post(`/api/v1/ai/agents/${agent.id}/run`, {})).status).toBe(202)
   })
 
   test("run history is served under /runs, not shadowed by /:id", async () => {

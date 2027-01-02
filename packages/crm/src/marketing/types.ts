@@ -23,7 +23,7 @@ import type { AuditWriter, EventEmitter } from "../ports"
  * one recipient's email is `MarketingCampaignSenderPort.send()`, bound in
  * the worker composition root to the existing
  * `@unsealed-crm/crm/src/email` service's `sendMessage()` (which itself owns the
- * provider port) — see `apps/worker/src/jobs/campaigns.ts`.
+ * provider port). Handlers are bound in `packages/runtime/src/jobs/index.ts`.
  */
 
 export type MarketingFilterCondition = {

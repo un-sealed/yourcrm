@@ -18,6 +18,11 @@ import {
   openApiPaths as aiGovernanceOpenApiPaths,
 } from "./ai-governance"
 import {
+  basePath as aiUsageBasePath,
+  createRoutes as createAiUsageRoutes,
+  openApiPaths as aiUsageOpenApiPaths,
+} from "./ai-usage"
+import {
   basePath as aiBasePath,
   createRoutes as createAiRoutes,
   openApiPaths as aiOpenApiPaths,
@@ -203,6 +208,11 @@ import {
   openApiPaths as supportOpenApiPaths,
 } from "./support"
 import {
+  basePath as systemAiUsageBasePath,
+  createRoutes as createSystemAiUsageRoutes,
+  openApiPaths as systemAiUsageOpenApiPaths,
+} from "./system-ai-usage"
+import {
   basePath as systemAiBasePath,
   createRoutes as createSystemAiRoutes,
   openApiPaths as systemAiOpenApiPaths,
@@ -250,6 +260,7 @@ export const moduleRoutes: ModuleDefinition[] = [
     createRoutes: createAiGovernanceRoutes,
     openApiPaths: aiGovernanceOpenApiPaths,
   },
+  { path: aiUsageBasePath, createRoutes: createAiUsageRoutes, openApiPaths: aiUsageOpenApiPaths },
   { path: aiBasePath, createRoutes: createAiRoutes, openApiPaths: aiOpenApiPaths },
   {
     path: apiWebhooksBasePath,
@@ -379,6 +390,11 @@ export const moduleRoutes: ModuleDefinition[] = [
     openApiPaths: settingsOpenApiPaths,
   },
   { path: supportBasePath, createRoutes: createSupportRoutes, openApiPaths: supportOpenApiPaths },
+  {
+    path: systemAiUsageBasePath,
+    createRoutes: createSystemAiUsageRoutes,
+    openApiPaths: systemAiUsageOpenApiPaths,
+  },
   {
     path: systemAiBasePath,
     createRoutes: createSystemAiRoutes,

@@ -21,10 +21,7 @@ import {
   AI_AGENT_TRIGGER_TYPES,
   type AiAgentService,
 } from "@unsealed-crm/crm/src/ai-agents"
-import {
-  createAiCrmTools,
-  createOpenAiCompatibleAiProvider,
-} from "@unsealed-crm/crm/src/ai-assistant"
+import { createAiCrmTools } from "@unsealed-crm/crm/src/ai-assistant"
 import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
   createAiAgentsRepository,
@@ -39,7 +36,10 @@ import {
   type ReportExecutionRequest,
   type ReportRowScope,
 } from "@unsealed-crm/database/src/repositories/reports-repository"
-import { listMembershipsForUser } from "@unsealed-crm/database/src/schema/auth"
+import {
+  findWorkspaceRecordVisibility,
+  listMembershipsForUser,
+} from "@unsealed-crm/database/src/schema/auth"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { aiAgentRunJob } from "@unsealed-crm/workflows"
@@ -51,8 +51,9 @@ import type { AppEnv } from "../../hono-env"
 import { enqueueJob } from "@unsealed-crm/runtime/src/queues"
 import {
   createAiServiceResolver,
-  type AiRuntimeConfig,
+  type AiRuntime,
 } from "@unsealed-crm/runtime/src/services/ai-runtime"
+import { aiErrorResponse } from "../../lib/ai-errors"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 import { createDefaultAiGovernanceService } from "./ai-governance"
@@ -67,7 +68,8 @@ import { createDefaultAiGovernanceService } from "./ai-governance"
  * `@unsealed-crm/crm/src/ai-agents`; this file only BINDS them:
  *
  *   store            -> the AI agents repository (migration 0400)
- *   provider         -> the OpenAI-compatible provider, from validated env
+ *   provider, spend, logFailure
+ *                    -> `packages/runtime`, shared by every AI module
  *   tools            -> the ASSISTANT's read tools (the same registry the
  *                       Ask-Your-CRM box uses, over the reports engine)
  *                       plus `crm_propose_change`
@@ -79,6 +81,8 @@ import { createDefaultAiGovernanceService } from "./ai-governance"
  *   audit            -> writeAudit, `source: "ai"`
  *   queue            -> the worker's `ai.agent.run` job (see the note)
  *   resolveActorRole -> the memberships table (the OWNER's LIVE role)
+ *   resolveRecordVisibility
+ *                    -> the workspace's setting, as the auth middleware reads
  *
  * INTEGRATION NOTES
  * -----------------
@@ -103,22 +107,14 @@ export type AiAgentsRouteDeps = {
   service?: AiAgentService
 }
 
-class AiAgentsNotConfiguredError extends Error {
-  readonly code = "AI_PROVIDER_NOT_CONFIGURED"
-  constructor() {
-    super(
-      "the AI provider is not configured (a system admin can add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL)",
-    )
-    this.name = "AiAgentsNotConfiguredError"
-  }
-}
+/**
+ * The wired service, for code outside a request: the event dispatcher here,
+ * and the worker, which calls `executeRun` on it. Await it per use, so that a
+ * switched connection applies to the next run.
+ */
+export const resolveAiAgentService = createAiServiceResolver(defaultService)
 
-const resolveAgentService = createAiServiceResolver(
-  (config) => defaultService(config),
-  () => new AiAgentsNotConfiguredError(),
-)
-
-function defaultService(config: AiRuntimeConfig): AiAgentService {
+function defaultService(runtime: AiRuntime): AiAgentService {
   const db = getDb()
   const repository = createAiAgentsRepository()
   const reports = createReportsRepository()
@@ -185,17 +181,12 @@ function defaultService(config: AiRuntimeConfig): AiAgentService {
           agentId: query.agentId,
           status: query.status,
         }),
-      updateRun: (workspaceId, id, patch) =>
-        repository.updateRun(db, workspaceId, id, patch as UpdateAiAgentRunInput),
+      updateRun: (workspaceId, id, when, patch) =>
+        repository.updateRun(db, workspaceId, id, when, patch as UpdateAiAgentRunInput),
     },
-    provider: createOpenAiCompatibleAiProvider({
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.model,
-      // Required: gateways reject unrecognised clients. See the provider.
-      userAgent: config.userAgent,
-      timeoutMs: config.timeoutMs,
-    }),
+    provider: runtime.provider,
+    spend: runtime.spend,
+    logFailure: runtime.logFailure,
     // The proposal port is the SAME governance service the approval queue
     // is served from — one gate, one audit trail, one policy resolution.
     tools: createAiAgentToolRegistry({
@@ -219,6 +210,7 @@ function defaultService(config: AiRuntimeConfig): AiAgentService {
       const membership = memberships.find((m) => m.workspaceId === workspaceId)
       return membership ? (membership.role ?? "viewer") : null
     },
+    resolveRecordVisibility: (workspaceId) => findWorkspaceRecordVisibility(db, workspaceId),
   })
 }
 
@@ -247,9 +239,8 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   if (code === "CONFLICT") {
     return c.json(errorEnvelope("CONFLICT", (err as Error).message, requestId), 409)
   }
-  if (code === "AI_PROVIDER_NOT_CONFIGURED") {
-    return c.json(errorEnvelope(code, (err as Error).message, requestId), 503)
-  }
+  const failed = aiErrorResponse(c, err)
+  if (failed) return failed
   if (
     code === "VALIDATION_ERROR" ||
     code === "INVALID_AI_AGENT" ||
@@ -292,7 +283,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
   // The endpoint is chosen by system admins (else the AI_* env), so the
   // service is resolved per request and rebuilt only when it changes.
   const service = (_c: Context<AppEnv>): Promise<AiAgentService> =>
-    deps.service ? Promise.resolve(deps.service) : resolveAgentService()
+    deps.service ? Promise.resolve(deps.service) : resolveAiAgentService()
 
   /** The server's own vocabulary, so the UI never hard-codes it. */
   app.get("/catalogue", requireSession(), (c) =>
@@ -484,7 +475,7 @@ export function createRoutes(deps: AiAgentsRouteDeps = {}) {
 export function subscribeAiAgentRuns(service?: AiAgentService): () => void {
   // Resolved per event, so a provider switch applies to the next run.
   const bound: Pick<AiAgentService, "dispatch"> = service ?? {
-    dispatch: async (event) => (await resolveAgentService()).dispatch(event),
+    dispatch: async (event) => (await resolveAiAgentService()).dispatch(event),
   }
   return subscribeAiAgentDispatcher(getEventBus(), bound, (err, event) => {
     console.error(
