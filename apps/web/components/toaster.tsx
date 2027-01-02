@@ -28,5 +28,8 @@ export function Toaster() {
       for (const timer of timers.values()) clearTimeout(timer)
     }
   }, [])
-  return <StoreToaster />
+  // On a phone: above the navigation at the bottom, and as wide as it.
+  return (
+    <StoreToaster className="max-md:inset-x-3 max-md:bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)] max-md:w-auto" />
+  )
 }

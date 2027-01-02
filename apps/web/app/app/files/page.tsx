@@ -34,13 +34,13 @@ import {
   SearchInput,
 } from "@/components/page"
 import { fileTypeName } from "@/components/files/file-kind"
-import { FileTypeTile } from "@/components/files/file-tile"
 import { refreshFiles } from "@/components/files/record-files"
 import { formatBytes, type StoredFile, type StoredFilesPage } from "@/components/files/types"
 import { FileUploads } from "@/components/files/upload-area"
 import { AttachedTo } from "./_components/attached-to"
 import { FILE_FILTER_FIELDS, treeToFilesParams } from "./_components/filters"
 import { FileGrid } from "./_components/file-grid"
+import { FileName } from "./_components/file-name"
 import { forEachFile } from "./_components/for-each-file"
 import { SpaceUsed } from "./_components/space-used"
 
@@ -83,12 +83,8 @@ const COLUMNS: DataTableColumn<StoredFile>[] = [
     id: "fileName",
     header: "Name",
     accessor: (row) => (
-      <Link
-        href={`/app/files/${row.id}`}
-        className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
-      >
-        <FileTypeTile mimeType={row.mimeType} fileName={row.fileName} size="sm" />
-        <span className="group-hover:underline">{row.fileName}</span>
+      <Link href={`/app/files/${row.id}`} className="group inline-flex">
+        <FileName file={row} />
       </Link>
     ),
   },

@@ -14,17 +14,17 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { RequireWorkspaceAccess } from "@/components/access-gate"
 import { Card, PageHeader } from "@/components/page"
-import { FileTypeTile } from "@/components/files/file-tile"
 import { refreshFiles } from "@/components/files/record-files"
 import { formatBytes, type StoredFile, type StoredFilesPage } from "@/components/files/types"
 import { AttachedTo } from "../_components/attached-to"
+import { FileName } from "../_components/file-name"
 import { forEachFile } from "../_components/for-each-file"
 import { SpaceUsed } from "../_components/space-used"
 
 /** Deleted files. They take up space until somebody deletes them for good. */
 export default function FilesTrashPage() {
   return (
-    <RequireWorkspaceAccess action="delete" title="Trash" eyebrow="Files">
+    <RequireWorkspaceAccess action="delete" title="Trash" eyebrow="Insights">
       <Trash />
     </RequireWorkspaceAccess>
   )
@@ -39,12 +39,7 @@ function columns(
     {
       id: "fileName",
       header: "Name",
-      accessor: (row) => (
-        <span className="inline-flex items-center gap-3 font-semibold text-ink-primary">
-          <FileTypeTile mimeType={row.mimeType} fileName={row.fileName} size="sm" />
-          {row.fileName}
-        </span>
-      ),
+      accessor: (row) => <FileName file={row} />,
     },
     {
       id: "sizeBytes",
@@ -144,7 +139,7 @@ function Trash() {
     <div className="mx-auto max-w-[1440px]">
       <PageHeader
         back={{ href: "/app/files", label: "Files" }}
-        eyebrow="Files"
+        eyebrow="Insights"
         title="Trash"
         description="Deleted files still take up space. Delete them for good to make room."
         actions={<SpaceUsed />}

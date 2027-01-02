@@ -260,7 +260,8 @@ test("a picture with an odd name can be looked at, saved, deleted and restored",
 })
 
 test("the Files page: add, find, delete for good", async ({ page }) => {
-  const name = `contract ${crypto.randomUUID()}.txt`
+  // Longer than any column: the buttons of its row have to stay on the screen.
+  const name = `contract ${crypto.randomUUID()} with all remarks of the legal department, final.txt`
   await page.goto("/app/files")
   await choose(page, page.getByRole("region", { name: "Add files" }), [text(name)])
   await expect(page.getByRole("link", { name })).toBeVisible()
@@ -275,7 +276,9 @@ test("the Files page: add, find, delete for good", async ({ page }) => {
 
   await page.goto("/app/files")
   await page.getByRole("link", { name: "Trash" }).click()
-  await page.getByRole("button", { name: `Delete ${name} for good` }).click()
+  const removeForGood = page.getByRole("button", { name: `Delete ${name} for good` })
+  await expect(removeForGood).toBeInViewport({ ratio: 1 })
+  await removeForGood.click()
   await page.getByRole("dialog").getByRole("button", { name: "Delete for good" }).click()
   await expect(page.getByText("1 file deleted for good")).toBeVisible()
   await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0)
