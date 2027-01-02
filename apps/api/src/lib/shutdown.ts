@@ -3,13 +3,18 @@ import { captureException, flushObservability, logger } from "@unsealed-crm/obse
 /**
  * Stopping without dropping anyone's request.
  *
- * Whoever stops the process (Docker, systemd) must wait longer than all of
- * this together before it kills it: give it 35 seconds.
+ * At worst this takes about 32 seconds: 25 for requests, 5 for Postgres to
+ * give up on a query and 2 for the last error reports. Whoever stops the
+ * process (Docker, systemd) must wait longer before it kills it: give it 35.
  */
 
 /** How long requests that are already running may take to finish. */
 const DRAIN_MS = 25_000
-const CLOSE_STEP_MS = 5_000
+/**
+ * For a step that hangs. Longer than the 5 seconds `closeDb()` allows itself,
+ * so that cutting off one slow query is not reported as an error.
+ */
+const CLOSE_STEP_MS = 6_000
 const FLUSH_MS = 2_000
 
 let shuttingDown = false
