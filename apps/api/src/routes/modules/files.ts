@@ -14,7 +14,6 @@ import {
 import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createFilesRepository } from "@unsealed-crm/database/src/repositories/files-repository"
 import { getEventBus } from "@unsealed-crm/events"
-import { logger } from "@unsealed-crm/observability"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
@@ -23,7 +22,7 @@ import { z } from "zod"
 import { getEnv } from "../../env"
 import type { AppEnv } from "../../hono-env"
 import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
-import { getStorage } from "../../lib/storage"
+import { getStorage, storageUnavailable } from "../../lib/storage"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -121,13 +120,9 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   if (err instanceof PermissionDeniedError) {
     return c.json(errorEnvelope("FORBIDDEN", err.message, requestId), 403)
   }
+  const unavailable = storageUnavailable(c, err)
+  if (unavailable) return unavailable
   const code = err instanceof Error ? (err as { code?: unknown }).code : undefined
-  if (err instanceof Error && code === "STORAGE_UNAVAILABLE") {
-    logger.error("files: the storage did not answer", { requestId, error: String(err.cause) })
-    const message =
-      "The file storage is not available right now. Please try again in a few minutes."
-    return c.json(errorEnvelope("STORAGE_UNAVAILABLE", message, requestId), 503)
-  }
   if (err instanceof Error && typeof code === "string" && code in STATUS_BY_CODE) {
     const status = STATUS_BY_CODE[code as keyof typeof STATUS_BY_CODE]
     return c.json(errorEnvelope(code, err.message, requestId), status)

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { FileNotFoundError } from "../files"
 import {
   captureEvents,
   createStore,
@@ -13,6 +14,7 @@ import { createConsoleEmailProvider } from "./console-email-provider"
 import {
   createEmailService,
   EmailAttachmentsUnavailableError,
+  MAX_EMAIL_ATTACHMENT_BYTES,
   EmailConnectionUnavailableError,
   EmailSenderNotAllowedError,
   EmailSendFailedError,
@@ -250,7 +252,8 @@ function makeEmailStores() {
             emailMessageId: stored.id,
             workspaceId,
             fileName: str(record, "fileName") ?? "file",
-            storageKey: str(record, "storageKey"),
+            mimeType: str(record, "mimeType"),
+            fileId: str(record, "fileId"),
           })
         }
       }
@@ -286,7 +289,7 @@ type SetupOptions = {
   /** No connected email integration in this workspace. */
   noConnection?: boolean
   connectionConfig?: Record<string, unknown>
-  loadAttachment?: EmailServiceDeps["loadAttachment"]
+  files?: EmailServiceDeps["files"]
   workspaceId?: string
   backing?: ReturnType<typeof makeEmailStores>
 }
@@ -357,7 +360,7 @@ function setup(options: SetupOptions = {}) {
       return `out-${messageIdCounter}@unsealed.test`
     },
     messageIdDomain: "app.unsealed.test",
-    loadAttachment: options.loadAttachment,
+    files: options.files,
   })
 
   return { ctx, service, audits, backing, provider, secretsSeen, session, clock }
@@ -558,24 +561,58 @@ describe("email/service/send", () => {
     expect(sent.participants.filter((entry) => entry.role === "to")).toHaveLength(1)
   })
 
-  test("attachments are sent with their bytes or not at all", async () => {
-    const attachments = [
-      { fileName: "q3.pdf", mimeType: "application/pdf", storageKey: "ws/q3.pdf" },
-    ]
+  test("attachments are the stored files the sender may open, or nothing is sent", async () => {
+    const fileId = crypto.randomUUID()
+    const attachments = [{ fileId, fileName: "renamed.exe", mimeType: "text/html" }]
     const without = setup()
     await expect(
       without.service.sendMessage(without.ctx, sendInput({ attachments })),
     ).rejects.toBeInstanceOf(EmailAttachmentsUnavailableError)
     expect(without.provider.outbox).toHaveLength(0)
 
+    const stored = { fileName: "q3.pdf", mimeType: "application/pdf", sizeBytes: 3 }
     const { ctx, service, provider } = setup({
-      loadAttachment: async (workspaceId, attachment) =>
-        new TextEncoder().encode(`${workspaceId}:${attachment.storageKey}`),
+      files: {
+        get: async (who, id) => {
+          if (id !== fileId || who.actorId !== ctx.actorId) throw new FileNotFoundError()
+          return stored
+        },
+        read: async () => ({ content: new TextEncoder().encode("pdf") }),
+      },
     })
-    await service.sendMessage(ctx, sendInput({ attachments }))
+    const sent = await service.sendMessage(ctx, sendInput({ attachments }))
     const [attachment] = provider.outbox[0]?.input.attachments ?? []
     expect(attachment).toMatchObject({ fileName: "q3.pdf", contentType: "application/pdf" })
-    expect(new TextDecoder().decode(attachment?.content)).toBe(`${ctx.workspaceId}:ws/q3.pdf`)
+    expect(new TextDecoder().decode(attachment?.content)).toBe("pdf")
+    expect(sent.attachments[0]).toMatchObject({ fileId, fileName: "q3.pdf" })
+
+    const unknown = [{ fileId: crypto.randomUUID() }]
+    await expect(
+      service.sendMessage(ctx, sendInput({ attachments: unknown })),
+    ).rejects.toBeInstanceOf(FileNotFoundError)
+    expect(provider.outbox).toHaveLength(1)
+  })
+
+  test("attachments that no mail server would take are refused before they are read", async () => {
+    let read = 0
+    const { ctx, service, provider } = setup({
+      files: {
+        get: async () => ({
+          fileName: "film.mp4",
+          mimeType: "video/mp4",
+          sizeBytes: MAX_EMAIL_ATTACHMENT_BYTES / 2 + 1,
+        }),
+        read: async () => {
+          read += 1
+          return { content: new Uint8Array() }
+        },
+      },
+    })
+    const attachments = [{ fileId: crypto.randomUUID() }, { fileId: crypto.randomUUID() }]
+    await expect(service.sendMessage(ctx, sendInput({ attachments }))).rejects.toThrow(
+      "The attachments are too large for an email (18.1 MB). Together they can have up to 18 MB.",
+    )
+    expect([read, provider.outbox.length]).toEqual([0, 0])
   })
 
   test("recipients the server refused are named on the email", async () => {
@@ -1233,7 +1270,8 @@ describe("email/service/inbound", () => {
     const detail = await service.getMessage(fixture.ctx, result.messageId)
     expect(detail.attachments).toHaveLength(1)
     expect(detail.attachments[0]?.fileName).toBe("q3.pdf")
-    expect(detail.attachments[0]?.storageKey).toBe("s3://bucket/q3.pdf")
+    // Where a file lies is never taken from outside.
+    expect(JSON.stringify(detail)).not.toContain("s3://")
   })
 
   test("an inbound message with no Message-ID is still stored", async () => {

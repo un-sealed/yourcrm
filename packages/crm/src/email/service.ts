@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { CommunicationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { formatBytes } from "../files/rules"
 import { integrationChannelReason, redactIntegrationSecrets, toStorable } from "../integrations"
 import { EmailEvents } from "./event-names"
 import {
@@ -21,7 +22,7 @@ import {
   sendEmailMessageSchema,
   updateEmailThreadSchema,
 } from "./schemas"
-import type { EmailAddressInput, EmailAttachmentInput, SendEmailMessageInput } from "./schemas"
+import type { EmailAddressInput, SendEmailMessageInput } from "./schemas"
 import {
   emailReplyReferences,
   normalizeEmailAddress,
@@ -107,8 +108,36 @@ export class EmailSenderNotAllowedError extends Error {
 export class EmailAttachmentsUnavailableError extends Error {
   readonly code = "VALIDATION_ERROR"
   constructor() {
-    super("Attachments cannot be sent yet. Remove them and send the email again.")
+    super("Attachments cannot be sent here. Remove them and send the email again.")
     this.name = "EmailAttachmentsUnavailableError"
+  }
+}
+
+/**
+ * All attachments of one email. Many mail servers stop at 25 MB for the whole
+ * email, and attachments grow by a third on the way.
+ */
+export const MAX_EMAIL_ATTACHMENT_BYTES = 18 * 1024 * 1024
+
+/** What is written down about an attachment that was sent. */
+type StoredEmailAttachment = {
+  fileId: string
+  fileName: string
+  mimeType: string | null
+  sizeBytes: number
+  contentId: string | null
+  isInline: boolean
+}
+
+/** Mail servers refuse large emails, often with an answer nobody understands. */
+export class EmailAttachmentsTooLargeError extends Error {
+  readonly code = "VALIDATION_ERROR"
+  constructor(sizeBytes: number) {
+    super(
+      `The attachments are too large for an email (${formatBytes(sizeBytes)}). ` +
+        `Together they can have up to ${formatBytes(MAX_EMAIL_ATTACHMENT_BYTES)}.`,
+    )
+    this.name = "EmailAttachmentsTooLargeError"
   }
 }
 
@@ -419,23 +448,39 @@ export function createEmailService(deps: EmailServiceDeps) {
     return arrived.at(-1) ?? null
   }
 
+  /**
+   * The files to send along, as the sender may open them: what goes out, and
+   * what is written down about it. All sizes first, so that no huge file is
+   * read into memory only to be refused.
+   */
   async function loadAttachments(
-    workspaceId: string,
-    attachments: readonly EmailAttachmentInput[],
-  ): Promise<EmailTransportAttachment[]> {
-    const load = deps.loadAttachment
-    if (attachments.length === 0) return []
-    if (!load || attachments.some((attachment) => !attachment.storageKey)) {
-      throw new EmailAttachmentsUnavailableError()
+    ctx: EmailServiceContext,
+    wanted: SendEmailMessageInput["attachments"],
+  ) {
+    const stored: StoredEmailAttachment[] = []
+    const wire: EmailTransportAttachment[] = []
+    if (wanted.length === 0) return { stored, wire }
+    const { files } = deps
+    if (!files) throw new EmailAttachmentsUnavailableError()
+
+    let total = 0
+    for (const { fileId, contentId, isInline } of wanted) {
+      const { fileName, mimeType, sizeBytes } = await files.get(ctx, fileId)
+      total += sizeBytes
+      stored.push({ fileId, fileName, mimeType, sizeBytes, contentId: contentId ?? null, isInline })
     }
-    return Promise.all(
-      attachments.map(async (attachment) => ({
-        fileName: attachment.fileName,
-        contentType: attachment.mimeType ?? "application/octet-stream",
-        content: await load(workspaceId, attachment),
-        contentId: attachment.isInline ? (attachment.contentId ?? null) : null,
-      })),
-    )
+    if (total > MAX_EMAIL_ATTACHMENT_BYTES) throw new EmailAttachmentsTooLargeError(total)
+
+    for (const { fileId, fileName, mimeType, contentId, isInline } of stored) {
+      const { content } = await files.read(ctx, fileId)
+      wire.push({
+        fileName,
+        contentType: mimeType ?? "application/octet-stream",
+        content,
+        contentId: isInline ? contentId : null,
+      })
+    }
+    return { stored, wire }
   }
 
   /* ------------------------------ reads ------------------------------ */
@@ -551,7 +596,7 @@ export function createEmailService(deps: EmailServiceDeps) {
           : null,
     }
     const headers = emailExtraHeaders(options)
-    const attachments = await loadAttachments(workspaceId, input.attachments)
+    const attachments = await loadAttachments(ctx, input.attachments)
 
     // A second try repeats the headers of the first one: the thread may have
     // moved on since, and the provider must see the same email.
@@ -625,7 +670,7 @@ export function createEmailService(deps: EmailServiceDeps) {
             companyId: input.companyId ?? null,
             dealId: input.dealId ?? null,
             participants: participantsOf(people),
-            attachments: input.attachments,
+            attachments: attachments.stored,
           },
           ctx.actorId,
         )
@@ -656,7 +701,7 @@ export function createEmailService(deps: EmailServiceDeps) {
           bodyText,
           bodyHtml,
           headers,
-          attachments,
+          attachments: attachments.wire,
           emailMessageId: detail.message.id,
           idempotencyKey: emailProviderKey(detail.message),
         },

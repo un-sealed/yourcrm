@@ -1,11 +1,7 @@
 import type { ServiceContext } from "../index"
 import type { IntegrationProviderPort } from "../integrations"
 import type { AuditWriter, EventEmitter } from "../ports"
-import type {
-  EmailAttachmentInput,
-  EmailDeliveryUpdateInput,
-  InboundEmailMessageInput,
-} from "./schemas"
+import type { EmailDeliveryUpdateInput, InboundEmailMessageInput } from "./schemas"
 import type { EmailThreadLookupPort } from "./threading"
 
 /**
@@ -292,6 +288,15 @@ export type EmailAuditInput = {
 
 export type EmailServiceContext = ServiceContext
 
+/** What sending needs of `FilesService`. Both calls throw for a file the caller may not open. */
+export type EmailFilesPort = {
+  get(
+    ctx: EmailServiceContext,
+    fileId: string,
+  ): Promise<{ fileName: string; mimeType: string | null; sizeBytes: number }>
+  read(ctx: EmailServiceContext, fileId: string): Promise<{ content: Uint8Array }>
+}
+
 export type EmailServiceDeps = {
   threads: EmailThreadStore
   messages: EmailMessageStore
@@ -320,10 +325,9 @@ export type EmailServiceDeps = {
    */
   messageIdDomain?: string
   /**
-   * Reads the bytes of an attachment from storage. It must check that the
-   * object belongs to the workspace, because `storageKey` comes from the
-   * caller. Without it an email with attachments is refused instead of
-   * leaving without them.
+   * The stored files (`FilesService`), which decides what the sender may
+   * open. Without it an email with attachments is refused instead of leaving
+   * without them.
    */
-  loadAttachment?: (workspaceId: string, attachment: EmailAttachmentInput) => Promise<Uint8Array>
+  files?: EmailFilesPort
 }

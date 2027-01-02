@@ -40,8 +40,10 @@ import type { Context } from "hono"
 import { z } from "zod"
 import { getEnv } from "../../env"
 import type { AppEnv } from "../../hono-env"
+import { storageUnavailable } from "../../lib/storage"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
+import { createDefaultFilesService } from "./files"
 
 /**
  * Email module (spec 14-email, P0). Thin HTTP layer only: zod validation at
@@ -112,6 +114,7 @@ export function createDefaultEmailService(options: DefaultEmailServiceOptions = 
     // A Message-ID must be unique in the whole world, and the name of this
     // installation is what makes it so.
     messageIdDomain: new URL(getEnv().APP_URL).hostname,
+    files: createDefaultFilesService(),
     threads: {
       list: (workspaceId, query) =>
         repository.searchThreads(db, {
@@ -272,8 +275,10 @@ function serviceContextOf(c: Context<AppEnv>) {
   }
 }
 
-const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 422 | 500 | 502> = {
+const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 410 | 422 | 500 | 502> = {
   NOT_FOUND: 404,
+  /** An attachment whose file is gone from the storage. */
+  FILE_CONTENT_MISSING: 410,
   VALIDATION_ERROR: 400,
   EMAIL_CONNECTION_UNAVAILABLE: 422,
   EMAIL_SEND_FAILED: 502,
@@ -290,6 +295,8 @@ function mapError(c: Context<AppEnv>, err: unknown) {
       400,
     )
   }
+  const unavailable = storageUnavailable(c, err)
+  if (unavailable) return unavailable
   if (err instanceof Error) {
     const code = (err as { code?: string }).code
     const status = code ? STATUS_BY_CODE[code] : undefined
