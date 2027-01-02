@@ -44,7 +44,9 @@ function bytesOf(encoding: string, text: string): number[] {
 
 function decode({ charset, bytes, raw }: EncodedRun): string {
   try {
-    return new TextDecoder(charset).decode(Uint8Array.from(bytes))
+    // The sender names the charset. One that does not exist throws.
+    const label = charset as ConstructorParameters<typeof TextDecoder>[0]
+    return new TextDecoder(label).decode(Uint8Array.from(bytes))
   } catch {
     return raw
   }
