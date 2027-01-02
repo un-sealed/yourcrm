@@ -111,9 +111,8 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "Email.findThreadByMatch": { match: { normalizedSubject: text, participantKey: text } },
   "Email.findThreadIdsByMessageIds": { messageIds: [text] },
   "Integrations.deleteCredential": { kind: "api_key" },
-  "Files.create": { input: { subjectType: null, subjectId: null, sizeBytes: 1 } },
   "Files.findUpload": { actorId: id },
-  "Files.cancelUpload": { discardAfter: now },
+  "Files.giveUp": { discardAfter: now },
   "Files.extendUpload": { discardAfter: now },
   "Files.reserveUpload": {
     input: { sizeBytes: 1 },
@@ -172,7 +171,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
 /** What is done to the victim's rows first, so that there is something left to do. */
 const FIRST: Readonly<Record<string, string>> = {
   "Files.confirmUpload": "UPDATE files SET status = 'pending'",
-  "Files.cancelUpload": "UPDATE files SET status = 'pending'",
+  "Files.giveUp": "UPDATE files SET status = 'pending'",
   "Files.findUpload": `UPDATE files SET created_by = '${id}'`,
   "Files.purge": "UPDATE files SET deleted_at = now()",
   "Files.extendUpload": "UPDATE files SET status = 'pending'",

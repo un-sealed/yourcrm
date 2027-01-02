@@ -17,13 +17,12 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
   let admin: postgres.Sql
   let db: Database
 
-  const upload = (fileName: string, more: object = {}, actorId = ANNA, workspaceId = WS) =>
-    repository.create(
-      db,
-      workspaceId,
-      { fileName, sizeBytes: 10, storageKey: `${workspaceId}/x/${fileName}`, ...more },
-      actorId,
-    )
+  const upload = async (fileName: string, more: object = {}, actorId = ANNA, workspaceId = WS) => {
+    const input = { fileName, sizeBytes: 10, storageKey: `${workspaceId}/x/${fileName}`, ...more }
+    const options = { limitBytes: null, discardAfter: LATER }
+    const started = await repository.reserveUpload(db, workspaceId, input, actorId, options)
+    return (await repository.confirmUpload(db, workspaceId, started!.id))!
+  }
   const namesFor = async (visibleTo: string | null, more: object = {}) => {
     const page = await repository.search(db, { workspaceId: WS, visibleTo, limit: 100, ...more })
     return page.data.map((file) => file.fileName).sort()
@@ -146,7 +145,7 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     await repository.confirmUpload(db, workspaceId, first!.id)
     await repository.setDeleted(db, workspaceId, first!.id, true)
     expect(await start(1)).toBeNull()
-    expect(await repository.cancelUpload(db, workspaceId, second!.id, LATER)).toBe(true)
+    expect(await repository.giveUp(db, workspaceId, second!.id, LATER)).toBe(true)
     expect(await start(30)).not.toBeNull()
   })
 
@@ -172,7 +171,7 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
       repository.confirmUpload(db, workspaceId, id),
     ])
     expect(confirmed.filter((file) => file !== null)).toHaveLength(1)
-    expect(await repository.cancelUpload(db, workspaceId, id, LATER)).toBe(false)
+    expect(await repository.giveUp(db, workspaceId, id, LATER)).toBe(false)
     expect((await repository.findVisible(db, workspaceId, id))?.fileName).toBe("new.pdf")
   })
 
@@ -202,7 +201,7 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     const past = new Date(Date.now() - 60_000)
     const future = new Date(Date.now() + 60_000)
     expect(await removable("unfinished-uploads", future)).toEqual([])
-    await repository.cancelUpload(db, workspaceId, half.id, new Date())
+    await repository.giveUp(db, workspaceId, half.id, new Date())
     expect(await repository.findUpload(db, workspaceId, half.id, ANNA)).toBeNull()
     expect(await repository.confirmUpload(db, workspaceId, half.id)).toBeNull()
     expect(await removable("unfinished-uploads", past)).toEqual([])

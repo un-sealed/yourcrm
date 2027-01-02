@@ -1,53 +1,134 @@
 import type { ServiceContext } from "../index"
-import type { AuditWriter, EventEmitter } from "../ports"
+import type { AuditWriter, EventEmitter, RecordVisibilityFilter } from "../ports"
+import type { FileQuery, FileSubjectType } from "./schemas"
 
 /**
- * Files service ports (mirrors the people module pattern).
+ * Files service ports.
  *
- * `@unsealed-crm/crm` has no database dependency, so the service never imports
- * `@unsealed-crm/database`. It depends on these structural ports instead; the API
- * layer adapts the drizzle repository (`files-repository.ts`) and
- * `writeAudit` to them. Any object with matching methods satisfies the
- * port — including the `createStore` fake in hermetic tests.
- *
- * Bytes never flow through the service: S3/MinIO presigned URLs are minted
- * through the `UrlSigner` port, which the API layer binds to the real
- * `@unsealed-crm/storage` client.
+ * `@unsealed-crm/crm` has no database dependency, so the service depends on
+ * these shapes. The API layer binds them to `files-repository.ts`, `writeAudit`
+ * and `StorageService`; `testing.ts` has versions that live in memory.
  */
 
-/** Pass-through record: inputs are zod-validated, outputs flow to envelopes. */
-export type FileRecord = Record<string, unknown> & {
+/** A stored file as the server knows it. `storageKey` never leaves the server. */
+export type FileRecord = {
   id: string
   workspaceId: string
+  fileName: string
+  mimeType: string | null
+  sizeBytes: number
+  storageKey: string
+  status: "pending" | "ready" | "canceled"
+  subjectType: string | null
+  subjectId: string | null
+  ownerId: string | null
+  description: string | null
+  createdBy: string | null
+  createdAt: Date
+  updatedAt: Date
+  deletedAt: Date | null
+  attachedTo?: { type: FileSubjectType | "email"; id: string; name: string } | null
 }
 
-export type FileListQuery = {
-  limit?: number
-  cursor?: string
-  order?: "asc" | "desc"
-  query?: string
-  mimeType?: string
-  subjectType?: string
-}
-
-export type FileListResult = {
+export type FileRecordPage = {
   data: FileRecord[]
   pagination: { nextCursor: string | null; limit: number }
 }
 
+export type NewFileRecord = {
+  fileName: string
+  mimeType: string
+  sizeBytes: number
+  storageKey: string
+  subjectType?: string | null
+  subjectId?: string | null
+  description?: string | null
+}
+
+export type FilePatch = {
+  fileName?: string
+  ownerId?: string | null
+  description?: string | null
+  subjectType?: string | null
+  subjectId?: string | null
+}
+
+/**
+ * Who may see which file is decided by the store, in one place for lists and
+ * single files: access follows the record the file hangs on. `visibleTo` is
+ * the actor whose records may be seen, null = everybody's.
+ */
 export type FilesStore = {
-  list(workspaceId: string, query: FileListQuery): Promise<FileListResult>
-  findById(workspaceId: string, id: string): Promise<FileRecord | null>
-  create(workspaceId: string, input: Record<string, unknown>, actorId?: string): Promise<FileRecord>
+  list(workspaceId: string, query: FileQuery & RecordVisibilityFilter): Promise<FileRecordPage>
+  findVisible(
+    workspaceId: string,
+    id: string,
+    options: RecordVisibilityFilter & { deleted?: boolean },
+  ): Promise<FileRecord | null>
+  isSubjectVisible(
+    workspaceId: string,
+    subjectType: string,
+    subjectId: string,
+    visibleTo: string | null,
+  ): Promise<boolean>
+  usedBytes(workspaceId: string): Promise<number>
+  /** Null when the workspace has no room. Safe when several uploads start at once. */
+  reserveUpload(
+    workspaceId: string,
+    input: NewFileRecord,
+    actorId: string | undefined,
+    options: { limitBytes: number | null; discardAfter: Date },
+  ): Promise<FileRecord | null>
+  /** An upload of this person, confirmed or not. */
+  findUpload(workspaceId: string, id: string, actorId: string): Promise<FileRecord | null>
+  extendUpload(workspaceId: string, id: string, discardAfter: Date): Promise<boolean>
+  /** Null when somebody else was faster: only one caller turns an upload into a file. */
+  confirmUpload(workspaceId: string, id: string): Promise<FileRecord | null>
+  /** Nobody sees it or pays for it any more: a canceled upload, or a file leaving the trash for good. */
+  giveUp(workspaceId: string, id: string, discardAfter: Date): Promise<boolean>
   update(
     workspaceId: string,
     id: string,
-    input: Record<string, unknown>,
+    patch: FilePatch,
     actorId?: string,
   ): Promise<FileRecord | null>
-  softDelete(workspaceId: string, id: string, actorId?: string): Promise<void>
-  restore(workspaceId: string, id: string): Promise<void>
+  setDeleted(workspaceId: string, id: string, deleted: boolean, actorId?: string): Promise<boolean>
 }
+
+/** What the clean-up job needs, for all workspaces. */
+export type FilesMaintenanceStore = {
+  listRemovable(
+    kind: "unfinished-uploads" | "deleted-files",
+    before: Date,
+    limit: number,
+  ): Promise<Array<Pick<FileRecord, "id" | "workspaceId" | "storageKey">>>
+  purge(workspaceId: string, id: string): Promise<boolean>
+}
+
+/** The part of the bucket of one workspace: `WorkspaceStorage` of `@unsealed-crm/storage`. */
+export type WorkspaceFileStorage = {
+  createKey(fileName: string): string
+  owns(key: string): boolean
+  signUpload(input: {
+    key: string
+    contentType: string
+    sizeBytes: number
+    expiresInSeconds: number
+  }): Promise<{ url: string; method: "PUT"; headers: Record<string, string>; expiresAt: Date }>
+  signDownload(input: {
+    key: string
+    fileName: string
+    contentType: string
+    disposition: "attachment" | "inline"
+    expiresInSeconds: number
+  }): Promise<{ url: string; expiresAt: Date }>
+  head(key: string): Promise<{ sizeBytes: number; contentType: string | null } | null>
+  get(key: string): Promise<Uint8Array | null>
+  put(input: { key: string; body: Uint8Array; contentType: string }): Promise<void>
+  remove(key: string): Promise<void>
+}
+
+export type FileStorage = { forWorkspace(workspaceId: string): WorkspaceFileStorage }
 
 /** Structural mirror of `WriteAuditInput` (no database import here). */
 export type FileAuditInput = {
@@ -62,36 +143,15 @@ export type FileAuditInput = {
   source?: "user" | "automation" | "ai" | "integration" | "mcp"
 }
 
-/**
- * Presigned-URL port. The API layer binds this to `@unsealed-crm/storage` (PUT
- * for uploads, GET for downloads); tests inject a fake. The service never
- * sees bytes — only keys and URLs.
- */
-export type UrlSigner = {
-  signUpload(key: string, mimeType?: string | null): Promise<string>
-  signDownload(key: string): Promise<string>
-}
-
-export type UploadUrlResult = {
-  uploadUrl: string
-  storageKey: string
-  fileName: string
-  mimeType: string | null
-  sizeBytes: number
-}
-
-export type DownloadUrlResult = {
-  downloadUrl: string
-  fileName: unknown
-  mimeType: unknown
-  sizeBytes: unknown
-}
-
 export type FilesServiceContext = ServiceContext
 
 export type FilesServiceDeps = {
   store: FilesStore
+  storage: FileStorage
   audit: AuditWriter<FileAuditInput>
   events?: EventEmitter
-  urls?: UrlSigner
+  /** Defaults: 25 MB a file, 10 GB a workspace. */
+  limits?: { maxFileBytes: number; workspaceBytes: number | null }
+  /** Injectable clock for tests. */
+  now?: () => Date
 }

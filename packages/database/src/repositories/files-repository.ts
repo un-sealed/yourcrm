@@ -345,26 +345,6 @@ export function createFilesRepository() {
       return rows.length > 0
     },
 
-    /** A file the server received itself, such as with an email: there is nothing to confirm. */
-    async create(
-      db: Database,
-      workspaceId: string,
-      input: CreateFileInput,
-      actorId?: string,
-    ): Promise<FileRow> {
-      const rows = await db
-        .insert(files)
-        .values({
-          ...toFileValues(input),
-          ...newFile(workspaceId, input, actorId),
-          status: "ready",
-        })
-        .returning()
-      const row = rows[0]
-      if (!row) throw new Error("files.create: insert returned no rows")
-      return row
-    },
-
     /**
      * Take note of an upload that is about to start, if the workspace has room
      * for it. Null = no room.
@@ -373,7 +353,7 @@ export function createFilesRepository() {
       db: Database,
       workspaceId: string,
       input: CreateFileInput,
-      actorId: string,
+      actorId: string | undefined,
       options: {
         /** All files of the workspace together. Null = no limit. */
         limitBytes: number | null
@@ -463,10 +443,12 @@ export function createFilesRepository() {
     },
 
     /**
-     * Give up an upload. It takes up no space any more, and the clean-up looks
-     * again after `discardAfter` whether something arrived in spite of it.
+     * Nobody wants this any more: a canceled upload, or a file that leaves the
+     * trash for good. It takes up no space from now on. The row goes later,
+     * because the upload link may still work: after `discardAfter` the clean-up
+     * looks again whether something arrived in spite of it.
      */
-    async cancelUpload(
+    async giveUp(
       db: Database,
       workspaceId: string,
       id: string,
@@ -476,7 +458,11 @@ export function createFilesRepository() {
         .update(files)
         .set({ status: "canceled", sizeBytes: 0, discardAfter, updatedAt: new Date() })
         .where(
-          and(eq(files.id, id), eq(files.workspaceId, workspaceId), eq(files.status, "pending")),
+          and(
+            eq(files.id, id),
+            eq(files.workspaceId, workspaceId),
+            or(eq(files.status, "pending"), isNotNull(files.deletedAt)),
+          ),
         )
         .returning({ id: files.id })
       return rows.length > 0
@@ -535,7 +521,7 @@ export function createFilesRepository() {
       return rows.length > 0
     },
 
-    /** The row of a file in the trash, for good. Remove its object first. */
+    /** Remove the row. Remove the stored object first, or nothing knows of it any more. */
     async purge(db: Database, workspaceId: string, id: string): Promise<boolean> {
       const rows = await db
         .delete(files)
@@ -543,6 +529,7 @@ export function createFilesRepository() {
           and(
             eq(files.id, id),
             eq(files.workspaceId, workspaceId),
+            // Never a file somebody can still see.
             or(isNotNull(files.deletedAt), ne(files.status, "ready")),
           ),
         )

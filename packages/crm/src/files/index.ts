@@ -1,33 +1,47 @@
+export * from "./errors"
+export { createFilesMaintenance } from "./maintenance"
+export type { FilesMaintenance, FilesMaintenanceDeps, FilesMaintenanceResult } from "./maintenance"
+export { cleanFileName, formatBytes, previewOf } from "./rules"
+export {
+  FILE_SUBJECT_TYPES,
+  fileLimitsSchema,
+  fileLinkSchema,
+  fileQuerySchema,
+  fileSchema,
+  startedUploadSchema,
+  startUploadSchema,
+  updateFileSchema,
+} from "./schemas"
+export type {
+  FileDto,
+  FileLimits,
+  FileLink,
+  FileQuery,
+  FileSubjectType,
+  StartedUpload,
+  StartUploadInput,
+  UpdateFileInput,
+} from "./schemas"
 export {
   createFilesService,
-  createFileSchema,
-  FileNotFoundError,
-  fileQuerySchema,
-  FileTooLargeError,
-  fileSchema,
-  MAX_FILE_UPLOAD_BYTES,
-  updateFileSchema,
-  uploadUrlRequestSchema,
+  DEFAULT_FILE_LIMITS,
+  OPEN_LINK_SECONDS,
+  toFileDto,
+  UPLOAD_LINK_SECONDS,
 } from "./service"
+export type { FilesService } from "./service"
 export type {
-  CreateFileInput,
-  FileDto,
-  FileQuery,
-  FilesService,
-  UpdateFileInput,
-  UploadUrlRequest,
-} from "./service"
-export type {
-  DownloadUrlResult,
   FileAuditInput,
-  FileListQuery,
-  FileListResult,
+  FilePatch,
   FileRecord,
+  FileRecordPage,
+  FilesMaintenanceStore,
   FilesServiceContext,
   FilesServiceDeps,
   FilesStore,
-  UploadUrlResult,
-  UrlSigner,
+  FileStorage,
+  NewFileRecord,
+  WorkspaceFileStorage,
 } from "./types"
 // Shared across every CRM module — see ../ports.ts for why they live there.
 export type { AuditWriter, EventEmitter } from "../ports"
