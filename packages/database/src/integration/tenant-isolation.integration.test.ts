@@ -78,6 +78,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
     input: { subscriptionId: id, eventId: id, eventName: text, body: text, maxAttempts: 1 },
   },
   "ApiWebhooks.createSubscription": { input: { eventNames: ["person.created"], secret: "new-a" } },
+  "ApiWebhooks.claimDelivery": { attempt: 1 },
   "ApiWebhooks.recordDeliveryAttempt": {
     input: {
       status: "succeeded",
