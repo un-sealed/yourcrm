@@ -31,21 +31,28 @@ cd /opt/unsealed-crm
 | `restore database <name or latest>` | Goes back to a backup, see below                                   |
 | `restore files <name or latest>`    | Brings back missing files. Never overwrites or deletes any         |
 | `fetch`                             | Downloads the backups from the second place, for a new server      |
+| `adopt`                             | Lets this server add to the second place, see below                |
 
 ## When something is wrong
 
 The service turns `unhealthy` in `compose.sh ps` when a run or a restore test failed, or when the last
 good backup is older than 26 hours. `status` names the step that failed, `compose.sh logs backup`
-shows the details. A failed run is repeated every 30 minutes. With the `monitoring` profile the same
-problems arrive as an email or webhook call.
+shows the details. A failed run is repeated every 30 minutes, and of the attempts of one day only the last
+one is kept. With the `monitoring` profile the same problems arrive as an email or webhook call.
 
-A run refuses to start when the disk has less free space than the database takes up, because a full
-disk would stop the live database.
+A run stops when the disk has less free space than the database takes up, or than the new uploaded
+files need, because a full disk would stop the live database.
+
+A run also refuses when the second place holds backups of another server. A server that replaces a lost
+one starts empty. Its backup would pass for the newest one, and its empty bucket for the newest state
+of the uploaded files. So bring the data back first, as described in "A new server from the backups" in
+[docs/deployment.md](../../docs/deployment.md). Only if the data on this server is already the right one,
+for example because just the volume with the backups was lost, run `adopt` once instead.
 
 ## Going back to a backup
 
 ```bash
-./infrastructure/deploy/compose.sh stop api worker
+./infrastructure/deploy/compose.sh stop api worker backup
 ./infrastructure/deploy/compose.sh run --rm backup restore database latest
 ./infrastructure/deploy/compose.sh run --rm backup restore files latest
 ./infrastructure/deploy/compose.sh up -d

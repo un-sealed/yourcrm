@@ -14,6 +14,7 @@ Usage: backup <command>
   restore database <which>   go back to a backup; <which> is a name from `list`, or latest
   restore files <which>      bring back uploaded files that are missing
   fetch                      get the backups from the second place, for a new server
+  adopt                      add to the backups in the second place without restoring them first
   schedule                   every night at BACKUP_TIME, with a restore test every week
 TEXT
 }
@@ -81,7 +82,8 @@ sql() { psql --no-psqlrc --quiet --tuples-only --no-align --set ON_ERROR_STOP=1 
 
 # Backups are named after their time, so they sort by age: 20270102T023000Z. Nothing for a folder
 # that does not exist yet.
-names() { { rclone lsf --dirs-only "$1" 2> /dev/null || true; } | tr -d / | { grep -E '^[0-9]{8}T[0-9]{6}Z$' || true; } | sort; }
+names() { { rclone lsf --dirs-only "$1" 2> /dev/null || true; } | only_names; }
+only_names() { tr -d / | { grep -E '^[0-9]{8}T[0-9]{6}Z$' || true; } | sort; }
 
 # One job at a time, also when a deploy asks for a backup while the nightly one runs.
 lock() {
@@ -92,12 +94,12 @@ lock() {
 
 # job <backup|test>: from here on a failure is written down, for `status` and the alerts.
 job() {
-  kind=$1 step=starting started=$(now)
+  kind=$1 step=starting reason='' started=$(now)
   trap 'job_failed $?' EXIT
 }
 job_failed() {
   [ "$1" != 0 ] || return 0
-  echo "$(now) failed while $step" > "$state/$kind.error"
+  echo "$(now) ${reason:-failed while $step}" > "$state/$kind.error"
   write_metrics
   echo "backup: the $kind FAILED while $step" >&2
 }
@@ -131,11 +133,39 @@ count_rows="
     format('select count(*) as n from %I.%I', schemaname, tablename), false, true, '')))[1]
   from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1"
 
-# Backups share the disk with the live database, which stops working when the disk is full.
+# need_space <bytes>: backups share the disk with the live database, which stops working when the
+# disk is full.
 need_space() {
-  needed=$(($(sql --dbname=postgres --command "select pg_database_size('$database')") + 500 * 1024 * 1024))
+  needed=$(($1 + 500 * 1024 * 1024))
   free=$(($(stat --file-system --format='%a * %S' "$home")))
   [ "$free" -gt "$needed" ] || fail "only $(readable "$free") of disk space left, $(readable "$needed") are needed"
+}
+database_size() { sql --dbname=postgres --command "select pg_database_size('$database')"; }
+
+# ---- The second place ------------------------------------------------------
+
+# A server that replaces a lost one starts empty, with the settings of the old one. Its first backup
+# would be the newest, the one that `latest` means, and its empty bucket would push every copied
+# file aside. So a server adds to a second place only when that was empty at first, when the data was
+# restored from there, or when somebody has said so with `adopt`.
+place="${BACKUP_OFFSITE_ENDPOINT:-} $offsite_bucket/$folder"
+is_ours() { [ -f "$state/second_place" ] && [ "$(< "$state/second_place")" = "$place" ]; }
+make_ours() {
+  echo "$place" > "$state/second_place"
+  rm -f "$state/fetched"
+}
+
+# Returns 1 when the second place cannot be looked into, and ends the job when it is not ours.
+check_second_place() {
+  if [ -z "$offsite_bucket" ] || is_ours; then return 0; fi
+  there=$(rclone lsf --dirs-only offsite:database) || return 1
+  if [ -n "$there" ]; then
+    reason="was refused, because the second place holds backups of another server. What to do: compose.sh logs backup"
+    fail "the second place holds backups that are not from this server.
+  Does it replace a lost one? Bring the data back first: 'A new server from the backups' in docs/deployment.md
+  Is the data on this server the right one? Then run once: backup adopt
+  Do they belong to another installation? Then set BACKUP_OFFSITE_BUCKET to a bucket of its own"
+  fi
 }
 
 # ---- Backup ---------------------------------------------------------------
@@ -171,8 +201,11 @@ command_now() {
   name=$(date -u +%Y%m%dT%H%M%SZ)
   step="connecting to the database"
   sql --dbname="$database" --command "select 1" > /dev/null
+  step="looking into the second place"
+  # When it cannot be reached, a backup on this server is still worth having. The copying says so.
+  check_second_place || true
   step="checking the disk space"
-  need_space
+  need_space "$(database_size)"
 
   step="saving the database"
   say "saving the database as $name"
@@ -197,27 +230,43 @@ SQL
   # Only from here on it counts as a backup.
   rclone moveto vault:unfinished "vault:database/$name"
   say "saved $(wc -l <<< "$tables") tables, $(readable "$bytes")"
+  # What follows can fail for days, for example while the uploaded files cannot be read. Of the
+  # attempts of one day only the last one stays, or they would fill the disk.
+  repeated=$(cat "$state/unfinished" 2> /dev/null || true)
+  [ "${repeated%T*}" = "${name%T*}" ] || repeated=
+  echo "$name" > "$state/unfinished"
+  step="removing old backups"
+  [ -z "$repeated" ] || rclone purge "vault:database/$repeated"
+  prune vault:
+
+  # Before the uploaded files: whatever is wrong with them, the database gets out of here.
+  if [ -n "$offsite_bucket" ]; then
+    step="copying the database to the second place"
+    say "$step"
+    check_second_place
+    # Only the new dump. A damaged older one must not stop this one from getting out, and an empty
+    # disk on this side must not empty the other.
+    rclone copy "vault:database/$name" "offsite:database/$name"
+    make_ours
+    step="removing old backups from the second place"
+    [ -z "$repeated" ] || rclone purge "offsite:database/$repeated" 2> /dev/null || true
+    prune offsite:
+  fi
 
   if [ "$with_files" = true ]; then
     step="copying the uploaded files"
     say "$step"
     # Before the first upload there is nothing to copy, but the restore test looks for the folder.
     rclone mkdir vault:files/current
+    need_space "$(($(bytes_in "$bucket") - $(bytes_in vault:files/current)))"
     mirror "$bucket" vault: "$name"
+    if [ -n "$offsite_bucket" ]; then
+      step="copying the uploaded files to the second place"
+      say "$step"
+      mirror vault:files/current offsite: "$name"
+    fi
   fi
-  step="removing old backups"
-  prune vault:
-
-  if [ -n "$offsite_bucket" ]; then
-    step="copying to the second place"
-    say "$step"
-    # Only the new dump. A damaged older one must not stop this one from getting out, and an empty
-    # disk on this side must not empty the other.
-    rclone copy "vault:database/$name" "offsite:database/$name"
-    [ "$with_files" != true ] || mirror vault:files/current offsite: "$name"
-    step="removing old backups from the second place"
-    prune offsite:
-  fi
+  rm -f "$state/unfinished"
   job_done "$started" "$name" "$bytes"
   say "done in $(($(now) - started)) seconds"
 }
@@ -233,7 +282,14 @@ command_list() {
 # pick <which>: sets $name.
 pick() {
   [ -n "${1:-}" ] || fail "which backup? A name from \`backup list\`, or latest"
-  if [ "$1" = latest ]; then name=$(names vault:database | tail -n 1); else name=$(names vault:database | grep -Fx -- "$1" || true); fi
+  if [ "$1" != latest ]; then
+    name=$(names vault:database | grep -Fx -- "$1" || true)
+  elif [ -f "$state/fetched" ]; then
+    # Not what this server may have saved of its own empty database.
+    name=$(< "$state/fetched")
+  else
+    name=$(names vault:database | tail -n 1)
+  fi
   [ -n "$name" ] || fail "there is no backup '$1'. See: backup list"
 }
 
@@ -263,7 +319,7 @@ command_test() {
   job test
   step="looking for a backup"
   pick latest
-  need_space
+  need_space "$(database_size)"
   scratch=${database}_restore_test
   step="restoring $name into a scratch database"
   say "$step"
@@ -304,7 +360,7 @@ command_restore() {
 
   users=$(sql --dbname=postgres --command "select count(*) from pg_stat_activity where datname = '$database'")
   [ "$users" = 0 ] || fail "the product is still using the database. First: compose.sh stop api worker"
-  need_space
+  need_space "$(database_size)"
   say "restoring $name next to the database in use"
   trap 'if [ $? != 0 ]; then echo "backup: nothing was changed" >&2; fi' EXIT
   load "$name" "${database}_restoring"
@@ -314,15 +370,27 @@ command_restore() {
     --command "alter database \"$database\" rename to \"$old\"" \
     --command "alter database \"${database}_restoring\" rename to \"$database\""
   trap - EXIT
+  # From now on this server continues what the lost one left in the second place.
+  [ ! -f "$state/fetched" ] || make_ours
   say "the database is back to $name. What was in it until now is kept as $old"
 }
 
 command_fetch() {
   [ -n "$offsite_bucket" ] || fail "there is no second place: BACKUP_OFFSITE_BUCKET is empty"
   lock
+  newest=$(rclone lsf --dirs-only offsite:database | only_names | tail -n 1)
+  [ -n "$newest" ] || fail "the second place has no backups made with this BACKUP_ENCRYPTION_KEY"
   say "fetching the backups from the second place"
+  is_ours || echo "$newest" > "$state/fetched"
   rclone copy offsite: vault: --fast-list
   command_list
+}
+
+command_adopt() {
+  [ -n "$offsite_bucket" ] || fail "there is no second place: BACKUP_OFFSITE_BUCKET is empty"
+  lock
+  make_ours
+  say "from now on this server adds to the backups in the second place"
 }
 
 # ---- Schedule and status --------------------------------------------------
@@ -383,7 +451,7 @@ command_schedule() {
 command=${1:-}
 shift || true
 case $command in
-  now | list | test | status | restore | fetch | schedule) "command_$command" "$@" ;;
+  now | list | test | status | restore | fetch | adopt | schedule) "command_$command" "$@" ;;
   dump_snapshot) dump_snapshot "$@" ;;
   -h | --help | help) usage ;;
   *)

@@ -95,9 +95,9 @@ Build on the server itself, which needs 4 GB of free memory, in a clone of this 
 settings in `infrastructure/env.production`:
 
 ```bash
-export RELEASE_VERSION=$(git rev-parse --short=12 HEAD)
-docker buildx bake -f infrastructure/docker/bake.hcl --load
-./infrastructure/deploy/deploy.sh "$RELEASE_VERSION"
+version=$(git rev-parse --short=12 HEAD)
+RELEASE_VERSION=$version docker buildx bake -f infrastructure/docker/bake.hcl --load
+./infrastructure/deploy/deploy.sh "$version"
 ```
 
 </details>
@@ -168,11 +168,12 @@ For when the old server is gone. You need your copy of the settings file and the
 1. Steps 1 and 2 above, with the new server's address in DNS.
 2. Copy the files over as in step 3, but put your saved settings file into
    `infrastructure/env.production` instead of creating a new one.
-3. Deploy, so that an empty site runs. Then bring the data back:
+3. Deploy, so that an empty site runs. It ends with a warning that the backup was refused. That is right:
+   this server adds nothing to the old backups before it has their data. Now bring that back:
 
 ```bash
+./infrastructure/deploy/compose.sh stop api worker backup
 ./infrastructure/deploy/compose.sh run --rm backup fetch
-./infrastructure/deploy/compose.sh stop api worker
 ./infrastructure/deploy/compose.sh run --rm backup restore database latest
 ./infrastructure/deploy/compose.sh run --rm backup restore files latest
 ./infrastructure/deploy/compose.sh up -d
