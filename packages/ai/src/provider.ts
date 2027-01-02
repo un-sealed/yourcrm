@@ -14,9 +14,9 @@
  * DESIGN RULES BAKED INTO THE SHAPE
  * ---------------------------------
  *  1. **Usage is not optional.** Every call returns {@link AiUsage} and
- *     `latencyMs`, because every call must be recordable in `ai_runs` with a
- *     cost. A provider that cannot report usage reports zeros, never `null` —
- *     callers should not branch on accounting.
+ *     `latencyMs`, because every call counts against the workspace's monthly
+ *     allowance. An endpoint that reports no usage has it estimated, never
+ *     zero and never `null` — callers should not branch on accounting.
  *  2. **Attribution travels with the answer.** `model` and `providerId` come
  *     back on the completion (not just from config), so a stored message can
  *     always name the model that produced it even after the workspace
@@ -25,35 +25,22 @@
  *     returns the calls the model *wants*; running them — under the caller's
  *     permissions — is the assistant service's job. A provider never touches
  *     CRM data.
- *  4. **No secret ever reaches an error.** Implementations must run every
- *     message they raise through a redactor before it becomes an
- *     {@link AiProviderError} (see `redactIntegrationSecrets` in
- *     `@unsealed-crm/crm/src/integrations`).
- *  5. **Streaming is a P1 extension, not a second port.** It arrives as an
+ *  4. **An error message never names the provider.** Only system admins may
+ *     know which provider or model answers, so {@link AiProviderError} picks
+ *     its own plain `message` from its code and takes the upstream text as a
+ *     separate `detail`. A caller that shows or stores `message` cannot leak
+ *     by accident; `detail` goes to the server log and to system admins.
+ *  5. **No secret ever reaches an error.** Implementations run every `detail`
+ *     through a redactor before they throw.
+ *  6. **Streaming is a P1 extension, not a second port.** It arrives as an
  *     optional `streamComplete()` member on this same type so that existing
  *     implementations stay valid.
  *
- * WHERE THE IMPLEMENTATIONS LIVE (read before "fixing" this)
- * ----------------------------------------------------------
- * `packages/ai` is not yet a declared dependency of `apps/api`,
- * `apps/worker`, `apps/mcp` or `packages/crm`, so `import "@unsealed-crm/ai"`
- * does not resolve from any of them (bun symlinks only declared
- * dependencies — verified, and the same gap `packages/crm/src/integrations`
- * documents for `@unsealed-crm/integrations`). Editing `package.json` is outside
- * an agent's scope, so it is reported as a blocker instead.
- *
- * Until that dependency is declared, the shipping implementations live in
- * `packages/crm/src/ai-assistant/providers/` against a byte-identical
- * structural mirror of this port (`AiProviderPort`). When the dependency
- * lands, the move is mechanical:
- *
- * ```ts
- * // packages/crm/src/ai-assistant/types.ts
- * import type { AiProvider } from "@unsealed-crm/ai"
- * export type AiProviderPort = AiProvider
- * ```
- *
- * and the provider files move here unchanged.
+ * WHERE THE IMPLEMENTATIONS LIVE
+ * ------------------------------
+ * In `packages/crm/src/ai-assistant/providers/` (OpenAI-compatible HTTP and
+ * the deterministic stub). They redact with the integrations module's helper,
+ * and this package stays free of dependencies.
  */
 
 /** Conversation roles the port accepts. Mirrors the OpenAI chat contract. */
@@ -77,7 +64,18 @@ export type AiToolCall = {
 export type AiMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls?: readonly AiToolCall[] }
+  | {
+      role: "assistant"
+      content: string
+      toolCalls?: readonly AiToolCall[]
+      /**
+       * The reasoning the model returned with this turn, handed back
+       * unchanged on the next step of the SAME run. Reasoning models reject a
+       * replayed tool-call turn without it. It is working memory of one run:
+       * never stored, never logged, never shown.
+       */
+      reasoningContent?: string
+    }
   | { role: "tool"; content: string; toolCallId: string; name: string }
 
 /**
@@ -91,7 +89,11 @@ export type AiToolDefinition = {
   parameters: Record<string, unknown>
 }
 
-/** Token accounting for one call. Always present; zeros when unreported. */
+/**
+ * Token accounting for one call. Always present: when the endpoint reports
+ * nothing, the implementation estimates it from the text, so that a silent
+ * endpoint cannot slip under a spend limit.
+ */
 export type AiUsage = {
   promptTokens: number
   completionTokens: number
@@ -118,6 +120,12 @@ export type AiCompletion = {
   /** Tools the model wants run. Always an array — empty when none. */
   toolCalls: AiToolCall[]
   finishReason: AiFinishReason
+  /**
+   * Present only when the model sent its reasoning separately. Goes back to
+   * the model through {@link toAssistantTurn}, and nowhere else — see
+   * `AiMessage`.
+   */
+  reasoningContent?: string
   /** The model that actually answered (attribution, spec 34 §14). */
   model: string
   /** Provider that answered, e.g. `openai-compatible` or `stub`. */
@@ -152,6 +160,8 @@ export type AiProvider = {
 export const AI_PROVIDER_ERROR_CODES = [
   "AI_PROVIDER_UNAVAILABLE",
   "AI_PROVIDER_TIMEOUT",
+  /** The caller went away (closed the page), so the call was stopped. */
+  "AI_PROVIDER_CANCELLED",
   "AI_PROVIDER_UNAUTHORIZED",
   "AI_PROVIDER_RATE_LIMITED",
   "AI_PROVIDER_INVALID_RESPONSE",
@@ -161,27 +171,75 @@ export const AI_PROVIDER_ERROR_CODES = [
 export type AiProviderErrorCode = (typeof AI_PROVIDER_ERROR_CODES)[number]
 
 /**
- * Provider failure. The message must already be redacted by the thrower —
- * this class does no redaction of its own, so that there is exactly one
- * place (the provider) responsible for never letting a key escape.
+ * What a person is told for each failure. Plain wording, no provider, no
+ * model, no status code and no setup instructions: these strings are shown to
+ * every user and stored on rows they can read later.
+ */
+export const AI_PROVIDER_ERROR_MESSAGES: Record<AiProviderErrorCode, string> = {
+  AI_PROVIDER_UNAVAILABLE: "Wax is unavailable right now. Please try again in a few minutes.",
+  AI_PROVIDER_TIMEOUT: "Wax took too long to answer. Please try again.",
+  AI_PROVIDER_CANCELLED: "Wax was stopped before it could answer.",
+  AI_PROVIDER_UNAUTHORIZED: "Wax is unavailable right now. Please try again in a few minutes.",
+  AI_PROVIDER_RATE_LIMITED: "Wax is busy right now. Please try again in a minute.",
+  AI_PROVIDER_INVALID_RESPONSE: "Wax could not finish that answer. Please try again.",
+  AI_PROVIDER_NOT_CONFIGURED: "Wax is not set up yet.",
+}
+
+export type AiProviderErrorOptions = {
+  /**
+   * What really happened, for the server log and system admins. Must already
+   * be redacted by the thrower: this class does no redaction of its own, so
+   * that exactly one place (the provider) is responsible for never letting a
+   * key, or what the endpoint quotes of a private conversation, escape.
+   */
+  detail?: string | null
+  /** HTTP status when the failure came from a response. */
+  status?: number | null
+  /** True when a retry could plausibly succeed. */
+  retryable?: boolean
+  /**
+   * Set when the call was sent and then given up on (timeout, caller gone):
+   * the endpoint charges for it although no usage ever came back. Estimated.
+   */
+  usage?: AiUsage | null
+}
+
+/**
+ * Provider failure. There is no way to pass a custom `message`: it always
+ * comes from {@link AI_PROVIDER_ERROR_MESSAGES}, so upstream text can only
+ * travel in `detail`.
  */
 export class AiProviderError extends Error {
   readonly code: AiProviderErrorCode
-  /** HTTP status when the failure came from a response. */
+  readonly detail: string | null
   readonly status: number | null
-  /** True when a retry could plausibly succeed. */
   readonly retryable: boolean
+  readonly usage: AiUsage | null
 
-  constructor(
-    code: AiProviderErrorCode,
-    message: string,
-    options: { status?: number | null; retryable?: boolean } = {},
-  ) {
-    super(message)
+  constructor(code: AiProviderErrorCode, options: AiProviderErrorOptions = {}) {
+    super(AI_PROVIDER_ERROR_MESSAGES[code])
     this.name = "AiProviderError"
     this.code = code
+    this.detail = options.detail ?? null
     this.status = options.status ?? null
     this.retryable = options.retryable ?? false
+    this.usage = options.usage ?? null
+  }
+}
+
+/**
+ * A completion as the assistant message to replay on the next step of the same
+ * run. Every tool loop builds its turns with this: leaving the reasoning out
+ * makes reasoning models refuse the second step.
+ */
+export function toAssistantTurn(completion: AiCompletion): AiMessage {
+  return {
+    role: "assistant",
+    content: completion.text,
+    toolCalls: completion.toolCalls,
+    ...(completion.reasoningContent === undefined
+      ? {}
+      : { reasoningContent: completion.reasoningContent }),
   }
 }
 

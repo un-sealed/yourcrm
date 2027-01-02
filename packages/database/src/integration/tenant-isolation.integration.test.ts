@@ -11,6 +11,7 @@ import {
   fingerprint,
   insertApp,
   insertTenantRows,
+  MONTH,
   PHONE,
   tenantTables,
   type Tenant,
@@ -60,6 +61,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
     },
   },
   "AiAgents.createRun": { input: { triggerType: "event" } },
+  "AiAgents.updateRun": { when: "queued" },
   "AiGovernance.claimRequestApply": { claim: { claimedBy: id, claimedAt: now } },
   "AiGovernance.claimRequestRevert": { claim: { claimedBy: id, claimedAt: now } },
   "AiGovernance.createPolicy": { input: { action: "delete" } },
@@ -67,6 +69,10 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "AiGovernance.recordDecision": {
     input: { requestId: id, decision: "approved", approverId: id },
   },
+  "AiUsage.addTokens": { input: { month: MONTH, tokens: 1 } },
+  "AiUsage.countRequest": { input: { month: MONTH, windowSeconds: 300 } },
+  "AiUsage.readWorkspace": { month: MONTH },
+  "AiUsage.setLimit": { monthlyTokenLimit: 5 },
   "ApiWebhooks.createApiKey": { input: { role: "member", rawKey: "new-a", lastFour: "1234" } },
   "ApiWebhooks.createDeliveryIfAbsent": {
     input: { subscriptionId: id, eventId: id, eventName: text, body: text, maxAttempts: 1 },
@@ -95,6 +101,7 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "ConversationIntelligence.createAnalysis": {
     input: { subjectType: "email_thread", analysisType: "sentiment" },
   },
+  "ConversationIntelligence.updateAnalysis": { when: "queued" },
   "ConversationIntelligence.createTranscript": { input: { subjectType: "call", source: "manual" } },
   "ConversationIntelligence.listAnalyses": {
     opts: (workspaceId) => ({ workspaceId, subjectTypes: ["email_thread"] }),
@@ -176,7 +183,19 @@ type Target = {
 }
 
 /** Takes the workspace inside its input. */
-const WORKSPACE_IN_INPUT = ["Portal.createMagicLink", "Portal.createSession"]
+const WORKSPACE_IN_INPUT = [
+  "AiUsage.addTokens",
+  "AiUsage.countRequest",
+  "Portal.createMagicLink",
+  "Portal.createSession",
+]
+
+/** Look in every workspace on purpose: the jobs that recover AI work, and the system admin's list. */
+const EVERY_WORKSPACE = [
+  "AiAgents.listStuckRuns",
+  "AiUsage.listWorkspaces",
+  "ConversationIntelligence.listStuckAnalyses",
+]
 
 describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
   let database: ScratchDatabase
@@ -309,6 +328,7 @@ async function findTargets(): Promise<Target[]> {
         // exceptions that tenant-isolation.test.ts lists with the reason.
         const limited = parameters.some((name) => /^(workspaceId|opts|params|scope)$/.test(name))
         if (!limited && !WORKSPACE_IN_INPUT.includes(`${path}.${name}`)) continue
+        if (EVERY_WORKSPACE.includes(`${path}.${name}`)) continue
         const target = {
           name: `${path}.${name}`,
           parameters,

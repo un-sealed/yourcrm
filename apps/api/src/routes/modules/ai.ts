@@ -10,7 +10,6 @@ import {
   createAiAssistantService,
   createAiConversationSchema,
   createAiCrmTools,
-  createOpenAiCompatibleAiProvider,
   updateAiConversationSchema,
   type AiAssistantService,
 } from "@unsealed-crm/crm/src/ai-assistant"
@@ -33,7 +32,8 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { createAiServiceResolver, type AiRuntimeConfig } from "../../lib/ai-runtime"
+import { aiErrorResponse } from "../../lib/ai-errors"
+import { createAiServiceResolver, type AiRuntime } from "../../lib/ai-runtime"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -90,12 +90,12 @@ export type AiRouteDeps = {
 /**
  * Composition root for the assistant.
  *
- * The provider is built from validated env (`@unsealed-crm/config`). The tool
+ * Provider, spend guard and failure log come from `lib/ai-runtime`. The tool
  * set is handed the *reports* repository — the assistant answers questions
  * through the same allowlisted, row-scoped query engine the reports module
  * uses, never through SQL of its own.
  */
-function defaultService(config: AiRuntimeConfig): AiAssistantService {
+function defaultService(runtime: AiRuntime): AiAssistantService {
   const db = getDb()
   const repository = createAiRepository()
   const reports = createReportsRepository()
@@ -119,8 +119,8 @@ function defaultService(config: AiRuntimeConfig): AiAssistantService {
       softDeleteConversation: async (workspaceId, id, actorId) => {
         await repository.softDeleteConversation(db, workspaceId, id, actorId)
       },
-      listMessages: (workspaceId, conversationId, limit) =>
-        repository.listMessages(db, workspaceId, conversationId, limit),
+      listMessages: (workspaceId, conversationId, opts) =>
+        repository.listMessages(db, workspaceId, conversationId, opts),
       appendMessage: (workspaceId, input, actorId) =>
         repository.appendMessage(db, workspaceId, input as AppendAiMessageInput, actorId),
       recordRun: (workspaceId, input, actorId) =>
@@ -128,14 +128,7 @@ function defaultService(config: AiRuntimeConfig): AiAssistantService {
       listRuns: (workspaceId, conversationId, limit) =>
         repository.listRuns(db, workspaceId, conversationId, limit),
     },
-    provider: createOpenAiCompatibleAiProvider({
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.model,
-      // Required: gateways reject unrecognised clients. See the provider.
-      userAgent: config.userAgent,
-      timeoutMs: config.timeoutMs,
-    }),
+    ...runtime,
     tools: createAiCrmTools({
       reports: {
         describeObjects: () => describeReportObjects(),
@@ -155,17 +148,6 @@ function defaultService(config: AiRuntimeConfig): AiAssistantService {
   })
 }
 
-/** Raised by the composition root, mapped to 503 — never leaks the key. */
-class AiNotConfiguredError extends Error {
-  readonly code = "AI_PROVIDER_NOT_CONFIGURED"
-  constructor() {
-    super(
-      "the AI provider is not configured (a system admin can add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL)",
-    )
-    this.name = "AiNotConfiguredError"
-  }
-}
-
 function serviceContextOf(c: Context<AppEnv>) {
   const session = c.get("session") as Session | null
   return {
@@ -176,16 +158,9 @@ function serviceContextOf(c: Context<AppEnv>) {
     // Gates whether responses name the model; see `canSeeAiModel`.
     systemRole: session?.user.systemRole ?? null,
     correlationId: c.get("requestId") as string | undefined,
+    // Aborts when the browser goes away, which stops the provider call.
+    signal: c.req.raw.signal,
   }
-}
-
-const PROVIDER_STATUS: Record<string, 502 | 503 | 504> = {
-  AI_PROVIDER_NOT_CONFIGURED: 503,
-  AI_PROVIDER_UNAUTHORIZED: 503,
-  AI_PROVIDER_TIMEOUT: 504,
-  AI_PROVIDER_RATE_LIMITED: 502,
-  AI_PROVIDER_UNAVAILABLE: 502,
-  AI_PROVIDER_INVALID_RESPONSE: 502,
 }
 
 function mapError(c: Context<AppEnv>, err: unknown) {
@@ -197,13 +172,8 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   if (code === "NOT_FOUND") {
     return c.json(errorEnvelope("NOT_FOUND", (err as Error).message, requestId), 404)
   }
-  if (code !== undefined && code in PROVIDER_STATUS) {
-    // Provider messages are redacted at the provider; safe to surface.
-    return c.json(
-      errorEnvelope(code, (err as Error).message, requestId),
-      PROVIDER_STATUS[code] ?? 502,
-    )
-  }
+  const failed = aiErrorResponse(c, err)
+  if (failed) return failed
   if (code === "INVALID_REPORT" || code === "AI_WRITE_TOOL_NOT_ALLOWED") {
     return c.json(errorEnvelope("VALIDATION_ERROR", (err as Error).message, requestId), 400)
   }
@@ -224,7 +194,7 @@ export function createRoutes(deps: AiRouteDeps = {}) {
   // or read credentials — registry and full-app tests mount every module.
   // The endpoint is chosen by system admins (else the AI_* env), so the
   // service is resolved per request and rebuilt only when it changes.
-  const resolve = createAiServiceResolver(defaultService, () => new AiNotConfiguredError())
+  const resolve = createAiServiceResolver(defaultService)
   const service = (_c: Context<AppEnv>): Promise<AiAssistantService> =>
     deps.service ? Promise.resolve(deps.service) : resolve()
 

@@ -1,11 +1,17 @@
 import { beforeAll, describe, expect, test } from "bun:test"
 import { EventBus, eventEnvelopeSchema, UnavailableEvents } from "@unsealed-crm/events"
-import { captureEvents, makeServiceContext, makeSession } from "@unsealed-crm/testing"
+import {
+  captureEvents,
+  createFakeAiUsageStore,
+  makeServiceContext,
+  makeSession,
+} from "@unsealed-crm/testing"
 import { createActivitiesService } from "./activities/service"
 import { createStubAiProvider } from "./ai-assistant/providers/stub-ai-provider"
 import { createAiAssistantService } from "./ai-assistant/service"
 import { createAiToolRegistry } from "./ai-assistant/tools"
 import { createAiGovernanceService } from "./ai-governance/service"
+import { createAiSpendGuard } from "./ai-usage/guard"
 import { SUBSCRIBABLE_EVENT_NAMES } from "./api-webhooks/event-names"
 import { toWorkflowConditionRecord } from "./automation/conditions"
 import { WORKFLOW_TRIGGER_EVENTS } from "./automation/schemas"
@@ -137,6 +143,10 @@ describe("event catalogue", () => {
   const ctx = makeServiceContext({ session: makeSession({ role: "owner" }) })
   const common = { audit: async () => undefined, events: bus }
   const lineItems = [{ description: "Design work", quantity: 2, unitAmountCents: 5000 }]
+
+  const failures: string[] = []
+  /** The AI services answer a failure politely and only log it. Here it has to be seen. */
+  const logFailure = (entry: unknown) => void failures.push(`logged: ${JSON.stringify(entry)}`)
 
   const scenarios: Record<string, () => Promise<void>> = {
     async people() {
@@ -752,12 +762,15 @@ describe("event catalogue", () => {
             execute: async () => ({ summary: "two deals", result: { count: 2 } }),
           },
         ]),
+        spend: createAiSpendGuard({ store: createFakeAiUsageStore(), defaultMonthlyTokenLimit: 0 }),
+        logFailure,
       })
       await service.ask(ctx, { message: "How many deals are open?" })
     },
     async "ai governance"() {
       const service = createAiGovernanceService({
         ...common,
+        logFailure,
         resolveActorRole: async () => "owner",
         applier: port({
           applyAiAction: async () => ({ recordId: "person_1" }),
@@ -798,8 +811,6 @@ describe("event catalogue", () => {
       await service.revert({ ...person, actorId: "user_2" }, request.id, {})
     },
   }
-
-  const failures: string[] = []
 
   beforeAll(async () => {
     for (const [name, drive] of Object.entries(scenarios)) {

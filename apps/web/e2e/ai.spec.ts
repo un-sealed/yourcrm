@@ -1,11 +1,15 @@
 import { expect, test } from "@playwright/test"
 
 /**
- * Ask-Your-CRM primary workflow (spec 34 §19). Run with the web app and
- * API up: `bun run dev & bunx playwright test`.
+ * Ask-Your-CRM primary workflow (spec 34 §19).
  *
  * These assertions deliberately cover the three things the page must never
- * lose: the composer, the read-only promise, and model attribution.
+ * lose: the composer, the read-only promise, and an answer that says what it
+ * looked up.
+ *
+ * The question at the end needs an AI endpoint. Without a real key, start the
+ * stand-in (`bun packages/testing/src/ai-provider.ts`) and give the API
+ * AI_BASE_URL=http://127.0.0.1:4390/v1, AI_API_KEY and AI_DEFAULT_MODEL.
  */
 
 test("the assistant replaces the placeholder and offers a composer", async ({ page }) => {
@@ -29,10 +33,10 @@ test("the page states that the assistant is read-only", async ({ page }) => {
   await expect(page.getByText(/Read-only in this release/)).toBeVisible()
 })
 
-test("asking a question shows a pending turn and then an attributed answer", async ({ page }) => {
-  // This one waits on a real provider round-trip, so it needs more than the
-  // 30s default: the inner 60s wait below was unreachable without this and
-  // the test always died at the suite timeout instead.
+test("asking a question shows a pending turn and then an answer with its sources", async ({
+  page,
+}) => {
+  // A real provider can take a minute, so this needs more than the 30s default.
   test.setTimeout(90_000)
 
   await page.goto("/app/ai")
@@ -42,10 +46,19 @@ test("asking a question shows a pending turn and then an attributed answer", asy
   // Honest pending state: no fake streaming, but never a frozen button.
   await expect(page.getByRole("status")).toBeVisible()
 
-  // The answer is attributed (spec 34 §14); the model itself is admin-only.
-  const answer = page.locator("li p.text-xs").last()
-  await expect(answer).toBeVisible({ timeout: 60_000 })
-  await expect(answer).toContainText("tokens")
+  // Only an answer can be copied; a failure shows a sentence instead.
+  await expect(page.getByRole("button", { name: "Copy answer" }).last()).toBeVisible({
+    timeout: 60_000,
+  })
+  await expect(page.getByRole("status")).toHaveCount(0)
+  // What it looked up can be opened, so that people can check the answer.
+  await page
+    .getByRole("button", { name: /^\d+ lookups?/ })
+    .last()
+    .click()
+  await expect(
+    page.getByRole("button", { name: /^\d+ lookups?/, expanded: true }).last(),
+  ).toBeVisible()
 })
 
 test("the assistant is usable on a mobile viewport", async ({ page }) => {

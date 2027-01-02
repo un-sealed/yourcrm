@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
+  AI_PROVIDER_ERROR_CODES,
+  AI_PROVIDER_ERROR_MESSAGES,
   AiProviderError,
   emptyAiUsage,
   sumAiUsage,
@@ -47,6 +49,16 @@ describe("ai/provider-port", () => {
     expect(completion.usage.totalTokens).toBe(2)
   })
 
+  test("an assistant turn can carry the reasoning that came with it", () => {
+    const turn: AiMessage = {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "call_1", name: "crm_query", arguments: {} }],
+      reasoningContent: "The user wants a count.",
+    }
+    expect(turn.reasoningContent).toBe("The user wants a count.")
+  })
+
   test("completeWithTools takes tool definitions and honours the model override", async () => {
     const provider = makeConformingProvider()
     const completion = await provider.completeWithTools(
@@ -79,7 +91,8 @@ describe("ai/usage", () => {
 
 describe("ai/errors", () => {
   test("carries a branchable code, status and retryability", () => {
-    const err = new AiProviderError("AI_PROVIDER_RATE_LIMITED", "slow down", {
+    const err = new AiProviderError("AI_PROVIDER_RATE_LIMITED", {
+      detail: "slow down",
       status: 429,
       retryable: true,
     })
@@ -89,9 +102,28 @@ describe("ai/errors", () => {
     expect(err.retryable).toBe(true)
   })
 
-  test("defaults to non-retryable with no status", () => {
-    const err = new AiProviderError("AI_PROVIDER_INVALID_RESPONSE", "bad json")
+  test("defaults to non-retryable with no status and no detail", () => {
+    const err = new AiProviderError("AI_PROVIDER_INVALID_RESPONSE")
     expect(err.status).toBeNull()
     expect(err.retryable).toBe(false)
+    expect(err.detail).toBeNull()
+  })
+
+  /** The owner's rule: only system admins may see which provider is used. */
+  test("upstream text stays in the detail and never reaches the message", () => {
+    const upstream = "deepseek-v4-flash: 无效的令牌 (request id: 2026abc)"
+    for (const code of AI_PROVIDER_ERROR_CODES) {
+      const err = new AiProviderError(code, { detail: upstream, status: 401 })
+      expect(err.message).toBe(AI_PROVIDER_ERROR_MESSAGES[code])
+      expect(String(err)).not.toContain("deepseek")
+      expect(err.detail).toBe(upstream)
+    }
+  })
+
+  test("the wording people see names Wax and nothing technical", () => {
+    for (const message of Object.values(AI_PROVIDER_ERROR_MESSAGES)) {
+      expect(message).toStartWith("Wax ")
+      expect(message).not.toMatch(/provider|model|api|key|token|http|\d{3}|AI_/i)
+    }
   })
 })

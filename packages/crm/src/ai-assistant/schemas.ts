@@ -139,6 +139,7 @@ export type AiRunDto = z.infer<typeof aiRunSchema>
 
 /** Non-secret description of the configured provider. Model is admin-only. */
 export const aiProviderStatusSchema = z.object({
+  configured: z.boolean(),
   providerId: z.string().nullable(),
   model: z.string().nullable(),
   tools: z.array(z.object({ name: z.string(), description: z.string() })),
