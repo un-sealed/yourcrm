@@ -4,7 +4,8 @@
  * else, so this is the one file to fill in.
  *
  * `null` means that nobody has told us yet. The drafts show a marked gap in
- * its place, and the pages cannot go live while one is left.
+ * its place, and the pages cannot go live while one is left. The sentences
+ * bring their own full stop, so a value ends without one.
  *
  * Engineers wrote the texts in `app/legal` from what the code does. A LAWYER
  * HAS TO REVIEW THEM before `published` becomes true.
@@ -36,7 +37,7 @@ export const FACT_GAPS = {
   noticePeriod: "notice period",
   changeNotice: "how long in advance changes are announced",
   liability: "limits of liability",
-  breachNotice: "number of hours",
+  breachNotice: "how many hours",
 } as const
 
 export type FactName = keyof typeof FACT_GAPS
@@ -72,24 +73,24 @@ export const COMPANY: Company = {
     taxNumber: null,
     email: null,
     privacyEmail: null,
-    privacyOfficer: null,
+    privacyOfficer: null, // such as "none is required"
     supervisoryAuthority: null,
     governingLaw: null,
     courts: null,
-    effectiveDate: null,
-    dataLocation: null,
-    transfers: null,
-    aiTerms: null,
-    backups: null,
-    logRetention: null,
-    trashRetention: null,
-    exportPeriod: null,
+    effectiveDate: null, // such as "1 March 2027"
+    dataLocation: null, // such as "Helsinki, Finland"
+    transfers: null, // such as "none"
+    aiTerms: null, // such as "texts are deleted after 30 days and never used for training"
+    backups: null, // such as "every night, kept for 14 days"
+    logRetention: null, // such as "30 days"
+    trashRetention: null, // such as "30 days"
+    exportPeriod: null, // such as "30 days"
     prices: null,
-    availability: null,
-    noticePeriod: null,
-    changeNotice: null,
+    availability: null, // such as "We do not promise a certain availability"
+    noticePeriod: null, // such as "one month"
+    changeNotice: null, // such as "30 days"
     liability: null,
-    breachNotice: null,
+    breachNotice: null, // such as "48 hours"
   },
   // One entry for each job that the product hands to somebody else. Remove the
   // ones this installation does itself, and split the ones it gives to several.

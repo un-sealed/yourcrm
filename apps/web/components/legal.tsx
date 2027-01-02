@@ -40,10 +40,14 @@ export function Gap({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** The details that are addresses to write to. */
+const EMAILS: FactName[] = ["email", "privacyEmail"]
+
 /** A detail from `lib/company.ts`, or a marked gap while nobody has filled it in. */
 export function Fact({ name }: { name: FactName }) {
   const value = COMPANY.facts[name]
-  return value ? <>{value}</> : <Gap>{FACT_GAPS[name]}</Gap>
+  if (!value) return <Gap>{FACT_GAPS[name]}</Gap>
+  return EMAILS.includes(name) ? <a href={`mailto:${value}`}>{value}</a> : <>{value}</>
 }
 
 export function LegalPage({
