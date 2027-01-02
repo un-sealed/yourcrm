@@ -34,7 +34,12 @@ export function ChannelNotice({ channel }: { channel: ChannelId }) {
         <p className="mt-0.5 text-[13px] leading-relaxed text-ink-secondary">{notice.text}</p>
       </div>
       {notice.action ? (
-        <ActionLink href="/app/integrations" variant="outline" className="h-10">
+        <ActionLink
+          href="/app/integrations"
+          variant="outline"
+          // White on a white card would read as plain text.
+          className="h-10 bg-surface-2 shadow-none hover:bg-surface-2"
+        >
           {notice.action}
         </ActionLink>
       ) : null}
