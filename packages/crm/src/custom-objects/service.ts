@@ -1,4 +1,6 @@
+import { CustomObjectEvents } from "@unsealed-crm/events"
 import { requirePermission, type PermissionAction } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   CustomObjectConflictError,
   CustomObjectFieldNotFoundError,
@@ -53,9 +55,11 @@ import type {
  *  - `requirePermission()` runs FIRST in every method. Definition changes
  *    are admin-only (spec 33 §8); records follow normal CRUD permissions.
  *
- * Domain events are NOT emitted yet: `@unsealed-crm/events` exposes no
- * `CustomObjectEvents` group, and this module may neither add one nor use
- * a string literal. See `CustomObjectsServiceDeps.events`.
+ * EVENTS. Objects, fields and records each announce their own changes. A
+ * changed field is also `schema.updated` on its object, with the complete
+ * field list, for systems that mirror the structure and should not have to
+ * piece it together. Every record event says what KIND of record it is, see
+ * `recordState`.
  */
 
 const OBJECT_PERMISSION_OBJECT = "custom_object"
@@ -84,7 +88,35 @@ function toDefinition(field: CustomObjectFieldRecord): CustomObjectFieldDefiniti
   }
 }
 
+/**
+ * What a record event carries: the record plus the slug and name of its
+ * object. All custom records share one entity type and the row only knows
+ * the object's id, so without these a reader could not tell a vehicle from a
+ * contract, and a workflow could not be limited to one of them.
+ */
+function recordState(
+  record: CustomObjectRecordRow,
+  object: CustomObjectDefinitionRecord,
+): Record<string, unknown> {
+  return { ...record, objectType: object.slug, objectName: object.name ?? object.slug }
+}
+
 export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
+  /** A field changed, so the shape of its object did too. */
+  async function emitSchemaUpdated(
+    ctx: CustomObjectsServiceContext,
+    object: CustomObjectDefinitionRecord,
+  ): Promise<void> {
+    await emit(ctx, {
+      event: CustomObjectEvents.SchemaUpdated,
+      entityType: OBJECT_PERMISSION_OBJECT,
+      entityId: object.id,
+      after: { ...object, fields: await fieldsOf(ctx, object) },
+    })
+  }
+
   async function requireObject(
     ctx: CustomObjectsServiceContext,
     slug: string,
@@ -149,6 +181,12 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
       },
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: CustomObjectEvents.ObjectCreated,
+      entityType: OBJECT_PERMISSION_OBJECT,
+      entityId: object.id,
+      after: object,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -172,6 +210,13 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     const patch = updateCustomObjectSchema.parse(rawPatch)
     const after = await deps.store.updateObject(ctx.workspaceId, before.id, patch, ctx.actorId)
     if (!after) throw new CustomObjectNotFoundError(slug)
+    await emit(ctx, {
+      event: CustomObjectEvents.ObjectUpdated,
+      entityType: OBJECT_PERMISSION_OBJECT,
+      entityId: before.id,
+      before,
+      after,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -197,6 +242,12 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     requirePermission(permissionOf(ctx, OBJECT_PERMISSION_OBJECT, "admin"))
     const before = await requireObject(ctx, slug)
     await deps.store.softDeleteObject(ctx.workspaceId, before.id, ctx.actorId)
+    await emit(ctx, {
+      event: CustomObjectEvents.ObjectDeleted,
+      entityType: OBJECT_PERMISSION_OBJECT,
+      entityId: before.id,
+      before,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -218,6 +269,12 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     await deps.store.restoreObject(ctx.workspaceId, id)
     const after = await deps.store.findObjectById(ctx.workspaceId, id)
     if (!after) throw new CustomObjectNotFoundError(id)
+    await emit(ctx, {
+      event: CustomObjectEvents.ObjectUpdated,
+      entityType: OBJECT_PERMISSION_OBJECT,
+      entityId: id,
+      after,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -287,6 +344,13 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
       },
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: CustomObjectEvents.FieldCreated,
+      entityType: "custom_field",
+      entityId: field.id,
+      after: field,
+    })
+    await emitSchemaUpdated(ctx, object)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -346,6 +410,14 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     }
     const after = await deps.store.updateField(ctx.workspaceId, fieldId, patch, ctx.actorId)
     if (!after) throw new CustomObjectFieldNotFoundError(fieldId)
+    await emit(ctx, {
+      event: CustomObjectEvents.FieldUpdated,
+      entityType: "custom_field",
+      entityId: fieldId,
+      before,
+      after,
+    })
+    await emitSchemaUpdated(ctx, object)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -379,6 +451,13 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
       throw new CustomObjectFieldNotFoundError(fieldId)
     }
     await deps.store.softDeleteField(ctx.workspaceId, fieldId, ctx.actorId)
+    await emit(ctx, {
+      event: CustomObjectEvents.FieldDeleted,
+      entityType: "custom_field",
+      entityId: fieldId,
+      before,
+    })
+    await emitSchemaUpdated(ctx, object)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -459,6 +538,12 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
       },
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: CustomObjectEvents.RecordCreated,
+      entityType: RECORD_PERMISSION_OBJECT,
+      entityId: record.id,
+      after: recordState(record, object),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -502,6 +587,13 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
       ctx.actorId,
     )
     if (!after) throw new CustomObjectRecordNotFoundError(id)
+    await emit(ctx, {
+      event: CustomObjectEvents.RecordUpdated,
+      entityType: RECORD_PERMISSION_OBJECT,
+      entityId: id,
+      before: recordState(before, object),
+      after: recordState(after, object),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -525,6 +617,12 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     const before = await deps.store.findRecordById(ctx.workspaceId, object.id, id)
     if (!before) throw new CustomObjectRecordNotFoundError(id)
     await deps.store.softDeleteRecord(ctx.workspaceId, id, ctx.actorId)
+    await emit(ctx, {
+      event: CustomObjectEvents.RecordDeleted,
+      entityType: RECORD_PERMISSION_OBJECT,
+      entityId: id,
+      before: recordState(before, object),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -547,6 +645,12 @@ export function createCustomObjectsService(deps: CustomObjectsServiceDeps) {
     await deps.store.restoreRecord(ctx.workspaceId, id)
     const after = await deps.store.findRecordById(ctx.workspaceId, object.id, id)
     if (!after) throw new CustomObjectRecordNotFoundError(id)
+    await emit(ctx, {
+      event: CustomObjectEvents.RecordUpdated,
+      entityType: RECORD_PERMISSION_OBJECT,
+      entityId: id,
+      after: recordState(after, object),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

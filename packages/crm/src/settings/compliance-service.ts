@@ -1,4 +1,6 @@
+import { CrmEvents, SecurityEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   dataRequestCreateSchema,
   dataRequestQuerySchema,
@@ -90,6 +92,8 @@ function permissionOf(ctx: SettingsServiceContext, object: string) {
 }
 
 export function createComplianceService(deps: ComplianceServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
+
   /** Filterable, cursor-paginated audit log. Read-only — see file header. */
   async function listAuditEvents(
     ctx: SettingsServiceContext,
@@ -142,6 +146,20 @@ export function createComplianceService(deps: ComplianceServiceDeps) {
       },
       ctx.actorId,
     )
+    // Ids only, as in the audit row below: whoever keeps a copy of the person
+    // needs to know which one to hand over or erase, and nothing more.
+    await emit(ctx, {
+      event: SecurityEvents.DataRequestCreated,
+      entityType: "data_request",
+      entityId: created.id,
+      after: {
+        id: created.id,
+        kind: created.kind,
+        status: created.status,
+        subjectType: created.subjectType,
+        subjectId: created.subjectId,
+      },
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -157,6 +175,14 @@ export function createComplianceService(deps: ComplianceServiceDeps) {
 
     const erased = await deps.subjects.softDelete(ctx.workspaceId, input.subjectId, ctx.actorId)
     if (!erased) throw new DataSubjectNotFoundError(input.subjectId)
+    // The person is gone like any deleted person, but the event carries no
+    // personal data: that is what was just asked to be erased.
+    await emit(ctx, {
+      event: CrmEvents.PersonDeleted,
+      entityType: "person",
+      entityId: input.subjectId,
+      before: { id: input.subjectId },
+    })
     const completed = await deps.requests.markStatus(
       ctx.workspaceId,
       created.id,

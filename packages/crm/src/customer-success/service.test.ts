@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import {
+  captureEvents,
   createStore,
   expectAllowed,
   expectDenied,
   makeBaseRecord,
   makeServiceContext,
   makeSession,
+  type CapturedEvents,
 } from "@unsealed-crm/testing"
 import type { BaseRecord } from "@unsealed-crm/validation"
 import {
@@ -413,5 +415,55 @@ describe("customer-success/service", () => {
     expect(renewal.accountId).toBe(account.id)
     const listed = await service.listRenewals(ctx, {})
     expect(listed.data.map((r) => r.id)).toEqual([renewal.id])
+  })
+})
+
+describe("customer-success/events", () => {
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  test("a score is announced with the one before it, so a drop can be told from a rise", async () => {
+    const service = createCustomerSuccessService({
+      store: makeStore(),
+      tasks: makeFakeTasksPort().port,
+      audit: async () => undefined,
+    })
+    const ctx = makeServiceContext({ session: makeSession({ role: "member" }) })
+    const account = await service.createAccount(ctx, {
+      companyId: "company_1",
+      ownerId: ctx.actorId,
+    })
+    const first = await service.recomputeHealthScore(ctx, account.id)
+    const second = await service.recomputeHealthScore(ctx, account.id)
+
+    expect(events.events.map((e) => e.event)).toEqual([
+      "cs_account.created",
+      "cs_account.health_scored",
+      "cs_account.health_scored",
+    ])
+    for (const event of events.events) {
+      expect(event).toMatchObject({
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        entityType: "cs_account",
+        entityId: account.id,
+        after: { companyId: "company_1", ownerId: ctx.actorId },
+      })
+    }
+    expect(events.events[1]).toMatchObject({
+      before: { latestHealthScore: null },
+      after: { latestHealthScore: { id: first.id } },
+    })
+    expect(events.events[2]).toMatchObject({
+      before: { latestHealthScore: { id: first.id } },
+      after: { latestHealthScore: { id: second.id } },
+    })
   })
 })

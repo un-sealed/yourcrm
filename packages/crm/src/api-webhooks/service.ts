@@ -11,6 +11,7 @@ import {
 } from "./api-keys"
 import { isSubscribableEventName, WebhookEvents } from "./event-names"
 import {
+  addedEventNamesSchema,
   createPublicApiKeySchema,
   createWebhookSubscriptionSchema,
   publicApiKeyQuerySchema,
@@ -232,6 +233,8 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
 
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new WebhookSubscriptionNotFoundError(id)
+    const added = patch.eventNames?.filter((name) => !before.eventNames.includes(name)) ?? []
+    if (added.length > 0) addedEventNamesSchema.parse({ eventNames: added })
 
     // Re-enabling a subscription clears the auto-disable bookkeeping, so a
     // fixed endpoint does not start life one failure from being turned off.

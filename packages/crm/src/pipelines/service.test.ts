@@ -329,7 +329,11 @@ describe("pipelines/service", () => {
       const reversed = [...created.stages.map((s) => s.id)].reverse()
       const stages = await expectAllowed(() => service.reorderStages(ctx, id, { order: reversed }))
       expect(stages.map((s) => s.id)).toEqual(reversed)
-      events.expectEmitted("pipeline.stage_reordered", { entityId: id })
+      const event = events.expectEmitted("pipeline.stage_reordered", { entityId: id })
+      expect(event).toMatchObject({
+        before: { pipeline: { id }, stages: created.stages.map((s) => ({ id: s.id })) },
+        after: { pipeline: { id }, stages: reversed.map((stageId) => ({ id: stageId })) },
+      })
     } finally {
       events.release()
     }

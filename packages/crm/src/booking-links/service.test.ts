@@ -699,3 +699,84 @@ describe("booking-links/service public surface", () => {
     expect(rebooked.status).toBe("confirmed")
   })
 })
+
+describe("booking-links/events", () => {
+  let clock: ReturnType<typeof freezeTime>
+  beforeEach(() => {
+    clock = freezeTime("2026-06-01T00:00:00.000Z")
+  })
+  afterEach(() => {
+    clock.restore()
+  })
+
+  const visitor = {
+    startAt: "2026-06-15T13:00:00.000Z",
+    inviteeName: "Grace Hopper",
+    inviteeEmail: "grace@example.com",
+    inviteeTimezone: "America/New_York",
+  }
+
+  test("a booking says what was booked and whose calendar it is in, and names no actor", async () => {
+    const { ctx, service } = setup()
+    const events = captureEvents()
+    try {
+      const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+      const booking = await service.submitBooking(link.slug as string, visitor, {
+        correlationId: "req-1",
+      })
+      events.expectEmitted("booking_link.created", { entityId: link.id })
+      const event = events.expectEmitted("booking.created", { entityId: booking.id })
+      expect(event).toMatchObject({
+        workspaceId: ctx.workspaceId,
+        correlationId: "req-1",
+        entityType: "booking",
+        after: {
+          title: "30 minute chat",
+          ownerId: ctx.actorId,
+          status: "confirmed",
+          inviteeName: "Grace Hopper",
+          calendarEventId: booking.calendarEventId,
+        },
+      })
+      expect(event.actorId).toBeUndefined()
+    } finally {
+      events.release()
+    }
+  })
+
+  test("a listener that fails does not take the slot back from the visitor", async () => {
+    const { ctx, backing, calendar } = setup()
+    const service = createBookingLinksService({
+      store: backing.store,
+      audit: async () => undefined,
+      calendar,
+      events: {
+        emit: async (event) => {
+          if (event.event === "booking.created") throw new Error("listener is down")
+        },
+      },
+    })
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    await service.submitBooking(link.slug as string, visitor).catch(() => undefined)
+    expect([...backing.bookings.values()].map((b) => b.status)).toEqual(["confirmed"])
+  })
+
+  test("a cancellation is announced once, with the state before and after", async () => {
+    const { ctx, service } = setup()
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    const booking = await service.submitBooking(link.slug as string, visitor)
+    const events = captureEvents()
+    try {
+      await service.cancelBooking(ctx, link.id, booking.id as string, { reason: "ill" })
+      await service.cancelBooking(ctx, link.id, booking.id as string, { reason: "ill" })
+      expect(events.count("booking.cancelled")).toBe(1)
+      expect(events.expectEmitted("booking.cancelled")).toMatchObject({
+        actorId: ctx.actorId,
+        before: { status: "confirmed", ownerId: ctx.actorId },
+        after: { status: "cancelled", title: "30 minute chat", ownerId: ctx.actorId },
+      })
+    } finally {
+      events.release()
+    }
+  })
+})

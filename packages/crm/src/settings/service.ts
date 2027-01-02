@@ -1,5 +1,7 @@
+import { SecurityEvents } from "@unsealed-crm/events"
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import { RefusedError } from "@unsealed-crm/validation"
+import { createDomainEventEmitter } from "../domain-events"
 import {
   checkWorkspaceInviteRole,
   checkWorkspaceMemberActivation,
@@ -55,11 +57,10 @@ import type {
  * changes the shape of this service, and none is stubbed here — a stub
  * would look like a security control that is not one.
  *
- * BLOCKER (reported, not worked around): `@unsealed-crm/events` has no
- * settings/team/security event group (no `security.setting_changed`,
- * `user.invited`, `role.updated`, `team.member_added`), and this module may
- * not add one or use string literals. So it emits no domain events in P0 and
- * audits every mutation instead.
+ * EVENTS: the `SecurityEvents` group. An invite event never carries the
+ * token or its hash, so nobody can join a workspace with what a webhook
+ * receiver got. Sending an invite again is audited and not announced: the
+ * same person is still invited to the same role.
  */
 
 const DEFAULT_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -123,7 +124,21 @@ function enforce(
   )
 }
 
+/** An invite as events show it: who, as what, until when. Nothing that lets anybody in. */
+function inviteState(invite: WorkspaceInviteRecord): Record<string, unknown> {
+  return {
+    id: invite.id,
+    email: invite.email,
+    role: invite.role,
+    invitedBy: invite.invitedBy,
+    expiresAt: invite.expiresAt,
+    acceptedAt: invite.acceptedAt,
+    revokedAt: invite.revokedAt,
+  }
+}
+
 export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDeps) {
+  const emit = createDomainEventEmitter(deps.events)
   const now = deps.now ?? (() => new Date())
   const ttl = deps.inviteTtlMs ?? DEFAULT_INVITE_TTL_MS
 
@@ -150,6 +165,13 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
     if (!before) throw new WorkspaceSettingsNotFoundError(ctx.workspaceId)
     const after = await deps.store.updateWorkspace(ctx.workspaceId, patch, ctx.actorId)
     if (!after) throw new WorkspaceSettingsNotFoundError(ctx.workspaceId)
+    await emit(ctx, {
+      event: SecurityEvents.SettingChanged,
+      entityType: "workspace_settings",
+      entityId: ctx.workspaceId,
+      before,
+      after,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -225,6 +247,13 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       ctx.actorId,
     )
     if (!after) throw new WorkspaceMemberNotFoundError(membershipId)
+    await emit(ctx, {
+      event: SecurityEvents.RoleUpdated,
+      entityType: "membership",
+      entityId: membershipId,
+      before,
+      after,
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -272,6 +301,15 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       ctx.actorId,
     )
     if (!after) throw new WorkspaceMemberNotFoundError(membershipId)
+    if (before.active !== after.active) {
+      await emit(ctx, {
+        event: active ? SecurityEvents.MemberActivated : SecurityEvents.MemberDeactivated,
+        entityType: "membership",
+        entityId: membershipId,
+        before,
+        after,
+      })
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -330,6 +368,12 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
       },
       ctx.actorId,
     )
+    await emit(ctx, {
+      event: SecurityEvents.UserInvited,
+      entityType: "workspace_invite",
+      entityId: created.id,
+      after: inviteState(created),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -392,6 +436,13 @@ export function createWorkspaceSettingsService(deps: WorkspaceSettingsServiceDep
     if (!before) throw new WorkspaceInviteNotFoundError(id)
     const revoked = await deps.store.revokeInvite(ctx.workspaceId, id, ctx.actorId)
     if (!revoked) throw new WorkspaceInviteNotFoundError(id)
+    await emit(ctx, {
+      event: SecurityEvents.InviteRevoked,
+      entityType: "workspace_invite",
+      entityId: id,
+      before: inviteState(before),
+      after: inviteState(revoked),
+    })
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,

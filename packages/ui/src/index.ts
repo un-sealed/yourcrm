@@ -46,6 +46,7 @@ export {
   emptyFilterTree,
   encodeFilterTree,
   isFilterCondition,
+  operatorsForField,
   operatorsForFieldType,
   removeFilterNode,
   setGroupCombinator,

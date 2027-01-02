@@ -9,6 +9,7 @@ import {
   type UnifiedInboxService,
 } from "@unsealed-crm/crm/src/unified-inbox"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { getEventBus } from "@unsealed-crm/events"
 import {
   createUnifiedInboxRepository,
   type InboxItemStatePatch,
@@ -92,6 +93,7 @@ function defaultService(): UnifiedInboxService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
+    events: getEventBus(),
   })
 }
 

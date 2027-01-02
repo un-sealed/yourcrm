@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import {
+  captureEvents,
   createStore,
   expectAllowed,
   expectDenied,
@@ -377,5 +378,43 @@ describe("knowledge-base/service articles: soft delete and restore", () => {
     await expect(service.getArticle(ctx, article.id)).rejects.toMatchObject({ code: "NOT_FOUND" })
     const restored = await expectAllowed(() => service.restoreArticle(ctx, article.id))
     expect(restored.id).toBe(article.id)
+  })
+})
+
+describe("knowledge-base/events", () => {
+  test("an article is announced at every step, and a repeated step is not news", async () => {
+    const { service, ctx } = setup()
+    const events = captureEvents()
+    try {
+      const article = await service.createArticle(ctx, {
+        title: "Reset a password",
+        slug: "reset-a-password",
+        body: "Open settings.",
+      })
+      await service.updateArticle(ctx, article.id, { title: "Reset your password" })
+      await service.publishArticle(ctx, article.id)
+      await service.publishArticle(ctx, article.id)
+      await service.unpublishArticle(ctx, article.id)
+      await service.archiveArticle(ctx, article.id)
+      await service.softDeleteArticle(ctx, article.id)
+      expect(events.events.map((e) => e.event)).toEqual([
+        "article.created",
+        "article.updated",
+        "article.published",
+        "article.updated",
+        "article.archived",
+        "article.deleted",
+      ])
+      expect(events.events[2]).toMatchObject({
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        entityType: "kb_article",
+        entityId: article.id,
+        before: { status: "draft" },
+        after: { status: "published", title: "Reset your password" },
+      })
+    } finally {
+      events.release()
+    }
   })
 })

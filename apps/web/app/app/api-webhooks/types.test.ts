@@ -45,9 +45,9 @@ describe("web/api-webhooks/presentation", () => {
 
   test("the event picker groups by domain and sorts", () => {
     const groups = groupEventsByDomain([
-      { name: "person.updated", domain: "person" },
-      { name: "deal.won", domain: "deal" },
-      { name: "person.created", domain: "person" },
+      { name: "person.updated", label: "Person updated", domain: "person" },
+      { name: "deal.won", label: "Deal won", domain: "deal" },
+      { name: "person.created", label: "Person created", domain: "person" },
     ])
     expect(groups.map((g) => g.domain)).toEqual(["deal", "person"])
     expect(groups[1]?.names).toEqual(["person.created", "person.updated"])

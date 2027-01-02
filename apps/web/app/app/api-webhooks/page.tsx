@@ -144,6 +144,10 @@ function ApiWebhooksContent() {
   }, [load])
 
   const eventGroups = useMemo(() => groupEventsByDomain(events), [events])
+  const eventLabels = useMemo(
+    () => new Map(events.map((event) => [event.name, event.label])),
+    [events],
+  )
   const subscriptionsById = useMemo(
     () => new Map(subscriptions.map((row) => [row.id, row])),
     [subscriptions],
@@ -417,13 +421,17 @@ function ApiWebhooksContent() {
                 <p className="mt-2 text-xs text-bad">{subscription.disabledReason}</p>
               ) : null}
               <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Subscribed events">
-                {subscription.eventNames.map((name) => (
-                  <li key={name}>
-                    <Badge tone="outline" className="normal-case">
-                      {name}
-                    </Badge>
-                  </li>
-                ))}
+                {subscription.eventNames.map((name) => {
+                  const isGone = !eventLabels.has(name)
+                  return (
+                    <li key={name}>
+                      <Badge tone={isGone ? "warning" : "outline"} className="normal-case">
+                        {name}
+                        {isGone ? " (not available)" : ""}
+                      </Badge>
+                    </li>
+                  )
+                })}
               </ul>
             </li>
           ))}
@@ -721,7 +729,7 @@ function ApiWebhooksContent() {
                     {group.names.map((name) => (
                       <label
                         key={name}
-                        className="flex items-center gap-2 py-1 font-mono text-[13px] text-ink-primary"
+                        className="flex items-center gap-2 py-1 text-[13px] text-ink-primary"
                       >
                         <Checkbox
                           checked={subscriptionDraft.eventNames.includes(name)}
@@ -732,7 +740,8 @@ function ApiWebhooksContent() {
                             })
                           }
                         />
-                        <span>{name}</span>
+                        <span className="font-mono">{name}</span>
+                        <span className="text-ink-muted">{eventLabels.get(name)}</span>
                       </label>
                     ))}
                   </div>

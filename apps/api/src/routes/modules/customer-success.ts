@@ -210,6 +210,7 @@ function defaultService(): CustomerSuccessService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
+    events: getEventBus(),
   })
 }
 

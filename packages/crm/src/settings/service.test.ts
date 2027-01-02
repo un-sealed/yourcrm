@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto"
-import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext } from "@unsealed-crm/testing"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import {
+  captureEvents,
+  expectDenied,
+  makeServiceContext,
+  type CapturedEvents,
+} from "@unsealed-crm/testing"
 import { createWorkspaceSettingsService, WorkspaceInviteConflictError } from "./service"
 import type {
   SettingsAuditInput,
@@ -428,5 +433,82 @@ describe("settings/invites", () => {
       service.invite(ctxFor("member", MEMBER_USER), { email: "a@example.com", role: "member" }),
     )
     expect(fake.audits).toHaveLength(0)
+  })
+})
+
+describe("settings/events", () => {
+  let fake: Fake
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    fake = makeFake()
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  const names = () => events.events.map((e) => e.event)
+
+  test("no invite event carries the token or its hash, whatever happens to the invite", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    const ctx = ctxFor("owner", OWNER_USER)
+    const { invite } = await service.invite(ctx, { email: "New@Example.com", role: "member" })
+    const hashes = [fake.tokenHashes.get(invite.id)]
+    await service.resendInvite(ctx, invite.id)
+    hashes.push(fake.tokenHashes.get(invite.id))
+    await service.revokeInvite(ctx, invite.id)
+
+    // Sending it again is the same invitation, so it is not news.
+    expect(names()).toEqual(["user.invited", "user.invite_revoked"])
+    expect(events.events[0]).toMatchObject({
+      workspaceId: WS,
+      actorId: OWNER_USER,
+      entityType: "workspace_invite",
+      entityId: invite.id,
+      correlationId: ctx.correlationId,
+      after: { id: invite.id, email: "new@example.com", role: "member", revokedAt: null },
+    })
+    expect(events.events[1]).toMatchObject({
+      before: { revokedAt: null },
+      after: { revokedAt: NOW.toISOString() },
+    })
+
+    const sent = JSON.stringify(events.events)
+    expect(fake.issuedTokens).toHaveLength(2)
+    expect(hashes.every((hash) => hash !== undefined)).toBe(true)
+    for (const secret of [...fake.issuedTokens, ...hashes]) expect(sent).not.toContain(secret ?? "")
+    expect(sent.toLowerCase()).not.toContain("token")
+  })
+
+  test("a new role, and losing or getting back access, name the member", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    const ctx = ctxFor("owner", OWNER_USER)
+    const member = [...fake.members.values()].find((m) => m.userId === MEMBER_USER)
+    const id = member?.membershipId ?? ""
+    await service.changeMemberRole(ctx, id, { role: "viewer" })
+    await service.setMemberActive(ctx, id, false)
+    await service.setMemberActive(ctx, id, true)
+    expect(names()).toEqual(["role.updated", "user.deactivated", "user.activated"])
+    expect(events.events[0]).toMatchObject({
+      entityType: "membership",
+      entityId: id,
+      before: { role: "member" },
+      after: { role: "viewer", userId: MEMBER_USER },
+    })
+    expect(events.events[1]).toMatchObject({ before: { active: true }, after: { active: false } })
+  })
+
+  test("a changed workspace setting carries the settings before and after", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    await service.updateWorkspace(ctxFor("admin", ADMIN_USER), { name: "Renamed" })
+    expect(names()).toEqual(["security.setting_changed"])
+    expect(events.events[0]).toMatchObject({
+      entityType: "workspace_settings",
+      entityId: WS,
+      after: { name: "Renamed" },
+    })
+    expect(events.events[0]?.before).not.toMatchObject({ name: "Renamed" })
   })
 })

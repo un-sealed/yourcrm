@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { UnavailableEvents } from "@unsealed-crm/events"
 import { isSubscribableEventName, SUBSCRIBABLE_EVENT_NAMES } from "./event-names"
 import { checkWebhookUrl } from "./url-guard"
 import { WEBHOOK_MAX_ATTEMPTS } from "./retry"
@@ -52,6 +53,20 @@ export const subscribedEventNamesSchema = z
   .max(SUBSCRIBABLE_EVENT_NAMES.length)
   .transform((names) => [...new Set(names)].sort())
 
+/** The names somebody adds to a subscription that exists. */
+export const addedEventNamesSchema = z.object({ eventNames: subscribedEventNamesSchema })
+
+/**
+ * For a change the service checks the names, against what the subscription has:
+ * a name that is no longer on offer may stay, so that an old subscription can
+ * still be changed, but nobody can add one.
+ */
+const keptOrSubscribedEventNamesSchema = z
+  .array(z.string().trim().min(1).max(128))
+  .min(1, "subscribe to at least one event")
+  .max(SUBSCRIBABLE_EVENT_NAMES.length + Object.keys(UnavailableEvents).length)
+  .transform((names) => [...new Set(names)].sort())
+
 export const createWebhookSubscriptionSchema = z.object({
   name: z.string().trim().min(1).max(255),
   description: z.string().trim().max(2000).nullish(),
@@ -73,7 +88,7 @@ export const updateWebhookSubscriptionSchema = z
     name: z.string().trim().min(1).max(255),
     description: z.string().trim().max(2000).nullable(),
     targetUrl: webhookTargetUrlSchema,
-    eventNames: subscribedEventNamesSchema,
+    eventNames: keptOrSubscribedEventNamesSchema,
     active: z.boolean(),
   })
   .partial()

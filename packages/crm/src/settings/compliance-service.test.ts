@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext } from "@unsealed-crm/testing"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import {
+  captureEvents,
+  expectDenied,
+  makeServiceContext,
+  type CapturedEvents,
+} from "@unsealed-crm/testing"
 import { createComplianceService } from "./compliance-service"
 import type {
   ComplianceServiceDeps,
@@ -271,5 +276,47 @@ describe("settings/data-requests", () => {
     )
     expect(fake.deleted).toHaveLength(0)
     expect(fake.audits).toHaveLength(0)
+  })
+})
+
+describe("settings/data-requests/events", () => {
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  test("an erased person is announced by id alone", async () => {
+    const service = createComplianceService(makeFake().deps)
+    const request = await service.createDataRequest(ctxFor("admin"), {
+      kind: "deletion",
+      subjectId: SUBJECT,
+      reason: "Ada asked us to",
+    })
+    expect(events.events.map((e) => e.event)).toEqual([
+      "compliance.data_request_created",
+      "person.deleted",
+    ])
+    expect(events.events[0]).toMatchObject({
+      workspaceId: WS,
+      actorId: ADMIN_USER,
+      entityType: "data_request",
+      entityId: request.id,
+      after: { kind: "deletion", subjectId: SUBJECT },
+    })
+    expect(events.events[1]).toMatchObject({ entityType: "person", entityId: SUBJECT })
+    expect(events.events[1]?.before).toEqual({ id: SUBJECT })
+    expect(events.events[1]?.after).toBeUndefined()
+    expect(JSON.stringify(events.events)).not.toContain("Ada")
+  })
+
+  test("an export request deletes nobody", async () => {
+    const service = createComplianceService(makeFake().deps)
+    await service.createDataRequest(ctxFor("admin"), { kind: "export", subjectId: SUBJECT })
+    expect(events.events.map((e) => e.event)).toEqual(["compliance.data_request_created"])
   })
 })

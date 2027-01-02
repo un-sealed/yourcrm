@@ -120,6 +120,8 @@ export type PublicApiKeyCreated = {
 
 export type SubscribableEvent = {
   name: string
+  /** What the name means, in plain words. */
+  label: string
   domain: string
 }
 

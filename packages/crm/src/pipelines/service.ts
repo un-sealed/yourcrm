@@ -414,8 +414,8 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
       ctx,
       entityId: pipelineId,
       action: "stage_reorder",
-      before: before.stages.map((s) => s.id),
-      after: stages.map((s) => s.id),
+      before,
+      after: { pipeline: before.pipeline, stages },
     })
     return stages
   }

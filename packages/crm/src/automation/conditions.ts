@@ -19,16 +19,27 @@ import type { WorkflowFilterNode, WorkflowFilterTree, WorkflowTriggerEnvelope } 
  * against. Precedence is deliberate: the `after` state wins, because a
  * user writing "status is won" means the new value. The `before.` and
  * `event.` prefixes stay available for change detection, e.g.
- * `before.stage`.
+ * `before.stage`. What is nested is reachable one level down, e.g.
+ * `fieldValues.budget` of a custom record or `comment.isInternal`.
  */
 export function toWorkflowConditionRecord(event: WorkflowTriggerEnvelope): Record<string, unknown> {
   const record: Record<string, unknown> = {}
   const before = asRecord(event.before)
   const after = asRecord(event.after)
-  for (const [key, value] of Object.entries(before)) record[`before.${key}`] = value
-  for (const [key, value] of Object.entries(after)) record[`after.${key}`] = value
-  for (const [key, value] of Object.entries(before)) record[key] = value
-  for (const [key, value] of Object.entries(after)) record[key] = value
+  // The two states meet before anything is unfolded: a custom field that was
+  // emptied must not come back from the old record.
+  for (const [state, prefix] of [
+    [{ ...before, ...after }, ""],
+    [before, "before."],
+    [after, "after."],
+  ] as const) {
+    for (const [key, value] of Object.entries(state)) {
+      for (const [nested, inner] of Object.entries(asRecord(value))) {
+        record[`${prefix}${key}.${nested}`] = inner
+      }
+      record[`${prefix}${key}`] = value
+    }
+  }
   record["event.name"] = event.event
   record["event.entityType"] = event.entityType ?? null
   record["event.entityId"] = event.entityId ?? null
@@ -65,9 +76,23 @@ function toComparable(value: unknown): number | string | null {
   return null
 }
 
-function compare(left: unknown, right: unknown): number | null {
-  const a = toComparable(left)
-  const b = toComparable(right)
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+const DATE_AND_TIME = /^\d{4}-\d{2}-\d{2}T/
+
+/**
+ * What the event says, as exact as what the author wrote. The builder asks for
+ * a day, and "starts on 2 January" means any time of that day. Days are UTC.
+ */
+function asExactAs(operand: unknown, actual: unknown): unknown {
+  if (typeof operand !== "string" || !DATE_ONLY.test(operand)) return actual
+  if (!(actual instanceof Date) && !DATE_AND_TIME.test(String(actual))) return actual
+  const time = new Date(actual as Date | string)
+  return Number.isNaN(time.getTime()) ? actual : time.toISOString().slice(0, 10)
+}
+
+function compare(actual: unknown, operand: unknown): number | null {
+  const a = toComparable(asExactAs(operand, actual))
+  const b = toComparable(operand)
   if (a === null || b === null) return null
   if (typeof a === "number" && typeof b === "number") return a === b ? 0 : a < b ? -1 : 1
   const as = String(a)
@@ -75,13 +100,20 @@ function compare(left: unknown, right: unknown): number | null {
   return as === bs ? 0 : as < bs ? -1 : 1
 }
 
-function looseEquals(left: unknown, right: unknown): boolean {
-  if (left === right) return true
-  if (left === null || left === undefined || right === null || right === undefined) return false
-  if (typeof left === "boolean" || typeof right === "boolean") {
-    return String(left) === String(right)
+const NUMBER = /^-?\d+(\.\d+)?$/
+
+function looseEquals(actual: unknown, operand: unknown): boolean {
+  if (actual === operand) return true
+  if (actual === null || actual === undefined || operand === null || operand === undefined) {
+    return false
   }
-  return String(left).toLowerCase() === String(right).toLowerCase()
+  const a = String(asExactAs(operand, actual)).toLowerCase()
+  const b = String(operand).toLowerCase()
+  if (a === b) return true
+  // An amount arrives as "1200.00" and a person writes 1200. Whole numbers are
+  // compared as text, because "007" and "7" can be two different codes.
+  const decimal = a.includes(".") || b.includes(".")
+  return decimal && NUMBER.test(a) && NUMBER.test(b) && Number(a) === Number(b)
 }
 
 function asText(value: unknown): string {
@@ -196,14 +228,21 @@ export function matchesWorkflowTrigger(
   return entityType === event.entityType
 }
 
-const TEMPLATE_PATTERN = /\{\{\s*([\w.]{1,64})\s*\}\}/g
+/** Room for `before.fieldValues.` and the longest key a custom field can have (128). */
+export const WORKFLOW_FIELD_NAME_MAX = 160
+
+const TEMPLATE_PATTERN = new RegExp(
+  `\\{\\{\\s*([\\w.-]{1,${WORKFLOW_FIELD_NAME_MAX}})\\s*\\}\\}`,
+  "g",
+)
 
 /**
  * Substitute `{{field}}` placeholders from the triggering record, e.g.
  * "Follow up with {{firstName}}". Unknown fields render as an empty
  * string rather than leaking the placeholder into user-visible text.
  *
- * Only `[\w.]` is accepted inside the braces, and the result is plain
+ * Only `[\w.-]` is accepted inside the braces (the dash is for the answers of a
+ * form, which are stored by the id of the question), and the result is plain
  * text that goes into a bound query parameter — there is no expression
  * language here and no evaluation of user input.
  */

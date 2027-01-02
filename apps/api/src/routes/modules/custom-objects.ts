@@ -17,6 +17,7 @@ import {
   type CustomObjectsService,
 } from "@unsealed-crm/crm/src/custom-objects"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { getEventBus } from "@unsealed-crm/events"
 import {
   createCustomFieldDefinitionsRepository,
   type CreateCustomFieldDefinitionInput,
@@ -168,9 +169,7 @@ function defaultService(): CustomObjectsService {
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
-    // No `events`: @unsealed-crm/events has no CustomObjectEvents group and this
-    // module may neither add one nor emit a string literal. See the blocker
-    // note on CustomObjectsServiceDeps.events.
+    events: getEventBus(),
   })
 }
 
