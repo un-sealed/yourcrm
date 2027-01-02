@@ -310,6 +310,8 @@ test("an email carries the files that were attached", async ({ page }) => {
   let body: { attachments?: { fileId: string }[] } = {}
   await page.route("**/api/v1/email/messages", async (route) => {
     body = route.request().postDataJSON() as typeof body
+    // What is on its way cannot be taken back any more.
+    await expect(attached.getByRole("button")).toBeDisabled()
     await route.fulfill({ status: 422, json: { error: { code: "TEST", message: "Only a test." } } })
   })
 
@@ -338,6 +340,28 @@ test("an email carries the files that were attached", async ({ page }) => {
   await form.getByRole("button", { name: "Send" }).click()
   await expect(page.getByText("Only a test.")).toBeVisible()
   expect(body.attachments).toEqual([{ fileId: expect.stringMatching(/^[0-9a-f-]{36}$/) }])
+})
+
+test("giving up an email also stops the files that are still on their way", async ({ page }) => {
+  await page.goto("/app/email/new")
+  const form = page.getByRole("form", { name: "Compose email" })
+  await slowUploads(page, MB)
+  const film = {
+    name: "film.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.alloc(8 * MB),
+  }
+  await choose(page, form, [film])
+  await expect(form.getByRole("progressbar", { name: "Uploading film.bin" })).toBeVisible()
+  const [stopped] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "DELETE"),
+    form.getByRole("button", { name: "Cancel", exact: true }).click(),
+  ])
+  expect([stopped.status(), stopped.url()]).toEqual([
+    200,
+    expect.stringContaining("/api/v1/files/uploads/"),
+  ])
+  await expect(page).toHaveURL(/\/app\/email$/)
 })
 
 test("another company cannot open, change or delete it", async ({ page, browser }) => {

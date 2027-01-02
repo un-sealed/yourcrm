@@ -235,6 +235,16 @@ describe("files/service: a file chosen for an email", () => {
     expect(await code(service.getForEmail(writer, id))).toBe("NOT_FOUND")
   })
 
+  test("one that is gone by the time its email is stored does not fail the email", async () => {
+    const all = setup()
+    const { service, audits, as } = all
+    const writer = as("member")
+    const { id } = await choose(all, writer)
+    await service.cancelUpload(writer, id)
+    await service.draftsSent(writer, [id])
+    expect(audits).toEqual([])
+  })
+
   test("goes away a week later when the email was never sent", async () => {
     const all = setup()
     const { store, storage, maintenance, clock, as } = all
@@ -354,6 +364,25 @@ describe("files/service access", () => {
     expect(await code(service.get(ben, loose.id))).toBe("NOT_FOUND")
   })
 
+  test("reading the email a file was sent with is not enough to change it", async () => {
+    const { service, store, as, upload } = setup()
+    const [anna, ben] = [as("member"), as("member")]
+    const deal = crypto.randomUUID()
+    store.subjects.set(deal, { workspaceId: WS, ownerId: anna.actorId })
+    const file = await upload(anna, { subjectType: "deal", subjectId: deal })
+    store.mailed.add(file.id)
+
+    expect(await code(service.getDownloadUrl(ben, file.id))).toBe("ok")
+    for (const patch of [{ fileName: "mine.pdf" }, { subjectType: null, subjectId: null }]) {
+      expect(await code(service.update(ben, file.id, patch))).toBe("NOT_FOUND")
+    }
+    expect(store.rows.get(file.id)).toMatchObject({ fileName: "offer.pdf", subjectId: deal })
+    expect(await code(service.update(anna, file.id, { fileName: "final.pdf" }))).toBe("ok")
+    // Not even a deal in the trash keeps an admin from it.
+    store.subjects.delete(deal)
+    expect(await code(service.update(as("admin"), file.id, { description: "old" }))).toBe("ok")
+  })
+
   test("a started upload belongs to whoever started it", async () => {
     const { service, storage, as } = setup()
     const started = await service.startUpload(as("member"), PDF)
@@ -432,6 +461,45 @@ describe("files/service trash", () => {
       "delete",
       "purge",
     ])
+  })
+
+  test("a file that is restored while somebody deletes it for good keeps its content", async () => {
+    const { service, store, storage, audits, as, upload } = setup()
+    const admin = as("admin")
+    const file = await upload(admin)
+    await service.softDelete(admin, file.id)
+    const find = store.findVisible
+    store.findVisible = async (...args) => {
+      const found = await find(...args)
+      // The other admin is faster from here on.
+      if (args[2].deleted) await store.setDeleted(WS, file.id, false)
+      return found
+    }
+    expect(await code(service.removeForGood(admin, file.id))).toBe("NOT_FOUND")
+    expect(storage.objects.size).toBe(1)
+    expect(await code(service.getDownloadUrl(admin, file.id))).toBe("ok")
+    expect(audits.map((row) => row.action)).toEqual(["create", "delete"])
+  })
+
+  test("deleting for good works while the storage is down, the clean-up does the rest", async () => {
+    const { service, store, storage, maintenance, clock, as, upload } = setup()
+    const admin = as("admin")
+    const file = await upload(admin)
+    await service.softDelete(admin, file.id)
+    const working = storage.forWorkspace
+    storage.forWorkspace = (id) => ({
+      ...working(id),
+      remove: () => Promise.reject(new Error("storage is down")),
+    })
+    await service.removeForGood(admin, file.id)
+    expect((await service.list(admin, { deleted: "true" })).data).toEqual([])
+    expect((await service.limits(admin)).usedBytes).toBe(0)
+    expect(storage.objects.size).toBe(1)
+
+    storage.forWorkspace = working
+    clock.now = new Date(clock.now.getTime() + 2 * 3_600_000)
+    expect(await maintenance.removeUnfinishedUploads()).toEqual({ removed: 1, failed: 0 })
+    expect([store.rows.size, storage.objects.size]).toEqual([0, 0])
   })
 
   test("the clean-up keeps the row when the storage does not answer", async () => {

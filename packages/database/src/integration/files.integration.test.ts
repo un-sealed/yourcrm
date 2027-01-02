@@ -122,6 +122,22 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     expect(await namesFor(null)).not.toContain("on-annas-deal.txt")
     await admin`UPDATE deals SET deleted_at = NULL WHERE id = ${deal!}`
     expect(await namesFor(ANNA)).toContain("on-annas-deal.txt")
+
+    // Sent by email, Ben's file is open to Anna as well. Whose company it hangs on is not.
+    const [ofBen] = (await repository.search(db, { workspaceId: WS, query: "bens-company" })).data
+    await admin`INSERT INTO email_attachments (workspace_id, email_message_id, file_name, file_id)
+      VALUES (${WS}, ${message!}, 'on-bens-company.txt', ${ofBen!.id})`
+    const hangsOn = async (visibleTo: string | null) => {
+      const [listed] = (
+        await repository.search(db, { workspaceId: WS, visibleTo, query: "bens-company" })
+      ).data
+      const single = await repository.findVisible(db, WS, ofBen!.id, { visibleTo })
+      expect(single?.attachedTo).toEqual(listed!.attachedTo)
+      return single?.attachedTo?.name
+    }
+    expect(await hangsOn(BEN)).toBe("Acme")
+    expect(await hangsOn(null)).toBe("Acme")
+    expect(await hangsOn(ANNA)).toBe("The offer")
   })
 
   test("uploads that start together cannot take more than there is", async () => {
@@ -338,5 +354,16 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     expect(await repository.giveUp(db, workspaceId, takenOut.id, LATER)).toBe(true)
     expect(await repository.usedBytes(db, workspaceId)).toBe(20)
     expect((await removable()).sort()).toEqual([takenOut.id, forgotten.id].sort())
+
+    // Taken back while its email was being stored: that email does not go out without it.
+    const late = { fileName: "salaries.xlsx", fileId: takenOut.id, sizeBytes: 10 }
+    await expect(
+      db.transaction((tx) =>
+        mail.createMessage(tx, workspaceId, { ...email, attachments: [attachment, late] }, ANNA),
+      ),
+    ).rejects.toThrow("file not found")
+    const [stored] = await admin`
+      SELECT count(*)::int AS emails FROM email_messages WHERE workspace_id = ${workspaceId}`
+    expect(stored?.emails).toBe(1)
   })
 })

@@ -16,11 +16,14 @@ export type MemoryFilesStore = FilesStore &
     rows: Map<string, FileRecord & { discardAfter: Date | null }>
     /** The records a file can hang on: who may open them. Absent = nobody. */
     subjects: Map<string, { workspaceId: string; ownerId: string | null }>
+    /** Ids of files that hang on an email: everybody may open them. */
+    mailed: Set<string>
   }
 
 export function createMemoryFilesStore(): MemoryFilesStore {
   const rows: MemoryFilesStore["rows"] = new Map()
   const subjects: MemoryFilesStore["subjects"] = new Map()
+  const mailed: MemoryFilesStore["mailed"] = new Set()
   const inWorkspace = (workspaceId: string, id: string) => {
     const row = rows.get(id)
     return row?.workspaceId === workspaceId ? row : undefined
@@ -30,9 +33,10 @@ export function createMemoryFilesStore(): MemoryFilesStore {
     return subject?.workspaceId === workspaceId && (!visibleTo || subject.ownerId === visibleTo)
   }
   const open = (row: FileRecord, visibleTo?: string | null) =>
-    row.subjectId === null
+    mailed.has(row.id) ||
+    (row.subjectId === null
       ? !visibleTo || [row.ownerId, row.createdBy].includes(visibleTo)
-      : subjectOpen(row.workspaceId, row.subjectId, visibleTo)
+      : subjectOpen(row.workspaceId, row.subjectId, visibleTo))
   const visible = (row: FileRecord, options: { visibleTo?: string | null; deleted?: boolean }) =>
     row.status === "ready" &&
     (row.deletedAt !== null) === (options.deleted ?? false) &&
@@ -44,6 +48,7 @@ export function createMemoryFilesStore(): MemoryFilesStore {
   return {
     rows,
     subjects,
+    mailed,
     list: async (workspaceId, query) => {
       const limit = query.limit ?? 25
       const found = [...rows.values()]

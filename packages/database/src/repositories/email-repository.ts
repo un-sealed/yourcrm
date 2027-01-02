@@ -28,7 +28,12 @@ import {
   type NewEmailThread,
 } from "../schema/email"
 import { files } from "../schema/files"
-import { assertReference, assertSameWorkspace, createBaseRepository } from "./base-repository"
+import {
+  assertReference,
+  assertSameWorkspace,
+  createBaseRepository,
+  ReferenceNotFoundError,
+} from "./base-repository"
 
 /**
  * Email module repository (spec 14-email, P0). Tables: `0210_email.sql`.
@@ -286,7 +291,11 @@ function toMessageValues(
   return values
 }
 
-/** These files hang on an email now: no drafts any more, everybody who reads it may open them. */
+/**
+ * These files hang on an email now: no drafts any more, everybody who reads it
+ * may open them. Fails for one that was taken back a moment ago. Nothing has
+ * been sent yet, and an email without one of its files must not go out.
+ */
 async function endDrafts(db: Database, workspaceId: string, fileIds: string[]): Promise<void> {
   await db
     .update(files)
@@ -298,6 +307,17 @@ async function endDrafts(db: Database, workspaceId: string, fileIds: string[]): 
         eq(files.status, "draft"),
       ),
     )
+  const kept = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(
+      and(
+        eq(files.workspaceId, workspaceId),
+        inArray(files.id, fileIds),
+        eq(files.status, "ready"),
+      ),
+    )
+  if (kept.length < new Set(fileIds).size) throw new ReferenceNotFoundError("file")
 }
 
 /**

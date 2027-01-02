@@ -207,12 +207,17 @@ export function createFilesRepository() {
       )
   }
 
-  /** What the files of one page hang on, by the name people know it by. */
+  /**
+   * What the files of one page hang on, by the name people know it by. A record
+   * the viewer may not open stays unnamed: its file can still be in front of
+   * them, because it was also sent with an email.
+   */
   async function withRecords(
     db: Database,
-    workspaceId: string,
+    viewer: Viewer,
     rows: FileRow[],
   ): Promise<FileWithRecord[]> {
+    const { workspaceId } = viewer
     const attachedTo = new Map<string, FileAttachedTo>()
     for (const type of FILE_SUBJECT_TYPES) {
       const hanging = rows.filter((row) => row.subjectType === type && row.subjectId !== null)
@@ -222,7 +227,13 @@ export function createFilesRepository() {
       const found = await db
         .select({ id: table.id, name })
         .from(table)
-        .where(and(eq(table.workspaceId, workspaceId), inArray(table.id, ids)))
+        .where(
+          and(
+            eq(table.workspaceId, workspaceId),
+            inArray(table.id, ids),
+            openRecords(type, viewer),
+          ),
+        )
       const names = new Map(found.map((record) => [String(record.id), record.name]))
       for (const { id, subjectId } of hanging) {
         const known = subjectId === null ? undefined : names.get(subjectId)
@@ -232,8 +243,8 @@ export function createFilesRepository() {
       }
     }
 
-    const loose = rows.filter((row) => row.subjectType === null).map((row) => row.id)
-    if (loose.length > 0) {
+    const unnamed = rows.filter((row) => !attachedTo.has(row.id)).map((row) => row.id)
+    if (unnamed.length > 0) {
       const found = await db
         .select({
           fileId: emailAttachments.fileId,
@@ -249,10 +260,18 @@ export function createFilesRepository() {
             isNull(emailMessages.deletedAt),
           ),
         )
+        .innerJoin(
+          emailThreads,
+          and(
+            eq(emailThreads.id, emailMessages.threadId),
+            eq(emailThreads.workspaceId, workspaceId),
+            isNull(emailThreads.deletedAt),
+          ),
+        )
         .where(
           and(
             eq(emailAttachments.workspaceId, workspaceId),
-            inArray(emailAttachments.fileId, loose),
+            inArray(emailAttachments.fileId, unnamed),
           ),
         )
       for (const { fileId, threadId, subject } of found) {
@@ -314,7 +333,7 @@ export function createFilesRepository() {
       const data = rows.slice(0, limit)
       const nextCursor = rows.length > limit ? (data.at(-1)?.id ?? null) : null
       return {
-        data: await withRecords(db, opts.workspaceId, data),
+        data: await withRecords(db, opts, data),
         pagination: { nextCursor, limit },
       }
     },
@@ -327,6 +346,7 @@ export function createFilesRepository() {
       options: { visibleTo?: string | null; deleted?: boolean } = {},
     ): Promise<FileWithRecord | null> {
       if (!isUuid(id)) return null
+      const viewer = { workspaceId, visibleTo: options.visibleTo }
       const rows = await db
         .select()
         .from(files)
@@ -336,11 +356,11 @@ export function createFilesRepository() {
             eq(files.workspaceId, workspaceId),
             options.deleted ? isNotNull(files.deletedAt) : isNull(files.deletedAt),
             eq(files.status, "ready"),
-            accessible(db, { workspaceId, visibleTo: options.visibleTo }),
+            accessible(db, viewer),
           ),
         )
         .limit(1)
-      return (await withRecords(db, workspaceId, rows))[0] ?? null
+      return (await withRecords(db, viewer, rows))[0] ?? null
     },
 
     /** Whether a file may be hung on this record: it exists and the viewer may open it. */
@@ -469,7 +489,7 @@ export function createFilesRepository() {
           and(eq(files.id, id), eq(files.workspaceId, workspaceId), eq(files.status, "pending")),
         )
         .returning()
-      return (await withRecords(db, workspaceId, rows))[0] ?? null
+      return (await withRecords(db, { workspaceId }, rows))[0] ?? null
     },
 
     /**
@@ -522,7 +542,7 @@ export function createFilesRepository() {
           ),
         )
         .returning()
-      return (await withRecords(db, workspaceId, rows))[0] ?? null
+      return (await withRecords(db, { workspaceId }, rows))[0] ?? null
     },
 
     /** Into the trash (true), or out of it again (false). */

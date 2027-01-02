@@ -313,7 +313,11 @@ export function createFilesService(deps: FilesServiceDeps) {
     async update(ctx: FilesServiceContext, id: string, rawPatch: unknown): Promise<FileDto> {
       permit(ctx, "update")
       const input = updateFileSchema.parse(rawPatch)
-      const before = toFileDto(await visibleFile(ctx, id))
+      const file = await visibleFile(ctx, id)
+      // Whoever reads the email it was sent with can open a file. That is not enough to rename it
+      // or to take it off a record of somebody else.
+      if (visibleToActor(ctx) !== null) await assertSubject(ctx, file)
+      const before = toFileDto(file)
       await assertSubject(ctx, input)
       const patch: FilePatch = {
         ...input,
@@ -355,10 +359,15 @@ export function createFilesService(deps: FilesServiceDeps) {
     async removeForGood(ctx: FilesServiceContext, id: string): Promise<void> {
       permit(ctx, "admin")
       const file = await visibleFile(ctx, id, { deleted: true })
-      const storage = deps.storage.forWorkspace(ctx.workspaceId)
-      if (storage.owns(file.storageKey)) await storage.remove(file.storageKey)
-      await deps.store.giveUp(ctx.workspaceId, id, inMs(GIVEN_UP_MS))
+      // Given up first: somebody who restores it at this moment must not get a name without a file.
+      if (!(await deps.store.giveUp(ctx.workspaceId, id, inMs(GIVEN_UP_MS)))) {
+        throw new FileNotFoundError()
+      }
       await record(ctx, "purge", id, { before: toFileDto(file) })
+      const storage = deps.storage.forWorkspace(ctx.workspaceId)
+      // Nobody can open it any more. If the storage does not answer, the clean-up removes it later.
+      if (storage.owns(file.storageKey))
+        await storage.remove(file.storageKey).catch(() => undefined)
     },
 
     /** A link that saves the file under its own name. */
@@ -461,10 +470,18 @@ export function createFilesService(deps: FilesServiceDeps) {
       return { ...toFileDto(file), draft: file.status === "draft" }
     },
 
-    /** The email is stored, and with it these drafts became files of the workspace. */
+    /**
+     * The email is stored, and with it these drafts became files of the workspace. One that was
+     * deleted since is passed over: the email may be out by now, and an error here would make
+     * people send it again.
+     */
     async draftsSent(ctx: FilesServiceContext, ids: readonly string[]): Promise<void> {
       permit(ctx, "create")
-      for (const id of ids) await announce(ctx, toFileDto(await visibleFile(ctx, id)))
+      const visibleTo = visibleToActor(ctx)
+      for (const id of ids) {
+        const file = await deps.store.findVisible(ctx.workspaceId, id, { visibleTo })
+        if (file) await announce(ctx, toFileDto(file))
+      }
     },
   }
 }

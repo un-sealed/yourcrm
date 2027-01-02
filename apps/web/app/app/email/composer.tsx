@@ -97,7 +97,10 @@ export function EmailComposer({
     onCancel &&
     (() => {
       // While it is being sent, the files may belong to the email already.
-      if (!sending) attached.forEach(takeOut)
+      if (!sending) {
+        attached.forEach(takeOut)
+        for (const { id } of uploads.items) uploads.cancel(id)
+      }
       onCancel()
     })
 
@@ -243,6 +246,7 @@ export function EmailComposer({
                 type="button"
                 variant="ghost"
                 size="sm"
+                disabled={sending}
                 aria-label={`Remove ${file.fileName}`}
                 onClick={() => takeOut(file)}
               >
