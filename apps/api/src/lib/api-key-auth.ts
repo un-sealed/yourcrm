@@ -39,12 +39,12 @@ export type WorkspaceRoleLookup = (workspaceId: string, userId: string) => Promi
 /**
  * A key may never do more than the person who made it (spec 32 §8). Creating
  * one checks that once; this checks it on every use, because people change
- * roles and leave. Without it somebody who was deactivated would keep their
- * access through a key they still have, although the members page promises
- * that they lose it immediately.
+ * roles and leave.
  *
- * Such a key ends in the same 401 as a revoked one. It works again when its
- * maker is reactivated.
+ * Deactivating somebody, or leaving, revokes their keys for good. This check
+ * covers what that cannot: a key whose maker was demoted, and one created in
+ * the same moment as its maker was removed. Such a key ends in the same 401
+ * as a revoked one.
  */
 export function limitToCreator(
   resolve: PublicApiKeyResolver,

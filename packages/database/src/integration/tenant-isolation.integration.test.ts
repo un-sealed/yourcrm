@@ -160,9 +160,18 @@ const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = 
   "WorkspaceTeam.addMember": { membershipId: NOBODY, teamRole: "member" },
 }
 
-/** What is done to the victim's rows first, so that there is something left to do. */
+/** A workspace keeps its last owner, so its only member is refused until there is another. */
+const ADD_OWNER = `INSERT INTO memberships (workspace_id, user_id, role)
+  SELECT workspace_id, '${STRANGER.recordId}', 'owner' FROM memberships`
+
+/**
+ * What is done to the victim's rows first, so that there is something left to
+ * do. The condition that limits it to the victim's workspace is added.
+ */
 const FIRST: Readonly<Record<string, string>> = {
   "MarketingRecipients.prepareRecipients": "DELETE FROM campaign_recipients",
+  "WorkspaceSettings.deactivateMember": ADD_OWNER,
+  "WorkspaceSettings.updateMemberRole": ADD_OWNER,
 }
 
 type AnyFunction = (...args: unknown[]) => unknown
