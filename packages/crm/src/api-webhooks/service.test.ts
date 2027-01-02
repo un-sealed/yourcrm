@@ -293,6 +293,7 @@ function makeHarness(
           lastFour: row.lastFour,
           scope: row.scope,
           createdBy: (row.createdBy as string | null) ?? null,
+          creatorConfirmed: true,
           expiresAt,
         }
       },

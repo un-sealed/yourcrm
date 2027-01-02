@@ -9,6 +9,7 @@ export {
   createWorkspaceSettingsService,
   WorkspaceInviteConflictError,
   WorkspaceInviteNotFoundError,
+  WorkspaceMemberConflictError,
   WorkspaceMemberNotFoundError,
   WorkspaceSettingsNotFoundError,
 } from "./service"
@@ -30,8 +31,8 @@ export {
 export type { ComplianceService, DataSubjectExport } from "./compliance-service"
 
 export {
-  checkInviteUsable,
   checkWorkspaceInviteRole,
+  checkWorkspaceLeave,
   checkWorkspaceMemberActivation,
   checkWorkspaceRoleChange,
   isWorkspaceMemberRoleName,
@@ -97,9 +98,12 @@ export type {
   WorkspaceAuditLogPort,
   WorkspaceAuditQuery,
   WorkspaceAuditRecord,
+  WorkspaceInviteIssued,
+  WorkspaceInviteMailPort,
   WorkspaceInviteRecord,
   WorkspaceInviteStore,
   WorkspaceInviteTokenPort,
+  WorkspaceMemberDeactivation,
   WorkspaceMemberQuery,
   WorkspaceMemberRecord,
   WorkspaceMemberStore,

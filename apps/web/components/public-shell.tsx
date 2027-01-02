@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { cn } from "@unsealed-crm/ui"
 import { LEGAL_PAGES, legalIsPublic } from "@/lib/company"
+import { getAuthOptions } from "@/lib/server/auth-options"
 import { BrandMark } from "./brand-mark"
 
 /** Header and footer of the pages that visitors without an account see. */
@@ -11,7 +12,8 @@ export const publicPill =
 const footerLink =
   "rounded-[6px] underline-offset-4 hover:text-ink-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
 
-export function PublicShell({ children }: { children: React.ReactNode }) {
+export async function PublicShell({ children }: { children: React.ReactNode }) {
+  const { signupMode } = await getAuthOptions()
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[1200px] flex-col gap-4 p-3 md:p-4">
       <header className="flex items-center justify-between gap-3 rounded-pill bg-surface-1 py-2 pl-2 pr-2 shadow-card print:hidden">
@@ -33,12 +35,14 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
           >
             Log in
           </Link>
-          <Link
-            href="/signup"
-            className={cn(publicPill, "h-9 bg-brand px-4 text-surface-1 hover:bg-brand-hover")}
-          >
-            Sign up
-          </Link>
+          {signupMode === "open" ? (
+            <Link
+              href="/signup"
+              className={cn(publicPill, "h-9 bg-brand px-4 text-surface-1 hover:bg-brand-hover")}
+            >
+              Sign up
+            </Link>
+          ) : null}
         </nav>
       </header>
       {children}

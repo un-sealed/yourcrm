@@ -123,6 +123,7 @@ export default function DataProcessingPage() {
           </li>
           <li>Keys for connected services are stored encrypted (AES-256-GCM).</li>
           <li>Repeated wrong passwords and floods of requests are refused.</li>
+          <li>Every person can protect their account with two-step sign-in.</li>
           <li>
             Important changes are recorded in an audit log. Entries are added to it and not changed.
           </li>

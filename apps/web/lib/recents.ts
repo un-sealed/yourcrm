@@ -6,6 +6,8 @@ import { create } from "zustand"
  * Per-browser convenience state, so it lives in localStorage (never the
  * source of truth for anything). Every storage access is guarded: a private
  * window or blocked storage just means an empty list.
+ *
+ * The list holds names of customers, so each person has one per workspace.
  */
 
 export type RecentKind = "person" | "company" | "deal" | "lead"
@@ -19,7 +21,9 @@ export type RecentRecord = {
 }
 
 export const RECENTS_LIMIT = 5
-const STORAGE_KEY = "unsealed-crm.recents.v1"
+const STORAGE_KEY = "unsealed-crm.recents.v2"
+/** One list for everybody and every workspace. Removed, because nobody knows whose it is. */
+const SHARED_KEY = "unsealed-crm.recents.v1"
 
 const SEGMENT_KIND: Record<string, { kind: RecentKind; api: string }> = {
   people: { kind: "person", api: "/api/v1/people" },
@@ -60,9 +64,10 @@ export function pushRecent(list: RecentRecord[], entry: RecentRecord): RecentRec
   )
 }
 
-function read(): RecentRecord[] {
+function read(key: string): RecentRecord[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    window.localStorage.removeItem(SHARED_KEY)
+    const raw = window.localStorage.getItem(key)
     const parsed: unknown = raw ? JSON.parse(raw) : []
     return Array.isArray(parsed) ? (parsed as RecentRecord[]).slice(0, RECENTS_LIMIT) : []
   } catch {
@@ -70,9 +75,10 @@ function read(): RecentRecord[] {
   }
 }
 
-function write(list: RecentRecord[]): void {
+function write(key: string | null, list: RecentRecord[]): void {
+  if (key === null) return
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    window.localStorage.setItem(key, JSON.stringify(list))
   } catch {
     // Storage unavailable: the list just won't survive a reload.
   }
@@ -80,8 +86,9 @@ function write(list: RecentRecord[]): void {
 
 type RecentsState = {
   items: RecentRecord[]
-  hydrated: boolean
-  hydrate: () => void
+  /** Where the list is kept. Null until it is known who is signed in. */
+  key: string | null
+  hydrate: (owner: { userId: string; workspaceId: string }) => void
   add: (entry: RecentRecord) => void
   remove: (kind: RecentKind, id: string) => void
   clear: () => void
@@ -89,23 +96,27 @@ type RecentsState = {
 
 export const useRecents = create<RecentsState>()((set, get) => ({
   items: [],
-  hydrated: false,
-  hydrate: () => {
-    if (get().hydrated) return
-    set({ items: read(), hydrated: true })
+  key: null,
+  hydrate: ({ userId, workspaceId }) => {
+    const key = `${STORAGE_KEY}:${workspaceId}:${userId}`
+    if (get().key === key) return
+    // A record that was opened before we knew who this is goes in front.
+    const items = get().items.reduceRight(pushRecent, read(key))
+    write(key, items)
+    set({ items, key })
   },
   add: (entry) => {
     const items = pushRecent(get().items, entry)
-    write(items)
+    write(get().key, items)
     set({ items })
   },
   remove: (kind, id) => {
     const items = get().items.filter((r) => !(r.kind === kind && r.id === id))
-    write(items)
+    write(get().key, items)
     set({ items })
   },
   clear: () => {
-    write([])
+    write(get().key, [])
     set({ items: [] })
   },
 }))

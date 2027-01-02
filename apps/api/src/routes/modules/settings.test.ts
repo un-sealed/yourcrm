@@ -131,6 +131,7 @@ function makeFixture(): Fixture {
   const settings = createWorkspaceSettingsService({
     now: () => NOW,
     audit,
+    inviteMail: { delivers: false, send: async () => undefined },
     tokens: {
       generate: () => {
         tokenSeq += 1
@@ -154,14 +155,25 @@ function makeFixture(): Fixture {
       updateMemberRole: async (_workspaceId, membershipId, role) => {
         const current = members.get(membershipId)
         if (!current) return null
-        const next = { ...current, role }
-        members.set(membershipId, next)
-        return next
+        const member = { ...current, role }
+        members.set(membershipId, member)
+        return { member, revokedInvites: [] }
       },
-      setMemberActive: async (_workspaceId, membershipId, active) => {
+      findActiveMemberByUser: async (_workspaceId, userId) =>
+        [...members.values()].find((m) => m.userId === userId && m.active) ?? null,
+      isActiveMemberEmail: async (_workspaceId, email) =>
+        [...members.values()].some((m) => m.email === email && m.active),
+      deactivateMember: async (_workspaceId, membershipId) => {
         const current = members.get(membershipId)
         if (!current) return null
-        const next = { ...current, active }
+        const member = { ...current, active: false }
+        members.set(membershipId, member)
+        return { member, revokedApiKeys: 0, revokedInvites: [] }
+      },
+      reactivateMember: async (_workspaceId, membershipId) => {
+        const current = members.get(membershipId)
+        if (!current) return null
+        const next = { ...current, active: true }
         members.set(membershipId, next)
         return next
       },
@@ -190,12 +202,14 @@ function makeFixture(): Fixture {
           acceptedAt: null,
           revokedAt: null,
           invitedBy: input.invitedBy ?? null,
+          emailedAt: input.emailedAt?.toISOString() ?? null,
           createdAt: NOW.toISOString(),
         }
         invites.set(record.id, record)
         tokenHashes.set(record.id, input.tokenHash)
         return record
       },
+      markInviteNotEmailed: async () => undefined,
       rotateInviteToken: async (_workspaceId, id, tokenHash, expiresAt) => {
         const current = invites.get(id)
         if (!current) return null
@@ -460,7 +474,7 @@ describe("api/settings/members — privilege escalation is blocked over HTTP", (
     const api = createApiClient({ app: makeTestApp(session, fixture) })
     const demote = await api.patch("/api/v1/settings/members/mem-owner/role", { role: "member" })
     expect(demote.status).toBe(403)
-    expect(demote.expectError("FORBIDDEN").error.message).toContain("only an owner")
+    expect(demote.expectError("FORBIDDEN").error.message).toContain("Only an owner")
     const off = await api.post("/api/v1/settings/members/mem-owner/deactivate")
     expect(off.status).toBe(403)
     expect(fixture.members.get("mem-owner")).toMatchObject({ role: "owner", active: true })
@@ -572,6 +586,23 @@ describe("api/settings/invites", () => {
     })
     expect(escalating.status).toBe(403)
     escalating.expectError("FORBIDDEN")
+  })
+
+  test("somebody who may not invite cannot use up the workspace's invitations", async () => {
+    const api = createApiClient({ app: makeTestApp(session, fixture) })
+    const inviteAs = async (role: "viewer" | "owner", address: string) => {
+      session.current = sessionFor(role, role === "owner" ? OWNER_USER : "somebody-else")
+      return api.post("/api/v1/settings/invites", { email: address })
+    }
+    for (let i = 0; i < 101; i++) {
+      expect((await inviteAs("viewer", `v${i}@example.com`)).status).toBe(403)
+    }
+    for (let i = 0; i < 100; i++) {
+      expect((await inviteAs("owner", `o${i}@example.com`)).status).toBe(201)
+    }
+    const tooMany = await inviteAs("owner", "one-more@example.com")
+    expect(tooMany.status).toBe(429)
+    expect(tooMany.expectError("RATE_LIMITED").error.message).toContain("Wait an hour")
   })
 
   test("a malformed email never reaches the service", async () => {

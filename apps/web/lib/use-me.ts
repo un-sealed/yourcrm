@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/react-query"
 import { ApiError, apiFetchRaw } from "./api-client"
-import { useSharedQuery } from "./shared-query"
 import { CURRENT_USER_PATH } from "./session-expiry"
+import { useHydrated } from "./use-hydrated"
 import {
   deniedReason,
   roleCan,
@@ -19,6 +20,10 @@ export type CurrentUser = {
   workspaceId: string | null
   /** Role in the active workspace (owner/admin/member/viewer). */
   workspaceRole: WorkspaceRole
+  workspaceCount: number
+  /** The address is not confirmed yet, and this installation can send the link for it. */
+  needsEmailConfirmation: boolean
+  canCreateWorkspace: boolean
 }
 
 type MeResponse = {
@@ -26,8 +31,12 @@ type MeResponse = {
     user: { id: string; email: string; name?: string | null; systemRole?: string | null }
     workspaceId?: string | null
     memberships?: { workspaceId: string; role: string }[]
+    needsEmailConfirmation?: boolean
+    canCreateWorkspace?: boolean
   }
 }
+
+export const CURRENT_USER_KEY = ["me"] as const
 
 /**
  * The signed-in user, shared through TanStack Query so the topbar chip and
@@ -36,8 +45,11 @@ type MeResponse = {
  * an error: an API that cannot be reached says nothing about the person.
  */
 export function useCurrentUser() {
-  return useSharedQuery({
-    queryKey: ["me"],
+  // Until then this is a query nobody has asked yet, which is what the server rendered.
+  const hydrated = useHydrated()
+  return useQuery({
+    queryKey: hydrated ? CURRENT_USER_KEY : ["me-before-hydration"],
+    enabled: hydrated,
     queryFn: async ({ signal }): Promise<CurrentUser | null> => {
       try {
         const res = await apiFetchRaw<MeResponse>(CURRENT_USER_PATH, { signal })
@@ -48,6 +60,9 @@ export function useCurrentUser() {
           isSystemAdmin: res.data.user.systemRole === "system_admin",
           workspaceId: res.data.workspaceId ?? null,
           workspaceRole: roleFromMemberships(res.data.memberships, res.data.workspaceId),
+          workspaceCount: res.data.memberships?.length ?? 0,
+          needsEmailConfirmation: res.data.needsEmailConfirmation === true,
+          canCreateWorkspace: res.data.canCreateWorkspace === true,
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) return null
@@ -55,6 +70,9 @@ export function useCurrentUser() {
       }
     },
     staleTime: 5 * 60_000,
+    // The link in the mail opens in another tab. Back in this one, the reminder has to be gone.
+    refetchOnWindowFocus: (query) =>
+      query.state.data?.needsEmailConfirmation === true ? "always" : false,
   })
 }
 

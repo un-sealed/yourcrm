@@ -39,6 +39,8 @@ export const users = pgTable("users", {
   name: varchar("name", { length: 255 }),
   avatarUrl: text("avatar_url"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /** When the person proved they can read mail at this address; null = not yet. */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   /**
    * Installation-wide role, independent of any workspace membership.
    * `system_admin` runs the software itself (AI provider, …); null for

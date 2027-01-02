@@ -3,6 +3,7 @@ import { cn } from "@unsealed-crm/ui"
 import { Icon, PAGE_ICONS } from "@/components/page-icons"
 import { PublicShell, publicPill } from "@/components/public-shell"
 import { publicMetadata } from "@/lib/public-metadata"
+import { getAuthOptions } from "@/lib/server/auth-options"
 import { ServiceStatus } from "./service-status"
 
 /**
@@ -33,7 +34,8 @@ const VALUE_POINTS = [
   },
 ]
 
-export default function HomePage() {
+export default async function HomePage() {
+  const canSignUp = (await getAuthOptions()).signupMode === "open"
   return (
     <PublicShell>
       <main className="flex flex-col gap-4">
@@ -65,21 +67,25 @@ export default function HomePage() {
               install, and no servers to look after.
             </p>
             <div className="mt-9 flex flex-wrap gap-2">
-              <Link
-                href="/signup"
-                className={cn(
-                  publicPill,
-                  "bg-volt text-volt-ink hover:bg-volt-hover focus-visible:ring-volt focus-visible:ring-offset-night",
-                )}
-              >
-                Create a workspace
-                <Icon className="h-4 w-4">{PAGE_ICONS.arrowRight}</Icon>
-              </Link>
+              {canSignUp ? (
+                <Link
+                  href="/signup"
+                  className={cn(
+                    publicPill,
+                    "bg-volt text-volt-ink hover:bg-volt-hover focus-visible:ring-volt focus-visible:ring-offset-night",
+                  )}
+                >
+                  Create a workspace
+                  <Icon className="h-4 w-4">{PAGE_ICONS.arrowRight}</Icon>
+                </Link>
+              ) : null}
               <Link
                 href="/login"
                 className={cn(
                   publicPill,
-                  "border border-night-border bg-night-2 text-night-ink hover:bg-white/10 focus-visible:ring-offset-night",
+                  canSignUp
+                    ? "border border-night-border bg-night-2 text-night-ink hover:bg-white/10 focus-visible:ring-offset-night"
+                    : "bg-volt text-volt-ink hover:bg-volt-hover focus-visible:ring-volt focus-visible:ring-offset-night",
                 )}
               >
                 Log in

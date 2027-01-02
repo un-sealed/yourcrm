@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import {
-  checkInviteUsable,
   checkWorkspaceInviteRole,
+  checkWorkspaceLeave,
   checkWorkspaceMemberActivation,
   checkWorkspaceRoleChange,
+  LAST_OWNER_REASON,
   isWorkspaceMemberRoleName,
   workspaceRoleRank,
   WORKSPACE_MEMBER_ROLES,
@@ -93,7 +94,7 @@ describe("settings/roles/owner-protection", () => {
       activeOwnerCount: 3,
     })
     expect(verdict.allowed).toBe(false)
-    expect(verdict.allowed === false && verdict.reason).toContain("only an owner")
+    expect(verdict.allowed === false && verdict.reason).toContain("Only an owner")
   })
 
   test("an owner may demote another owner while others remain", () => {
@@ -253,51 +254,12 @@ describe("settings/roles/invites", () => {
   })
 })
 
-describe("settings/roles/invite-usability", () => {
-  const now = new Date("2026-03-01T12:00:00.000Z")
-
-  test("a live invite is usable", () => {
-    expect(
-      checkInviteUsable(
-        { expiresAt: "2026-03-08T12:00:00.000Z", acceptedAt: null, revokedAt: null },
-        now,
-      ).allowed,
-    ).toBe(true)
-  })
-
-  test("expired, revoked and already-used invites are not", () => {
-    expect(
-      checkInviteUsable(
-        { expiresAt: "2026-02-28T12:00:00.000Z", acceptedAt: null, revokedAt: null },
-        now,
-      ).allowed,
-    ).toBe(false)
-    expect(
-      checkInviteUsable(
-        {
-          expiresAt: "2026-03-08T12:00:00.000Z",
-          acceptedAt: null,
-          revokedAt: "2026-02-28T12:00:00.000Z",
-        },
-        now,
-      ).allowed,
-    ).toBe(false)
-    expect(
-      checkInviteUsable(
-        {
-          expiresAt: "2026-03-08T12:00:00.000Z",
-          acceptedAt: "2026-02-28T12:00:00.000Z",
-          revokedAt: null,
-        },
-        now,
-      ).allowed,
-    ).toBe(false)
-  })
-
-  test("an invite expiring exactly now is already dead", () => {
-    expect(
-      checkInviteUsable({ expiresAt: now.toISOString(), acceptedAt: null, revokedAt: null }, now)
-        .allowed,
-    ).toBe(false)
+describe("settings/roles/leaving", () => {
+  test("everybody may leave, except the last owner", () => {
+    for (const role of ["admin", "member", "viewer"]) {
+      expect(checkWorkspaceLeave(role, 1).allowed).toBe(true)
+    }
+    expect(checkWorkspaceLeave("owner", 2).allowed).toBe(true)
+    expect(checkWorkspaceLeave("owner", 1)).toEqual({ allowed: false, reason: LAST_OWNER_REASON })
   })
 })

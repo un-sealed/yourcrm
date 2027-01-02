@@ -36,7 +36,7 @@ export default function PrivacyPage() {
           columns={["Data", "Why", "Legal basis (GDPR)"]}
           rows={[
             [
-              "Your account: name, email address, password (stored only as a hash that nobody can read back), workspaces and roles",
+              "Your account: name, email address, password and recovery codes (stored only as hashes that nobody can read back), the key of your two-step sign-in if you use it (stored encrypted), workspaces and roles",
               "To give you access and to show colleagues who did what",
               "Contract, Art. 6(1)(b)",
             ],
@@ -108,9 +108,9 @@ export default function PrivacyPage() {
         <ul>
           <li>Account: as long as you have it.</li>
           <li>
-            Sign-ins end after 30 days, or when you sign out. In the customer portal: after 12
-            hours, or when the visitor signs out. Their entries are kept after that for:{" "}
-            <Fact name="signInRetention" />.
+            Sign-ins end after 30 days, after 14 days without use, or when you sign out. In the
+            customer portal: after 12 hours, or when the visitor signs out. Their entries are kept
+            after that for: <Fact name="signInRetention" />.
           </li>
           <li>
             Server logs: <Fact name="logRetention" />.

@@ -58,6 +58,7 @@ function setup({
               lastFour: "abcd",
               scope: "mcp",
               createdBy: "user_1",
+              creatorConfirmed: true,
               expiresAt: null,
             }
           : null),

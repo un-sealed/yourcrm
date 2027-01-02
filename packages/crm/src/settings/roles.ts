@@ -72,6 +72,10 @@ function denied(reason: string): RoleGuardVerdict {
   return { allowed: false, reason }
 }
 
+/** Said when a change is refused because nobody could run the workspace afterwards. */
+export const LAST_OWNER_REASON =
+  "A workspace can't lose its last owner. Make somebody else an owner first."
+
 export type RoleChangeAttempt = RoleGuardActor & {
   target: RoleGuardTarget
   nextRole: string
@@ -90,31 +94,31 @@ export function checkWorkspaceRoleChange(attempt: RoleChangeAttempt): RoleGuardV
   const { actorId, actorRole, target, nextRole, activeOwnerCount } = attempt
 
   if (!isWorkspaceMemberRoleName(nextRole)) {
-    return denied(`'${nextRole}' is not a workspace role`)
+    return denied(`'${nextRole}' is not a workspace role.`)
   }
 
   // 1. Self-escalation. No self role change at all: "raise" is the attack,
   //    and a self-demotion is the last-owner problem wearing a disguise.
   if (target.userId === actorId) {
-    return denied("you cannot change your own role — ask another owner")
+    return denied("You can't change your own role. Ask another owner.")
   }
 
   // 2. Owner protection: only an owner may re-rank an owner.
   if (target.role === "owner" && actorRole !== "owner") {
-    return denied("only an owner can change an owner's role")
+    return denied("Only an owner can change an owner's role.")
   }
 
   // 3. No granting above your own rank (an admin cannot mint an owner).
   if (workspaceRoleRank(nextRole) > workspaceRoleRank(actorRole)) {
-    return denied(`you cannot grant the '${nextRole}' role — it outranks yours`)
+    return denied(`You can't give somebody the role '${nextRole}', because it outranks yours.`)
   }
 
   // 4. The workspace must keep at least one live owner.
   if (target.role === "owner" && nextRole !== "owner" && activeOwnerCount <= 1) {
-    return denied("the last owner cannot be demoted — promote another owner first")
+    return denied(LAST_OWNER_REASON)
   }
 
-  if (target.role === nextRole) return denied(`this member is already '${nextRole}'`)
+  if (target.role === nextRole) return denied(`This person's role is '${nextRole}' already.`)
 
   return ALLOWED
 }
@@ -136,23 +140,32 @@ export function checkWorkspaceMemberActivation(attempt: MemberActivationAttempt)
   const { actorId, actorRole, target, active, activeOwnerCount } = attempt
 
   if (target.userId === actorId) {
-    return denied("you cannot deactivate or reactivate your own membership")
+    return denied("You can't deactivate or reactivate yourself.")
   }
 
   // Re-enabling an owner is as privileged as demoting one.
   if (target.role === "owner" && actorRole !== "owner") {
-    return denied("only an owner can deactivate or reactivate an owner")
+    return denied("Only an owner can deactivate or reactivate an owner.")
   }
 
   if (!active && target.role === "owner" && activeOwnerCount <= 1) {
-    return denied("the last owner cannot be deactivated — promote another owner first")
+    return denied(LAST_OWNER_REASON)
   }
 
   if (target.active === active) {
-    return denied(active ? "this member is already active" : "this member is already inactive")
+    return denied(active ? "This person is active already." : "This person is deactivated already.")
   }
 
   return ALLOWED
+}
+
+/**
+ * May somebody with `role` leave? Everybody may, except the last owner.
+ * Deactivating yourself stays forbidden (see above): leaving is the same
+ * thing, done on purpose and under its own name.
+ */
+export function checkWorkspaceLeave(role: string, activeOwnerCount: number): RoleGuardVerdict {
+  return role === "owner" && activeOwnerCount <= 1 ? denied(LAST_OWNER_REASON) : ALLOWED
 }
 
 export type InviteRoleAttempt = RoleGuardActor & { role: string }
@@ -164,27 +177,10 @@ export type InviteRoleAttempt = RoleGuardActor & { role: string }
  */
 export function checkWorkspaceInviteRole(attempt: InviteRoleAttempt): RoleGuardVerdict {
   if (!isWorkspaceMemberRoleName(attempt.role)) {
-    return denied(`'${attempt.role}' is not a workspace role`)
+    return denied(`'${attempt.role}' is not a workspace role.`)
   }
   if (workspaceRoleRank(attempt.role) > workspaceRoleRank(attempt.actorRole)) {
-    return denied(`you cannot invite somebody as '${attempt.role}' — it outranks you`)
+    return denied(`You can't invite somebody as '${attempt.role}', because it outranks your role.`)
   }
-  return ALLOWED
-}
-
-/**
- * Is a presented invite usable? Pure, so the expiry/consumption rules are
- * tested without a clock or a database. The caller has already matched the
- * token hash — this decides whether the matched row still counts.
- */
-export function checkInviteUsable(
-  invite: { expiresAt: string; acceptedAt: string | null; revokedAt: string | null },
-  now: Date,
-): RoleGuardVerdict {
-  if (invite.revokedAt !== null) return denied("this invitation was revoked")
-  if (invite.acceptedAt !== null) return denied("this invitation was already used")
-  const expiresAt = new Date(invite.expiresAt)
-  if (Number.isNaN(expiresAt.getTime())) return denied("this invitation has no valid expiry")
-  if (expiresAt.getTime() <= now.getTime()) return denied("this invitation has expired")
   return ALLOWED
 }

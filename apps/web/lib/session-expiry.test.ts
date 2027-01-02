@@ -17,7 +17,8 @@ function openTab(address: string, statusOf: (path: string) => number) {
     hash: url.hash,
     assign: (to: string) => void visited.push(to),
   }
-  Object.defineProperty(globalThis, "window", { value: { location }, configurable: true })
+  const value = { location, addEventListener: () => undefined }
+  Object.defineProperty(globalThis, "window", { value, configurable: true })
   globalThis.fetch = (async (input: string) => {
     requests.push(input)
     return Response.json({ error: { code: "X", message: "x" } }, { status: statusOf(input) })

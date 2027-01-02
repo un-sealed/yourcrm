@@ -35,6 +35,10 @@ test("every public page has its own title", async ({ page }) => {
   for (const [path, title] of [
     ["/login", "Log in · Unsealed CRM"],
     ["/signup", "Create your workspace · Unsealed CRM"],
+    ["/forgot-password", "Reset your password · Unsealed CRM"],
+    ["/reset-password", "Choose a new password · Unsealed CRM"],
+    ["/verify-email", "Confirm your email · Unsealed CRM"],
+    ["/invite", "Your invitation · Unsealed CRM"],
     ["/unsubscribe", "Unsubscribe"],
     ["/portal/login", "Customer portal"],
     ["/book/no-such-link", "Book a time"],
@@ -46,7 +50,7 @@ test("every public page has its own title", async ({ page }) => {
 
 test("pages for people with a link or an account are not to be listed", async ({ page }) => {
   const robots = page.locator('meta[name="robots"]')
-  for (const path of ["/portal/login", "/book/no-such-link", "/unsubscribe"]) {
+  for (const path of ["/portal/login", "/book/no-such-link", "/unsubscribe", "/invite"]) {
     await page.goto(path)
     await expect(robots.first(), path).toHaveAttribute("content", /noindex/)
     // A link to them shows no advertisement for us.

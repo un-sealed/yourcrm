@@ -32,8 +32,8 @@ import { joinChannel, userChannel } from "../../realtime/hub"
  * LIVE UPDATES: `GET /notifications/ws` is a WebSocket that tells one person
  * about their own notifications, and about nobody else's. Messages come from
  * whichever process caused them through Redis (`@unsealed-crm/runtime`
- * `realtime.ts`), and `index.ts` passes them to the connections this process
- * holds. Cookies are sent along from any website, so `blockCrossSite()` in
+ * `realtime.ts`), and `realtime/delivery.ts` passes them to the connections this
+ * process holds. Cookies are sent along from any website, so `blockCrossSite()` in
  * `app.ts` refuses a handshake from a foreign one. Messages can get lost: a
  * client still has to ask from time to time.
  */
@@ -51,9 +51,10 @@ export type NotificationsRouteDeps = {
 }
 
 /**
- * A live connection is only checked when it is opened. So it ends after a
- * while and the browser opens the next one, which somebody who was signed out
- * or removed from the workspace meanwhile cannot do.
+ * A live connection is only checked when it is opened. Somebody who is signed
+ * out or removed from the workspace loses theirs at once (`endConnections()`),
+ * but that message can get lost too. So every connection ends after a while and
+ * the browser opens the next one, which they cannot do.
  */
 const LIVE_CONNECTION_MS = 15 * 60 * 1000
 /** Close code for that. It means "connect again", not "something is wrong". */
@@ -153,11 +154,12 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
       let expiry: ReturnType<typeof setTimeout> | undefined
       return {
         onOpen(_event, ws) {
-          leave = joinChannel(userChannel(workspaceId, actorId), ws)
-          expiry = setTimeout(
-            () => ws.close(LIVE_CONNECTION_EXPIRED, "connect again"),
-            deps.liveConnectionMs ?? LIVE_CONNECTION_MS,
-          )
+          const close = () => ws.close(LIVE_CONNECTION_EXPIRED, "connect again")
+          leave = joinChannel(userChannel(workspaceId, actorId), {
+            send: (data) => ws.send(data),
+            close,
+          })
+          expiry = setTimeout(close, deps.liveConnectionMs ?? LIVE_CONNECTION_MS)
         },
         onClose() {
           leave?.()

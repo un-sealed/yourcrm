@@ -28,6 +28,7 @@ function invite(overrides: Partial<WorkspaceInvite> = {}): WorkspaceInvite {
     acceptedAt: null,
     revokedAt: null,
     createdAt: "2026-03-01T12:00:00.000Z",
+    emailedAt: null,
     ...overrides,
   }
 }

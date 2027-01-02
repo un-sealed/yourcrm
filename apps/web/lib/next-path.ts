@@ -9,6 +9,11 @@
 /** Where people land when nothing else was asked for. */
 export const HOME_PATH = "/app/dashboard"
 
+/** For people who are signed in but in no workspace (any more), and to choose another one. */
+export const WORKSPACES_PATH = "/workspaces"
+
+export const ACCOUNT_PATH = "/app/settings/account"
+
 /** Never a real host: it only lets `URL` resolve a path the way a browser does. */
 const ANY_ORIGIN = "http://site.invalid"
 

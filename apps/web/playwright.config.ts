@@ -2,6 +2,13 @@ import { defineConfig } from "@playwright/test"
 
 import { MEMBER_STATE } from "./e2e/auth-state"
 
+/**
+ * Reads links out of mail, so it needs a catcher such as Mailpit that the API sends to. Set
+ * TEST_MAIL_CATCHER_URL to the address of its web page to run it.
+ */
+const ACCOUNT_SPECS = /accounts\.spec\.ts/
+const MAIL_CATCHER = process.env.TEST_MAIL_CATCHER_URL
+
 /** Specs about people who are not signed in. */
 const SIGNED_OUT_SPECS = [/portal\.spec\.ts/, /signed-out\.spec\.ts/, /server-settings\.spec\.ts/]
 
@@ -28,11 +35,14 @@ export default defineConfig({
       name: "member",
       dependencies: ["setup"],
       use: { storageState: MEMBER_STATE },
-      testIgnore: [/auth\.setup\.ts/, ...SIGNED_OUT_SPECS],
+      testIgnore: [/auth\.setup\.ts/, ACCOUNT_SPECS, ...SIGNED_OUT_SPECS],
     },
 
     // Specs that assert what a visitor without a session gets to see. Handing
     // them the member session would test the opposite of the point.
     { name: "anonymous", testMatch: SIGNED_OUT_SPECS },
+
+    // Everybody in these specs is somebody new, with a browser of their own.
+    ...(MAIL_CATCHER ? [{ name: "accounts", testMatch: ACCOUNT_SPECS }] : []),
   ],
 })

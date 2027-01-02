@@ -4,13 +4,15 @@
  * A channel is one person in one workspace. There is deliberately none for a
  * whole workspace: what one member is told is nobody else's business.
  *
- * A subscriber is anything with `.send(string)`, so this file is testable
+ * A subscriber is anything that can send and close, so this file is testable
  * without a server. What other processes have to say arrives through Redis, see
- * `@unsealed-crm/runtime` `realtime.ts` and the wiring in `../index.ts`.
+ * `@unsealed-crm/runtime` `realtime.ts` and `delivery.ts`.
  */
 
 export type RealtimeClient = {
   send(data: string): void
+  /** End the connection. Whoever still has access opens the next one. */
+  close(): void
 }
 
 const channels = new Map<string, Set<RealtimeClient>>()
@@ -42,6 +44,11 @@ export function publishToChannel(channel: string, payload: unknown): void {
       // Cleanup happens via the socket's own close handler, not here.
     }
   }
+}
+
+/** End every connection one person has in one workspace, see `delivery.ts`. */
+export function disconnectUser(workspaceId: string, userId: string): void {
+  for (const client of channels.get(userChannel(workspaceId, userId)) ?? []) client.close()
 }
 
 export function channelSize(channel: string): number {

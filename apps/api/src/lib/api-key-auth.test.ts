@@ -3,6 +3,7 @@ import type { ResolvedPublicApiKey } from "@unsealed-crm/crm/src/api-webhooks"
 import { writeAudit, type AuditDb } from "@unsealed-crm/database"
 import { Hono } from "hono"
 import type { AppEnv } from "../hono-env"
+import { requireConfirmedEmail } from "../middleware/auth"
 import { limitToCreator, publicApiKeyAuth } from "./api-key-auth"
 
 const RAW = `ucrm_sk_${"k".repeat(43)}`
@@ -16,6 +17,7 @@ const storedKey = (overrides: Partial<ResolvedPublicApiKey> = {}): ResolvedPubli
   lastFour: "kkkk",
   scope: "api",
   createdBy: "user_1",
+  creatorConfirmed: true,
   expiresAt: null,
   ...overrides,
 })
@@ -106,6 +108,23 @@ describe("api/lib/api-key-auth: the session a key acts as", () => {
       })
     },
   )
+
+  test("until its maker has confirmed their address, it writes to no outsider", async () => {
+    const statusOf = async (method: string, creatorConfirmed: boolean) => {
+      const app = new Hono<AppEnv>()
+      app.use(publicApiKeyAuth({ resolve: async () => storedKey({ creatorConfirmed }) }))
+      app.all(
+        "/",
+        requireConfirmedEmail(() => true),
+        (c) => c.text("ok"),
+      )
+      const headers = { authorization: `Bearer ${RAW}` }
+      return (await app.request("/", { method, headers })).status
+    }
+    expect(await statusOf("POST", false)).toBe(403)
+    expect(await statusOf("GET", false)).toBe(200)
+    expect(await statusOf("POST", true)).toBe(200)
+  })
 
   test.each([
     ["api", 200],
