@@ -202,6 +202,7 @@ export const callTranscriptSchema = z.object({
 export type CallTranscriptDto = z.infer<typeof callTranscriptSchema>
 
 export const conversationIntelligenceStatusSchema = z.object({
+  configured: z.boolean(),
   /** Null unless the caller is a system admin: installation configuration. */
   providerId: z.string().nullable(),
   model: z.string().nullable(),

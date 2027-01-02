@@ -1,3 +1,13 @@
+import type {
+  AiCompletion,
+  AiFinishReason,
+  AiMessage,
+  AiProvider,
+  AiToolCall,
+  AiToolDefinition,
+  AiUsage,
+} from "@unsealed-crm/ai"
+import type { AiSpendGuard } from "../ai-usage/types"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 import type {
@@ -6,36 +16,10 @@ import type {
   ReportObjectCatalogEntry,
   ReportRowScope,
 } from "../reports/types"
+import type { AiFailureLog } from "./failures"
 
 /**
  * Ask-Your-CRM assistant ports (spec 34-ai-assistant, P0).
- *
- * ## The mirrored provider contract — read this first
- *
- * `AiProviderPort` below is a STRUCTURAL MIRROR of `AiProvider` in
- * `packages/ai/src/provider.ts`. It is not a second provider model: it is
- * the same model, restated so this package can reference it.
- *
- * Why: bun workspaces symlink only *declared* dependencies, and neither
- * `packages/crm/package.json` nor `apps/api/package.json` declares
- * `@unsealed-crm/ai`, so `import ... from "@unsealed-crm/ai"` does not resolve here
- * (verified). Editing package.json is outside this agent's scope, so the
- * gap is reported as a blocker to the integrator. This is exactly the
- * pattern `../integrations/types.ts` already uses for
- * `IntegrationProviderPort`.
- *
- * When the dependency is wired, this whole block collapses to:
- *
- * ```ts
- * import type { AiProvider } from "@unsealed-crm/ai"
- * export type AiProviderPort = AiProvider
- * ```
- *
- * the two provider implementations in `./providers/` move to
- * `packages/ai/src/`, and nothing else in this module changes — the shapes
- * are identical today.
- *
- * ## Everything else here is a store port
  *
  * `@unsealed-crm/crm` has no database dependency, so the service talks to the
  * structural stores below. `apps/api` adapts
@@ -51,70 +35,19 @@ import type {
 
 /* ----------------------------- provider ------------------------------ */
 
-/** Mirror of `AiToolCall`. Arguments arrive parsed, never as a JSON string. */
-export type AiProviderToolCall = {
-  id: string
-  name: string
-  arguments: Record<string, unknown>
-}
-
-/** Mirror of `AiMessage` — provider wire form, not the `ai_messages` row. */
-export type AiProviderMessage =
-  | { role: "system"; content: string }
-  | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls?: readonly AiProviderToolCall[] }
-  | { role: "tool"; content: string; toolCallId: string; name: string }
-
-/** Mirror of `AiToolDefinition`. `parameters` is a JSON Schema object. */
-export type AiProviderToolDefinition = {
-  name: string
-  description: string
-  parameters: Record<string, unknown>
-}
-
-/** Mirror of `AiUsage`. Always present; zeros when the provider is silent. */
-export type AiTokenUsage = {
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
-}
-
-export type AiFinishReasonValue = "stop" | "length" | "tool_calls" | "content_filter" | "unknown"
-
-/** Mirror of `AiCompleteOptions`. */
-export type AiCompleteOptions = {
-  model?: string
-  temperature?: number
-  maxOutputTokens?: number
-  signal?: AbortSignal
-  correlationId?: string
-}
-
-/** Mirror of `AiCompletion`. */
-export type AiCompletionResult = {
-  text: string
-  toolCalls: AiProviderToolCall[]
-  finishReason: AiFinishReasonValue
-  model: string
-  providerId: string
-  usage: AiTokenUsage
-  latencyMs: number
-}
-
-/** Structural mirror of `AiProvider` — see the header. */
-export type AiProviderPort = {
-  readonly id: string
-  readonly defaultModel: string
-  complete(
-    messages: readonly AiProviderMessage[],
-    opts?: AiCompleteOptions,
-  ): Promise<AiCompletionResult>
-  completeWithTools(
-    messages: readonly AiProviderMessage[],
-    tools: readonly AiProviderToolDefinition[],
-    opts?: AiCompleteOptions,
-  ): Promise<AiCompletionResult>
-}
+/**
+ * The provider port is `@unsealed-crm/ai`'s. These are the names this module
+ * exports it under, so that a provider message is never confused with an
+ * `ai_messages` row.
+ */
+export type AiProviderPort = AiProvider
+export type AiProviderMessage = AiMessage
+export type AiProviderToolCall = AiToolCall
+export type AiProviderToolDefinition = AiToolDefinition
+export type AiTokenUsage = AiUsage
+export type AiFinishReasonValue = AiFinishReason
+export type AiCompletionResult = AiCompletion
+export type { AiCompleteOptions } from "@unsealed-crm/ai"
 
 /* ------------------------------- tools -------------------------------- */
 
@@ -284,10 +217,15 @@ export type AiAssistantStore = {
     actorId?: string,
   ): Promise<AiConversationRecord | null>
   softDeleteConversation(workspaceId: string, id: string, actorId?: string): Promise<void>
+  /** The newest `limit` messages, oldest first. */
   listMessages(
     workspaceId: string,
     conversationId: string,
-    limit?: number,
+    opts?: {
+      limit?: number
+      /** Only what was said: questions and answers, without the tool steps between them. */
+      proseOnly?: boolean
+    },
   ): Promise<AiMessageRecord[]>
   appendMessage(
     workspaceId: string,
@@ -321,12 +259,19 @@ export type AiModelPricingTable = Record<string, AiModelPrice>
 export type AiAssistantServiceContext = ServiceContext & {
   /** From the session. Only `system_admin` may see which model answers. */
   systemRole?: string | null
+  /** Aborts when the asker goes away, so that nobody pays for an unread answer. */
+  signal?: AbortSignal
 }
 
 export type AiAssistantServiceDeps = {
   store: AiAssistantStore
-  provider: AiProviderPort
+  /** Null while the installation has no AI endpoint: only asking needs one. */
+  provider: AiProviderPort | null
+  /** Counts and limits every provider call. */
+  spend: AiSpendGuard
   tools: AiToolRegistry
+  /** Where the real reason of a failure goes; people get a plain sentence. */
+  logFailure: AiFailureLog
   audit: AuditWriter<AiAuditInput>
   events?: EventEmitter
   pricing?: AiModelPricingTable
@@ -334,6 +279,8 @@ export type AiAssistantServiceDeps = {
   maxToolIterations?: number
   /** History turns replayed to the model. Default 20. */
   historyLimit?: number
+  /** The longest one question may take, all steps together. Default 2 minutes. */
+  answerTimeoutMs?: number
   /** Extra guidance appended to the system prompt (workspace tone, etc). */
   systemPromptSuffix?: string
   /** Injectable clock — hermetic tests assert exact timestamps. */
@@ -366,6 +313,8 @@ export type AiAskResult = {
  * `model` are null for everyone but system admins: users only see Wax.
  */
 export type AiProviderStatus = {
+  /** False while no AI endpoint is set up: questions are answered with 503. */
+  configured: boolean
   providerId: string | null
   model: string | null
   tools: { name: string; description: string }[]

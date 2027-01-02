@@ -19,6 +19,7 @@
 export {
   createConversationIntelligenceService,
   conversationAnalysisAuditPayload,
+  CallTranscriptTakenError,
   ConversationActionItemNotFoundError,
   ConversationAnalysisFailedError,
   ConversationAnalysisNotFoundError,
@@ -157,6 +158,7 @@ export type {
   ConversationAnalysisPatch,
   ConversationAnalysisQueuePort,
   ConversationAnalysisRecord,
+  ConversationAnalysisRequester,
   ConversationAnalysisStatus,
   ConversationAnalysisSubject,
   ConversationAnalysisType,

@@ -36,6 +36,7 @@ export const STUB_AI_MODEL = "stub-echo-1"
 export type StubAiScriptStep = {
   text?: string
   toolCalls?: readonly AiProviderToolCall[]
+  reasoningContent?: string
   usage?: Partial<AiTokenUsage>
   latencyMs?: number
   model?: string
@@ -107,6 +108,9 @@ export function createStubAiProvider(options: StubAiProviderOptions = {}): StubA
       text,
       toolCalls,
       finishReason: toolCalls.length > 0 ? "tool_calls" : "stop",
+      ...(scripted?.reasoningContent === undefined
+        ? {}
+        : { reasoningContent: scripted.reasoningContent }),
       model: scripted?.model ?? opts?.model ?? defaultModel,
       providerId: id,
       usage,

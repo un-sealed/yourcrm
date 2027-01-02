@@ -1,5 +1,6 @@
 import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
-import { requirePermission } from "@unsealed-crm/permissions"
+import { requirePermission, visibleToActor } from "@unsealed-crm/permissions"
+import { describeAiToolFailure } from "../ai-assistant/failures"
 import { canSeeAiModel, withoutModel } from "../ai-assistant/service"
 import {
   assertAiActionAllowed,
@@ -68,8 +69,9 @@ import type {
  *    touching the applier. Revert claims the same way.
  *
  * 4. EVERYTHING IS ATTRIBUTABLE. Request, approval, rejection, apply and
- *    revert each write an audit row with `source: "ai"` carrying the
- *    model, the run id, the actor and the correlation id. Applying also
+ *    revert each write an audit row with `source: "ai"` carrying the run
+ *    id, the actor and the correlation id. The request names the model, for
+ *    system admins; the audit row does not, because workspace admins read it. Applying also
  *    produces the owning module's own audit row, because it goes through
  *    that module's service.
  *
@@ -150,10 +152,6 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 function toDate(value: unknown): Date | null {
   if (value instanceof Date) return value
   if (typeof value === "string" || typeof value === "number") {
@@ -208,7 +206,6 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       actorType: request.actorType ?? "agent",
       actorId: request.actorId,
       agentId: stringOrNull(request.agentId),
-      model: stringOrNull(request.model),
       runId: stringOrNull(request.runId),
       objectType: request.objectType,
       recordId: stringOrNull(request.recordId),
@@ -216,6 +213,33 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       status: request.status,
       ...extra,
     }
+  }
+
+  /**
+   * What the request and the audit trail say about a failed change. Our own
+   * services explain themselves; anything else goes to the log.
+   */
+  function explainFailure(
+    ctx: AiGovernanceServiceContext,
+    request: AiActionRequestRecord,
+    err: unknown,
+    fallback: string,
+  ): string {
+    const failure = describeAiToolFailure(err, fallback)
+    if (failure.detail !== null) {
+      deps.logFailure({
+        work: "change",
+        code: failure.code,
+        message: failure.message,
+        detail: failure.detail,
+        status: null,
+        workspaceId: request.workspaceId,
+        actorId: ctx.actorId,
+        requestId: ctx.correlationId ?? null,
+        runId: request.id,
+      })
+    }
+    return failure.message
   }
 
   async function writeAiAudit(
@@ -272,8 +296,16 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     return { workspaceId, actorId: id, role }
   }
 
-  async function loadRequest(workspaceId: string, id: string): Promise<AiActionRequestRecord> {
-    const found = await deps.store.findRequestById(workspaceId, id)
+  /**
+   * A request quotes the record it is about, so it follows the same visibility
+   * rule as the record (`recordScopeFor`). That also settles who may decide on
+   * it: nobody approves a change to a record they could not open themselves.
+   */
+  async function loadRequest(
+    ctx: AiGovernanceServiceContext,
+    id: string,
+  ): Promise<AiActionRequestRecord> {
+    const found = await deps.store.findRequestById(ctx.workspaceId, id, visibleToActor(ctx))
     if (!found) throw new AiActionRequestNotFoundError(id)
     return found
   }
@@ -392,7 +424,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
   ): Promise<AiActionRequestListResult> {
     requirePermission(aiGovernancePermission(ctx, "read"))
     const query = aiActionRequestQuerySchema.parse(rawQuery)
-    return deps.store.listRequests(ctx.workspaceId, query)
+    return deps.store.listRequests(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   async function getRequest(
@@ -400,7 +432,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     id: string,
   ): Promise<{ request: AiActionRequestRecord; approval: AiActionApprovalRecord | null }> {
     requirePermission(aiGovernancePermission(ctx, "read"))
-    const request = await maybeExpire(await loadRequest(ctx.workspaceId, id))
+    const request = await maybeExpire(await loadRequest(ctx, id))
     const approval = await deps.store.findApprovalByRequest(ctx.workspaceId, id)
     return { request, approval }
   }
@@ -515,7 +547,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
     const input = approveAiActionSchema.parse(rawInput ?? {})
-    const request = await maybeExpire(await loadRequest(ctx.workspaceId, id))
+    const request = await maybeExpire(await loadRequest(ctx, id))
     if (request.status !== "pending") {
       throw new AiActionStateError(
         `only a pending request can be approved (this one is ${request.status})`,
@@ -575,7 +607,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
     const input = rejectAiActionSchema.parse(rawInput)
-    const request = await maybeExpire(await loadRequest(ctx.workspaceId, id))
+    const request = await maybeExpire(await loadRequest(ctx, id))
     if (request.status !== "pending") {
       throw new AiActionStateError(
         `only a pending request can be rejected (this one is ${request.status})`,
@@ -620,7 +652,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
   async function apply(ctx: AiGovernanceServiceContext, id: string): Promise<AiActionApplyOutcome> {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
-    const request = await loadRequest(ctx.workspaceId, id)
+    const request = await loadRequest(ctx, id)
     if (request.status !== "approved") {
       throw new AiActionStateError(
         `only an approved request can be applied (this one is ${request.status})`,
@@ -678,6 +710,9 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       workspaceId: ctx.workspaceId,
       actorId: String(claimed.actorId),
       role: inheritedRole,
+      // The workspace's setting, the same for everybody in it. Without it the
+      // domain service falls back to "own records only".
+      recordVisibility: ctx.recordVisibility,
       correlationId: correlationOf(claimed),
     }
 
@@ -698,7 +733,12 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       )
       return { request: applied, applied: true }
     } catch (err) {
-      const message = errorMessage(err)
+      const message = explainFailure(
+        ctx,
+        claimed,
+        err,
+        "Something went wrong, so this change was not made.",
+      )
       const failed =
         (await deps.store.updateRequest(ctx.workspaceId, claimed.id, {
           applyError: message,
@@ -726,7 +766,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
     const input = revertAiActionSchema.parse(rawInput ?? {})
-    const request = await loadRequest(ctx.workspaceId, id)
+    const request = await loadRequest(ctx, id)
     if (request.status !== "applied") {
       throw new AiActionStateError(
         `only an applied request can be reverted (this one is ${request.status})`,
@@ -753,6 +793,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
           workspaceId: ctx.workspaceId,
           actorId: ctx.actorId,
           role: reverter.role,
+          recordVisibility: ctx.recordVisibility,
           correlationId: correlationOf(claimed),
         },
         { ...mutationOf(claimed), appliedRecordId },
@@ -778,7 +819,12 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       })
       return { request: reverted, reverted: true }
     } catch (err) {
-      const message = errorMessage(err)
+      const message = explainFailure(
+        ctx,
+        claimed,
+        err,
+        "Something went wrong, so this change was not undone.",
+      )
       const failed =
         (await deps.store.updateRequest(ctx.workspaceId, claimed.id, {
           revertError: message,
@@ -793,8 +839,8 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
   /*
    * A request records which model proposed it. Which model powers the AI is
    * installation configuration, so only a system admin sees it
-   * (`canSeeAiModel`). Redaction happens HERE, at the public boundary only:
-   * the stored row, the audit trail and the events keep the real model.
+   * (`canSeeAiModel`). Redaction happens HERE, at the public boundary; the
+   * stored row keeps the model, and audit rows and events never carry it.
    */
   function visible<T extends { request: AiActionRequestRecord }>(
     ctx: AiGovernanceServiceContext,
