@@ -6,6 +6,13 @@ const APP = "https://crm.example.test"
 const templates = createEmailTemplates(() => APP)
 const url = "/somewhere#token=abc-123"
 
+test("a long name or address cannot make an email wider than a phone", () => {
+  for (const [name, { html }] of Object.entries(all("x".repeat(60)))) {
+    const cells = html.match(/<td class="(?:card|foot)" style="[^"]*overflow-wrap:anywhere;"/g)
+    expect([name, cells?.length]).toEqual([name, 2])
+  }
+})
+
 /** One of each, filled with `value` wherever a person can type something. */
 function all(value: string) {
   return {

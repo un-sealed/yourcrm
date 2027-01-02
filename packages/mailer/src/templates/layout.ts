@@ -38,6 +38,12 @@ export type RenderedEmail = { subject: string; html: string; text: string }
 const PRODUCT = "Unsealed CRM"
 const FONT = "Manrope,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
+/**
+ * A long web address or name has no place to break, and one of them would
+ * make the whole email wider than a phone. Mail apps know one or the other.
+ */
+const BREAK_LONG_WORDS = "word-break:break-word;overflow-wrap:anywhere;"
+
 export function renderEmail(content: EmailContent): RenderedEmail {
   return { subject: content.subject, html: renderHtml(content), text: renderText(content) }
 }
@@ -106,10 +112,10 @@ function renderHtml(content: EmailContent): string {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr><td class="canvas page" align="center" style="padding:40px 16px;background:#eeeeec;font-family:${FONT};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;text-align:left;">
-<tr><td class="card" style="padding:36px 40px 20px;background:#ffffff;border:1px solid #e6e6e2;border-radius:24px;">
+<tr><td class="card" style="padding:36px 40px 20px;background:#ffffff;border:1px solid #e6e6e2;border-radius:24px;${BREAK_LONG_WORDS}">
 ${body.filter(Boolean).join("\n")}
 </td></tr>
-<tr><td class="foot" style="padding:24px 40px 0;">
+<tr><td class="foot" style="padding:24px 40px 0;${BREAK_LONG_WORDS}">
 ${footer.filter(Boolean).join("\n")}
 </td></tr>
 </table>
