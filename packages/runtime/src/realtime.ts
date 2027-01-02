@@ -68,12 +68,12 @@ const NOTIFICATION_CHANGES: ReadonlySet<string> = new Set([
  * startup, next to the event publisher. It does not go through the worker:
  * seconds later it would be worth nothing.
  */
-export function attachRealtimePublisher(bus: EventBus): () => void {
+export function attachRealtimePublisher(bus: EventBus, publish = publishToUser): () => void {
   return bus.on("*", async (event) => {
     if (!NOTIFICATION_CHANGES.has(event.event)) return
     const userId = notificationOwner(event)
     if (userId === null) return
-    await publishToUser(event.workspaceId, userId, {
+    await publish(event.workspaceId, userId, {
       type: event.event,
       entityId: event.entityId,
       after: event.after,

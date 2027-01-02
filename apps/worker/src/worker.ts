@@ -92,7 +92,7 @@ async function runJob(handler: JobHandler | undefined, job: Job): Promise<JobSum
 }
 
 /** Called after every failed try, also by BullMQ itself for a job that stalled too often. */
-function reportFailure(job: Job | undefined, error: Error): void {
+export function reportFailure(job: Job | undefined, error: Error): void {
   const attempts = job?.opts.attempts ?? 1
   const isFinal =
     !job || error instanceof UnrecoverableError || job.attemptsMade >= attempts || !!job.finishedOn

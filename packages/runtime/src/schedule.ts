@@ -6,6 +6,7 @@ import {
   type JobDefinition,
   type MaintenancePayload,
 } from "@unsealed-crm/workflows"
+import type { Queue } from "bullmq"
 import { getQueue } from "./queues"
 
 /**
@@ -27,6 +28,8 @@ export const schedules: readonly Schedule[] = [
   { job: webhookReconcileJob, every: MINUTE },
 ]
 
+type ScheduleQueue = Pick<Queue, "getJobSchedulers" | "upsertJobScheduler" | "removeJobScheduler">
+
 /**
  * Make Redis hold exactly the schedules above.
  *
@@ -35,8 +38,10 @@ export const schedules: readonly Schedule[] = [
  * find the lost work. What is right already is left alone, because writing a
  * schedule starts its interval anew.
  */
-export async function ensureSchedules(wanted: readonly Schedule[] = schedules): Promise<void> {
-  const queue = getQueue(QueueNames.Maintenance)
+export async function ensureSchedules(
+  wanted: readonly Schedule[] = schedules,
+  queue: ScheduleQueue = getQueue(QueueNames.Maintenance),
+): Promise<void> {
   const existing = new Map(
     (await queue.getJobSchedulers()).map((scheduler) => [scheduler.key, scheduler]),
   )

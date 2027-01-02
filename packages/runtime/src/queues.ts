@@ -1,6 +1,6 @@
 import { logger } from "@unsealed-crm/observability"
 import type { JobDefinition, QueueName } from "@unsealed-crm/workflows"
-import { Queue } from "bullmq"
+import { Queue, type JobsOptions } from "bullmq"
 import type { Redis } from "ioredis"
 import { createRedis } from "./redis"
 
@@ -37,24 +37,29 @@ export async function enqueueJob<TPayload>(
   options: EnqueueOptions = {},
 ): Promise<boolean> {
   const data = definition.schema.parse(payload)
-  const id = definition.jobId(data)
-  const jobId = options.again ? `${id}.${Math.floor(Date.now() / 60_000)}` : id
+  const jobOptions = jobOptionsFor(definition, data, options)
   try {
-    await withProducer(() =>
-      getQueue(definition.queue).add(definition.name, data, {
-        jobId,
-        attempts: definition.options.attempts,
-        backoff: {
-          type: definition.options.backoff.type,
-          delay: definition.options.backoff.delayMs,
-        },
-        ...(options.runAt ? { delay: Math.max(0, options.runAt.getTime() - Date.now()) } : {}),
-      }),
-    )
+    await withProducer(() => getQueue(definition.queue).add(definition.name, data, jobOptions))
     return true
   } catch (err) {
-    logger.warn("job_not_queued", { job: definition.name, jobId, error: err })
+    logger.warn("job_not_queued", { job: definition.name, jobId: jobOptions.jobId, error: err })
     return false
+  }
+}
+
+/** Our job definition in the words of BullMQ. */
+export function jobOptionsFor<TPayload>(
+  { jobId, options: { attempts, backoff } }: JobDefinition<TPayload>,
+  payload: TPayload,
+  { again = false, runAt }: EnqueueOptions = {},
+  now = Date.now(),
+): JobsOptions {
+  const id = jobId(payload)
+  return {
+    jobId: again ? `${id}.${Math.floor(now / 60_000)}` : id,
+    attempts,
+    backoff: { type: backoff.type, delay: backoff.delayMs },
+    ...(runAt ? { delay: Math.max(0, runAt.getTime() - now) } : {}),
   }
 }
 
