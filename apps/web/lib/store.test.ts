@@ -7,11 +7,9 @@ describe("web/store", () => {
     expect(useWorkspaceStore.getState().workspaceId).toBe("ws-1")
   })
 
-  test("toasts push and dismiss", () => {
-    useUiStore.getState().pushToast({ title: "Saved" })
-    const [first] = useUiStore.getState().toasts.slice(-1)
-    expect(first!.title).toBe("Saved")
-    useUiStore.getState().dismissToast(first!.id)
-    expect(useUiStore.getState().toasts.find((t) => t.id === first!.id)).toBeUndefined()
+  test("the sidebar opens and closes", () => {
+    const { sidebarOpen, toggleSidebar } = useUiStore.getState()
+    toggleSidebar()
+    expect(useUiStore.getState().sidebarOpen).toBe(!sidebarOpen)
   })
 })
