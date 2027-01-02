@@ -1,14 +1,18 @@
 import { z } from "zod"
 import {
+  BookingEvents,
   CalendarEvents,
   CommunicationEvents,
   CrmEvents,
+  CustomObjectEvents,
   FileEvents,
   FormEvents,
   InvoiceEvents,
+  KnowledgeBaseEvents,
   PipelineEvents,
   ProductEvents,
   QuoteEvents,
+  SupportEvents,
 } from "@unsealed-crm/events"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
 import type { WorkflowFilterNode, WorkflowFilterTree } from "./types"
@@ -34,9 +38,14 @@ import type { WorkflowFilterNode, WorkflowFilterTree } from "./types"
  *    own events. This is the cheapest layer of loop protection: the
  *    cascade can only grow through *business* events, which the depth
  *    counter then bounds.
- *  - `AiEvents`, `ReportEvents`, `DashboardEvents`, `SearchEvents`,
- *    `TransferEvents` — read/telemetry events with no useful reaction in
- *    P0. Adding one is a single line here.
+ *  - `AiEvents`, `ReportEvents`, `DashboardEvents`, `TransferEvents` —
+ *    read/telemetry events with no useful reaction in P0. Adding one is a
+ *    single line here.
+ *  - `booking_link.created` and the events about the SHAPE of custom objects:
+ *    an admin sets those up once, nothing has to follow from them.
+ *
+ * What is on offer has to happen: `../event-catalogue.test.ts` drives the
+ * services and fails for every trigger that none of them emits.
  *
  * EXTENSION POINT: cron/schedule triggers are out of scope for P0 (spec 25
  * §3 lists them). They arrive as a second trigger *kind* — a nullable
@@ -54,6 +63,13 @@ export const WORKFLOW_TRIGGER_EVENTS: readonly string[] = [
   ...Object.values(InvoiceEvents),
   ...Object.values(CalendarEvents),
   ...Object.values(CommunicationEvents),
+  ...Object.values(SupportEvents),
+  BookingEvents.Booked,
+  BookingEvents.Cancelled,
+  CustomObjectEvents.RecordCreated,
+  CustomObjectEvents.RecordUpdated,
+  CustomObjectEvents.RecordDeleted,
+  ...Object.values(KnowledgeBaseEvents),
 ]
 
 const TRIGGER_EVENT_SET = new Set(WORKFLOW_TRIGGER_EVENTS)
