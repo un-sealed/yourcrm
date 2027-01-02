@@ -1,3 +1,4 @@
+export { aiUsagePeriod, type AiUsagePeriod } from "./period"
 export { AiBudgetExceededError, AiRequestLimitError, createAiSpendGuard } from "./guard"
 export {
   AI_USAGE_OBJECT,

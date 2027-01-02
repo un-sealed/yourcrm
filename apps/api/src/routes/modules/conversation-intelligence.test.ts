@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import type { Session } from "@unsealed-crm/auth"
+import { createAiSpendGuard } from "@unsealed-crm/crm/src/ai-usage"
 import { createStubAiProvider } from "@unsealed-crm/crm/src/ai-assistant"
 import type { AiActionProposalPort } from "@unsealed-crm/crm/src/ai-governance"
 import {
@@ -11,7 +12,13 @@ import {
   type ConversationIntelligenceService,
   type ConversationIntelligenceStore,
 } from "@unsealed-crm/crm/src/conversation-intelligence"
-import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unsealed-crm/testing"
+import {
+  createFakeAiUsageStore,
+  createApiClient,
+  createStore,
+  makeBaseRecord,
+  makeSession,
+} from "@unsealed-crm/testing"
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
@@ -59,7 +66,7 @@ function makeFakeService(
         ...input,
         requestedBy: actorId ?? null,
       }) as unknown as ConversationAnalysisRecord,
-    updateAnalysis: async (workspaceId, id, patch) =>
+    updateAnalysis: async (workspaceId, id, _when, patch) =>
       analyses.update(id, workspaceId, {
         ...patch,
       } as Partial<Stored>) as unknown as ConversationAnalysisRecord | null,
@@ -126,6 +133,8 @@ function makeFakeService(
         text: '{"summary":"Ada asked for the quote.","items":[{"title":"Call Ada on Friday"}],"topics":["Renewal"],"label":"neutral"}',
       })),
     }),
+    spend: createAiSpendGuard({ store: createFakeAiUsageStore(), defaultMonthlyTokenLimit: 0 }),
+    logFailure: () => undefined,
     audit: async () => undefined,
     events: { emit: async () => undefined },
     governance,
