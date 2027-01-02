@@ -121,6 +121,13 @@ describe("observability/scrub: errors", () => {
     expect(cause).toMatchObject({ message: "connect ECONNREFUSED", code: "ECONNREFUSED" })
   })
 
+  test("names the class when the error itself is only called Error", () => {
+    class QueryError extends Error {}
+    const [details] = describeError(new QueryError("x"))
+    expect(details?.type).toBe("QueryError")
+    expect(details?.frames).toStartWith("at ")
+  })
+
   test("takes the first error of an aggregate that has no cause", () => {
     const chain = describeError(new AggregateError([new Error("over IPv6")], "all failed"))
     expect(chain.map((error) => error.message)).toEqual(["all failed", "over IPv6"])

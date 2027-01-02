@@ -141,16 +141,16 @@ function describeOne(error: Error): ErrorDetails {
   // the message may itself contain text that looks like a stack frame.
   const at = error.message ? stack.indexOf(error.message) : -1
   const frames = at >= 0 ? stack.slice(at + error.message.length) : stack
-  const firstFrame = frames.search(/^\s*at /m)
+  const firstFrame = frames.search(/^[ \t]*at /m)
+  // Many libraries, Drizzle among them, name the class but not the error.
+  const type = error.name === "Error" ? error.constructor?.name : error.name
   return {
-    type: scrubText(error.name || "Error", 100),
+    type: scrubText(type || "Error", 100),
     message: scrubText(error.message),
     ...(typeof code === "string" || typeof code === "number"
       ? { code: scrubText(String(code), 100) }
       : {}),
-    ...(firstFrame >= 0
-      ? { frames: scrubText(frames.slice(firstFrame).trimEnd(), MAX_STACK) }
-      : {}),
+    ...(firstFrame >= 0 ? { frames: scrubText(frames.slice(firstFrame).trim(), MAX_STACK) } : {}),
   }
 }
 
