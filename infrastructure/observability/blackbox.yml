@@ -1,0 +1,9 @@
+modules:
+  site:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      fail_if_not_ssl: true
+      # The web app answers 200 with "degraded" when it cannot reach the API.
+      fail_if_body_not_matches_regexp: ['"status":"ok"']

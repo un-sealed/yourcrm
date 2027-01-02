@@ -340,6 +340,90 @@ services:
       postgres: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
 
+  # Alerts by email or webhook. What is watched: infrastructure/observability/rules.yml
+  prometheus:
+    <<: *service
+    profiles: [monitoring]
+    image: quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438
+    entrypoint: [sh, -c]
+    command:
+      - |
+        host=$${APP_URL#*://} && host=$${host%%[:/]*} &&
+        sed "s|SITE_HOST|$$host|; s|SITE_PORT|$$HTTPS_PORT|" /etc/prometheus/prometheus.yml > /tmp/prometheus.yml &&
+        exec prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus \
+          --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=2GB
+    environment:
+      APP_URL: ${APP_URL:?Create the settings with infrastructure/deploy/create-env.sh}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    volumes:
+      - ./infrastructure/observability:/etc/prometheus:ro
+      - prometheusdata:/prometheus
+    tmpfs: [/tmp]
+    networks: [frontend]
+    mem_limit: 384m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      start_period: 1m
+      start_interval: 1s
+
+  alertmanager:
+    <<: *service
+    profiles: [monitoring]
+    image: quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09
+    entrypoint: [sh, /etc/observability/alertmanager.sh]
+    command: []
+    environment:
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_REQUIRE_TLS: ${ALERT_REQUIRE_TLS:-true}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    volumes:
+      - ./infrastructure/observability:/etc/observability:ro
+      - alertmanagerdata:/alertmanager
+    tmpfs: [/tmp]
+    networks: [public, frontend]
+    mem_limit: 128m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  # Opens the site every minute, the way a visitor does.
+  blackbox:
+    <<: *service
+    profiles: [monitoring]
+    image: quay.io/prometheus/blackbox-exporter:v0.30.0@sha256:d3ba6493692667093eba46635d7ab4ea31bc462825572990faac0bb824bdbd95
+    command: [--config.file=/etc/observability/blackbox.yml]
+    volumes:
+      - ./infrastructure/observability:/etc/observability:ro
+    networks: [frontend]
+    mem_limit: 64m
+
+  # Free disk space and the numbers of the backup job. It sees the disk through the one volume they
+  # share, which lies on the same disk as all others, so it needs no access to the server itself.
+  node-exporter:
+    <<: *service
+    profiles: [monitoring]
+    image: quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7
+    command:
+      - --collector.disable-defaults
+      - --collector.filesystem
+      - --collector.textfile
+      - --collector.textfile.directory=/metrics
+    volumes:
+      - metrics:/metrics:ro
+    networks: [frontend]
+    mem_limit: 64m
+
 networks:
   # The only way out to the internet.
   public:
@@ -361,3 +445,5 @@ volumes:
   backups:
   # Numbers the backup job leaves for the monitoring profile.
   metrics:
+  prometheusdata:
+  alertmanagerdata:
