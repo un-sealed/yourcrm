@@ -1,9 +1,12 @@
 import { AutomationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
 import {
+  assertMayInstructWorkflow,
   assertWorkflowActionAllowed,
   assertWorkflowActorResolved,
+  visibleWorkflowRun,
   workflowPermission,
+  workflowRunsAs,
   WORKFLOW_OBJECT,
 } from "./access"
 import {
@@ -136,6 +139,15 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+/** The parts of a workflow that decide what it does, and with whose access. */
+const WHAT_IT_DOES = [
+  "triggerEvent",
+  "triggerEntityType",
+  "conditions",
+  "actions",
+  "ownerId",
+] as const
+
 /** The actions of a saved workflow. They are JSON, so nothing about them is certain. */
 function storedActions(workflow: WorkflowRecord): { type: string }[] {
   return (Array.isArray(workflow.actions) ? workflow.actions : []).filter(
@@ -229,6 +241,10 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       patch.ownerId == null || patch.ownerId === ctx.actorId
         ? patch.ownerId
         : assertMayAssignOwner(ctx, patch.ownerId)
+    // Its name and description are anybody's to improve, what it does is not.
+    if (WHAT_IT_DOES.some((key) => patch[key] !== undefined)) {
+      assertMayInstructWorkflow(ctx, workflowRunsAs({ ...before, ...patch }))
+    }
     const after = await deps.store.update(
       ctx.workspaceId,
       id,
@@ -335,7 +351,8 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
   ): Promise<WorkflowRunListResult> {
     requirePermission(workflowPermission(ctx, "read"))
     const query = workflowRunQuerySchema.parse(rawQuery)
-    return deps.store.listRuns(ctx.workspaceId, query)
+    const page = await deps.store.listRuns(ctx.workspaceId, query)
+    return { ...page, data: page.data.map((run) => visibleWorkflowRun(ctx, run)) }
   }
 
   async function getRun(
@@ -346,7 +363,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     const run = await deps.store.findRunById(ctx.workspaceId, runId)
     if (!run) throw new WorkflowRunNotFoundError(runId)
     const steps = await deps.store.listRunSteps(ctx.workspaceId, runId)
-    return { run, steps }
+    return { run: visibleWorkflowRun(ctx, run), steps }
   }
 
   /* ------------------------------- dispatch ------------------------------- */
