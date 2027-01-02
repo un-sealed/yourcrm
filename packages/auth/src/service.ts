@@ -194,7 +194,7 @@ function decoyPasswordHash(): Promise<string> {
   }))
 }
 
-const TOO_MANY_LOGINS = "Too many login attempts. Try again later."
+const TOO_MANY_LOGINS = "Too many login attempts. Wait ten minutes, then try again."
 
 /** The limiter key of an account's password attempts. */
 export function loginAccountKey(email: string): string {

@@ -30,7 +30,10 @@ function testApp(store: AuthStore, deps: Omit<AuthRouteDeps, "store"> = {}) {
     await next()
   })
   app.use("*", auth(store))
-  app.route("/api/v1/auth", createRoutes({ store, onJoined: async () => {}, ...deps }))
+  app.route(
+    "/api/v1/auth",
+    createRoutes({ store, onJoined: async () => {}, endConnections: async () => {}, ...deps }),
+  )
   return app
 }
 
@@ -241,12 +244,18 @@ describe("api/auth", () => {
   })
 
   test("logout revokes the session and clears the cookie; /me then 401", async () => {
-    const app = testApp(await seededStore())
+    const disconnected: string[][] = []
+    const app = testApp(await seededStore(), {
+      endConnections: async (...who) => void disconnected.push(who),
+    })
     const loginRes = await postJson(app, "/api/v1/auth/login", {
       email: "owner@unsealed.local",
       password: "Password123!",
     })
     const token = sessionTokenFromCookie(loginRes)
+    const { user, workspaceId } = await dataOf<{ user: { id: string }; workspaceId: string }>(
+      loginRes,
+    )
 
     const meBefore = await app.request("/api/v1/auth/me", {
       headers: { cookie: `unsealed_crm_session=${token}` },
@@ -259,6 +268,7 @@ describe("api/auth", () => {
     })
     expect(logoutRes.status).toBe(200)
     expect(logoutRes.headers.get("set-cookie")).toContain("Max-Age=0")
+    expect(disconnected).toEqual([[workspaceId, user.id]])
 
     const meAfter = await app.request("/api/v1/auth/me", {
       headers: { cookie: `unsealed_crm_session=${token}` },

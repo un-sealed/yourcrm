@@ -51,8 +51,8 @@ import type { AppEnv } from "../../hono-env"
 import { createInviteMail } from "../../lib/account-mail"
 import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
 import { denyApiKeys, requireConfirmedEmail, requireSession } from "../../middleware/auth"
-import { disconnectUser } from "../../realtime/hub"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
+import { endConnections } from "../../realtime/delivery"
 
 /**
  * Settings, security & compliance module (specs 40 + 41, P0).
@@ -132,7 +132,7 @@ function defaultSettingsService(): WorkspaceSettingsService {
     // The session primitives: 32 CSPRNG bytes, stored only as SHA-256 hex.
     tokens: { generate: generateSessionToken, hash: hashSessionToken },
     inviteMail: createInviteMail(),
-    onAccessEnded: async (workspaceId, userId) => disconnectUser(workspaceId, userId),
+    onAccessEnded: endConnections,
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },

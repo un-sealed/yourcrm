@@ -21,8 +21,9 @@
 
 export type RealtimeClient = {
   send(data: string): void
-  /** Whose connection it is, and how to end it. Needed for `disconnectUser()`. */
+  /** Whose connection it is. */
   userId?: string
+  /** End the connection. Whoever still has access opens the next one. */
   close?(): void
 }
 
@@ -57,11 +58,7 @@ export function publishToChannel(channel: string, payload: unknown): void {
   }
 }
 
-/**
- * End the live connections of somebody who lost access to a workspace. A
- * connection is only checked when it opens, so without this they would keep
- * receiving what happens there.
- */
+/** End every connection one person has in one workspace, see `delivery.ts`. */
 export function disconnectUser(workspaceId: string, userId: string): void {
   for (const client of channels.get(workspaceChannel(workspaceId)) ?? []) {
     if (client.userId === userId) client.close?.()

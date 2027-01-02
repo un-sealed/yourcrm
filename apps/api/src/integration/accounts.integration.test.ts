@@ -62,6 +62,7 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
       loginLimiters: createLoginRateLimiters(),
       inBackground: (_task, work) => void background.push(work()),
       onJoined: async (member) => void joined.push(member),
+      onSessionsEnded: async () => {},
     })
   })
   afterAll(async () => {
@@ -250,6 +251,25 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
       member: { role: "member" },
       revokedInvites: [{ email: "friend@example.com" }],
     })
+  })
+
+  test("an owner who becomes an admin only takes back invitations to be an owner", async () => {
+    const owner = await signUp()
+    const workspaceId = owner.session.workspaceId ?? ""
+    const second = await signUp()
+    const { token } = await inviteTo(owner.session, second.email, "owner")
+    await account.acceptInvitation({ token }, second.session)
+    await inviteTo(owner.session, "boss@example.com", "owner")
+    await inviteTo(owner.session, "helper@example.com", "admin")
+
+    const own = await settings.findActiveMemberByUser(db, workspaceId, owner.session.user.id)
+    const demoted = await settings.updateMemberRole(
+      db,
+      workspaceId,
+      own?.membershipId ?? "",
+      "admin",
+    )
+    expect(demoted?.revokedInvites.map((invite) => invite.email)).toEqual(["boss@example.com"])
   })
 
   test("with a membership end its keys and invitations, and they do not come back", async () => {

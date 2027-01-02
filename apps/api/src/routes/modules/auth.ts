@@ -34,6 +34,7 @@ import {
   type Session,
 } from "@unsealed-crm/auth"
 import { getDb } from "@unsealed-crm/database"
+import { captureException } from "@unsealed-crm/observability"
 import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
@@ -55,6 +56,7 @@ import {
 } from "../../lib/rate-limit"
 import { denyApiKeys, requireAccount } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
+import { endConnections } from "../../realtime/delivery"
 
 /**
  * Accounts (spec 04-authentication, P0): the HTTP layer over
@@ -81,6 +83,7 @@ export type AuthRouteDeps = {
   mail?: AccountMail
   inBackground?: typeof runInBackground
   onJoined?: typeof announceJoined
+  endConnections?: typeof endConnections
 }
 
 function requestMetaOf(c: Context<AppEnv>) {
@@ -102,6 +105,8 @@ function setSessionCookie(c: Context<AppEnv>, token: string) {
 function mapError(c: Context<AppEnv>, err: unknown) {
   if (err instanceof RateLimitedError) return tooManyRequests(c, err.retryAfterMs, err.message)
   if (err instanceof AuthError) {
+    // The person is told what they can do about it. This is for whoever runs the installation.
+    if (err.cause) captureException(err.cause, { msg: "auth_request_failed", code: err.code })
     return c.json(errorEnvelope(err.code, err.message, c.get("requestId")), err.status)
   }
   throw err
@@ -159,6 +164,13 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
   const mail = deps.mail ?? createAccountMail()
   const inBackground = deps.inBackground ?? runInBackground
 
+  /** In every workspace: a connection stays in the one it was opened in. */
+  const onSessionsEnded = async (userId: string) => {
+    const end = deps.endConnections ?? endConnections
+    const memberships = await store().listMembershipsForUser(userId)
+    await Promise.all(memberships.map(({ workspaceId }) => end(workspaceId, userId)))
+  }
+
   let cachedAccount: AccountService | null = null
   const account = () =>
     (cachedAccount ??= createAccountService({
@@ -169,6 +181,7 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
       loginLimiters: limiters,
       inBackground,
       onJoined: deps.onJoined ?? announceJoined,
+      onSessionsEnded,
     }))
 
   /** Creating another workspace is signing up once more, without a new person. */
@@ -235,6 +248,8 @@ export function createRoutes(deps: AuthRouteDeps = {}) {
 
   app.post("/logout", denyApiKeys(), async (c) => {
     await logoutUser(store(), getCookie(c, SESSION_COOKIE_NAME))
+    const session = c.get("session")
+    if (session) await onSessionsEnded(session.user.id)
     c.header("set-cookie", clearSessionCookie())
     return c.json({ data: { loggedOut: true } })
   })

@@ -31,18 +31,22 @@ function setUp(options: { delivers?: boolean; now?: () => number } = {}) {
   const sent: AccountMailMessage[] = []
   const background: Promise<void>[] = []
   const joined: JoinedMember[] = []
+  /** Whose live connections were ended, in order. */
+  const disconnected: string[] = []
   const loginLimiters = createLoginRateLimiters()
+  const secrets = createSecretBox("k".repeat(32))
   const account = createAccountService({
     store,
     mail: {
       delivers: options.delivers ?? true,
       send: async (message) => void sent.push(message),
     },
-    secrets: createSecretBox("k".repeat(32)),
+    secrets,
     limiters: createAccountRateLimiters(),
     loginLimiters,
     inBackground: (_task, work) => void background.push(work()),
     onJoined: async (member) => void joined.push(member),
+    onSessionsEnded: async (userId) => void disconnected.push(userId),
     now: options.now,
   })
 
@@ -68,7 +72,12 @@ function setUp(options: { delivers?: boolean; now?: () => number } = {}) {
   const logIn = (password = PASSWORD, email = "ada@example.com") =>
     loginUser(store, { email, password }, META, loginLimiters)
 
-  return { account, store, mails, tokenFor, signUp, sessionOf, logIn, joined }
+  const changeEncryptionKey = () => void Object.assign(secrets, createSecretBox("n".repeat(32)))
+
+  return {
+    ...{ account, store, mails, tokenFor, signUp, sessionOf, logIn },
+    ...{ joined, disconnected, changeEncryptionKey },
+  }
 }
 
 async function codeOf(attempt: Promise<unknown>): Promise<string> {
@@ -84,7 +93,7 @@ async function codeOf(attempt: Promise<unknown>): Promise<string> {
 describe("auth/account password reset", () => {
   test("sets a new password once, ends every session and says so by mail", async () => {
     const t = setUp()
-    const { token: sessionToken } = await t.signUp()
+    const { token: sessionToken, session } = await t.signUp()
     await t.account.requestPasswordReset("ada@example.com", META)
     const token = await t.tokenFor("password_reset")
 
@@ -92,6 +101,7 @@ describe("auth/account password reset", () => {
     await t.account.resetPassword({ token, password: "a new password" })
 
     expect(await resolveSession(t.store, sessionToken)).toBeNull()
+    expect(t.disconnected).toEqual([session.user.id])
     expect(await codeOf(t.logIn())).toBe("INVALID_CREDENTIALS")
     expect((await t.logIn("a new password")).status).toBe("signed_in")
     expect((await t.mails()).map((m) => m.kind)).toEqual(["password_changed"])
@@ -169,7 +179,9 @@ describe("auth/account change password", () => {
       t.account.changePassword(session, { currentPassword, newPassword })
     expect(await codeOf(change("wrong", "a new password"))).toBe("WRONG_PASSWORD")
     expect(await codeOf(change(PASSWORD, PASSWORD))).toBe("SAME_PASSWORD")
+    expect(t.disconnected).toEqual([])
     await change(PASSWORD, "a new password")
+    expect(t.disconnected).toEqual([session.user.id])
 
     expect(await resolveSession(t.store, token)).not.toBeNull()
     if (other.status !== "signed_in") throw new Error("expected a session")
@@ -402,6 +414,25 @@ describe("auth/account two-step sign-in", () => {
     expect((await t.logIn("a new password")).status).toBe("code_needed")
   })
 
+  test("after ENCRYPTION_KEY was changed, recovery codes get in and it can be set up anew", async () => {
+    const t = await withTwoStep()
+    const [first = "", second = ""] = t.recoveryCodes
+    t.pass(30_000)
+    t.changeEncryptionKey()
+    const challenge = await t.challenge()
+    const refusal = await t.account.finishSignIn({ challenge, code: t.code() }).catch((err) => err)
+    expect(refusal).toMatchObject({ code: "TWO_STEP_UNAVAILABLE", status: 503 })
+    // The person is told what to do, the log what is wrong.
+    expect(refusal.message).toContain("use a recovery code")
+    expect(String(refusal.cause)).toContain("ENCRYPTION_KEY")
+    await t.account.finishSignIn({ challenge, code: first })
+
+    await t.account.turnOffTwoStep(t.session, { password: PASSWORD, code: second })
+    const { secret } = await t.account.startTwoStep(t.session, PASSWORD)
+    const code = totpCode(secret, totpStepAt(Date.now() + 30_000))
+    expect((await t.account.confirmTwoStep(t.session, code)).recoveryCodes).toHaveLength(10)
+  })
+
   test("the secret is not in the store, only sealed", async () => {
     const t = await withTwoStep()
     const secret = new URL(t.url).searchParams.get("secret") ?? "missing"
@@ -424,7 +455,12 @@ describe("auth/account sessions", () => {
     const other = list.find((s) => !s.current)?.id ?? ""
     await t.account.signOutSession(session, other)
     expect(await codeOf(t.account.signOutSession(session, other))).toBe("SESSION_NOT_FOUND")
+    expect(t.disconnected).toEqual([session.user.id])
     expect(await t.account.signOutOthers(session)).toBe(1)
+    expect(t.disconnected).toHaveLength(2)
+    // Nobody was signed out, so nobody has to connect again.
+    expect(await t.account.signOutOthers(session)).toBe(0)
+    expect(t.disconnected).toHaveLength(2)
     expect(await t.account.listSessions(session)).toHaveLength(1)
     expect(await resolveSession(t.store, token)).not.toBeNull()
   })

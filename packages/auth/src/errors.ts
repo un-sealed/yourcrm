@@ -29,6 +29,8 @@ export const AUTH_ERROR_CODES = [
   // Two-step sign-in, sessions, workspaces.
   "TWO_STEP_ALREADY_ON",
   "TWO_STEP_OFF",
+  // Our fault: the secret can't be read. `cause` says why, for the log.
+  "TWO_STEP_UNAVAILABLE",
   "SESSION_NOT_FOUND",
   "NOT_A_MEMBER",
   "VALIDATION_ERROR",
@@ -41,8 +43,13 @@ export type AuthErrorStatus = 400 | 401 | 403 | 404 | 409 | 410 | 429 | 500 | 50
 export class AuthError extends Error {
   readonly code: AuthErrorCode
   readonly status: AuthErrorStatus
-  constructor(code: AuthErrorCode, message: string, status: AuthErrorStatus = 400) {
-    super(message)
+  constructor(
+    code: AuthErrorCode,
+    message: string,
+    status: AuthErrorStatus = 400,
+    options?: ErrorOptions,
+  ) {
+    super(message, options)
     this.name = "AuthError"
     this.code = code
     this.status = status

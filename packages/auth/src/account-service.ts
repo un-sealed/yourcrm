@@ -49,6 +49,7 @@ export const EMAIL_CONFIRM_TTL_MS = 24 * HOURS
 
 /** Wrong codes one password step survives. */
 const CODE_TRIES_PER_SIGN_IN = 5
+const TOO_MANY_MAILS = "Too many emails for now. Wait an hour, then try again."
 
 export type AccountMailMessage = { to: string; name: string | null } & (
   | { kind: "confirm_email"; token: string; expiresInMinutes: number }
@@ -78,6 +79,8 @@ export type AccountServiceDeps = {
   inBackground: (task: string, work: () => Promise<void>) => void
   /** Somebody is in a workspace who was not before. */
   onJoined: (member: JoinedMember) => Promise<void>
+  /** Sessions of this person were ended, so what those hold open has to end too. */
+  onSessionsEnded: (userId: string) => Promise<void>
   now?: () => number
 }
 
@@ -242,8 +245,8 @@ export function createAccountService(deps: AccountServiceDeps) {
    */
   async function requestPasswordReset(email: string, meta: RequestMeta = {}): Promise<void> {
     requireMail()
-    await spendAttempt(limiters.resetIp, `ip:${meta.ip ?? "unknown"}`)
-    await spendAttempt(limiters.resetEmail, email)
+    await spendAttempt(limiters.resetIp, `ip:${meta.ip ?? "unknown"}`, TOO_MANY_MAILS)
+    await spendAttempt(limiters.resetEmail, email, TOO_MANY_MAILS)
     deps.inBackground("mail:password_reset", async () => {
       const user = await store.findUserByEmail(email)
       if (!user) return
@@ -271,6 +274,7 @@ export function createAccountService(deps: AccountServiceDeps) {
       passwordHash: await hashPassword(input.password),
     })
     if (!done) throw linkUsed()
+    await deps.onSessionsEnded(link.userId)
     // Earlier wrong guesses must not keep the owner out with the right password.
     await deps.loginLimiters.perAccount.reset(loginAccountKey(link.email))
     const user = await store.findUserById(link.userId)
@@ -299,6 +303,7 @@ export function createAccountService(deps: AccountServiceDeps) {
       passwordHash: await hashPassword(input.newPassword),
       keepSessionId: sessionId,
     })
+    await deps.onSessionsEnded(userId)
     notify({
       kind: "password_changed",
       to: session.user.email,
@@ -395,7 +400,7 @@ export function createAccountService(deps: AccountServiceDeps) {
     if (input.email === user.email) {
       throw new AuthError("SAME_EMAIL", "This is your address already.", 400)
     }
-    await spendAttempt(limiters.confirmMail, user.id)
+    await spendAttempt(limiters.confirmMail, user.id, TOO_MANY_MAILS)
     if (await store.findUserByEmail(input.email)) throw emailTaken()
     const link = await createLink(user, "email_change", input.email, EMAIL_CONFIRM_TTL_MS)
     await sendOrFail({ kind: "confirm_new_email", to: input.email, name: user.name, ...link })
@@ -460,13 +465,16 @@ export function createAccountService(deps: AccountServiceDeps) {
     if (!(await store.revokeSession(session.user.id, id))) {
       throw new AuthError("SESSION_NOT_FOUND", "That device is signed out already.", 404)
     }
+    await deps.onSessionsEnded(session.user.id)
     await record(session.user.id, "account.session_ended", meta, { count: 1 })
   }
 
   async function signOutOthers(session: Session, meta: RequestMeta = {}): Promise<number> {
     const { userId, sessionId } = personIn(session)
     const ended = await store.revokeOtherSessions(userId, sessionId)
-    if (ended > 0) await record(userId, "account.session_ended", meta, { count: ended })
+    if (ended === 0) return 0
+    await deps.onSessionsEnded(userId)
+    await record(userId, "account.session_ended", meta, { count: ended })
     return ended
   }
 
@@ -512,7 +520,7 @@ export function createAccountService(deps: AccountServiceDeps) {
     if (row?.confirmedAt) throw alreadyOn()
     if (!row) throw new AuthError("TWO_STEP_OFF", "Start the setup again.", 409)
     await countCode(user.id)
-    const secret = deps.secrets.open(row.sealedSecret, sealedFor(user.id))
+    const secret = openSecret(row.sealedSecret, user.id)
     const step = matchTotpStep(secret, digitsOf(code) ?? "", now())
     if (step === null) throw wrongCode()
     const recoveryCodes = generateRecoveryCodes()
@@ -527,6 +535,24 @@ export function createAccountService(deps: AccountServiceDeps) {
     notify({ kind: "two_step_on", to: user.email, name: user.name })
     await record(user.id, "account.two_step_on", meta)
     return { recoveryCodes }
+  }
+
+  /** Recovery codes are only hashed. So they still get somebody in when this fails. */
+  function openSecret(sealed: string, userId: string): string {
+    try {
+      return deps.secrets.open(sealed, sealedFor(userId))
+    } catch (cause) {
+      throw new AuthError(
+        "TWO_STEP_UNAVAILABLE",
+        "We can't check codes from your app any more. Set up two-step sign-in again. To log in, use a recovery code.",
+        503,
+        {
+          cause: new Error("a two-step secret does not open: was ENCRYPTION_KEY changed?", {
+            cause,
+          }),
+        },
+      )
+    }
   }
 
   function wrongCode(status: 400 | 401 = 400): AuthError {
@@ -560,7 +586,7 @@ export function createAccountService(deps: AccountServiceDeps) {
     const recovery = digits === null ? parseRecoveryCode(input) : null
     let used: "app" | "recovery" | null = null
     if (digits !== null) {
-      const secret = deps.secrets.open(row.sealedSecret, sealedFor(userId))
+      const secret = openSecret(row.sealedSecret, userId)
       const step = matchTotpStep(secret, digits, now())
       if (step !== null && (await store.useTwoStepStep(userId, step))) used = "app"
     } else if (recovery !== null) {

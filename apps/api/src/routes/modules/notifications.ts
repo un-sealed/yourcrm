@@ -260,7 +260,8 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
           leave = joinChannel(channel, {
             userId: session?.user.id,
             send: (data) => ws.send(data),
-            close: () => ws.close(1008, "access ended"),
+            // Whoever still has access may, and the others are refused.
+            close: () => ws.close(4000, "connect again"),
           })
         },
         onClose() {
