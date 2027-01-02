@@ -33,6 +33,9 @@ describe.skipIf(!TEST_DATABASE_URL)("0551 on a database in use (integration)", (
       await sql`INSERT INTO webhook_deliveries (workspace_id, subscription_id, event_id, event_name, body)
         VALUES (${ws!}, ${hook!}, 'e1', 'form.submitted', ${sent}),
           (${ws!}, ${hook!}, 'e2', 'person.created', ${other})`
+      await sql`INSERT INTO audit_events (workspace_id, action, object, after)
+        VALUES (${ws!}, 'submit', 'form_submission', ${sent}::text::jsonb->'after'),
+          (${ws!}, 'create', 'person', ${other}::text::jsonb->'after')`
 
       await runMigrations(database.url, { log: () => {} })
 
@@ -48,6 +51,17 @@ describe.skipIf(!TEST_DATABASE_URL)("0551 on a database in use (integration)", (
         SELECT body FROM webhook_deliveries ORDER BY event_id`
       expect(JSON.parse(bodies[0]?.body ?? "{}").after).toEqual({ ...kept, ipHash: null })
       expect(bodies[1]?.body).toBe(other)
+
+      const logged = await sql<{ object: string; after: unknown }[]>`
+        SELECT object, after FROM audit_events ORDER BY object`
+      expect([...logged]).toEqual([
+        { object: "form_submission", after: kept },
+        { object: "person", after: JSON.parse(other).after },
+      ])
+      // The log is closed again.
+      await expect(Promise.resolve(sql`UPDATE audit_events SET action = 'x'`)).rejects.toThrow(
+        "append-only",
+      )
     } finally {
       await sql.end({ timeout: 5 })
       await database.drop()
