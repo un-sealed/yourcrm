@@ -56,6 +56,8 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
 
   beforeAll(async () => {
     scratch = await createMigratedDatabase()
+    // Another test file may have left a connection open.
+    await closeDb()
     db = getDb(scratch.url)
     store = createAuthStore(db)
     account = createAccountService({
