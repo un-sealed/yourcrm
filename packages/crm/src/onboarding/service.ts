@@ -160,7 +160,7 @@ export function createOnboardingService(deps: OnboardingServiceDeps) {
         const nowIso = new Date().toISOString()
         const updated = await deps.store.markStepObservedDone(ctx.workspaceId, def.key, nowIso)
         completedAt = updated.stepCompletedAt[def.key] ?? nowIso
-        if (completedAt === nowIso) {
+        if (updated.recorded) {
           const completedSteps = ONBOARDING_STEPS.filter(
             (step) => updated.stepCompletedAt[step.key] !== undefined,
           ).length

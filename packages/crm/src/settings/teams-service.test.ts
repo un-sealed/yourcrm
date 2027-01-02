@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, test } from "bun:test"
-import { expectDenied, makeServiceContext } from "@unsealed-crm/testing"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import {
+  captureEvents,
+  expectDenied,
+  makeServiceContext,
+  type CapturedEvents,
+} from "@unsealed-crm/testing"
 import { createWorkspaceTeamService, WorkspaceTeamMembershipError } from "./teams-service"
 import type {
   SettingsAuditInput,
@@ -175,5 +180,51 @@ describe("settings/teams", () => {
     const team = await service.create(ctx, { name: "Temp" })
     await expect(service.update(ctx, team.id, {})).rejects.toThrow()
     await expect(service.update(ctx, team.id, { slug: "Not A Slug" })).rejects.toThrow()
+  })
+})
+
+describe("settings/teams/events", () => {
+  let events: CapturedEvents
+
+  beforeEach(() => {
+    events = captureEvents()
+  })
+
+  afterEach(() => {
+    events.release()
+  })
+
+  test("a team and the people in it are announced, a repeated removal is not", async () => {
+    const service = createWorkspaceTeamService(makeFake().deps)
+    const ctx = ctxFor("admin")
+    const team = await service.create(ctx, { name: "Field Sales" })
+    await service.update(ctx, team.id, { name: "Field Sales EMEA" })
+    await service.addMember(ctx, team.id, { membershipId: MEMBERSHIP })
+    await service.removeMember(ctx, team.id, MEMBERSHIP)
+    await service.removeMember(ctx, team.id, MEMBERSHIP)
+    await service.softDelete(ctx, team.id)
+
+    expect(events.events.map((e) => e.event)).toEqual([
+      "team.created",
+      "team.updated",
+      "team.member_added",
+      "team.member_removed",
+      "team.deleted",
+    ])
+    for (const event of events.events) {
+      expect(event).toMatchObject({
+        workspaceId: WS,
+        actorId: ADMIN_USER,
+        entityType: "team",
+        entityId: team.id,
+      })
+    }
+    expect(events.events[1]).toMatchObject({
+      before: { name: "Field Sales" },
+      after: { name: "Field Sales EMEA" },
+    })
+    expect(events.events[2]?.after).toMatchObject({ member: { membershipId: MEMBERSHIP } })
+    expect(events.events[3]?.before).toMatchObject({ member: { membershipId: MEMBERSHIP } })
+    expect(events.events[4]?.before).toMatchObject({ name: "Field Sales EMEA" })
   })
 })

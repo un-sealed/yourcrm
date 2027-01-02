@@ -51,14 +51,15 @@ export type OnboardingStore = {
    * derived `done = true` from `getSignals()` before calling this. It never
    * takes a caller-supplied "is this step done" boolean.
    *
-   * The first call for a step wins: a later one leaves the stored time alone
-   * and returns it, which is how the service knows who announces the step.
+   * The first call for a step wins and answers `recorded: true`; a later one
+   * leaves the stored time alone. That is how the service knows who announces
+   * the step, also when two requests arrive in the same millisecond.
    */
   markStepObservedDone(
     workspaceId: string,
     stepKey: string,
     atIso: string,
-  ): Promise<OnboardingProgressRecord>
+  ): Promise<OnboardingProgressRecord & { recorded?: boolean }>
   setDismissed(
     workspaceId: string,
     dismissed: boolean,

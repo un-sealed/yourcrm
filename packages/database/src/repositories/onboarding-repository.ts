@@ -126,7 +126,7 @@ export function createOnboardingRepository() {
       workspaceId: string,
       stepKey: string,
       atIso: string,
-    ): Promise<OnboardingProgressRow> {
+    ): Promise<OnboardingProgressRow & { recorded?: boolean }> {
       const row = await this.getOrCreate(db, workspaceId)
       if (toStepCompletedAt(row.stepCompletedAt)[stepKey]) return row
       // One statement, so that of two requests that see the same step finished
@@ -144,7 +144,8 @@ export function createOnboardingRepository() {
           ),
         )
         .returning()
-      return updated[0] ?? (await this.getOrCreate(db, workspaceId))
+      if (updated[0]) return { ...updated[0], recorded: true }
+      return this.getOrCreate(db, workspaceId)
     },
 
     async setDismissed(
