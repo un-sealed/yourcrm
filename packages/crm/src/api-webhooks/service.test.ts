@@ -740,6 +740,13 @@ describe("api-webhooks/delivery", () => {
     expect(h.enqueued.at(-1)?.deliveryId).toBe(replay.id)
     expect(h.audits.at(-1)?.action).toBe("replay")
 
+    // Somebody tries again and again while their server is down. The id has to
+    // fit into its column every time.
+    const next = await h.service.replayDelivery(ownerCtx(), replay.id)
+    expect(next.replayOfId).toBe(replay.id)
+    expect(next.eventId).not.toBe(replay.eventId)
+    expect(next.eventId).toHaveLength(replay.eventId.length)
+
     // The original's attempt history survives — it is the evidence.
     const original = await h.service.getDelivery(ownerCtx(), job.deliveryId)
     expect((original.attempts as unknown[]).length).toBe(1)

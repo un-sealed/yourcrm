@@ -556,6 +556,11 @@ describe("automation/execution", () => {
       'The title "{{nickname}}" is empty for this record, because the fields in it have no value.',
     )
     expect(await reasonOf({ type: "create_task" })).toMatch(/^title: [^{[]+$/)
+
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "admin_1", role: "admin" })
+    const tagging = seedWorkflow(h, { actions: [{ type: "add_tag", tag: "vip" }] })
+    const { decisions } = await h.service.runNow(admin, tagging.id, {})
+    expect(h.runs.get(String(decisions[0]?.runId))?.error).toContain("A test run has no record.")
   })
 
   test("a database that is away while rights are looked up does not fail the run", async () => {
@@ -885,7 +890,7 @@ describe("automation/loop-protection", () => {
     expect(depths).toEqual(Array.from({ length: WORKFLOW_MAX_CASCADE_DEPTH + 2 }, (_value, i) => i))
     const deepest = [...h.runs.values()].find((r) => r.depth === WORKFLOW_MAX_CASCADE_DEPTH + 1)
     expect(deepest?.status).toBe("skipped")
-    expect(String(deepest?.error)).toContain("exceeds the maximum")
+    expect(String(deepest?.error)).toContain("started each other 5 times in a row")
   })
 
   test("a run recorded past the ceiling is refused at execution too", async () => {

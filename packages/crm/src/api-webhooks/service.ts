@@ -359,7 +359,9 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
     const subscription = await deps.store.findById(ctx.workspaceId, original.subscriptionId)
     if (!subscription) throw new WebhookSubscriptionNotFoundError(original.subscriptionId)
 
-    const replayEventId = `${original.eventId}:replay:${randomBytes(4).toString("hex")}`
+    // A replay can be replayed again, and its id must not grow every time.
+    const [firstEventId] = original.eventId.split(":replay:")
+    const replayEventId = `${firstEventId}:replay:${randomBytes(4).toString("hex")}`
     const { delivery } = await deps.deliveries.createIfAbsent(ctx.workspaceId, {
       subscriptionId: original.subscriptionId,
       eventId: replayEventId,

@@ -135,6 +135,10 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+const TOO_DEEP = `Stopped here, because automations have started each other ${WORKFLOW_MAX_CASCADE_DEPTH} times in a row.`
+const NO_RECORD =
+  "This step changes the record the automation started from, and there is none. A test run has no record."
+
 /** What tasks and notifications accept. */
 const MAX_TITLE_LENGTH = 255
 const MAX_TEXT_LENGTH = 10_000
@@ -384,9 +388,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         parentRunId,
         actorId: stringOrNull(workflow.ownerId) ?? stringOrNull(workflow.createdBy),
         correlationId: event.correlationId ?? null,
-        error: tooDeep
-          ? `cascade depth ${depth} exceeds the maximum of ${WORKFLOW_MAX_CASCADE_DEPTH}`
-          : null,
+        error: tooDeep ? TOO_DEEP : null,
       })
 
       // IDEMPOTENCY: this exact event already produced this run. Do not
@@ -509,12 +511,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     // LOOP PROTECTION, second line: a payload that claims a legal depth
     // cannot outrun the record.
     if ((run.depth ?? 0) > WORKFLOW_MAX_CASCADE_DEPTH) {
-      return finishRun(
-        run,
-        "skipped",
-        0,
-        `cascade depth ${run.depth} exceeds the maximum of ${WORKFLOW_MAX_CASCADE_DEPTH}`,
-      )
+      return finishRun(run, "skipped", 0, TOO_DEEP)
     }
 
     // PERMISSION INHERITANCE: resolve the owner's role NOW, not when the
@@ -689,7 +686,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       }
       case "update_field": {
         if (target === null) {
-          throw new WorkflowActionError("update_field needs a triggering record")
+          throw new WorkflowActionError(NO_RECORD)
         }
         const updated = await deps.executor.updateRecordField(
           actorCtx,
@@ -702,7 +699,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         return { recordId: updated.recordId, field: action.field }
       }
       case "add_tag": {
-        if (target === null) throw new WorkflowActionError("add_tag needs a triggering record")
+        if (target === null) throw new WorkflowActionError(NO_RECORD)
         const tagged = await deps.executor.addTag(actorCtx, target, action.tag)
         return { tagId: tagged.tagId, tag: action.tag }
       }
