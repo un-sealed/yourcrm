@@ -287,3 +287,69 @@ describe("mailer/resend-client: reading", () => {
     )
   })
 })
+
+describe("mailer/resend-client: files of a received email", () => {
+  const content = new TextEncoder().encode("%PDF-1.7 hello")
+  const files = { "in-1": [{ id: "a1", content }] }
+
+  async function link(options: Parameters<typeof startFakeResendServer>[0]) {
+    const { server, client } = await serve(options)
+    const [file] = await client.listReceivedAttachments("in-1")
+    return { server, client, file }
+  }
+
+  test("are listed with a link, and fetched without showing the API key", async () => {
+    const { server, client, file } = await link({ receivedFiles: files })
+    expect(file).toMatchObject({ id: "a1", sizeBytes: content.byteLength })
+    const received = await client.downloadReceivedAttachment(file!.downloadUrl, 100)
+    expect(new TextDecoder().decode(received!)).toBe("%PDF-1.7 hello")
+    expect(server.requests[0]?.headers.authorization).toStartWith("Bearer ")
+    expect(server.requests[1]?.headers.authorization).toBeUndefined()
+  })
+
+  test("are not read further than allowed, whatever size was announced", async () => {
+    const { client, file } = await link({
+      receivedFiles: { "in-1": [{ id: "a1", content: new Uint8Array(200_000), announced: 1 }] },
+    })
+    expect(await client.downloadReceivedAttachment(file!.downloadUrl, 100_000)).toBeNull()
+    expect(await client.downloadReceivedAttachment(file!.downloadUrl, 200_000)).toHaveLength(
+      200_000,
+    )
+  })
+
+  test("a link that no longer works may work again later, with a new list", async () => {
+    const { client, file } = await link({ receivedFiles: files })
+    const gone = file!.downloadUrl.replace("a1", "a2")
+    await expect(client.downloadReceivedAttachment(gone, 100)).rejects.toMatchObject({
+      kind: "unavailable",
+      status: 404,
+      retryable: true,
+    })
+  })
+
+  test("a link to any other place is not followed", async () => {
+    const asked: string[] = []
+    const client = createResendClient({
+      apiKey: "re_full",
+      fetch: (async (url: string) => {
+        asked.push(String(url))
+        return new Response("ok")
+      }) as unknown as typeof fetch,
+    })
+    for (const url of [
+      "http://169.254.169.254/latest/meta-data",
+      "http://cdn.resend.app/file",
+      "https://resend.app.example.org/file",
+      "https://notresend.com/file",
+      "file:///etc/passwd",
+      "nonsense",
+    ]) {
+      await expect(client.downloadReceivedAttachment(url, 100)).rejects.toMatchObject({
+        retryable: false,
+      })
+    }
+    expect(asked).toEqual([])
+    await client.downloadReceivedAttachment("https://cdn.resend.app/a/b?signature=c", 100)
+    expect(asked).toEqual(["https://cdn.resend.app/a/b?signature=c"])
+  })
+})

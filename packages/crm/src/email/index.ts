@@ -8,6 +8,8 @@
 
 export {
   createEmailService,
+  EmailAttachmentsTooLargeError,
+  MAX_EMAIL_ATTACHMENT_BYTES,
   EmailAttachmentsUnavailableError,
   EmailConnectionUnavailableError,
   EmailMessageNotFoundError,
@@ -39,6 +41,7 @@ export type {
 export {
   emailAddressInputSchema,
   emailAttachmentInputSchema,
+  inboundEmailAttachmentSchema,
   emailAttachmentSchema,
   emailDeliveryUpdateSchema,
   emailMessageSchema,
@@ -54,6 +57,7 @@ export type {
   EmailAddressInput,
   EmailAttachmentDto,
   EmailAttachmentInput,
+  InboundEmailAttachment,
   EmailDeliveryUpdateInput,
   EmailMessageDto,
   EmailParticipantDto,

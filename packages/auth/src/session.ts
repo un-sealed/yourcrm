@@ -4,7 +4,14 @@
  * developed without a database.
  */
 
-export type WorkspaceRole = "owner" | "admin" | "member" | "viewer"
+export const WORKSPACE_ROLES = ["owner", "admin", "member", "viewer"] as const
+
+export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number]
+
+/** Is this stored text one of the four roles? Nothing else may become a membership. */
+export function isWorkspaceRole(role: string): role is WorkspaceRole {
+  return (WORKSPACE_ROLES as readonly string[]).includes(role)
+}
 
 /**
  * Installation-wide role. A system admin runs the SOFTWARE (AI provider and
@@ -81,10 +88,14 @@ export function isSystemAdmin(session: Session | null): boolean {
   return session?.user.systemRole === "system_admin"
 }
 
-/** Resolve the caller's role in the active workspace (defaults to viewer). */
-export function roleInWorkspace(session: Session | null): WorkspaceRole {
-  if (!session?.workspaceId) return "viewer"
-  return session.memberships.find((m) => m.workspaceId === session.workspaceId)?.role ?? "viewer"
+/**
+ * Resolve the caller's role in the active workspace. "none" without a valid
+ * membership there: the permission policy does not know that word and
+ * refuses it everything, where "viewer" would let the caller read.
+ */
+export function roleInWorkspace(session: Session | null): WorkspaceRole | "none" {
+  if (!session?.workspaceId) return "none"
+  return session.memberships.find((m) => m.workspaceId === session.workspaceId)?.role ?? "none"
 }
 
 /** Test/dev helper: build a session without an IdP. */

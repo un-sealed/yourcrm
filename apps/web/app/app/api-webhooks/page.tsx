@@ -18,10 +18,12 @@ import {
   TextField,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import { Card, CardHeader, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import { CodeBlock, InsetHead, InsetTable, Notice, Td, Th, Tr } from "../settings/admin-kit"
 import { ConnectAssistant } from "./connect-assistant"
 import {
+  describeApiKey,
   canReplay,
   deliveryStatusLabel,
   deliveryStatusTone,
@@ -72,6 +74,17 @@ function formatWhen(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString()
 }
 
+/** What the key may do, or that it does not work any more, and why. */
+function ApiKeyState({ apiKey }: { apiKey: PublicApiKey }) {
+  const { label, tone, reason } = describeApiKey(apiKey)
+  return (
+    <div className="flex max-w-[28ch] flex-col items-start gap-1">
+      <Badge tone={tone}>{label}</Badge>
+      {reason === null ? null : <span className="text-xs text-ink-secondary">{reason}</span>}
+    </div>
+  )
+}
+
 /** Owner/admin only — every endpoint behind this page requires `admin`. */
 export default function ApiWebhooksPage() {
   return (
@@ -95,6 +108,7 @@ function ApiWebhooksContent() {
 
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [hookErrors, setHookErrors] = useState<{ name?: string; targetUrl?: string }>({})
   const [submitting, setSubmitting] = useState(false)
 
   const [subscriptionDraft, setSubscriptionDraft] = useState<{
@@ -149,6 +163,7 @@ function ApiWebhooksContent() {
     if (!subscriptionDraft) return
     setSubmitting(true)
     setFormError(null)
+    setHookErrors({})
     try {
       if (subscriptionDraft.eventNames.length === 0) {
         throw new Error("Choose at least one event to send.")
@@ -173,7 +188,11 @@ function ApiWebhooksContent() {
       })
       await load()
     } catch (err) {
-      setFormError(messageOf(err, "Could not create this subscription."))
+      const name = fieldErrorOf(err, "name")
+      const targetUrl = fieldErrorOf(err, "targetUrl")
+      setHookErrors({ name, targetUrl })
+      if (name === undefined && targetUrl === undefined)
+        setFormError(messageOf(err, "Could not create this subscription."))
     } finally {
       setSubmitting(false)
     }
@@ -291,6 +310,7 @@ function ApiWebhooksContent() {
   }
   const openNewSubscription = () => {
     setFormError(null)
+    setHookErrors({})
     setSubscriptionDraft({ name: "", targetUrl: "", description: "", eventNames: [] })
   }
 
@@ -566,16 +586,17 @@ function ApiWebhooksContent() {
           <tbody>
             {keys.map((key) => (
               <Tr key={key.id}>
-                <Td className="font-semibold text-ink-primary">{key.name}</Td>
+                <Td className="font-semibold text-ink-primary">
+                  {/* A long name wraps, or it pushes "Revoke" out of view. */}
+                  <div className="max-w-[20ch] break-words">{key.name}</div>
+                </Td>
                 <Td>
                   <code className="rounded-ctl bg-surface-2 px-2 py-1 font-mono text-xs text-ink-secondary">
                     {key.keyPrefix}_…{key.lastFour}
                   </code>
                 </Td>
                 <Td>
-                  <Badge tone={key.revokedAt ? "secondary" : "info"}>
-                    {key.revokedAt ? "Revoked" : key.role}
-                  </Badge>
+                  <ApiKeyState apiKey={key} />
                 </Td>
                 <Td className="text-ink-secondary">{keyUseLabel(key)}</Td>
                 <Td className="tabular-nums text-ink-secondary">{formatWhen(key.lastUsedAt)}</Td>
@@ -680,7 +701,7 @@ function ApiWebhooksContent() {
               void submitSubscription()
             }}
           >
-            <Field label="Name" htmlFor="hook-name" required>
+            <Field label="Name" htmlFor="hook-name" error={hookErrors.name} required>
               <TextField
                 id="hook-name"
                 value={subscriptionDraft.name}
@@ -695,6 +716,7 @@ function ApiWebhooksContent() {
               label="Target URL"
               htmlFor="hook-url"
               hint="HTTPS only. We POST a JSON event envelope signed with HMAC-SHA256."
+              error={hookErrors.targetUrl}
               required
             >
               <TextField

@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { isTimeZone } from "../calendar"
 
 /**
  * Settings zod schemas (specs 40 + 41, P0). Services validate with these;
@@ -16,13 +17,16 @@ export const workspaceRoleSchema = z.enum(WORKSPACE_ROLE_VALUES)
 
 export type WorkspaceRoleValue = z.infer<typeof workspaceRoleSchema>
 
-/** IANA zone id — validated by shape, not by a bundled tz database. */
+/**
+ * IANA zone id, checked against the runtime's own list: the calendar and the
+ * booking pages compute with it, and a name nobody knows would break them.
+ */
 const timezoneSchema = z
   .string()
   .trim()
   .min(1)
   .max(64)
-  .regex(/^[A-Za-z0-9_+\-/]+$/, "timezone must be an IANA zone id (e.g. Europe/Berlin)")
+  .refine(isTimeZone, { error: "Unknown time zone. Use a name such as Europe/Berlin." })
 
 const currencySchema = z
   .string()
@@ -204,6 +208,8 @@ export const workspaceAuditSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
   actorId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  apiKey: z.object({ id: z.string(), name: z.string(), hint: z.string() }).nullable(),
   action: z.string(),
   object: z.string(),
   recordId: z.string().nullable(),

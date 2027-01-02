@@ -1,4 +1,15 @@
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, type SQL } from "drizzle-orm"
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  type SQL,
+} from "drizzle-orm"
 import type { Database } from "../client"
 import {
   emailAttachments,
@@ -16,7 +27,13 @@ import {
   type NewEmailMessage,
   type NewEmailThread,
 } from "../schema/email"
-import { assertSameWorkspace, createBaseRepository } from "./base-repository"
+import { files } from "../schema/files"
+import {
+  assertReference,
+  assertSameWorkspace,
+  createBaseRepository,
+  ReferenceNotFoundError,
+} from "./base-repository"
 
 /**
  * Email module repository (spec 14-email, P0). Tables: `0210_email.sql`.
@@ -32,9 +49,15 @@ import { assertSameWorkspace, createBaseRepository } from "./base-repository"
  * drifted apart would silently fragment conversations. This layer validates
  * shape (enum membership, address form, length) and nothing else.
  *
- * Bytes never land in Postgres: `email_attachments` keeps metadata and a
- * `storage_key` into `@unsealed-crm/storage`, like the `files` table.
+ * Bytes never land in Postgres: `email_attachments` names a row of `files`,
+ * which knows where they are.
  */
+
+/** Without `storage_key`, which is not used any more and was written by clients. */
+const { storageKey, ...attachmentColumns } = getTableColumns(emailAttachments)
+void storageKey
+
+export type StoredEmailAttachment = Omit<EmailAttachment, "storageKey">
 
 export type CreateEmailThreadInput = {
   subject?: string | null
@@ -70,7 +93,8 @@ export type EmailAttachmentInput = {
   fileName: string
   mimeType?: string | null
   sizeBytes?: number | null
-  storageKey?: string | null
+  /** A file of the same workspace. Null = only the name is known. */
+  fileId?: string | null
   contentId?: string | null
   isInline?: boolean
 }
@@ -117,7 +141,7 @@ export type UpdateEmailMessageInput = {
 export type EmailMessageWithDetail = {
   message: EmailMessage
   participants: EmailParticipant[]
-  attachments: EmailAttachment[]
+  attachments: StoredEmailAttachment[]
 }
 
 export type EmailThreadWithMessages = {
@@ -268,6 +292,35 @@ function toMessageValues(
 }
 
 /**
+ * These files hang on an email now: no drafts any more, everybody who reads it
+ * may open them. Fails for one that was taken back a moment ago. Nothing has
+ * been sent yet, and an email without one of its files must not go out.
+ */
+async function endDrafts(db: Database, workspaceId: string, fileIds: string[]): Promise<void> {
+  await db
+    .update(files)
+    .set({ status: "ready", discardAfter: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(files.workspaceId, workspaceId),
+        inArray(files.id, fileIds),
+        eq(files.status, "draft"),
+      ),
+    )
+  const kept = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(
+      and(
+        eq(files.workspaceId, workspaceId),
+        inArray(files.id, fileIds),
+        eq(files.status, "ready"),
+      ),
+    )
+  if (kept.length < new Set(fileIds).size) throw new ReferenceNotFoundError("file")
+}
+
+/**
  * Workspace-scoped email threads, messages, participants and attachment
  * metadata. Threading lookups (`findThreadIdsByMessageIds`,
  * `findThreadByMatch`) are the queries the domain algorithm runs; everything
@@ -296,7 +349,7 @@ export function createEmailRepository() {
           ),
         ),
       db
-        .select()
+        .select(attachmentColumns)
         .from(emailAttachments)
         .where(
           and(
@@ -304,7 +357,9 @@ export function createEmailRepository() {
             inArray(emailAttachments.emailMessageId, ids),
             isNull(emailAttachments.deletedAt),
           ),
-        ),
+        )
+        // All of one email were written at the same moment.
+        .orderBy(asc(emailAttachments.fileName), asc(emailAttachments.id)),
     ])
     return messages.map((message) => ({
       message,
@@ -505,8 +560,9 @@ export function createEmailRepository() {
         if (row) participants.push(row)
       }
 
-      const attachments: EmailAttachment[] = []
+      const attachments: StoredEmailAttachment[] = []
       for (const attachment of input.attachments ?? []) {
+        await assertReference(db, files, workspaceId, attachment.fileId, "file")
         const inserted = await db
           .insert(emailAttachments)
           .values({
@@ -515,15 +571,17 @@ export function createEmailRepository() {
             fileName: attachment.fileName.trim().slice(0, 255),
             mimeType: attachment.mimeType ?? null,
             sizeBytes: attachment.sizeBytes ?? 0,
-            storageKey: attachment.storageKey ?? null,
+            fileId: attachment.fileId ?? null,
             contentId: attachment.contentId ?? null,
             isInline: attachment.isInline ?? false,
             ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
           })
-          .returning()
+          .returning(attachmentColumns)
         const row = inserted[0]
         if (row) attachments.push(row)
       }
+      const chosen = attachments.flatMap(({ fileId }) => fileId ?? [])
+      if (chosen.length > 0) await endDrafts(db, workspaceId, chosen)
 
       return { message, participants, attachments }
     },
@@ -609,6 +667,34 @@ export function createEmailRepository() {
       if (!message) return null
       const [detail] = await loadMessageDetail(db, workspaceId, [message])
       return detail ?? { message, participants: [], attachments: [] }
+    },
+
+    /**
+     * The stored file behind an attachment that was known by name only.
+     * False when it has one already, so a repeated webhook changes nothing.
+     */
+    async attachFile(
+      db: Database,
+      workspaceId: string,
+      attachmentId: string,
+      file: { fileId: string; mimeType: string | null; sizeBytes: number },
+    ): Promise<boolean> {
+      return db.transaction(async (tx) => {
+        await assertReference(tx, files, workspaceId, file.fileId, "file")
+        const changed = await tx
+          .update(emailAttachments)
+          .set({ ...file, updatedAt: new Date() })
+          .where(
+            and(
+              eq(emailAttachments.workspaceId, workspaceId),
+              eq(emailAttachments.id, attachmentId),
+              isNull(emailAttachments.fileId),
+            ),
+          )
+          .returning({ id: emailAttachments.id })
+        if (changed.length > 0) await endDrafts(tx, workspaceId, [file.fileId])
+        return changed.length > 0
+      })
     },
 
     async softDeleteMessage(

@@ -904,7 +904,7 @@ describe("sequences/permission-inheritance", () => {
     const detail = await h.service.getEnrollment(memberCtx(), enrollment.id)
     expect(detail.enrollment.status).toBe("failed")
     expect(detail.runs[0]?.status).toBe("failed")
-    expect(String(detail.runs[0]?.error)).toMatch(/send_external/)
+    expect(String(detail.runs[0]?.error)).toContain("Viewers cannot do this")
     expect(h.audits.some((a) => a.action === "step_failed")).toBe(true)
   })
 

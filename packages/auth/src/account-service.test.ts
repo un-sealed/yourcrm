@@ -521,6 +521,19 @@ describe("auth/account workspaces", () => {
     for (const m of t.store.data.memberships) m.role = "viewer"
     expect((await t.sessionOf(token)).memberships[0]?.role).toBe("viewer")
   })
+
+  test("a workspace where the stored role is unknown is not on offer", async () => {
+    const t = setUp()
+    const { session, token } = await t.signUp()
+    await t.account.createWorkspace(session, "Second")
+    const [first] = t.store.data.memberships
+    if (first) first.role = "superuser"
+    const now = await t.sessionOf(token)
+    expect((await t.account.listWorkspaces(now)).map((w) => w.name)).toEqual(["Second"])
+    expect(await codeOf(t.account.switchWorkspace(now, first?.workspaceId ?? ""))).toBe(
+      "NOT_A_MEMBER",
+    )
+  })
 })
 
 describe("auth/account invitations", () => {

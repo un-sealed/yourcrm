@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import {
   acceptInvitationSchema,
   AuthError,
@@ -35,7 +35,7 @@ import {
 } from "@unsealed-crm/auth"
 import { getDb } from "@unsealed-crm/database"
 import { captureException } from "@unsealed-crm/observability"
-import { errorEnvelope, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { getCookie } from "hono/cookie"
@@ -54,6 +54,7 @@ import {
   createSharedLoginLimiters,
   tooManyRequests,
 } from "../../lib/rate-limit"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { denyApiKeys, requireAccount } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 import { endConnections } from "../../realtime/delivery"
@@ -133,18 +134,7 @@ function requireOpenSignup(mode: () => SignupMode) {
 }
 
 function body<T extends z.ZodType>(schema: T) {
-  return zValidator("json", schema, (result, c: Context) => {
-    if (result.success) return undefined
-    return c.json(
-      errorEnvelope(
-        "VALIDATION_ERROR",
-        "Invalid request body",
-        c.get("requestId"),
-        validationDetails(result.error),
-      ),
-      400,
-    )
-  })
+  return zValidator("json", schema, rejectInvalid("Invalid request body"))
 }
 
 export function createRoutes(deps: AuthRouteDeps = {}) {

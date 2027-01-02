@@ -1,7 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   BulkBar,
   Button,
@@ -9,36 +10,40 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
-  Field,
   FilterBuilder,
   SavedViews,
-  Skeleton,
-  TextField,
   cn,
   decodeFilterTree,
   emptyFilterTree,
-  encodeFilterTree,
   toast,
   type DataTableColumn,
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { countConditions } from "@/lib/filter-count"
-import { useWorkspaceAccess } from "@/lib/use-me"
+import { listAddress } from "@/lib/list-address"
 import { useSavedViews } from "@/lib/saved-views"
-import { Card, CardHeader, Icon, ListToolbar, PageHeader, SearchInput } from "@/components/page"
-import { treeToFilesParams } from "./_components/filters"
-import { FileGrid } from "./_components/file-grid"
-import { FileTypeTile } from "./_components/file-tile"
+import { useWorkspaceAccess } from "@/lib/use-me"
 import {
-  FILE_FILTER_FIELDS,
-  formatBytes,
-  subjectHref,
-  subjectLabel,
-  type FileItem,
-  type FilesListResponse,
-  type UploadUrlResponse,
-} from "./_components/types"
+  ActionLink,
+  Card,
+  CardHeader,
+  Icon,
+  ListToolbar,
+  PAGE_ICONS,
+  PageHeader,
+  SearchInput,
+} from "@/components/page"
+import { fileTypeName } from "@/components/files/file-kind"
+import { refreshFiles } from "@/components/files/record-files"
+import { formatBytes, type StoredFile, type StoredFilesPage } from "@/components/files/types"
+import { FileUploads } from "@/components/files/upload-area"
+import { AttachedTo } from "./_components/attached-to"
+import { FILE_FILTER_FIELDS, treeToFilesParams } from "./_components/filters"
+import { FileGrid } from "./_components/file-grid"
+import { FileName } from "./_components/file-name"
+import { forEachFile } from "./_components/for-each-file"
+import { SpaceUsed } from "./_components/space-used"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
@@ -59,86 +64,56 @@ const LAYOUT_ICONS: Record<Layout, React.ReactNode> = {
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
 }
 
-const UPLOAD_ICON = <path d="M12 16V4M7 9l5-5 5 5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+const COLUMNS: DataTableColumn<StoredFile>[] = [
+  {
+    id: "fileName",
+    header: "Name",
+    accessor: (row) => (
+      <Link href={`/app/files/${row.id}`} className="group inline-flex">
+        <FileName file={row} />
+      </Link>
+    ),
+  },
+  {
+    id: "mimeType",
+    header: "Type",
+    accessor: (row) => (
+      <span className="text-[13px] text-ink-secondary">
+        {fileTypeName(row.mimeType, row.fileName)}
+      </span>
+    ),
+  },
+  {
+    id: "sizeBytes",
+    header: "Size",
+    accessor: (row) => (
+      <span className="tabular-nums text-ink-secondary">{formatBytes(row.sizeBytes)}</span>
+    ),
+  },
+  { id: "attachedTo", header: "Attached to", accessor: (row) => <AttachedTo file={row} /> },
+  {
+    id: "createdAt",
+    header: "Added",
+    accessor: (row) => (
+      <span className="tabular-nums text-ink-secondary">
+        {new Date(row.createdAt).toLocaleDateString()}
+      </span>
+    ),
+  },
+]
 
-function fileColumns(): DataTableColumn<FileItem>[] {
-  return [
-    {
-      id: "fileName",
-      header: "Name",
-      sortable: true,
-      accessor: (row) => (
-        <Link
-          href={`/app/files/${row.id}`}
-          className="group inline-flex items-center gap-3 font-semibold text-ink-primary"
-        >
-          <FileTypeTile mimeType={row.mimeType} fileName={row.fileName} size="sm" />
-          <span className="group-hover:underline">{row.fileName}</span>
-        </Link>
-      ),
-    },
-    {
-      id: "mimeType",
-      header: "Type",
-      sortable: true,
-      accessor: (row) =>
-        row.mimeType ? (
-          <span className="text-[13px] text-ink-secondary">{row.mimeType}</span>
-        ) : (
-          <span className="text-ink-muted">—</span>
-        ),
-    },
-    {
-      id: "sizeBytes",
-      header: "Size",
-      sortable: true,
-      accessor: (row) => (
-        <span className="tabular-nums text-ink-secondary">{formatBytes(row.sizeBytes)}</span>
-      ),
-    },
-    {
-      id: "subject",
-      header: "Attached to",
-      accessor: (row) => {
-        const label = subjectLabel(row)
-        if (!label) return <span className="text-ink-muted">—</span>
-        const href = subjectHref(row)
-        return href ? (
-          <Link href={href} className="capitalize text-ink-primary hover:underline">
-            {label}
-          </Link>
-        ) : (
-          <span className="capitalize text-ink-secondary">{label}</span>
-        )
-      },
-    },
-  ]
-}
-
-export default function FilesListPage() {
+export default function FilesPage() {
   const access = useWorkspaceAccess()
-  const canCreate = access.can("create")
+  const client = useQueryClient()
   const canDelete = access.can("delete")
-  const [rows, setRows] = useState<FileItem[]>([])
-  const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
-    nextCursor: null,
-    limit: 25,
-  })
   const [cursor, setCursor] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [tree, setTree] = useState<FilterTree>(() => emptyFilterTree())
   const [views, persistViews] = useSavedViews<SavedViewState>(VIEWS_KEY)
   const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
   const [bulkWorking, setBulkWorking] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const [uploadError, setUploadError] = useState<string | null>(null)
-  const [description, setDescription] = useState("")
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [pickedName, setPickedName] = useState<string | null>(null)
   const [layout, setLayout] = useState<Layout>("grid")
 
   useEffect(() => {
@@ -159,34 +134,39 @@ export default function FilesListPage() {
     }
   }
 
-  const params = useMemo(() => {
+  const query = useMemo(() => {
     const fromTree = treeToFilesParams(tree)
-    const query = search.trim() !== "" ? search.trim() : fromTree.query
-    return { query, mimeType: fromTree.mimeType, subjectType: fromTree.subjectType }
-  }, [search, tree])
+    const name = search.trim() !== "" ? search.trim() : fromTree.query
+    const params = new URLSearchParams({ limit: "25" })
+    if (cursor) params.set("cursor", cursor)
+    if (name) params.set("query", name)
+    if (fromTree.mimeType) params.set("mimeType", fromTree.mimeType)
+    if (fromTree.subjectType) params.set("subjectType", fromTree.subjectType)
+    return params.toString()
+  }, [cursor, search, tree])
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const qs = new URLSearchParams({ limit: "25" })
-      if (cursor) qs.set("cursor", cursor)
-      if (params.query) qs.set("query", params.query)
-      if (params.mimeType) qs.set("mimeType", params.mimeType)
-      if (params.subjectType) qs.set("subjectType", params.subjectType)
-      const res = await apiFetchRaw<FilesListResponse>(`/api/v1/files?${qs.toString()}`)
-      setRows(res.data)
-      setPagination(res.pagination)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load files.")
-    } finally {
-      setLoading(false)
-    }
-  }, [cursor, params.mimeType, params.query, params.subjectType])
+  const list = useQuery({
+    queryKey: ["files", "list", query],
+    queryFn: ({ signal }) => apiFetchRaw<StoredFilesPage>(`/api/v1/files?${query}`, { signal }),
+    placeholderData: keepPreviousData,
+  })
+  const rows = list.data?.data ?? []
+  const pagination = {
+    cursor,
+    nextCursor: list.data?.pagination.nextCursor ?? null,
+    limit: list.data?.pagination.limit ?? 25,
+  }
+  // Another view is on its way. Reading the same one again, after an upload say, is not worth a sign.
+  const loading = list.isPending || list.isPlaceholderData
+  const filtered = search.trim() !== "" || tree.children.length > 0
 
-  useEffect(() => {
-    void load()
-  }, [load])
+  const onUploaded = useCallback(
+    (file: StoredFile) => {
+      toast({ title: "File added", description: file.fileName })
+      refreshFiles(client)
+    },
+    [client],
+  )
 
   useEffect(() => {
     try {
@@ -202,91 +182,33 @@ export default function FilesListPage() {
 
   useEffect(() => {
     try {
-      const url = new URL(window.location.href)
-      url.searchParams.set("filter", encodeFilterTree(tree))
-      if (search.trim() !== "") url.searchParams.set("q", search.trim())
-      else url.searchParams.delete("q")
-      window.history.replaceState(null, "", url.toString())
+      window.history.replaceState(null, "", listAddress(window.location.href, tree, search))
     } catch {
       // Non-browser render: skip URL persistence.
     }
   }, [tree, search])
 
-  const upload = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const picked = fileInputRef.current?.files?.[0]
-    if (!picked) {
-      setUploadError("Choose a file to upload.")
-      return
-    }
-    setUploadError(null)
-    setUploading(true)
-    try {
-      // 1. Mint a presigned PUT URL (validated + permission-checked server-side).
-      const { uploadUrl, storageKey } = await apiFetch<UploadUrlResponse>(
-        "/api/v1/files/upload-url",
-        {
-          method: "POST",
-          body: {
-            fileName: picked.name,
-            mimeType: picked.type === "" ? null : picked.type,
-            sizeBytes: picked.size,
-          },
-        },
-      )
-      // 2. PUT bytes straight to S3/MinIO — never through the API.
-      const put = await fetch(uploadUrl, {
-        method: "PUT",
-        headers: picked.type === "" ? {} : { "content-type": picked.type },
-        body: picked,
-      })
-      if (!put.ok) throw new Error(`Upload failed with status ${put.status}.`)
-      // 3. Store metadata only after the bytes land.
-      await apiFetch<FileItem>("/api/v1/files", {
-        method: "POST",
-        body: {
-          fileName: picked.name,
-          mimeType: picked.type === "" ? null : picked.type,
-          sizeBytes: picked.size,
-          storageKey,
-          ...(description.trim() === "" ? {} : { description: description.trim() }),
-        },
-      })
-      if (fileInputRef.current) fileInputRef.current.value = ""
-      setPickedName(null)
-      setDescription("")
-      toast({ title: "File uploaded", description: picked.name })
-      await load()
-    } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Upload failed. Try again."
-      setUploadError(message)
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  const columns = useMemo(() => fileColumns(), [])
-
   const bulkDelete = async () => {
     setBulkWorking(true)
-    try {
-      for (const id of selectedIds) {
-        await apiFetchRaw(`/api/v1/files/${id}`, { method: "DELETE" })
-      }
-      setSelectedIds([])
-      setConfirmBulkDelete(false)
-      await load()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Bulk delete failed.")
-    } finally {
-      setBulkWorking(false)
-    }
+    await forEachFile(
+      selectedIds,
+      (id) => apiFetch(`/api/v1/files/${id}`, { method: "DELETE" }),
+      "moved to the trash",
+    )
+    setSelectedIds([])
+    setConfirmBulkDelete(false)
+    setBulkWorking(false)
+    // This page may be empty now, and "No files yet" would be wrong.
+    setCursor(null)
+    refreshFiles(client)
   }
 
-  const empty = (
+  const empty = filtered ? (
+    <EmptyState title="No files match" description="Try another name, or remove a filter." />
+  ) : (
     <EmptyState
       title="No files yet"
-      description="Upload your first file to attach documents to records."
+      description="Add files here, or on the page of a person, company, deal or ticket."
     />
   )
 
@@ -295,63 +217,25 @@ export default function FilesListPage() {
       <PageHeader
         eyebrow="Insights"
         title="Files"
-        description="Documents and attachments shared across your records."
+        description="Everything you can open, from all your records."
+        actions={
+          canDelete ? (
+            <ActionLink href="/app/files/trash" variant="outline" icon={PAGE_ICONS.trash}>
+              Trash
+            </ActionLink>
+          ) : null
+        }
       />
 
-      {canCreate ? (
-        <Card className="mb-4">
-          <form onSubmit={upload} aria-label="Upload a file">
-            <CardHeader
-              title="Upload a file"
-              subtitle="Files go straight to storage; attach them to people, companies or deals."
-            />
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
-              <Field label="File" htmlFor="file-upload" error={uploadError}>
-                <label
-                  htmlFor="file-upload"
-                  className="flex h-11 cursor-pointer items-center gap-3 rounded-pill bg-surface-2 pl-1.5 pr-4 text-sm transition-colors focus-within:ring-2 focus-within:ring-border-strong hover:bg-border"
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-volt text-volt-ink">
-                    <Icon className="h-4 w-4">{UPLOAD_ICON}</Icon>
-                  </span>
-                  <span
-                    className={cn(
-                      "min-w-0 truncate",
-                      pickedName === null ? "text-ink-muted" : "font-semibold text-ink-primary",
-                    )}
-                  >
-                    {pickedName ?? "Choose a file…"}
-                  </span>
-                  <input
-                    id="file-upload"
-                    ref={fileInputRef}
-                    type="file"
-                    className="sr-only"
-                    aria-label="Choose a file to upload"
-                    onChange={(e) => setPickedName(e.currentTarget.files?.[0]?.name ?? null)}
-                  />
-                </label>
-              </Field>
-              <Field label="Description" htmlFor="file-description">
-                <TextField
-                  id="file-description"
-                  value={description}
-                  onChange={(e) => setDescription(e.currentTarget.value)}
-                  placeholder="What is this file?"
-                />
-              </Field>
-              <Button type="submit" disabled={uploading}>
-                {uploading ? "Uploading…" : "Upload"}
-              </Button>
-            </div>
-            {uploadError !== null ? (
-              <ErrorState
-                className="mt-4 rounded-[16px] bg-surface-2"
-                message={uploadError}
-                onRetry={() => setUploadError(null)}
-              />
-            ) : null}
-          </form>
+      {access.can("create") ? (
+        <Card className="mb-4" aria-labelledby="add-files-title">
+          <CardHeader
+            id="add-files-title"
+            title="Add files"
+            subtitle="To attach files to a person, company, deal or ticket, add them on its page."
+            action={<SpaceUsed />}
+          />
+          <FileUploads scope="files" onUploaded={onUploaded} />
         </Card>
       ) : null}
 
@@ -437,41 +321,40 @@ export default function FilesListPage() {
         }
       />
 
-      {error !== null ? (
+      {list.isError && !list.data ? (
         <Card>
-          <ErrorState message={error} onRetry={() => void load()} />
+          <ErrorState
+            message={
+              list.error instanceof ApiError ? list.error.message : "Could not load the files."
+            }
+            onRetry={() => void list.refetch()}
+          />
         </Card>
       ) : layout === "grid" ? (
         <FileGrid
           rows={rows}
           loading={loading}
+          selectable={canDelete}
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
-          pagination={{ cursor, ...pagination }}
-          onPageChange={(next) => setCursor(next)}
+          pagination={pagination}
+          onPageChange={setCursor}
           empty={empty}
         />
       ) : (
-        <>
-          <DataTable
-            rows={rows}
-            columns={columns}
-            getRowId={(row) => row.id}
-            selectable={canDelete}
-            selectedIds={selectedIds}
-            onSelectionChange={setSelectedIds}
-            loading={loading}
-            pagination={{ cursor, ...pagination }}
-            onPageChange={(next) => setCursor(next)}
-            empty={empty}
-          />
-          {loading && rows.length === 0 ? (
-            <div className="mt-4 flex flex-col gap-2" aria-hidden="true">
-              <Skeleton className="h-14 w-full rounded-card" />
-              <Skeleton className="h-14 w-full rounded-card" />
-            </div>
-          ) : null}
-        </>
+        <DataTable
+          ariaLabel="Files"
+          rows={rows}
+          columns={COLUMNS}
+          getRowId={(row) => row.id}
+          selectable={canDelete}
+          selectedIds={selectedIds}
+          onSelectionChange={setSelectedIds}
+          loading={loading}
+          pagination={pagination}
+          onPageChange={setCursor}
+          empty={empty}
+        />
       )}
 
       <BulkBar
@@ -491,8 +374,8 @@ export default function FilesListPage() {
       <ConfirmDialog
         open={confirmBulkDelete}
         onOpenChange={setConfirmBulkDelete}
-        title={`Delete ${selectedIds.length} files?`}
-        description="They move to trash and can be restored from the record page."
+        title={selectedIds.length === 1 ? "Delete 1 file?" : `Delete ${selectedIds.length} files?`}
+        description="They move to the trash, where you can restore them."
         confirmLabel="Delete"
         danger
         loading={bulkWorking}

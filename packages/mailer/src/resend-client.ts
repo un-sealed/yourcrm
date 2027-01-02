@@ -10,6 +10,8 @@ const DEFAULT_BASE_URL = "https://api.resend.com"
 /** Resend answers 403 to a request without one. */
 const USER_AGENT = "unsealed-crm/1.0"
 const DEFAULT_TIMEOUT_MS = 20_000
+/** A large file over a slow line. */
+const DOWNLOAD_TIMEOUT_MS = 90_000
 /** Accounts with more verified domains than this exist only in theory; the bound stops a loop. */
 const MAX_DOMAIN_PAGES = 20
 
@@ -58,6 +60,15 @@ export type ResendReceivedEmail = {
   headers: Record<string, string>
 }
 
+/** A file that came with an email, as `GET /emails/receiving/:id/attachments` lists it. */
+export type ResendReceivedAttachment = {
+  /** The same as in the webhook. */
+  id: string
+  sizeBytes: number | null
+  /** Good for an hour, and only for this file. */
+  downloadUrl: string
+}
+
 export type ResendClient = {
   sendEmail(
     email: ResendEmail,
@@ -67,6 +78,10 @@ export type ResendClient = {
   listDomains(): Promise<ResendDomain[]>
   /** Needs a key with full access. */
   getReceivedEmail(emailId: string): Promise<ResendReceivedEmail>
+  /** Needs a key with full access. */
+  listReceivedAttachments(emailId: string): Promise<ResendReceivedAttachment[]>
+  /** Null when the file is larger than `maxBytes`: then no more than that is read. */
+  downloadReceivedAttachment(downloadUrl: string, maxBytes: number): Promise<Uint8Array | null>
 }
 
 /**
@@ -260,7 +275,82 @@ export function createResendClient(options: ResendClientOptions): ResendClient {
       }
       return { html: textField(answer, "html"), text: textField(answer, "text"), headers }
     },
+
+    async listReceivedAttachments(emailId) {
+      // One page: nobody gets an email with more than a hundred files.
+      const answer = await request(
+        "GET",
+        `/emails/receiving/${encodeURIComponent(emailId)}/attachments?limit=100`,
+      )
+      return arrayField(answer, "data").flatMap((row) => {
+        const id = textField(row, "id")
+        const downloadUrl = textField(row, "download_url")
+        const size = objectField(row, "size")
+        return id && downloadUrl
+          ? [{ id, downloadUrl, sizeBytes: typeof size === "number" ? size : null }]
+          : []
+      })
+    },
+
+    async downloadReceivedAttachment(downloadUrl, maxBytes) {
+      if (!isResendAddress(downloadUrl, baseUrl)) {
+        throw new ResendApiError({
+          kind: "unavailable",
+          detail: "the download link leads to another site",
+          retryable: false,
+        })
+      }
+      try {
+        // Without the key: the link is enough, and it leads to another host than the API.
+        const response = await send(downloadUrl, {
+          headers: { "user-agent": USER_AGENT },
+          redirect: "error",
+          signal: AbortSignal.timeout(Math.max(timeoutMs, DOWNLOAD_TIMEOUT_MS)),
+        })
+        if (response.ok) return await readUpTo(response, maxBytes)
+        await response.body?.cancel()
+        throw new ResendApiError({
+          kind: "unavailable",
+          status: response.status,
+          retryable: true,
+        })
+      } catch (cause) {
+        if (cause instanceof ResendApiError) throw cause
+        throw new ResendApiError({ kind: "unavailable", retryable: true, cause })
+      }
+    },
   }
+}
+
+/** Resend's own sites. An answer that names any other must not make this server call it. */
+function isResendAddress(address: string, baseUrl: string): boolean {
+  if (!URL.canParse(address)) return false
+  const url = new URL(address)
+  if (url.origin === new URL(baseUrl).origin) return true
+  return url.protocol === "https:" && /(?:^|\.)resend\.(?:app|com)$/.test(url.hostname)
+}
+
+/** The announced size can be missing or wrong, so the bytes are counted as they come. */
+async function readUpTo(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const announced = Number(response.headers.get("content-length") ?? 0)
+  if (announced > maxBytes) {
+    await response.body?.cancel()
+    return null
+  }
+  const chunks: Uint8Array[] = []
+  let size = 0
+  const reader = response.body?.getReader()
+  while (reader) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
 }
 
 /** What Bun and Node call the failures that happen before a request is sent. */

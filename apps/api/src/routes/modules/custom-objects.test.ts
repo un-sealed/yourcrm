@@ -13,6 +13,7 @@ import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes, openApiPaths } from "./custom-objects"
+import { internalError } from "../../middleware/errors"
 
 type StoredObject = BaseRecord & { slug: string; name: string; pluralName: string }
 type StoredField = BaseRecord & {
@@ -164,6 +165,7 @@ function makeTestApp(session: { current: Session | null }, service: CustomObject
     c.set("session", session.current)
     await next()
   })
+  app.onError((err, c) => internalError(c, err))
   app.route("/api/v1/custom-objects", createRoutes({ service }))
   return app
 }

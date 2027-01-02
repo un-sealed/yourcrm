@@ -1,11 +1,7 @@
 import type { ServiceContext } from "../index"
 import type { IntegrationProviderPort } from "../integrations"
 import type { AuditWriter, EventEmitter } from "../ports"
-import type {
-  EmailAttachmentInput,
-  EmailDeliveryUpdateInput,
-  InboundEmailMessageInput,
-} from "./schemas"
+import type { EmailDeliveryUpdateInput, InboundEmailMessageInput } from "./schemas"
 import type { EmailThreadLookupPort } from "./threading"
 
 /**
@@ -140,6 +136,12 @@ export type EmailMessageStore = {
   /** Idempotency probe for webhook re-delivery, on the normalised Message-ID. */
   findByMessageId(workspaceId: string, messageId: string): Promise<EmailMessageRecord | null>
   findWithDetail(workspaceId: string, id: string): Promise<EmailMessageDetail | null>
+  /** Puts a stored file behind an attachment that was known by name only. */
+  attachFile(
+    workspaceId: string,
+    attachmentId: string,
+    file: { fileId: string; mimeType: string | null; sizeBytes: number },
+  ): Promise<boolean>
 }
 
 /* ------------------------------ transport ----------------------------- */
@@ -251,12 +253,34 @@ export type EmailTransportPort = {
 /** Lifecycle, webhook and sending on one object, as the connector registry holds it. */
 export type EmailProvider = IntegrationProviderPort & EmailTransportPort
 
+/** A file of a received email that is still at the provider. */
+export type InboundEmailFile = {
+  /** Name and content id as given to `onInboundEmail`, which is how the two are matched. */
+  fileName: string
+  contentId: string | null
+  mimeType: string | null
+  /** Null when it is larger than `maxBytes`. Throws when it cannot be had right now. */
+  load: (maxBytes: number) => Promise<Uint8Array | null>
+}
+
+export type InboundEmailFiles = {
+  workspaceId: string
+  /** What `onInboundEmail` answered. */
+  messageId: string
+  files: readonly InboundEmailFile[]
+}
+
 /**
- * What a provider calls when its verified webhook brings news. Both are
+ * What a provider calls when its verified webhook brings news. All are
  * methods of the email service.
  */
 export type EmailProviderHandlers = {
-  onInboundEmail: (input: InboundEmailMessageInput) => Promise<unknown>
+  onInboundEmail: (input: InboundEmailMessageInput) => Promise<{ messageId: string }>
+  /**
+   * The files of an email that is stored already. May be called again for the
+   * same email: then only the files that are still missing are fetched.
+   */
+  onInboundFiles: (input: InboundEmailFiles) => Promise<{ missing: number; cause?: unknown }>
   onDeliveryUpdate: (
     input: EmailDeliveryUpdateInput,
   ) => Promise<{ status: "updated" | "ignored"; detail?: string }>
@@ -292,6 +316,31 @@ export type EmailAuditInput = {
 
 export type EmailServiceContext = ServiceContext
 
+/** What email needs of `FilesService`. */
+export type EmailFilesPort = {
+  /**
+   * This and `read` throw for a file the caller may not send. A `draft` was
+   * chosen for this email: nobody else knows it before the email is stored.
+   */
+  getForEmail(
+    ctx: EmailServiceContext,
+    fileId: string,
+  ): Promise<{ fileName: string; mimeType: string | null; sizeBytes: number; draft: boolean }>
+  read(ctx: EmailServiceContext, fileId: string): Promise<{ content: Uint8Array }>
+  /** Called once the email with these drafts is stored: they are files for everybody now. */
+  draftsSent(ctx: EmailServiceContext, fileIds: readonly string[]): Promise<void>
+  /**
+   * Null for a file we do not keep. `attach` links the stored file to its
+   * email. False = the email has it already, and this copy is thrown away.
+   */
+  storeReceived(
+    workspaceId: string,
+    incoming: Pick<InboundEmailFile, "fileName" | "mimeType" | "load"> & {
+      attach: (file: { id: string; mimeType: string | null; sizeBytes: number }) => Promise<boolean>
+    },
+  ): Promise<unknown>
+}
+
 export type EmailServiceDeps = {
   threads: EmailThreadStore
   messages: EmailMessageStore
@@ -320,10 +369,9 @@ export type EmailServiceDeps = {
    */
   messageIdDomain?: string
   /**
-   * Reads the bytes of an attachment from storage. It must check that the
-   * object belongs to the workspace, because `storageKey` comes from the
-   * caller. Without it an email with attachments is refused instead of
-   * leaving without them.
+   * The stored files (`FilesService`), which decides what the sender may
+   * open. Without it an email with attachments is refused instead of leaving
+   * without them.
    */
-  loadAttachment?: (workspaceId: string, attachment: EmailAttachmentInput) => Promise<Uint8Array>
+  files?: EmailFilesPort
 }

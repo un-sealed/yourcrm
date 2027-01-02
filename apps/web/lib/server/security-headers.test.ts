@@ -82,6 +82,11 @@ describe("web/security headers", () => {
     expect(policy({ env }).get("img-src")).toContain("http://localhost:9000")
   })
 
+  test("only file storage may be shown in a frame, for PDFs", () => {
+    const env = { STORAGE_PUBLIC_ENDPOINT: "https://files.example.com" }
+    expect(policy({ env }).get("frame-src")).toEqual(["'self'", "https://files.example.com"])
+  })
+
   test("https is enforced only when the site is served over https", () => {
     const secure = { env: { APP_URL: "https://crm.example.com" } }
     expect(headersFor(secure)["strict-transport-security"]).toBe("max-age=31536000")

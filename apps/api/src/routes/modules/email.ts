@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   emailAttachmentSchema,
@@ -18,6 +18,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { storageUnavailable } from "../../lib/storage"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -83,8 +84,10 @@ function serviceContextOf(c: Context<AppEnv>) {
   }
 }
 
-const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 422 | 500 | 502> = {
+const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 410 | 422 | 500 | 502> = {
   NOT_FOUND: 404,
+  /** An attachment whose file is gone from the storage. */
+  FILE_CONTENT_MISSING: 410,
   VALIDATION_ERROR: 400,
   EMAIL_CONNECTION_UNAVAILABLE: 422,
   EMAIL_SEND_FAILED: 502,
@@ -101,6 +104,8 @@ function mapError(c: Context<AppEnv>, err: unknown) {
       400,
     )
   }
+  const unavailable = storageUnavailable(c, err)
+  if (unavailable) return unavailable
   if (err instanceof Error) {
     const code = (err as { code?: string }).code
     const status = code ? STATUS_BY_CODE[code] : undefined
@@ -116,10 +121,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 
 /** Shared zValidator failure hook. */
 function invalidBody(c: Context, details: unknown, what = "Invalid request body") {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", what, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", what, c.get("requestId"), details), 400)
 }
 
 export function createRoutes(deps: EmailRouteDeps = {}) {

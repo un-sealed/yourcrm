@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { CommunicationEvents, createEvent, getEventBus } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { formatBytes } from "../files/rules"
 import { integrationChannelReason, redactIntegrationSecrets, toStorable } from "../integrations"
 import { EmailEvents } from "./event-names"
 import {
@@ -17,11 +18,12 @@ import { emailDisplayText, emailSnippetOf, sanitizeEmailHtml } from "./sanitize"
 import {
   emailDeliveryUpdateSchema,
   emailThreadQuerySchema,
+  inboundEmailAttachmentSchema,
   inboundEmailMessageSchema,
   sendEmailMessageSchema,
   updateEmailThreadSchema,
 } from "./schemas"
-import type { EmailAddressInput, EmailAttachmentInput, SendEmailMessageInput } from "./schemas"
+import type { EmailAddressInput, SendEmailMessageInput } from "./schemas"
 import {
   emailReplyReferences,
   normalizeEmailAddress,
@@ -44,6 +46,7 @@ import type {
   EmailTransportAttachment,
   EmailTransportPort,
   EmailTransportSendResult,
+  InboundEmailFiles,
 } from "./types"
 
 /* ------------------------------- errors ------------------------------- */
@@ -107,8 +110,36 @@ export class EmailSenderNotAllowedError extends Error {
 export class EmailAttachmentsUnavailableError extends Error {
   readonly code = "VALIDATION_ERROR"
   constructor() {
-    super("Attachments cannot be sent yet. Remove them and send the email again.")
+    super("Attachments cannot be sent here. Remove them and send the email again.")
     this.name = "EmailAttachmentsUnavailableError"
+  }
+}
+
+/**
+ * All attachments of one email. Many mail servers stop at 25 MB for the whole
+ * email, and attachments grow by a third on the way.
+ */
+export const MAX_EMAIL_ATTACHMENT_BYTES = 18 * 1024 * 1024
+
+/** What is written down about an attachment that was sent. */
+type StoredEmailAttachment = {
+  fileId: string
+  fileName: string
+  mimeType: string | null
+  sizeBytes: number
+  contentId: string | null
+  isInline: boolean
+}
+
+/** Mail servers refuse large emails, often with an answer nobody understands. */
+export class EmailAttachmentsTooLargeError extends Error {
+  readonly code = "VALIDATION_ERROR"
+  constructor(sizeBytes: number) {
+    super(
+      `The attachments are too large for an email (${formatBytes(sizeBytes)}). ` +
+        `Together they can have up to ${formatBytes(MAX_EMAIL_ATTACHMENT_BYTES)}.`,
+    )
+    this.name = "EmailAttachmentsTooLargeError"
   }
 }
 
@@ -430,23 +461,41 @@ export function createEmailService(deps: EmailServiceDeps) {
     return arrived.at(-1) ?? null
   }
 
+  /**
+   * The files to send along, as the sender may open them: what goes out, and
+   * what is written down about it. All sizes first, so that no huge file is
+   * read into memory only to be refused.
+   */
   async function loadAttachments(
-    workspaceId: string,
-    attachments: readonly EmailAttachmentInput[],
-  ): Promise<EmailTransportAttachment[]> {
-    const load = deps.loadAttachment
-    if (attachments.length === 0) return []
-    if (!load || attachments.some((attachment) => !attachment.storageKey)) {
-      throw new EmailAttachmentsUnavailableError()
+    ctx: EmailServiceContext,
+    wanted: SendEmailMessageInput["attachments"],
+  ) {
+    const stored: StoredEmailAttachment[] = []
+    const wire: EmailTransportAttachment[] = []
+    const drafts: string[] = []
+    if (wanted.length === 0) return { stored, wire, drafts }
+    const { files } = deps
+    if (!files) throw new EmailAttachmentsUnavailableError()
+
+    let total = 0
+    for (const { fileId, contentId, isInline } of wanted) {
+      const { fileName, mimeType, sizeBytes, draft } = await files.getForEmail(ctx, fileId)
+      total += sizeBytes
+      if (draft) drafts.push(fileId)
+      stored.push({ fileId, fileName, mimeType, sizeBytes, contentId: contentId ?? null, isInline })
     }
-    return Promise.all(
-      attachments.map(async (attachment) => ({
-        fileName: attachment.fileName,
-        contentType: attachment.mimeType ?? "application/octet-stream",
-        content: await load(workspaceId, attachment),
-        contentId: attachment.isInline ? (attachment.contentId ?? null) : null,
-      })),
-    )
+    if (total > MAX_EMAIL_ATTACHMENT_BYTES) throw new EmailAttachmentsTooLargeError(total)
+
+    for (const { fileId, fileName, mimeType, contentId, isInline } of stored) {
+      const { content } = await files.read(ctx, fileId)
+      wire.push({
+        fileName,
+        contentType: mimeType ?? "application/octet-stream",
+        content,
+        contentId: isInline ? contentId : null,
+      })
+    }
+    return { stored, wire, drafts }
   }
 
   /* ------------------------------ reads ------------------------------ */
@@ -576,7 +625,7 @@ export function createEmailService(deps: EmailServiceDeps) {
           : null,
     }
     const headers = emailExtraHeaders(options)
-    const attachments = await loadAttachments(workspaceId, input.attachments)
+    const attachments = await loadAttachments(ctx, input.attachments)
 
     // A second try repeats the headers of the first one: the thread may have
     // moved on since, and the provider must see the same email.
@@ -612,6 +661,8 @@ export function createEmailService(deps: EmailServiceDeps) {
     }
 
     let detail: EmailMessageDetail
+    /** Drafts that became files because this call stored the email. */
+    let newFiles: string[] = []
     if (previous) {
       // Two calls can find the same failed email. Whoever gets it back into
       // the queue sends it. An undecided one is safe: the provider knows it.
@@ -650,10 +701,11 @@ export function createEmailService(deps: EmailServiceDeps) {
             companyId: input.companyId ?? null,
             dealId: input.dealId ?? null,
             participants: participantsOf(people),
-            attachments: input.attachments,
+            attachments: attachments.stored,
           },
           ctx.actorId,
         )
+        newFiles = attachments.drafts
       } catch (error) {
         // Two calls for the same email at the same moment: the other was first.
         const other = keyedMessageId
@@ -681,7 +733,7 @@ export function createEmailService(deps: EmailServiceDeps) {
           bodyText,
           bodyHtml,
           headers,
-          attachments,
+          attachments: attachments.wire,
           emailMessageId: detail.message.id,
           idempotencyKey: emailProviderKey(detail.message),
         },
@@ -697,10 +749,13 @@ export function createEmailService(deps: EmailServiceDeps) {
     const current = await deps.messages.findById(workspaceId, detail.message.id)
     const reported = current !== null && current.status !== "queued" && !isEmailUndecided(current)
     if (sent === null && !reported) {
-      throw await recordSendFailure(ctx, detail.message, failure, {
+      const refusal = await recordSendFailure(ctx, detail.message, failure, {
         secret,
         repeatable: idempotencyKey !== undefined,
       })
+      // The conversation shows the email that failed, and its files with it.
+      if (newFiles.length > 0) await deps.files?.draftsSent(ctx, newFiles)
+      throw refusal
     }
 
     const rejected = sent?.rejected ?? []
@@ -724,6 +779,7 @@ export function createEmailService(deps: EmailServiceDeps) {
       ctx.actorId,
     )
     await deps.threads.refreshCounters(workspaceId, detail.message.threadId, occurredAt)
+    if (newFiles.length > 0) await deps.files?.draftsSent(ctx, newFiles)
 
     const stored = after ?? detail.message
     await events.emit(
@@ -927,6 +983,53 @@ export function createEmailService(deps: EmailServiceDeps) {
   }
 
   /**
+   * Keep the files of an email that is stored already: no file is worth
+   * losing the email for. Called from a provider's webhook `handle()` — no
+   * session (see the service header).
+   *
+   * `missing` counts those that may work another time. The ones we do not
+   * keep stay known by name, and so does everything without file storage.
+   */
+  async function receiveFiles(input: InboundEmailFiles): Promise<{
+    missing: number
+    cause?: unknown
+  }> {
+    const { workspaceId, messageId } = input
+    const detail = await deps.messages.findWithDetail(workspaceId, messageId)
+    if (!deps.files || detail?.message.direction !== "inbound") return { missing: 0 }
+    const waiting = detail.attachments.filter((attachment) => !attachment.fileId)
+    let missing = 0
+    let cause: unknown
+    for (const file of input.files) {
+      const known = inboundEmailAttachmentSchema.parse(
+        toStorable({ fileName: file.fileName, contentId: file.contentId }),
+      )
+      const at = waiting.findIndex(
+        (attachment) =>
+          attachment.fileName === known.fileName &&
+          (attachment.contentId ?? null) === (known.contentId ?? null),
+      )
+      const [attachment] = at < 0 ? [] : waiting.splice(at, 1)
+      if (!attachment) continue
+      try {
+        const { fileName, mimeType, load } = file
+        await deps.files.storeReceived(workspaceId, {
+          fileName,
+          mimeType,
+          load,
+          // The provider may deliver again while we are still busy with the first delivery.
+          attach: ({ id: fileId, mimeType, sizeBytes }) =>
+            deps.messages.attachFile(workspaceId, attachment.id, { fileId, mimeType, sizeBytes }),
+        })
+      } catch (error) {
+        missing += 1
+        cause ??= error
+      }
+    }
+    return { missing, cause }
+  }
+
+  /**
    * What became of an email after the provider took it. Called from a
    * provider's webhook `handle()` — no session (see the service header).
    *
@@ -1046,6 +1149,7 @@ export function createEmailService(deps: EmailServiceDeps) {
     updateThread,
     sendMessage,
     receiveInboundEmail,
+    receiveFiles,
     recordDelivery,
     deleteThread,
   }

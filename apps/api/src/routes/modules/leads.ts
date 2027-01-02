@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   convertLeadSchema,
@@ -17,11 +17,12 @@ import type {
 } from "@unsealed-crm/database/src/repositories/leads-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -112,19 +113,7 @@ export function createRoutes(deps: LeadsRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", leadQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", leadQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -147,19 +136,7 @@ export function createRoutes(deps: LeadsRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createLeadSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createLeadSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const lead = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -173,19 +150,7 @@ export function createRoutes(deps: LeadsRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateLeadSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateLeadSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const lead = await service().update(
@@ -212,19 +177,7 @@ export function createRoutes(deps: LeadsRouteDeps = {}) {
   app.post(
     "/:id/convert",
     requireSession(),
-    zValidator("json", convertLeadSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", convertLeadSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const lead = await service().convert(

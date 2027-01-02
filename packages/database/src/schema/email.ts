@@ -1,4 +1,4 @@
-import { isNull, sql } from "drizzle-orm"
+import { isNotNull, isNull, sql } from "drizzle-orm"
 import {
   bigint,
   boolean,
@@ -14,6 +14,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core"
 import { baseColumns, ownerColumn, workspaceColumn } from "./base"
+import { files } from "./files"
 
 /**
  * Email module tables (spec 14-email, P0). Migration `0210_email.sql`.
@@ -40,9 +41,9 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  *   de-duplicated address set, so the pair is a cheap composite index
  *   lookup instead of a set comparison in SQL.
  *
- * ATTACHMENTS hold metadata only. Bytes live in S3/MinIO via
- * `@unsealed-crm/storage` and are addressed by `storage_key`, exactly like the
- * `files` table (spec 29). Nothing in this module writes bytes to Postgres.
+ * ATTACHMENTS are files like any other: `file_id` points at a row of `files`
+ * (spec 29), which says where the bytes are. Nothing in this module writes
+ * bytes to Postgres.
  *
  * CROSS-MODULE LINKS: `person_id`, `company_id` and `deal_id` are PLAIN uuid
  * columns with an index and NO foreign key — those tables belong to other
@@ -252,9 +253,9 @@ export type EmailParticipant = typeof emailParticipants.$inferSelect
 export type NewEmailParticipant = typeof emailParticipants.$inferInsert
 
 /**
- * Attachment METADATA only. `storage_key` addresses the object in S3/MinIO
- * (`@unsealed-crm/storage`); there is deliberately no bytea/base64 column for a
- * payload to land in.
+ * What was attached to an email. The file itself is a row of `files`
+ * (`file_id`), which knows where the bytes are; there is deliberately no
+ * bytea/base64 column for a payload to land in.
  */
 export const emailAttachments = pgTable(
   "email_attachments",
@@ -267,7 +268,9 @@ export const emailAttachments = pgTable(
     fileName: varchar("file_name", { length: 255 }).notNull(),
     mimeType: varchar("mime_type", { length: 128 }),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
-    /** Object key in @unsealed-crm/storage. Null until the bytes are fetched. */
+    /** Null = only the name is known: never fetched, or removed for good since. */
+    fileId: uuid("file_id").references(() => files.id, { onDelete: "set null" }),
+    /** Not used any more: `files.storage_key` is the one place that says where a file lies. */
     storageKey: text("storage_key"),
     /** RFC 2392 Content-ID for inline images. */
     contentId: varchar("content_id", { length: 255 }),
@@ -276,6 +279,7 @@ export const emailAttachments = pgTable(
   (t) => [
     index("email_attachments_message_idx").on(t.emailMessageId),
     index("email_attachments_workspace_idx").on(t.workspaceId),
+    index("email_attachments_file_idx").on(t.fileId).where(isNotNull(t.fileId)),
   ],
 )
 

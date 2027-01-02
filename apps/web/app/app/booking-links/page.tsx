@@ -30,7 +30,7 @@ import {
 } from "@/components/page"
 import {
   BOOKING_LINK_FILTER_FIELDS,
-  BOOKING_LINK_STATUS_TONES,
+  bookingLinkStatus,
   treeToBookingLinksParams,
   type BookingLink,
   type BookingLinksListResponse,
@@ -91,9 +91,10 @@ function bookingLinkColumns(): DataTableColumn<BookingLink>[] {
     {
       id: "status",
       header: "Status",
-      accessor: (row) => (
-        <Badge tone={BOOKING_LINK_STATUS_TONES[row.status] ?? "secondary"}>{row.status}</Badge>
-      ),
+      accessor: (row) => {
+        const status = bookingLinkStatus(row)
+        return <Badge tone={status.tone}>{status.label}</Badge>
+      },
     },
   ]
 }

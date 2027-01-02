@@ -166,7 +166,7 @@ describe("api/deals", () => {
     const res = await api.post("/api/v1/deals", { name: "Nope" })
     expect(res.status).toBe(403)
     const err = res.expectError("FORBIDDEN")
-    expect(err.error.message).toContain("create")
+    expect(err.error.message).toContain("Viewers cannot do this")
   })
 
   test("stage move, win and lose round-trip", async () => {

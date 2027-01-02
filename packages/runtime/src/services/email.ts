@@ -24,6 +24,7 @@ import {
   getIntegrationProviderRegistry,
   type IntegrationProvider,
 } from "@unsealed-crm/integrations"
+import { getFilesService } from "./files"
 import { lazyService } from "./lazy"
 
 /** A registered provider that can also put mail on the wire. */
@@ -60,6 +61,7 @@ export function createDefaultEmailService(options: DefaultEmailServiceOptions = 
     // A Message-ID must be unique in the whole world, and the name of this
     // installation is what makes it so.
     messageIdDomain: new URL(loadEnv().APP_URL).hostname,
+    files: getFilesService(),
     threads: {
       list: (workspaceId, query) =>
         repository.searchThreads(db, {
@@ -125,6 +127,8 @@ export function createDefaultEmailService(options: DefaultEmailServiceOptions = 
       findByMessageId: (workspaceId, messageId) =>
         repository.findMessageByMessageId(db, workspaceId, messageId),
       findWithDetail: (workspaceId, id) => repository.findMessageWithDetail(db, workspaceId, id),
+      attachFile: (workspaceId, attachmentId, file) =>
+        repository.attachFile(db, workspaceId, attachmentId, file),
     },
     connections: {
       // When nobody names a connection it is the oldest one: connecting a
@@ -180,6 +184,7 @@ export function registerEmailProviders(): void {
   const registry = getIntegrationProviderRegistry()
   const handlers: EmailProviderHandlers = {
     onInboundEmail: (input) => getEmailService().receiveInboundEmail(input),
+    onInboundFiles: (input) => getEmailService().receiveFiles(input),
     onDeliveryUpdate: (input) => getEmailService().recordDelivery(input),
   }
   const providers = [

@@ -16,6 +16,7 @@ import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./knowledge-base"
+import { internalError } from "../../middleware/errors"
 
 type StoredArticle = BaseRecord & {
   title: string
@@ -163,6 +164,7 @@ function makeTestApp(session: { current: Session | null }, service: KnowledgeBas
     c.set("session", session.current)
     await next()
   })
+  app.onError((err, c) => internalError(c, err))
   app.route("/api/v1/knowledge-base", createRoutes({ service }))
   return app
 }

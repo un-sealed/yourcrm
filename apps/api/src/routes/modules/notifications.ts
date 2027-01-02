@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   appNotificationSchema,
@@ -9,12 +9,13 @@ import {
 } from "@unsealed-crm/crm/src/notifications"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { getNotificationsService } from "@unsealed-crm/runtime/src/services/notifications"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { upgradeWebSocket } from "hono/bun"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 import { joinChannel, userChannel } from "../../realtime/hub"
@@ -91,19 +92,7 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", notificationListQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", notificationListQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -135,19 +124,7 @@ export function createRoutes(deps: NotificationsRouteDeps = {}) {
   app.put(
     "/preferences",
     requireSession(),
-    zValidator("json", updateNotificationPreferencesSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateNotificationPreferencesSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const prefs = await service().updatePreferences(serviceContextOf(c), c.req.valid("json"))

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { auditSourceSchema, writeAudit, type AuditDb } from "./audit"
+import { auditSourceSchema, withAuditApiKey, writeAudit, type AuditDb } from "./audit"
 import { auditEvents } from "./schema"
 
 /** Hermetic stand-in for Drizzle: captures `insert(...).values(...)`. */
@@ -22,6 +22,37 @@ function createFakeDb() {
 }
 
 describe("database/audit", () => {
+  test("names the API key of the request, also after something was awaited", async () => {
+    const db = createFakeDb()
+    const change = (source?: "user" | "automation") =>
+      writeAudit(db as unknown as AuditDb, {
+        workspaceId: "w1",
+        actorId: "u1",
+        action: "create",
+        object: "person",
+        source,
+      })
+    const key = { id: "k1", name: "Website", hint: "ucrm_sk_…ab12" }
+    await Promise.all([
+      withAuditApiKey(key, async () => {
+        await Bun.sleep(1)
+        await change()
+        await change("automation")
+      }),
+      change(),
+    ])
+    const named = db.calls.map((call) => {
+      const { source, apiKeyId, apiKeyName, apiKeyHint } = call.values as Record<string, unknown>
+      return [source, apiKeyId, apiKeyName, apiKeyHint]
+    })
+    expect(named).toEqual([
+      ["user", null, null, null],
+      ["user", "k1", "Website", "ucrm_sk_…ab12"],
+      // The workflow acts here, not the key that set it off.
+      ["automation", null, null, null],
+    ])
+  })
+
   test("writes the full audit contract with user-source default", async () => {
     const db = createFakeDb()
     const rows = await writeAudit(db as unknown as AuditDb, {

@@ -32,9 +32,10 @@ import {
   RecordHero,
 } from "@/components/page"
 import {
-  BOOKING_LINK_STATUS_TONES,
   WEEKDAY_LABELS,
+  bookingLinkStatus,
   formatDateTime,
+  isClosed,
   labelToMinutes,
   minutesToLabel,
   type Booking,
@@ -73,7 +74,7 @@ function bookingColumns(onCancel: ((booking: Booking) => void) | null): DataTabl
   return [
     {
       id: "when",
-      header: "When (UTC)",
+      header: "When",
       accessor: (row) => (
         <span className="tabular-nums text-ink-secondary">
           {new Date(row.startsAt).toLocaleString()}
@@ -182,6 +183,7 @@ export default function BookingLinkDetailPage() {
   const [minNoticeMinutes, setMinNoticeMinutes] = useState("60")
   const [maxDaysAhead, setMaxDaysAhead] = useState("30")
   const [saving, setSaving] = useState(false)
+  const [takingOver, setTakingOver] = useState(false)
 
   const [rules, setRules] = useState<RuleRow[]>(EMPTY_RULES)
   const [rulesError, setRulesError] = useState<string | null>(null)
@@ -273,6 +275,26 @@ export default function BookingLinkDetailPage() {
       })
     } finally {
       setSaving(false)
+    }
+  }
+
+  const takeOver = async () => {
+    setTakingOver(true)
+    try {
+      const me = await apiFetchRaw<{ data: { user: { id: string } } }>("/api/v1/me")
+      const updated = await apiFetch<BookingLinkDetail>(`/api/v1/booking-links/${id}`, {
+        method: "PATCH",
+        body: { ownerId: me.data.user.id },
+      })
+      setLink((prev) => (prev ? { ...updated, rules: prev.rules } : null))
+      toast({ title: "The booking page is open again" })
+    } catch (err) {
+      toast({
+        title: "Could not take over this page",
+        description: err instanceof ApiError ? err.message : "Try again.",
+      })
+    } finally {
+      setTakingOver(false)
     }
   }
 
@@ -406,12 +428,28 @@ export default function BookingLinkDetailPage() {
         <RecordHeader
           title={link.title}
           subtitle={`/book/${link.slug}`}
-          status={{
-            label: link.status,
-            tone: BOOKING_LINK_STATUS_TONES[link.status] ?? "secondary",
-          }}
+          status={bookingLinkStatus(link)}
         />
       </RecordHero>
+
+      {isClosed(link) ? (
+        <Card role="status" className="mb-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 max-w-[70ch]">
+            <p className="text-sm font-semibold text-ink-primary">
+              This booking page is closed to visitors
+            </p>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Its owner is no longer an active member of this workspace. Take it over to open it
+              again. New meetings then go to your calendar.
+            </p>
+          </div>
+          {canUpdate ? (
+            <Button onClick={() => void takeOver()} disabled={takingOver}>
+              {takingOver ? "Taking over…" : "Take over"}
+            </Button>
+          ) : null}
+        </Card>
+      ) : null}
 
       <DetailGrid
         main={

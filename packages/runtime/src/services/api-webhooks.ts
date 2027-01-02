@@ -7,6 +7,7 @@ import {
   type WebhookTransportPort,
 } from "@unsealed-crm/crm/src/api-webhooks"
 import { getDb, writeAudit } from "@unsealed-crm/database"
+import { findActiveMemberRoles } from "@unsealed-crm/database/src/repositories/active-member"
 import { createApiWebhooksRepository } from "@unsealed-crm/database/src/repositories/api-webhooks-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { webhookDeliverJob } from "@unsealed-crm/workflows"
@@ -68,6 +69,7 @@ export function createDefaultApiWebhooksService(
       touchLastUsed: (workspaceId, id, at) =>
         repository.touchApiKeyLastUsed(db, workspaceId, id, at),
       revoke: (workspaceId, id, actorId) => repository.revokeApiKey(db, workspaceId, id, actorId),
+      creatorRoles: (workspaceId, userIds) => findActiveMemberRoles(db, workspaceId, userIds),
     },
     queue: {
       enqueueWebhookDelivery: async ({ runAt, ...request }) => {

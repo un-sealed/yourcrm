@@ -6,6 +6,7 @@ import { Button, Field, Select, TextArea, TextField, toast } from "@unsealed-crm
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import type { KbArticle, KbCategory } from "../types"
 import { RequireWorkspaceAccess } from "@/components/access-gate"
 
@@ -29,6 +30,7 @@ function NewArticleForm() {
   const [categories, setCategories] = useState<KbCategory[]>([])
   const [body, setBody] = useState("")
   const [fieldError, setFieldError] = useState<string | null>(null)
+  const [slugError, setSlugError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -55,6 +57,7 @@ function NewArticleForm() {
       return
     }
     setFieldError(null)
+    setSlugError(null)
     setSaving(true)
     try {
       const article = await apiFetch<KbArticle>("/api/v1/knowledge-base/articles", {
@@ -69,8 +72,11 @@ function NewArticleForm() {
       toast({ title: "Article created", description: "Saved as a draft." })
       router.push(`/app/knowledge-base/${article.id}`)
     } catch (err) {
-      setFieldError(err instanceof ApiError ? err.message : "Could not create the article.")
       setSaving(false)
+      const taken = fieldErrorOf(err, "slug") ?? null
+      setSlugError(taken)
+      if (taken !== null) return
+      setFieldError(err instanceof ApiError ? err.message : "Could not create the article.")
     }
   }
 
@@ -102,6 +108,7 @@ function NewArticleForm() {
                 label="Slug"
                 htmlFor="kb-slug"
                 required
+                error={slugError}
                 hint="Lowercase letters, numbers and single - or _ separators. Must be unique in this workspace."
               >
                 <TextField

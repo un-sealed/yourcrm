@@ -14,7 +14,7 @@ import {
   type AuthResult,
   type RequestMeta,
 } from "./service"
-import type { Session, WorkspaceRole } from "./session"
+import { isWorkspaceRole, type Session, type WorkspaceRole } from "./session"
 import type { AccountTokenRecord, AuthStore, AuthUserRecord, InvitationRecord } from "./store"
 import {
   generateSessionToken,
@@ -675,19 +675,18 @@ export function createAccountService(deps: AccountServiceDeps) {
 
   async function listWorkspaces(session: Session) {
     const rows = await store.listWorkspacesOfUser(session.user.id)
-    return rows.map((row) => ({
-      id: row.workspaceId,
-      name: row.name,
-      logoUrl: row.logoUrl,
-      role: roleOf(row.role),
-      current: row.workspaceId === session.workspaceId,
-    }))
+    // A role we do not know opens nothing, so that workspace is not on offer.
+    return rows.flatMap(({ workspaceId, name, logoUrl, role }) =>
+      isWorkspaceRole(role)
+        ? [{ id: workspaceId, name, logoUrl, role, current: workspaceId === session.workspaceId }]
+        : [],
+    )
   }
 
   async function switchWorkspace(session: Session, workspaceId: string): Promise<void> {
     const { userId, sessionId } = personIn(session)
     const memberships = await store.listMembershipsForUser(userId)
-    if (!memberships.some((m) => m.workspaceId === workspaceId)) {
+    if (!memberships.some((m) => m.workspaceId === workspaceId && isWorkspaceRole(m.role))) {
       throw new AuthError("NOT_A_MEMBER", "You are not in this workspace any more.", 404)
     }
     await store.setSessionWorkspace(userId, sessionId, workspaceId)

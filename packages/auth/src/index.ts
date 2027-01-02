@@ -1,9 +1,11 @@
 export {
   devSession,
   isSystemAdmin,
+  isWorkspaceRole,
   requireWorkspace,
   roleInWorkspace,
   UnauthorizedError,
+  WORKSPACE_ROLES,
 } from "./session"
 export type {
   Session,

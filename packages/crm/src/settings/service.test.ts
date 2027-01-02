@@ -267,6 +267,15 @@ describe("settings/workspace-profile", () => {
     expect(updated.timezone).toBe("Europe/Berlin")
   })
 
+  test("refuses a time zone nobody knows: the calendar computes with it", async () => {
+    const service = createWorkspaceSettingsService(fake.deps)
+    const ctx = ctxFor("admin", ADMIN_USER)
+    for (const timezone of ["Mars/Olympus", "Etc/Unknown", ""]) {
+      await expect(service.updateWorkspace(ctx, { timezone })).rejects.toThrow()
+    }
+    expect(fake.audits).toHaveLength(0)
+  })
+
   test("the update writes one audit row with before AND after", async () => {
     const service = createWorkspaceSettingsService(fake.deps)
     await service.updateWorkspace(ctxFor("admin", ADMIN_USER), { name: "Acme Inc" })

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { writeAudit, type AuditDb } from "@unsealed-crm/database"
 import type { McpRuntime } from "@unsealed-crm/mcp"
 import { initObservability } from "@unsealed-crm/observability"
 import { createApp, type AppDeps } from "../app"
@@ -17,7 +18,12 @@ const freshKey = () => `ucrm_sk_${String((nextKey += 1)).padStart(43, "k")}`
 function setup({
   role = "member",
   resolve,
-}: { role?: string; resolve?: AppDeps["resolveApiKey"] } = {}) {
+  audit,
+}: {
+  role?: string
+  resolve?: AppDeps["resolveApiKey"]
+  audit?: McpRuntime["audit"]
+} = {}) {
   const key = freshKey()
   const audited: Record<string, unknown>[] = []
   const runtime: McpRuntime = {
@@ -31,7 +37,7 @@ function setup({
     isMember: async () => true,
     search: { search: async () => ({ data: [], pagination: { nextCursor: null, limit: 20 } }) },
     governance: { requestAction: () => Promise.reject(new Error("not part of this test")) },
-    audit: async (input) => void audited.push(input.after as Record<string, unknown>),
+    audit: audit ?? (async (input) => void audited.push(input.after as Record<string, unknown>)),
     onAuditFailure: () => undefined,
     takeCall: async () => ({ allowed: true, retryAfterMs: 0 }),
     changeableObjects: [],
@@ -48,6 +54,8 @@ function setup({
               workspaceId: "ws_1",
               name: "Claude on my laptop",
               role,
+              keyPrefix: "ucrm_sk",
+              lastFour: "abcd",
               scope: "mcp",
               createdBy: "user_1",
               creatorConfirmed: true,
@@ -93,6 +101,25 @@ describe("/mcp", () => {
     expect(text).toContain("Claude on my laptop")
     expect(text).toContain("member")
     expect(audited[0]).toMatchObject({ clientId: "key_1", clientName: "Claude on my laptop" })
+  })
+
+  test("the audit log names the key, as it does for the rest of the API", async () => {
+    const rows: Record<string, unknown>[] = []
+    const db = {
+      insert: () => ({
+        values: (row: Record<string, unknown>) => ({ returning: async () => void rows.push(row) }),
+      }),
+    } as unknown as AuditDb
+    const { call } = setup({ audit: async (input) => void (await writeAudit(db, input)) })
+    await (await call()).text()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      source: "mcp",
+      actorId: "user_1",
+      apiKeyId: "key_1",
+      apiKeyName: "Claude on my laptop",
+      apiKeyHint: "ucrm_sk_…abcd",
+    })
   })
 
   test("no key, a wrong key and a session token are all a 401 that says what to do", async () => {

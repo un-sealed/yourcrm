@@ -25,6 +25,7 @@ import {
   cn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import {
   addDays,
   browserTimezone,
@@ -76,16 +77,18 @@ export default function PublicBookingPage() {
   const params = useParams<{ slug: string }>()
   const slug = params.slug
 
-  const [timezone] = useState(() => browserTimezone())
+  // Null when the browser or our server does not know the visitor's zone.
+  const [visitorTimezone, setVisitorTimezone] = useState(browserTimezone)
   const [link, setLink] = useState<PublicBookingLink | null>(null)
   const [loadingLink, setLoadingLink] = useState(true)
   const [linkError, setLinkError] = useState<string | null>(null)
 
-  const [rangeStart, setRangeStart] = useState(() => todayInTimezone(browserTimezone()))
+  const [daysAhead, setDaysAhead] = useState(0)
   const [slots, setSlots] = useState<BookingSlot[]>([])
   const [loadingSlots, setLoadingSlots] = useState(true)
   const [slotsError, setSlotsError] = useState<string | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<BookingSlot | null>(null)
+  const [slotNotice, setSlotNotice] = useState<string | null>(null)
 
   const [inviteeName, setInviteeName] = useState("")
   const [inviteeEmail, setInviteeEmail] = useState("")
@@ -94,6 +97,9 @@ export default function PublicBookingPage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<PublicBooking | null>(null)
 
+  // Times in the host's zone beat no times at all, and the page says so.
+  const timezone = visitorTimezone ?? link?.workspaceTimezone ?? "UTC"
+  const rangeStart = addDays(todayInTimezone(timezone), daysAhead)
   const rangeEnd = useMemo(() => addDays(rangeStart, DAYS_PER_PAGE - 1), [rangeStart])
 
   const loadLink = useCallback(async () => {
@@ -125,11 +131,16 @@ export default function PublicBookingPage() {
       )
       setSlots(res.data)
     } catch (err) {
+      // A browser can know a zone that our server does not.
+      if (visitorTimezone !== null && fieldErrorOf(err, "timezone") !== undefined) {
+        setVisitorTimezone(null)
+        return
+      }
       setSlotsError(err instanceof ApiError ? err.message : "Could not load available times.")
     } finally {
       setLoadingSlots(false)
     }
-  }, [slug, rangeStart, rangeEnd, timezone])
+  }, [slug, rangeStart, rangeEnd, timezone, visitorTimezone])
 
   useEffect(() => {
     void loadLink()
@@ -168,7 +179,8 @@ export default function PublicBookingPage() {
         err instanceof ApiError &&
         (err.code === "CONFLICT" || err.code === "BOOKING_SLOT_UNAVAILABLE")
       ) {
-        setSubmitError("Sorry — someone just booked that time. Pick another slot below.")
+        // The form goes away with its time, so this is said above the times.
+        setSlotNotice("Sorry, this time was just taken. Please pick another one.")
         setSelectedSlot(null)
         void loadSlots()
       } else {
@@ -224,7 +236,7 @@ export default function PublicBookingPage() {
             {formatSlotLabel(confirmed.startsAt, timezone)} ({timezone})
           </p>
           <p className="relative mt-2 text-sm text-night-ink-muted">
-            A calendar invite has been sent to {confirmed.inviteeEmail}.
+            Please add it to your calendar. You will not get a separate email.
           </p>
         </section>
       </PageFrame>
@@ -280,15 +292,19 @@ export default function PublicBookingPage() {
                   Pick a time <span className="font-normal text-ink-muted">({timezone})</span>
                 </>
               }
-              subtitle="Times are shown in your timezone."
+              subtitle={
+                visitorTimezone !== null
+                  ? "Times are shown in your timezone."
+                  : "We could not tell your timezone, so times are shown in the host's."
+              }
               action={
                 <div className="flex gap-2">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={rangeStart <= todayInTimezone(timezone)}
-                    onClick={() => setRangeStart((d) => addDays(d, -DAYS_PER_PAGE))}
+                    disabled={daysAhead === 0}
+                    onClick={() => setDaysAhead((days) => days - DAYS_PER_PAGE)}
                   >
                     ← Earlier
                   </Button>
@@ -296,7 +312,7 @@ export default function PublicBookingPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
+                    onClick={() => setDaysAhead((days) => days + DAYS_PER_PAGE)}
                   >
                     Later →
                   </Button>
@@ -304,6 +320,11 @@ export default function PublicBookingPage() {
               }
             />
 
+            {slotNotice !== null ? (
+              <p role="alert" className="mb-4 text-sm font-medium text-bad">
+                {slotNotice}
+              </p>
+            ) : null}
             {slotsError !== null ? (
               <ErrorState message={slotsError} onRetry={() => void loadSlots()} />
             ) : loadingSlots ? (
@@ -331,7 +352,7 @@ export default function PublicBookingPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setRangeStart((d) => addDays(d, DAYS_PER_PAGE))}
+                    onClick={() => setDaysAhead((days) => days + DAYS_PER_PAGE)}
                   >
                     Later →
                   </Button>
@@ -353,7 +374,11 @@ export default function PublicBookingPage() {
                             type="button"
                             aria-label={label}
                             aria-pressed={selected}
-                            onClick={() => setSelectedSlot(slot)}
+                            onClick={() => {
+                              setSelectedSlot(slot)
+                              setSlotNotice(null)
+                              setSubmitError(null)
+                            }}
                             className={cn(
                               "inline-flex h-10 min-w-[84px] items-center justify-center rounded-pill px-4 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1",
                               selected
@@ -381,7 +406,7 @@ export default function PublicBookingPage() {
                   subtitle={`${link.durationMinutes} minutes · ${timezone}`}
                 />
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Your name" htmlFor="invitee-name" required error={submitError}>
+                  <Field label="Your name" htmlFor="invitee-name" required>
                     <TextField
                       id="invitee-name"
                       value={inviteeName}
@@ -406,6 +431,11 @@ export default function PublicBookingPage() {
                     onChange={(e) => setNotes(e.currentTarget.value)}
                   />
                 </Field>
+                {submitError !== null ? (
+                  <p role="alert" className="text-sm font-medium text-bad">
+                    {submitError}
+                  </p>
+                ) : null}
                 <div className="flex justify-end gap-2 border-t border-border pt-4">
                   <Button type="button" variant="ghost" onClick={() => setSelectedSlot(null)}>
                     Back

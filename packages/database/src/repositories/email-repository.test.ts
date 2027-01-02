@@ -131,9 +131,9 @@ describe("email/schema", () => {
     }
   })
 
-  test("attachments hold metadata and a storage key, never bytes", () => {
+  test("attachments hold metadata and name a stored file, never bytes", () => {
     const cols = emailAttachments as unknown as Record<string, unknown>
-    expect(cols.storageKey).toBeDefined()
+    expect(cols.fileId).toBeDefined()
     expect(cols.fileName).toBeDefined()
     expect(cols.sizeBytes).toBeDefined()
     for (const col of ["data", "bytes", "content", "payload", "body"]) {
@@ -208,7 +208,7 @@ describe("email/repository", () => {
         threadId: THREAD_ID,
         direction: "inbound",
         participants: [{ role: "from", address: "Ada@Example.com" }],
-        attachments: [{ fileName: "q3.pdf", storageKey: "s3://bucket/q3.pdf" }],
+        attachments: [{ fileName: "q3.pdf" }],
       },
     )
     expect(result.message).toBe(message)

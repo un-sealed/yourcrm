@@ -18,6 +18,7 @@ import {
   auditChangedKeys,
   auditQueryString,
   DEFAULT_AUDIT_FILTERS,
+  auditActor,
   describeAuditEvent,
   formatSettingsTimestamp,
   type AuditEvent,
@@ -169,6 +170,7 @@ export function AuditSection() {
             {events.map((event) => {
               const changed = auditChangedKeys(event)
               const isOpen = expanded === event.id
+              const who = auditActor(event)
               return (
                 <li key={event.id} className="group relative flex gap-4 pb-5 last:pb-0">
                   <span
@@ -189,7 +191,7 @@ export function AuditSection() {
                           <span className="tabular-nums">
                             {formatSettingsTimestamp(event.createdAt)}
                           </span>
-                          {event.actorId === null ? "" : ` · actor ${event.actorId}`}
+                          {who === null ? "" : ` · ${who}`}
                           {event.correlationId === null ? "" : ` · request ${event.correlationId}`}
                         </div>
                       </div>

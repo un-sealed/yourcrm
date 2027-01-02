@@ -98,6 +98,9 @@ export type WorkspaceTeamMember = {
 export type AuditEvent = {
   id: string
   actorId: string | null
+  actorName: string | null
+  /** Set when the change was made with an API key. The actor is who made the key. */
+  apiKey: { id: string; name: string; hint: string } | null
   action: string
   object: string
   recordId: string | null
@@ -216,6 +219,14 @@ export function describeAuditEvent(event: AuditEvent): string {
   const object = event.object.replace(/_/g, " ")
   const action = event.action.replace(/[._]/g, " ")
   return event.recordId ? `${action} on ${object} ${event.recordId}` : `${action} on ${object}`
+}
+
+/** Who did it. A change made with an API key names the key, and the person who made the key. */
+export function auditActor(event: AuditEvent): string | null {
+  const person = event.actorName ?? (event.actorId === null ? null : "a deleted account")
+  if (event.apiKey === null) return person
+  const key = `API key ${event.apiKey.name} (${event.apiKey.hint})`
+  return person === null ? key : `${key}, created by ${person}`
 }
 
 /** Changed keys between the before/after snapshots, for the detail row. */

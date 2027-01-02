@@ -1,30 +1,35 @@
 "use client"
 
-import { CloseGlyph } from "@unsealed-crm/ui"
-import { useUiStore } from "@/lib/store"
+import { useEffect } from "react"
+import { StoreToaster, toastStore } from "@unsealed-crm/ui"
 
-/** Global toast system (foundation). Domain agents call pushToast on mutation. */
+/** Time to read two lines. Bad news gets twice as long. */
+const READ_MS = 6_000
+
+/** Shows what pages say with `toast()`, and takes each message away again. */
 export function Toaster() {
-  const { toasts, dismissToast } = useUiStore()
+  useEffect(() => {
+    const timers = new Map<string, ReturnType<typeof setTimeout>>()
+    const plan = () => {
+      for (const { id, tone, duration } of toastStore.getSnapshot()) {
+        // With a duration of its own it leaves by itself.
+        if (typeof duration === "number" || timers.has(id)) continue
+        const leave = () => {
+          timers.delete(id)
+          toastStore.dismiss(id)
+        }
+        timers.set(id, setTimeout(leave, tone === "error" ? READ_MS * 2 : READ_MS))
+      }
+    }
+    plan()
+    const unsubscribe = toastStore.subscribe(plan)
+    return () => {
+      unsubscribe()
+      for (const timer of timers.values()) clearTimeout(timer)
+    }
+  }, [])
+  // On a phone: above the navigation at the bottom, and as wide as it.
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className="rounded-xl border border-border bg-card p-3 shadow-pop">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-sm font-medium">{t.title}</p>
-              {t.description && <p className="text-xs text-muted-foreground">{t.description}</p>}
-            </div>
-            <button
-              onClick={() => dismissToast(t.id)}
-              className="text-muted-foreground"
-              aria-label="Dismiss"
-            >
-              <CloseGlyph />
-            </button>
-          </div>
-        </div>
-      ))}
-    </div>
+    <StoreToaster className="max-md:inset-x-3 max-md:bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.5rem)] max-md:w-auto" />
   )
 }

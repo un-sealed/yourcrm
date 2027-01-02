@@ -68,11 +68,12 @@ function slotTakenError(): Error {
   })
 }
 
-function makeBookingLinksStore() {
+function makeBookingLinksStore(calendar: CalendarService) {
   const links = new Map<string, StoredLink>()
   const rulesByLink = new Map<string, BookingAvailabilityRuleRecord[]>()
   const bookings = new Map<string, StoredBooking>()
   const confirmedKeys = new Set<string>()
+  const formerMembers = new Set<string>()
   const workspaceTimezone = "America/New_York"
 
   const asLink = (row: StoredLink) =>
@@ -103,6 +104,8 @@ function makeBookingLinksStore() {
       if (!row) return null
       return { bookingLink: asLink(row), rules: rulesByLink.get(row.id) ?? [] }
     },
+    findActiveMembers: async (_workspaceId, userIds) =>
+      new Set(userIds.filter((id) => !formerMembers.has(id))),
     create: async (workspaceId, input, actorId) => {
       const base = makeBaseRecord({ workspaceId })
       const record: StoredLink = {
@@ -165,16 +168,27 @@ function makeBookingLinksStore() {
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit).map(asBooking), pagination: { nextCursor: null, limit } }
     },
-    listActiveBookingsInRange: async (workspaceId, bookingLinkId, fromUtc, toUtc) => {
+    listBusyIntervals: async (workspaceId, link, fromUtc, toUtc) => {
       const out: BookingBusyInterval[] = []
       for (const b of bookings.values()) {
         if (b.workspaceId !== workspaceId) continue
-        if (b.bookingLinkId !== bookingLinkId || b.status !== "confirmed" || b.deletedAt) continue
+        if (b.bookingLinkId !== link.id || b.status !== "confirmed" || b.deletedAt) continue
         const s = new Date(b.startsAt)
         const e = new Date(b.endsAt)
-        if (e.getTime() >= fromUtc.getTime() && s.getTime() <= toUtc.getTime()) {
-          out.push({ startAt: s, endAt: e })
+        if (e.getTime() > fromUtc.getTime() && s.getTime() < toUtc.getTime()) {
+          out.push({ startAt: s, endAt: e, sameLink: true })
         }
+      }
+      const owner = { workspaceId, actorId: link.ownerId, role: "owner" as const }
+      const events = await calendar.list(owner, {
+        from: fromUtc.toISOString(),
+        to: toUtc.toISOString(),
+        status: "confirmed",
+        limit: 200,
+      })
+      for (const event of events.data) {
+        if (event.ownerId !== link.ownerId) continue
+        out.push({ startAt: new Date(String(event.startAt)), endAt: new Date(String(event.endAt)) })
       }
       return out
     },
@@ -207,7 +221,7 @@ function makeBookingLinksStore() {
     },
     cancelBooking: async (workspaceId, id, reason) => {
       const row = bookings.get(id)
-      if (!row || row.workspaceId !== workspaceId) return null
+      if (!row || row.workspaceId !== workspaceId || row.status === "cancelled") return null
       confirmedKeys.delete(`${row.bookingLinkId}|${row.startsAt}`)
       const next: StoredBooking = {
         ...row,
@@ -304,8 +318,8 @@ function makeCalendarService(timezone: string): CalendarService {
 }
 
 function makeFakeService() {
-  const backing = makeBookingLinksStore()
   const calendar = makeCalendarService("America/New_York")
+  const backing = makeBookingLinksStore(calendar)
   const service = createBookingLinksService({
     store: backing.store,
     audit: async () => undefined,
