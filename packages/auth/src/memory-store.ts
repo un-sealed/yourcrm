@@ -119,6 +119,13 @@ export function createMemoryAuthStore(seed?: {
     },
     async touchLastLogin() {},
 
+    async createProvenSession(input, proof) {
+      const counts =
+        "passwordHash" in proof
+          ? passwordHashes.get(input.userId) === proof.passwordHash
+          : claim(proof.challengeId)
+      return counts ? this.createSession(input) : null
+    },
     async createSession(input) {
       seq += 1
       const row: AuthSessionRecord = {
@@ -167,10 +174,14 @@ export function createMemoryAuthStore(seed?: {
       return last?.workspaceId ?? null
     },
 
-    async createAccountToken(input) {
+    async createAccountToken({ passwordHash, ...input }) {
+      if (passwordHash !== undefined && passwordHashes.get(input.userId) !== passwordHash) {
+        return false
+      }
       if (input.purpose !== "sign_in") closeTokens(input.userId, input.purpose)
       seq += 1
       tokens.push({ id: `token_mem_${seq}`, usedAt: null, replacedAt: null, attempts: 0, ...input })
+      return true
     },
     async findAccountToken(tokenHash) {
       const token = tokens.find((t) => t.tokenHash === tokenHash)
@@ -190,9 +201,6 @@ export function createMemoryAuthStore(seed?: {
       const token = tokens.find((t) => t.id === tokenId && isOpen(t) && t.attempts < maxAttempts)
       if (token) token.attempts += 1
       return token !== undefined
-    },
-    async claimAccountToken(tokenId) {
-      return claim(tokenId)
     },
 
     async resetPassword(input) {

@@ -6,6 +6,8 @@ import {
   createLoginRateLimiters,
   createSecretBox,
   generateSessionToken,
+  hashAccountToken,
+  hashPassword,
   hashSessionToken,
   loginUser,
   resolveSession,
@@ -26,6 +28,8 @@ import {
 } from "@unsealed-crm/database/src/integration/scratch-database"
 import { createApiWebhooksRepository } from "@unsealed-crm/database/src/repositories/api-webhooks-repository"
 import { createWorkspaceSettingsRepository } from "@unsealed-crm/database/src/repositories/settings-repository"
+import { closeAccountTokens } from "@unsealed-crm/database/src/schema/accounts"
+import { revokeUserSessions, upsertCredential } from "@unsealed-crm/database/src/schema/auth"
 import { createAuthStore } from "../lib/auth-store"
 
 /**
@@ -183,6 +187,65 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
     expect(
       await outcomes(challenges.map((c) => account.finishSignIn({ challenge: c, code }))),
     ).toEqual(["WRONG_CODE", "WRONG_CODE", "ok"])
+  })
+
+  /** Sets a new password the way a reset does, and waits with the commit until `meanwhile` is under way. */
+  async function whilePasswordChanges<T>(userId: string, meanwhile: () => Promise<T>): Promise<T> {
+    const passwordHash = await hashPassword("another password")
+    let result: Promise<T> | undefined
+    await db.transaction(async (tx) => {
+      await upsertCredential(tx, userId, passwordHash)
+      await revokeUserSessions(tx, userId)
+      result = meanwhile()
+      await Promise.race([result.catch(() => undefined), Bun.sleep(1_000)])
+      await closeAccountTokens(tx, userId)
+    })
+    return result as Promise<T>
+  }
+  const usableSessions = (userId: string) =>
+    store.listUsableSessions(userId, { now: new Date(), usedAfter: new Date(0) })
+
+  test("no session for the old password is left when it changes during a login", async () => {
+    const { email, session } = await signUp()
+    const { id } = session.user
+    const login = () => outcomes([loginUser(store, { email, password: PASSWORD })])
+    expect(await whilePasswordChanges(id, login)).toEqual(["INVALID_CREDENTIALS"])
+    expect(await usableSessions(id)).toEqual([])
+  })
+
+  test("with two-step sign-in neither a challenge nor a session is left", async () => {
+    const { email, session } = await signUp()
+    const { id } = session.user
+    await store.startTwoStep(id, "sealed")
+    await store.confirmTwoStep({ userId: id, sealedSecret: "sealed", step: 1, codeHashes: ["x"] })
+    const login = await loginUser(store, { email, password: PASSWORD })
+    if (login.status !== "code_needed") throw new Error("no code was asked for")
+    const challenge = await store.findAccountToken(hashAccountToken("sign_in", login.challenge))
+    if (!challenge) throw new Error("the challenge was not stored")
+
+    // The code was right, and only the session is missing.
+    const open = () =>
+      store.createProvenSession(
+        {
+          userId: id,
+          workspaceId: null,
+          tokenHash: hashSessionToken(generateSessionToken()),
+          expiresAt: new Date(Date.now() + 60_000),
+          userAgent: null,
+        },
+        { challengeId: challenge.id },
+      )
+    expect(await whilePasswordChanges(id, open)).toBeNull()
+    expect(await usableSessions(id)).toEqual([])
+
+    await store.changePassword({
+      userId: id,
+      passwordHash: await hashPassword(PASSWORD),
+      keepSessionId: session.sessionId ?? "",
+    })
+    const again = () => outcomes([loginUser(store, { email, password: PASSWORD })])
+    expect(await whilePasswordChanges(id, again)).toEqual(["INVALID_CREDENTIALS"])
+    expect(await store.findOpenAccountToken(id, "sign_in")).toBeNull()
   })
 
   test("two people signing up with one address: one account", async () => {

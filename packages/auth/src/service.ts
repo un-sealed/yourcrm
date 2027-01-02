@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword } from "./password"
 import { createLoginRateLimiters, spendAttempt, type LoginRateLimiters } from "./rate-limit"
 import { loginSchema, signupSchema, type LoginInput, type SignupInput } from "./schemas"
 import { devSession, isWorkspaceRole, type Session, type SessionMembership } from "./session"
-import type { AuthSessionRecord, AuthStore, AuthUserRecord } from "./store"
+import type { AuthSessionRecord, AuthStore, AuthUserRecord, NewSession, SignInProof } from "./store"
 import {
   generateSessionToken,
   hashAccountToken,
@@ -118,18 +118,19 @@ export function randomWorkspaceSlug(name: string): string {
 }
 
 /**
- * Sign somebody in who has proved who they are. They continue in
- * `workspaceId`, else where they worked last, else in the workspace they have
- * the most to say in. Without any workspace they are still signed in: that is
- * how somebody who was removed from one accepts an invitation to another.
+ * A session that is ready to be stored, and what the caller gets once it is.
+ * The person continues in `workspaceId`, else where they worked last, else in
+ * the workspace they have the most to say in. Without any workspace they are
+ * still signed in: that is how somebody who was removed from one accepts an
+ * invitation to another.
  */
-export async function startSession(
+async function prepareSession(
   store: AuthStore,
   user: AuthUserRecord,
-  meta: RequestMeta = {},
-  now = Date.now(),
+  meta: RequestMeta,
+  now: number,
   workspaceId?: string,
-): Promise<AuthResult> {
+): Promise<{ input: NewSession; opened: (row: AuthSessionRecord) => Promise<AuthResult> }> {
   const membershipRows = await store.listMembershipsForUser(user.id)
   const wanted = workspaceId ?? (await store.findLastWorkspaceId(user.id))
   const active =
@@ -140,15 +141,44 @@ export async function startSession(
   // A fresh CSPRNG token on every login: fixation-safe by construction.
   const token = generateSessionToken()
   const expiresAt = new Date(now + SESSION_TTL_MS)
-  const row = await store.createSession({
-    userId: user.id,
-    workspaceId: active?.workspaceId ?? null,
-    tokenHash: hashSessionToken(token),
-    expiresAt,
-    userAgent: meta.userAgent ?? null,
-  })
-  await store.touchLastLogin(user.id).catch(() => undefined)
-  return { session: buildSession(user, membershipRows, row), token, expiresAt }
+  return {
+    input: {
+      userId: user.id,
+      workspaceId: active?.workspaceId ?? null,
+      tokenHash: hashSessionToken(token),
+      expiresAt,
+      userAgent: meta.userAgent ?? null,
+    },
+    opened: async (row) => {
+      await store.touchLastLogin(user.id).catch(() => undefined)
+      return { session: buildSession(user, membershipRows, row), token, expiresAt }
+    },
+  }
+}
+
+/** Sign in somebody whose account was made in this very request. */
+export async function startSession(
+  store: AuthStore,
+  user: AuthUserRecord,
+  meta: RequestMeta = {},
+  now = Date.now(),
+  workspaceId?: string,
+): Promise<AuthResult> {
+  const { input, opened } = await prepareSession(store, user, meta, now, workspaceId)
+  return opened(await store.createSession(input))
+}
+
+/** Sign in somebody who was just checked. Null when that does not count any more. */
+export async function startProvenSession(
+  store: AuthStore,
+  user: AuthUserRecord,
+  proof: SignInProof,
+  meta: RequestMeta = {},
+  now = Date.now(),
+): Promise<AuthResult | null> {
+  const { input, opened } = await prepareSession(store, user, meta, now)
+  const row = await store.createProvenSession(input, proof)
+  return row && opened(row)
 }
 
 /** Signup: user + workspace + owner membership in one store transaction. */
@@ -230,23 +260,26 @@ export async function loginUser(
   const user = await store.findUserByEmail(input.email)
   const storedHash = await store.getPasswordHash(user?.id ?? NO_USER_ID)
   const matches = await verifyPassword(input.password, storedHash ?? unknownHash)
-  if (!user || !storedHash || !matches) {
-    throw new AuthError("INVALID_CREDENTIALS", GENERIC_LOGIN_FAILURE, 401)
-  }
+  const refused = () => new AuthError("INVALID_CREDENTIALS", GENERIC_LOGIN_FAILURE, 401)
+  if (!user || !storedHash || !matches) throw refused()
   await limiters.perAccount.reset(accountKey)
   const twoStep = await store.findTwoStep(user.id)
   if (!twoStep?.confirmedAt) {
-    return { status: "signed_in", ...(await startSession(store, user, meta, now)) }
+    const result = await startProvenSession(store, user, { passwordHash: storedHash }, meta, now)
+    if (!result) throw refused()
+    return { status: "signed_in", ...result }
   }
   const challenge = generateSessionToken()
   const expiresAt = new Date(now + SIGN_IN_CODE_TTL_MS)
-  await store.createAccountToken({
+  const created = await store.createAccountToken({
     userId: user.id,
     purpose: "sign_in",
     email: user.email,
     tokenHash: hashAccountToken("sign_in", challenge),
     expiresAt,
+    passwordHash: storedHash,
   })
+  if (!created) throw refused()
   return { status: "code_needed", challenge, expiresAt }
 }
 

@@ -81,6 +81,17 @@ export type WorkspaceOfUser = {
   role: string
 }
 
+export type NewSession = {
+  userId: string
+  workspaceId: string | null
+  tokenHash: string
+  expiresAt: Date
+  userAgent: string | null
+}
+
+/** What somebody signs in with: the password that was right, or the challenge it was exchanged for. */
+export type SignInProof = { passwordHash: string } | { challengeId: string }
+
 export type AuthStore = {
   findUserByEmail(email: string): Promise<AuthUserRecord | null>
   findUserById(id: string): Promise<AuthUserRecord | null>
@@ -102,13 +113,13 @@ export type AuthStore = {
   touchLastLogin(userId: string): Promise<void>
 
   // --- sessions
-  createSession(input: {
-    userId: string
-    workspaceId: string | null
-    tokenHash: string
-    expiresAt: Date
-    userAgent: string | null
-  }): Promise<AuthSessionRecord>
+  createSession(input: NewSession): Promise<AuthSessionRecord>
+  /**
+   * The same for somebody who was just checked; a challenge is used up. Null
+   * when the password was changed or the challenge ended since then: a new
+   * password ends every session, so none may be made for the old one after it.
+   */
+  createProvenSession(input: NewSession, proof: SignInProof): Promise<AuthSessionRecord | null>
   findSessionByTokenHash(tokenHash: string): Promise<AuthSessionRecord | null>
   touchSession(id: string): Promise<void>
   revokeSessionByTokenHash(tokenHash: string): Promise<void>
@@ -124,14 +135,18 @@ export type AuthStore = {
   findLastWorkspaceId(userId: string): Promise<string | null>
 
   // --- single-use links
-  /** Replaces the person's open link for the same purpose (except `sign_in`). */
+  /**
+   * Replaces the person's open link for the same purpose (except `sign_in`).
+   * With `passwordHash`, false when that is not their password any more.
+   */
   createAccountToken(input: {
     userId: string
     purpose: AccountTokenPurpose
     email: string
     tokenHash: string
     expiresAt: Date
-  }): Promise<void>
+    passwordHash?: string
+  }): Promise<boolean>
   findAccountToken(tokenHash: string): Promise<AccountTokenRecord | null>
   findOpenAccountToken(
     userId: string,
@@ -140,7 +155,6 @@ export type AuthStore = {
   closeAccountTokens(userId: string, purpose?: AccountTokenPurpose): Promise<void>
   /** Count one try; false when there were `maxAttempts` already. */
   countTokenAttempt(tokenId: string, maxAttempts: number): Promise<boolean>
-  claimAccountToken(tokenId: string): Promise<boolean>
 
   // --- password and address
   /** Uses the link up, sets the password, ends every session and every other link. */

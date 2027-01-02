@@ -218,6 +218,30 @@ describe("auth/service login", () => {
     }
   })
 
+  test.each([false, true])(
+    "a password that is replaced while it is checked opens nothing (two-step: %p)",
+    async (twoStep) => {
+      const { store, userId } = await seededStore()
+      if (twoStep) {
+        await store.startTwoStep(userId, "sealed")
+        await store.confirmTwoStep({ userId, sealedSecret: "sealed", step: 1, codeHashes: [] })
+      }
+      const read = store.getPasswordHash
+      store.getPasswordHash = async (id) => {
+        const stored = await read(id)
+        await store.changePassword({ userId, passwordHash: "another", keepSessionId: "" })
+        return stored
+      }
+      const attempt = loginUser(store, {
+        email: "ada@unsealed.local",
+        password: "CorrectHorse123!",
+      })
+      await expect(attempt).rejects.toThrow(GENERIC_LOGIN_FAILURE)
+      expect(store.data.sessions.size).toBe(0)
+      expect(store.data.tokens).toHaveLength(0)
+    },
+  )
+
   test("an account without a password cannot be signed in to", async () => {
     const store = createMemoryAuthStore({
       users: [{ id: "user_sso", email: "sso@unsealed.local", name: "No Password" }],

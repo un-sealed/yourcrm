@@ -12,7 +12,14 @@ import {
   varchar,
 } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
-import { credentials, revokeUserSessions, sessions, upsertCredential, type AuthDb } from "./auth"
+import {
+  credentials,
+  insertSession,
+  revokeUserSessions,
+  sessions,
+  upsertCredential,
+  type AuthDb,
+} from "./auth"
 import { memberships, users, workspaces } from "./core"
 import { workspaceInvites } from "./settings"
 import { auditEvents } from "./system"
@@ -106,21 +113,32 @@ export const userRecoveryCodes = pgTable(
 /** Old links stay for a week, so that opening one still says what happened to it. */
 const KEEP_EXPIRED_TOKENS_MS = 7 * 24 * 60 * 60 * 1000
 
-/** Create a link. The person's older link for the same purpose stops working. */
+/**
+ * Create a link. The person's older link for the same purpose stops working.
+ * With `passwordHash`, false when that is not their password any more.
+ */
 export async function issueAccountToken(
   db: Database,
-  input: {
+  {
+    passwordHash,
+    ...input
+  }: {
     userId: string
     purpose: AccountTokenPurpose
     email: string
     tokenHash: string
     expiresAt: Date
+    /** The password that was checked before, see `insertProvenSession()`. */
+    passwordHash?: string
   },
   now = new Date(),
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<boolean> {
+  return allOrNothing(db, async (tx) => {
     // A second request at the same moment waits here, then replaces this link.
     await tx.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).for("update")
+    if (passwordHash !== undefined && (await holdPassword(tx, input.userId)) !== passwordHash) {
+      throw new NotApplied()
+    }
     await tx
       .delete(accountTokens)
       .where(
@@ -247,6 +265,43 @@ async function allOrNothing(
     if (err instanceof NotApplied) return false
     throw err
   }
+}
+
+// --- signing in ------------------------------------------------------------
+
+/** The password hash as it is now. Nobody sets another before the transaction ends. */
+async function holdPassword(tx: AuthDb, userId: string): Promise<string | undefined> {
+  const rows = await tx
+    .select({ passwordHash: credentials.passwordHash })
+    .from(credentials)
+    .where(eq(credentials.userId, userId))
+    .for("share")
+  return rows[0]?.passwordHash
+}
+
+/**
+ * A session for a password or a sign-in challenge that was checked a moment
+ * ago; the challenge is used up. Null when it does not count any more.
+ *
+ * Checking a password takes a tenth of a second, and a new one can be set in
+ * that time. That ends every session, but one made for the old password right
+ * afterwards would stay for weeks. The lock settles who is first: either this
+ * session is there before the password changes and ends with the others, or
+ * this waits for the change and then sees it.
+ */
+export async function insertProvenSession(
+  db: Database,
+  row: Parameters<typeof insertSession>[1],
+  proof: { passwordHash: string } | { challengeId: string },
+) {
+  return db.transaction(async (tx) => {
+    const passwordHash = await holdPassword(tx, row.userId)
+    const counts =
+      "passwordHash" in proof
+        ? proof.passwordHash === passwordHash
+        : await claimAccountToken(tx, proof.challengeId)
+    return counts ? insertSession(tx, row) : null
+  })
 }
 
 // --- password and address --------------------------------------------------

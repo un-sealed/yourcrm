@@ -27,8 +27,9 @@ export type SessionUser = {
   /** Present only for system admins. */
   systemRole?: SystemRole
   /**
-   * False while the person has not proved that they read mail at `email`.
-   * Absent for API keys and in tests, which counts as confirmed.
+   * False while the person has not proved that they read mail at `email`; for
+   * an API key, while its maker has not. Absent in tests, which counts as
+   * confirmed.
    */
   emailVerified?: boolean
 }

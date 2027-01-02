@@ -57,6 +57,7 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
       "schema/accounts.ts claimAccountToken: update accountTokens",
       "schema/accounts.ts confirmEmailWithToken: update users",
       "schema/accounts.ts countTokenAttempt: update accountTokens",
+      "schema/accounts.ts holdPassword: select credentials",
       "schema/accounts.ts resetPasswordWithToken: update users",
       "schema/auth.ts findUserByEmail: select users",
       "schema/auth.ts findUserById: select users",

@@ -9,6 +9,7 @@ import {
   loginAccountKey,
   randomWorkspaceSlug,
   SESSION_IDLE_MS,
+  startProvenSession,
   startSession,
   uniqueWorkspaceSlug,
   type AuthResult,
@@ -655,8 +656,9 @@ export function createAccountService(deps: AccountServiceDeps) {
     const used = await useCode(challenge.userId, input.code)
     if (!used) throw wrongCode(401)
     const user = await store.findUserById(challenge.userId)
-    if (!user || !(await store.claimAccountToken(challenge.id))) throw again()
-    const result = await startSession(store, user, meta, now())
+    const result =
+      user && (await startProvenSession(store, user, { challengeId: challenge.id }, meta, now()))
+    if (!user || !result) throw again()
     await record(user.id, "account.signed_in", meta, {
       device: describeDevice(meta.userAgent),
       secondStep: used === "app" ? "code" : "recovery code",

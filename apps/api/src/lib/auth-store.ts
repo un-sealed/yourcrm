@@ -66,6 +66,10 @@ export function createAuthStore(db: Database): AuthStore {
     touchLastLogin: (userId) => auth.touchLastLogin(db, userId),
 
     createSession: async (input) => toSession(await auth.insertSession(db, input)),
+    createProvenSession: async (input, proof) => {
+      const row = await accounts.insertProvenSession(db, input, proof)
+      return row ? toSession(row) : null
+    },
     findSessionByTokenHash: async (tokenHash) => {
       const row = await auth.findSessionByTokenHash(db, tokenHash)
       return row ? toSession(row) : null
@@ -85,7 +89,6 @@ export function createAuthStore(db: Database): AuthStore {
     findOpenAccountToken: (userId, purpose) => accounts.findOpenAccountToken(db, userId, purpose),
     closeAccountTokens: (userId, purpose) => accounts.closeAccountTokens(db, userId, purpose),
     countTokenAttempt: (tokenId, max) => accounts.countTokenAttempt(db, tokenId, max),
-    claimAccountToken: (tokenId) => accounts.claimAccountToken(db, tokenId),
 
     resetPassword: (input) => accounts.resetPasswordWithToken(db, input),
     changePassword: (input) => accounts.changePassword(db, input),
