@@ -7,9 +7,13 @@
 -- visitors find the time free, both are confirmed.
 --
 -- host_id is the person whose time was booked, and an exclusion constraint
--- lets only one of two overlapping confirmed bookings in. btree_gist is what
--- lets it compare a uuid next to a time range. It ships with Postgres and a
--- database owner may create it without being a superuser.
+-- lets only one of two overlapping confirmed bookings in. It compares within
+-- one workspace: a workspace does not know what its members do in another one,
+-- so its page would go on offering a time that can never be booked.
+--
+-- btree_gist is what lets the constraint compare a uuid next to a time range.
+-- It ships with Postgres and a database owner may create it without being a
+-- superuser.
 --
 -- DATA THAT IS ALREADY THERE
 -- Only bookings that are still to come get a host. Of those that already
@@ -36,7 +40,7 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS host_id UUID;
 WITH upcoming AS (
   SELECT b.id, b.starts_at, l.owner_id,
     max(b.ends_at) OVER (
-      PARTITION BY l.owner_id ORDER BY b.starts_at, b.created_at, b.id
+      PARTITION BY b.workspace_id, l.owner_id ORDER BY b.starts_at, b.created_at, b.id
       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
     ) AS taken_until
   FROM bookings b
@@ -50,5 +54,7 @@ WHERE b.id = u.id AND (u.taken_until IS NULL OR u.taken_until <= u.starts_at);
 
 ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_host_overlap_excl;
 ALTER TABLE bookings ADD CONSTRAINT bookings_host_overlap_excl
-  EXCLUDE USING gist (host_id WITH =, tstzrange(starts_at, ends_at) WITH &&)
+  EXCLUDE USING gist (
+    workspace_id WITH =, host_id WITH =, tstzrange(starts_at, ends_at) WITH &&
+  )
   WHERE (status = 'confirmed' AND deleted_at IS NULL AND host_id IS NOT NULL);

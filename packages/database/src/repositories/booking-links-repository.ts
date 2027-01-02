@@ -461,8 +461,8 @@ export function createBookingLinksRepository() {
      * Insert a confirmed booking. Two visitors can take the same time at the
      * same moment, and both found it free a moment earlier. The database lets
      * one of them in: `bookings_host_overlap_excl` refuses a confirmed booking
-     * that overlaps another one of the same person, whichever of their links
-     * it came through. The loser gets `BookingSlotTakenError`.
+     * that overlaps another one of the same person in this workspace, whichever
+     * of their links it came through. The loser gets `BookingSlotTakenError`.
      *
      * The bookings of one person take turns. Overlapping inserts would
      * otherwise wait for each other inside the constraint until Postgres ends

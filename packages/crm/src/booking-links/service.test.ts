@@ -546,6 +546,16 @@ describe("booking-links/service public surface", () => {
     expect((err as Error).message).toContain("Unknown time zone")
   })
 
+  test("PUBLIC availability answers for two months at most", async () => {
+    const { ctx, service } = setup()
+    await seedLink(service, ctx)
+    const ask = (from: string, to: string) =>
+      service.getAvailability("ada-30min", { from, to, timezone: "UTC" })
+    await expect(ask("2026-06-01", "2026-08-01")).resolves.toBeArray()
+    await expect(ask("2026-06-01", "2026-08-02")).rejects.toThrow("at most 62 days")
+    await expect(ask("1999-01-01", "2026-06-20")).rejects.toThrow("at most 62 days")
+  })
+
   test("getAvailability returns only start/end instants, excluding busy calendar events", async () => {
     const { ctx, service, calendar } = setup()
     const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
@@ -761,6 +771,22 @@ describe("booking-links/events", () => {
     expect([...backing.bookings.values()].map((b) => b.status)).toEqual(["confirmed"])
   })
 
+  test("a booking that fails after the meeting was made leaves no meeting behind", async () => {
+    const { ctx, backing, calendar } = setup()
+    const service = createBookingLinksService({
+      store: backing.store,
+      audit: async (row) => {
+        if (row.object === "booking") throw new Error("audit log is down")
+      },
+      calendar,
+    })
+    const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
+    await expect(service.submitBooking(link.slug as string, visitor)).rejects.toThrow("audit log")
+    const meetings = (await calendar.list(ctx, {})).data
+    expect(meetings.map((meeting) => meeting.status)).toEqual(["cancelled"])
+    expect([...backing.bookings.values()].map((b) => b.status)).toEqual(["cancelled"])
+  })
+
   test("a cancellation is announced once, with the state before and after", async () => {
     const { ctx, service } = setup()
     const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
@@ -813,15 +839,25 @@ describe("booking-links/events", () => {
     expect(cancelled.status).toBe("cancelled")
   })
 
-  test("cancelling again frees the calendar when the first attempt stopped halfway", async () => {
-    const { ctx, service, backing, calendar } = setup()
+  test("cancelled while the calendar is down: announced and audited, and cancelling again finishes it", async () => {
+    const { ctx, service, audits, calendar } = setup()
     const link = await seedLink(service, ctx, { minNoticeMinutes: 0 })
     const booking = await service.submitBooking(link.slug as string, visitor)
-    await backing.store.cancelBooking(ctx.workspaceId, booking.id)
     const meeting = async () =>
       (await calendar.get(ctx, booking.calendarEventId as string)).event.status
-    expect(await meeting()).not.toBe("cancelled")
-    await service.cancelBooking(ctx, link.id, booking.id, {})
-    expect(await meeting()).toBe("cancelled")
+    const events = captureEvents()
+    const { update } = calendar
+    calendar.update = () => Promise.reject(new Error("calendar is down"))
+    try {
+      await expect(service.cancelBooking(ctx, link.id, booking.id, {})).rejects.toThrow("is down")
+      expect(await meeting()).not.toBe("cancelled")
+      calendar.update = update
+      await service.cancelBooking(ctx, link.id, booking.id, {})
+      expect(await meeting()).toBe("cancelled")
+      expect(events.count("booking.cancelled")).toBe(1)
+      expect(audits.filter((row) => row.action === "cancel")).toHaveLength(1)
+    } finally {
+      events.release()
+    }
   })
 })

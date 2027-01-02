@@ -114,7 +114,7 @@ export function computeBookableSlots(opts: ComputeBookableSlotsOptions): Booking
   while (cursor <= endLocal && guard < 10_000) {
     guard += 1
     const dayIndex = calendarDaysBetween(todayLocal, cursor)
-    if (dayIndex > opts.maxDaysAhead) {
+    if (dayIndex < 0 || dayIndex > opts.maxDaysAhead) {
       cursor = addCalendarDays(cursor, 1)
       continue
     }

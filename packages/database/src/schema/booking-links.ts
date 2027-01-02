@@ -36,8 +36,9 @@ import { baseColumns, workspaceColumn } from "./base"
  * DOUBLE-BOOKING GUARD: two visitors can find the same time free and book it
  * at the same moment, so the database decides who gets it. Migration 0550
  * adds the constraint `bookings_host_overlap_excl`: no two confirmed bookings
- * of one person (`hostId`) overlap, whichever link they came through. Drizzle
- * cannot describe an EXCLUDE constraint, so it exists only in the migration.
+ * of one person (`hostId`) overlap within a workspace, whichever link they
+ * came through. Drizzle cannot describe an EXCLUDE constraint, so it exists
+ * only in the migration.
  * `bookings_link_start_uidx` below is the older, narrower guard, and the only
  * one for bookings without a host. `createBooking()` in
  * `booking-links-repository.ts` turns both into `BookingSlotTakenError`.

@@ -368,7 +368,6 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       if (!current) throw new BookingNotFoundError(bookingId)
       return current
     }
-    await cancelMeeting(link, before, ctx.correlationId)
     await emit(ctx, {
       event: BookingEvents.Cancelled,
       entityType: "booking",
@@ -386,6 +385,9 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
       after,
       correlationId: ctx.correlationId,
     })
+    // Last, because it is the one step that cancelling again repeats. If it
+    // fails, the cancellation is already announced and in the audit log.
+    await cancelMeeting(link, after, ctx.correlationId)
     return after
   }
 
@@ -531,8 +533,9 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
     // A confirmed booking creates its calendar event THROUGH the calendar
     // domain service (never a second event model), acting as the link
     // owner. If that fails, release the slot instead of leaving a
-    // confirmed booking with no calendar event.
-    let confirmed: BookingRecord
+    // confirmed booking with no calendar event. If it is a later step that
+    // fails, the meeting goes too: the visitor reads that it did not work.
+    let confirmed: BookingRecord = booking
     try {
       const ctx = ownerCtx(bookingLink, meta?.correlationId)
       const calendarEvent = await deps.calendar.create(ctx, {
@@ -546,6 +549,7 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
           { email: input.inviteeEmail, name: input.inviteeName, responseStatus: "accepted" },
         ],
       })
+      confirmed = { ...booking, calendarEventId: calendarEvent.id }
       await deps.store.attachCalendarEvent(
         str(bookingLink, "workspaceId") ?? "",
         booking.id,
@@ -560,13 +564,13 @@ export function createBookingLinksService(deps: BookingLinksServiceDeps) {
         correlationId: meta?.correlationId,
         source: "user",
       })
-      confirmed = { ...booking, calendarEventId: calendarEvent.id }
     } catch (err) {
       await deps.store.cancelBooking(
         str(bookingLink, "workspaceId") ?? "",
         booking.id,
         "system: calendar event creation failed",
       )
+      await cancelMeeting(bookingLink, confirmed, meta?.correlationId)
       throw err
     }
     // Announced outside the block above: from here on the booking stands, and

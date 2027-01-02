@@ -25,8 +25,8 @@ describe.skipIf(!TEST_DATABASE_URL)("booking slots (integration)", () => {
 
   const at = (time: string) => new Date(`2031-03-03T${time}:00.000Z`)
 
-  const addLink = (ownerId = owner) =>
-    repo.create(db, workspaceId, {
+  const addLink = (ownerId = owner, inWorkspace = workspaceId) =>
+    repo.create(db, inWorkspace, {
       ownerId,
       slug: `link-${randomUUID()}`,
       title: "Call",
@@ -116,6 +116,29 @@ describe.skipIf(!TEST_DATABASE_URL)("booking slots (integration)", () => {
     await book(link.id, "10:00", "10:30")
     await book(link.id, "10:30", "11:00")
     await book(other.id, "10:00", "10:30")
+  })
+
+  test("a person's bookings in one workspace do not show in another one", async () => {
+    const elsewhere = randomUUID()
+    await admin`INSERT INTO workspaces (id, name, slug) VALUES (${elsewhere}, 'B', ${elsewhere})`
+    await book((await addLink()).id, "10:00", "10:30")
+    const link = await addLink(owner, elsewhere)
+    const range = [at("00:00"), at("23:00")] as const
+    const offered = await repo.listBusyIntervals(
+      db,
+      elsewhere,
+      { id: link.id, ownerId: owner },
+      ...range,
+    )
+    expect(offered).toEqual([])
+    // What the page offers can also be booked.
+    await repo.createBooking(db, elsewhere, link.id, {
+      startsAt: at("10:00"),
+      endsAt: at("10:30"),
+      inviteeName: "visitor",
+      inviteeEmail: "visitor@example.com",
+      inviteeTimezone: "UTC",
+    })
   })
 
   test("a cancelled booking frees its time", async () => {

@@ -49,8 +49,8 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * reference (`./people.ts`) for the authenticated management surface, and
  * the forms public-embed precedent (`./forms.ts`) for the unauthenticated
  * surface: `GET /public/:slug`, `GET /public/:slug/availability` and
- * `POST /public/:slug/book` take no session, are rate-limited per
- * slug+IP, and return hand-built DTOs — never a passthrough of the stored
+ * `POST /public/:slug/book` take no session (booking is rate-limited per
+ * slug+IP) and return hand-built DTOs — never a passthrough of the stored
  * row — so they cannot leak owner identity, other bookings, or calendar
  * event details (spec acceptance criterion: "Public booking page cannot
  * expose private calendar details").
