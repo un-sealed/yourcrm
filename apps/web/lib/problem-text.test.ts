@@ -11,6 +11,17 @@ describe("problemText", () => {
     )
   })
 
+  test("a value the API refused is put in words for people", () => {
+    const refused = (details?: unknown) =>
+      problemText(new ApiError("VALIDATION_ERROR", "Invalid request body", 400, "id", details))
+    expect(refused({ fieldErrors: { email: ["Invalid email address"] } })).toContain(
+      "email address isn't complete",
+    )
+    expect(refused({ fieldErrors: { name: ["Too small"] } })).toContain("Check it")
+    const own = "Enter your name and choose a password."
+    expect(problemText(new ApiError("VALIDATION_ERROR", own, 400))).toBe(own)
+  })
+
   test("trouble on our side is explained only when the person can do something about it", () => {
     const useRecoveryCode = "Log in with a recovery code."
     expect(problemText(new ApiError("TWO_STEP_UNAVAILABLE", useRecoveryCode, 503))).toBe(

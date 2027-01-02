@@ -24,6 +24,7 @@ export function SignupForm({ next }: { next: string | null }) {
 
   async function onSubmit(e: FormEvent): Promise<void> {
     e.preventDefault()
+    if (name.trim() === "") return setError("Enter your name.")
     setError(null)
     setPending(true)
     try {
@@ -66,6 +67,7 @@ export function SignupForm({ next }: { next: string | null }) {
             placeholder="Ada Lovelace"
             autoComplete="name"
             required
+            maxLength={255}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />

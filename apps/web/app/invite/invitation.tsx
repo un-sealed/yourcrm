@@ -201,12 +201,15 @@ function NewAccountForm({
 }) {
   const [name, setName] = useState("")
   const [password, setPassword] = useState("")
+  const [isNameless, setIsNameless] = useState(false)
   return (
     <form
       className="mt-7 flex flex-col gap-4"
       onSubmit={(e: FormEvent) => {
         e.preventDefault()
-        onSubmit({ name: name.trim(), password })
+        const typed = name.trim()
+        setIsNameless(typed === "")
+        if (typed !== "") onSubmit({ name: typed, password })
       }}
     >
       <Field label="Email" htmlFor="invite-email" hint="The address you were invited with.">
@@ -236,7 +239,7 @@ function NewAccountForm({
           onChange={(e) => setPassword(e.target.value)}
         />
       </Field>
-      {problem}
+      {isNameless ? <AuthError>Enter your name.</AuthError> : problem}
       <Button type="submit" size="lg" className="mt-1 w-full" disabled={pending}>
         {pending ? "Joining…" : "Create account and join"}
       </Button>

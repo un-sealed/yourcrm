@@ -1,4 +1,5 @@
 import { ApiError } from "./api-client"
+import { fieldErrorOf } from "./field-errors"
 
 /** Trouble on our side that the person can do something about, so the API's own words are better. */
 const EXPLAINED_BY_API = new Set([
@@ -18,6 +19,12 @@ export function problemText(error: unknown): string {
   }
   if (error.status >= 500 && !EXPLAINED_BY_API.has(error.code)) {
     return "Something went wrong on our side. Try again in a moment."
+  }
+  // With details the message is "Invalid request body", which is for programmers.
+  if (error.code === "VALIDATION_ERROR" && error.details !== undefined) {
+    return fieldErrorOf(error, "email") === undefined
+      ? "Something you typed can't be right. Check it, then try again."
+      : "This email address isn't complete. Check it, then try again."
   }
   return error.message
 }
