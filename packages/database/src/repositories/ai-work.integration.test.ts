@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js"
 import postgres from "postgres"
 import type { Database } from "../client"
 import { createAiAgentsRepository } from "./ai-agents-repository"
+import { createAiGovernanceRepository } from "./ai-governance-repository"
 import { createAiRepository } from "./ai-repository"
 import { createAiUsageRepository } from "./ai-usage-repository"
 import { createConversationIntelligenceRepository } from "./conversation-intelligence-repository"
@@ -45,6 +46,10 @@ describe.skipIf(!url)("AI work on a real database", () => {
   afterAll(async () => {
     await sql`DELETE FROM ai_agent_runs WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM ai_agents WHERE workspace_id = ${workspaceId}`
+    await sql`DELETE FROM ai_action_requests WHERE workspace_id = ${workspaceId}`
+    for (const table of ["tasks", "activities", "deals", "leads", "people", "companies"]) {
+      await sql`DELETE FROM ${sql(table)} WHERE workspace_id = ${workspaceId}`
+    }
     await sql`DELETE FROM conversation_analyses WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM ai_messages WHERE workspace_id = ${workspaceId}`
     await sql`DELETE FROM ai_conversations WHERE workspace_id = ${workspaceId}`
@@ -228,5 +233,64 @@ describe.skipIf(!url)("AI work on a real database", () => {
     expect(await read({ limit: 2 })).toEqual(["message 4", "message 5"])
     expect(await read({ proseOnly: true })).toEqual(["message 0", "message 3", "message 4"])
     expect(await read({ proseOnly: true, limit: 2 })).toEqual(["message 3", "message 4"])
+  })
+
+  test("a proposed change is visible to whoever may open the record", async () => {
+    const governance = createAiGovernanceRepository()
+    const me = crypto.randomUUID()
+    const somebody = crypto.randomUUID()
+    const tables = [
+      ["person", "people", { first_name: "Ada" }],
+      ["company", "companies", { name: "Acme" }],
+      ["deal", "deals", { name: "Big one" }],
+      ["lead", "leads", { first_name: "Lin" }],
+      ["task", "tasks", { title: "Call" }],
+      ["activity", "activities", { title: "Call" }],
+    ] as const
+    const request = (objectType: string, recordId: string | null, by = somebody) =>
+      governance.createRequest(
+        db,
+        workspaceId,
+        {
+          actorId: by,
+          objectType,
+          recordId,
+          action: recordId === null ? "create" : "update",
+          before: { title: "a" },
+          after: { title: "b" },
+          rationale: "because",
+        } as Parameters<typeof governance.createRequest>[2],
+        by,
+      )
+
+    const expected: string[] = []
+    for (const [objectType, table, values] of tables) {
+      for (const owner of [me, somebody]) {
+        const row = { ...values, workspace_id: workspaceId, owner_id: owner, created_by: somebody }
+        const [record] = await sql`INSERT INTO ${sql(table)} ${sql(row)} RETURNING id`
+        const { id } = await request(objectType, String(record?.id))
+        if (owner === me) expected.push(id)
+      }
+    }
+    const [mine] = await sql`SELECT id FROM people WHERE workspace_id = ${workspaceId}
+                             AND owner_id = ${me}`
+    expected.push((await request("task", null, me)).id)
+    await request("task", null)
+    // Not a uuid, a type without an owner rule, and my record under a wrong type.
+    await request("person", "not-a-uuid")
+    await request("ticket", String(mine?.id))
+    await request("deal", String(mine?.id))
+
+    const ids = async (visibleTo: string | null) =>
+      (await governance.searchRequests(db, { workspaceId, limit: 100, visibleTo })).data
+        .map((row) => row.id)
+        .sort()
+    expect(await ids(me)).toEqual([...expected].sort())
+    const all = await ids(null)
+    expect(all).toHaveLength(17)
+    for (const id of all) {
+      const found = await governance.findRequestById(db, workspaceId, id, me)
+      expect(found !== null).toBe(expected.includes(id))
+    }
   })
 })

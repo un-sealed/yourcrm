@@ -44,6 +44,8 @@ type Harness = ReturnType<typeof makeHarness>
 
 function makeHarness(options: {
   roles: Record<string, string>
+  /** Record id -> who owns it, for callers who may only open their own records. */
+  recordOwners?: Record<string, string>
   policies?: Partial<AiPolicyRecord>[]
   applyFails?: boolean
   revertFails?: boolean
@@ -62,11 +64,17 @@ function makeHarness(options: {
   }))
   const audits: AiGovernanceAuditInput[] = []
   const emitted: { event: string; correlationId?: string; after?: unknown }[] = []
-  const applies: { ctx: { actorId: string; role?: string }; mutation: AiActionMutation }[] = []
+  type ApplierContext = { actorId: string; role?: string; recordVisibility?: string }
+  const applies: { ctx: ApplierContext; mutation: AiActionMutation }[] = []
   const reverts: {
-    ctx: { actorId: string; role?: string }
+    ctx: ApplierContext
     mutation: AiActionMutation & { appliedRecordId: string | null }
   }[] = []
+
+  const isVisible = (request: AiActionRequestRecord, visibleTo: string | null) =>
+    visibleTo === null ||
+    request.actorId === visibleTo ||
+    options.recordOwners?.[String(request.recordId)] === visibleTo
 
   const store: AiGovernanceStore = {
     listPolicies: async () => ({ data: policies, pagination: { nextCursor: null, limit: 25 } }),
@@ -98,12 +106,13 @@ function makeHarness(options: {
     listRequests: async (workspaceId, query) => {
       let rows = [...requests.values()].filter((r) => r.workspaceId === workspaceId)
       if (query.status !== undefined) rows = rows.filter((r) => r.status === query.status)
+      rows = rows.filter((r) => isVisible(r, query.visibleTo))
       const limit = query.limit ?? 25
       return { data: rows.slice(0, limit), pagination: { nextCursor: null, limit } }
     },
-    findRequestById: async (workspaceId, id) => {
+    findRequestById: async (workspaceId, id, visibleTo) => {
       const row = requests.get(id)
-      return row && row.workspaceId === workspaceId ? { ...row } : null
+      return row && row.workspaceId === workspaceId && isVisible(row, visibleTo) ? { ...row } : null
     },
     createRequest: async (workspaceId, input) => {
       const request: AiActionRequestRecord = {
@@ -224,6 +233,7 @@ function ctxFor(actorId: string, role: string, extra: Partial<AiGovernanceServic
     workspaceId: WS,
     actorId,
     role,
+    recordVisibility: "workspace" as const,
     correlationId: "req-corr-1",
     ...extra,
   } satisfies AiGovernanceServiceContext
@@ -728,6 +738,56 @@ describe("ai-governance/service", () => {
   /* ------------------------------------------------------------------ */
   /* The model is installation configuration: system admins only         */
   /* ------------------------------------------------------------------ */
+
+  describe("record visibility", () => {
+    const setup = async () => {
+      const h = makeHarness({
+        roles: { boss: "admin", rep: "member", colleague: "member" },
+        recordOwners: { "person-1": "rep" },
+      })
+      const { request } = await propose(h, "boss", "admin")
+      const only = (actorId: string, role = "member") =>
+        ctxFor(actorId, role, { recordVisibility: "own" })
+      return { h, id: request.id, only }
+    }
+
+    test("a request about a record you could not open does not exist for you", async () => {
+      const { h, id, only } = await setup()
+      const colleague = only("colleague")
+      expect((await h.service.listRequests(colleague, {})).data).toEqual([])
+      for (const attempt of [
+        () => h.service.getRequest(colleague, id),
+        () => h.service.approve(colleague, id, {}),
+        () => h.service.reject(colleague, id, { reason: "no" }),
+        () => h.service.apply(colleague, id),
+        () => h.service.revert(colleague, id, {}),
+      ]) {
+        await expect(attempt()).rejects.toMatchObject({ code: "NOT_FOUND" })
+      }
+      expect(h.approvals.size).toBe(0)
+      expect(h.applies).toHaveLength(0)
+    })
+
+    test("its owner and admins see it, and so does everybody where records are shared", async () => {
+      const { h, id, only } = await setup()
+      for (const ctx of [only("rep"), only("boss", "admin"), ctxFor("colleague", "member")]) {
+        expect((await h.service.listRequests(ctx, {})).data).toHaveLength(1)
+        expect((await h.service.getRequest(ctx, id)).request.id).toBe(id)
+      }
+      expect((await h.service.approve(only("rep"), id, {})).applied).toBe(true)
+    })
+
+    test("the workspace's setting reaches the change and its undo", async () => {
+      const h = makeHarness({ roles: { rep: "member", boss: "admin" } })
+      const { request } = await propose(h, "rep", "member")
+      await h.service.approve(ctxFor("boss", "admin"), request.id, {})
+      await h.service.revert(ctxFor("rep", "member"), request.id, {})
+      // Without it the people service treats the member as "own records only"
+      // and answers 404 for a colleague's person.
+      expect(h.applies[0]?.ctx).toMatchObject({ actorId: "rep", recordVisibility: "workspace" })
+      expect(h.reverts[0]?.ctx).toMatchObject({ actorId: "rep", recordVisibility: "workspace" })
+    })
+  })
 
   describe("model visibility", () => {
     test("a workspace owner gets requests with the model nulled; only storage keeps it", async () => {

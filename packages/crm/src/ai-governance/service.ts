@@ -1,5 +1,5 @@
 import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
-import { requirePermission } from "@unsealed-crm/permissions"
+import { requirePermission, visibleToActor } from "@unsealed-crm/permissions"
 import { describeAiToolFailure } from "../ai-assistant/failures"
 import { canSeeAiModel, withoutModel } from "../ai-assistant/service"
 import {
@@ -296,8 +296,16 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     return { workspaceId, actorId: id, role }
   }
 
-  async function loadRequest(workspaceId: string, id: string): Promise<AiActionRequestRecord> {
-    const found = await deps.store.findRequestById(workspaceId, id)
+  /**
+   * A request quotes the record it is about, so it follows the same visibility
+   * rule as the record (`recordScopeFor`). That also settles who may decide on
+   * it: nobody approves a change to a record they could not open themselves.
+   */
+  async function loadRequest(
+    ctx: AiGovernanceServiceContext,
+    id: string,
+  ): Promise<AiActionRequestRecord> {
+    const found = await deps.store.findRequestById(ctx.workspaceId, id, visibleToActor(ctx))
     if (!found) throw new AiActionRequestNotFoundError(id)
     return found
   }
@@ -416,7 +424,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
   ): Promise<AiActionRequestListResult> {
     requirePermission(aiGovernancePermission(ctx, "read"))
     const query = aiActionRequestQuerySchema.parse(rawQuery)
-    return deps.store.listRequests(ctx.workspaceId, query)
+    return deps.store.listRequests(ctx.workspaceId, { ...query, visibleTo: visibleToActor(ctx) })
   }
 
   async function getRequest(
@@ -424,7 +432,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     id: string,
   ): Promise<{ request: AiActionRequestRecord; approval: AiActionApprovalRecord | null }> {
     requirePermission(aiGovernancePermission(ctx, "read"))
-    const request = await maybeExpire(await loadRequest(ctx.workspaceId, id))
+    const request = await maybeExpire(await loadRequest(ctx, id))
     const approval = await deps.store.findApprovalByRequest(ctx.workspaceId, id)
     return { request, approval }
   }
@@ -539,7 +547,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
     const input = approveAiActionSchema.parse(rawInput ?? {})
-    const request = await maybeExpire(await loadRequest(ctx.workspaceId, id))
+    const request = await maybeExpire(await loadRequest(ctx, id))
     if (request.status !== "pending") {
       throw new AiActionStateError(
         `only a pending request can be approved (this one is ${request.status})`,
@@ -599,7 +607,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
     const input = rejectAiActionSchema.parse(rawInput)
-    const request = await maybeExpire(await loadRequest(ctx.workspaceId, id))
+    const request = await maybeExpire(await loadRequest(ctx, id))
     if (request.status !== "pending") {
       throw new AiActionStateError(
         `only a pending request can be rejected (this one is ${request.status})`,
@@ -644,7 +652,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
   async function apply(ctx: AiGovernanceServiceContext, id: string): Promise<AiActionApplyOutcome> {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
-    const request = await loadRequest(ctx.workspaceId, id)
+    const request = await loadRequest(ctx, id)
     if (request.status !== "approved") {
       throw new AiActionStateError(
         `only an approved request can be applied (this one is ${request.status})`,
@@ -702,6 +710,9 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
       workspaceId: ctx.workspaceId,
       actorId: String(claimed.actorId),
       role: inheritedRole,
+      // The workspace's setting, the same for everybody in it. Without it the
+      // domain service falls back to "own records only".
+      recordVisibility: ctx.recordVisibility,
       correlationId: correlationOf(claimed),
     }
 
@@ -755,7 +766,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
     requirePermission(aiGovernancePermission(ctx, "read"))
     assertHumanApprover(ctx)
     const input = revertAiActionSchema.parse(rawInput ?? {})
-    const request = await loadRequest(ctx.workspaceId, id)
+    const request = await loadRequest(ctx, id)
     if (request.status !== "applied") {
       throw new AiActionStateError(
         `only an applied request can be reverted (this one is ${request.status})`,
@@ -782,6 +793,7 @@ export function createAiGovernanceService(deps: AiGovernanceServiceDeps) {
           workspaceId: ctx.workspaceId,
           actorId: ctx.actorId,
           role: reverter.role,
+          recordVisibility: ctx.recordVisibility,
           correlationId: correlationOf(claimed),
         },
         { ...mutationOf(claimed), appliedRecordId },

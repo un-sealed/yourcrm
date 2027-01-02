@@ -35,6 +35,7 @@ import {
   assertAiAgentActorResolved,
   assertAiAgentRunAllowed,
   assertMayAssignAiAgentOwner,
+  assertMayInstructAiAgent,
   aiAgentPermission,
   AI_AGENT_OBJECT,
   AI_AGENT_RUN_OBJECT,
@@ -220,6 +221,11 @@ function stringOrNull(value: unknown): string | null {
 
 function numberOr(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback
+}
+
+/** Whose access an agent works with. Null for a row that names nobody. */
+function runsAs(agent: AiAgent): string | null {
+  return stringOrNull(agent.ownerId) ?? stringOrNull(agent.createdBy)
 }
 
 /** The record an event was about, as the event carried it. */
@@ -446,6 +452,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
       patch.ownerId == null || patch.ownerId === ctx.actorId
         ? patch.ownerId
         : assertMayAssignAiAgentOwner(ctx, patch.ownerId)
+    assertMayInstructAiAgent(ctx, ownerId ?? runsAs(before))
     // `status` is deliberately NOT patchable here — see `setStatus`.
     const after = await deps.store.update(
       ctx.workspaceId,
@@ -692,7 +699,8 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
    * spend tokens and to let a model act. The run itself still executes as
    * the agent's OWNER, never as the person who pressed the button, so a
    * member cannot borrow an admin-owned agent's reach... and an admin
-   * cannot lend it by pressing Run either.
+   * cannot lend it by pressing Run either. See `assertMayInstructAiAgent` for
+   * the task a person may give along.
    */
   async function runNow(
     ctx: AiAgentServiceContext,
@@ -702,6 +710,9 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
     requirePermission(aiAgentPermission(ctx, "run_ai"))
     const input = runAiAgentSchema.parse(rawInput ?? {})
     const agent = await loadAgent(ctx.workspaceId, id)
+    // Where everybody sees every record there is nothing to borrow.
+    const ownTask = input.input != null || input.sample != null
+    if (ownTask && recordScopeFor(ctx).kind === "own") assertMayInstructAiAgent(ctx, runsAs(agent))
     requireAiProvider(deps.provider)
     // Counted for whoever pressed Run, before there is a run to fail.
     await deps.spend.admit(ctx)
@@ -918,7 +929,7 @@ export function createAiAgentService(deps: AiAgentServiceDeps) {
 
     // PERMISSION INHERITANCE: resolve the OWNER's role NOW, not when the
     // agent was written, and refuse to run at all if they have left.
-    const ownerId = stringOrNull(agent.ownerId) ?? stringOrNull(agent.createdBy) ?? ""
+    const ownerId = runsAs(agent) ?? ""
     let role: string
     try {
       const resolved = ownerId === "" ? null : await deps.resolveActorRole(workspaceId, ownerId)

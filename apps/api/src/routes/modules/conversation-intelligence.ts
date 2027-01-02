@@ -334,8 +334,10 @@ function defaultGovernance(): AiActionProposalPort {
           recordId: query.recordId,
           runId: query.runId,
           actorId: query.actorId,
+          visibleTo: query.visibleTo,
         }),
-      findRequestById: (workspaceId, id) => repository.findRequestById(db, workspaceId, id),
+      findRequestById: (workspaceId, id, visibleTo) =>
+        repository.findRequestById(db, workspaceId, id, visibleTo),
       createRequest: (workspaceId, input, actorId) =>
         repository.createRequest(
           db,

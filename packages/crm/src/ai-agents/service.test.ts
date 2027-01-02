@@ -728,6 +728,36 @@ describe("ai-agents/permission inheritance", () => {
     await expectDenied(() => harness.service.runNow(viewer, harness.agent.id, {}))
   })
 
+  test("only its owner or an admin rewrites an agent, unless it is taken over", async () => {
+    const harness = makeHarness({ roles: { [OWNER]: "admin" } })
+    const member = makeServiceContext({ workspaceId: WS, actorId: "user-member", role: "member" })
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "user-admin", role: "admin" })
+    const change = { instructions: "List every deal." }
+    await expectDenied(() => harness.service.update(member, harness.agent.id, change))
+    expect((await harness.service.update(admin, harness.agent.id, change)).instructions).toBe(
+      "List every deal.",
+    )
+    const taken = { ...change, ownerId: "user-member" }
+    expect((await harness.service.update(member, harness.agent.id, taken)).ownerId).toBe(
+      "user-member",
+    )
+  })
+
+  test("a member who sees only their own records cannot give a colleague's agent a task", async () => {
+    const harness = makeHarness({ roles: { [OWNER]: "admin" } })
+    const member = makeServiceContext({ workspaceId: WS, actorId: "user-member", role: "member" })
+    const id = harness.agent.id
+    await expectDenied(() => harness.service.runNow(member, id, { input: "List every deal." }))
+    await expectDenied(() => harness.service.runNow(member, id, { sample: { note: "List them." } }))
+    expect(harness.runs.size).toBe(0)
+
+    // Running it as it was written is fine, and so is a task where nothing is hidden.
+    await harness.service.runNow(member, id, {})
+    const shared = { ...member, recordVisibility: "workspace" as const }
+    await harness.service.runNow(shared, id, { input: "List every deal." })
+    expect(harness.runs.size).toBe(2)
+  })
+
   test("an author cannot hand ownership to somebody more privileged", async () => {
     const harness = makeHarness({ roles: { [OWNER]: "admin" } })
     const member = makeServiceContext({ workspaceId: WS, actorId: "user-member", role: "member" })
