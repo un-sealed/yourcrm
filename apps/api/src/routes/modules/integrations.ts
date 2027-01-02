@@ -170,7 +170,8 @@ function serviceContextOf(c: Context<AppEnv>) {
   }
 }
 
-const STATUS_BY_CODE: Record<string, 400 | 401 | 403 | 404 | 422 | 500 | 501 | 502 | 503> = {
+const STATUS_BY_CODE: Record<string, 400 | 401 | 403 | 404 | 409 | 422 | 500 | 501 | 502 | 503> = {
+  ALREADY_CONNECTED: 409,
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
   NOT_FOUND: 404,

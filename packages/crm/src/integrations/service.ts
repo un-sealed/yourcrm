@@ -69,6 +69,15 @@ export class IntegrationConnectFailedError extends Error {
   }
 }
 
+/** One account at the provider has one connection per workspace. */
+export class IntegrationAlreadyConnectedError extends Error {
+  readonly code = "ALREADY_CONNECTED"
+  constructor(account: string) {
+    super(`${account} is already connected. Open that connection to change it.`)
+    this.name = "IntegrationAlreadyConnectedError"
+  }
+}
+
 /** The change cannot be made or checked without the secret, and nobody can read the stored one. */
 export class IntegrationSecretRequiredError extends Error {
   readonly code = "SECRET_REQUIRED"
@@ -313,6 +322,52 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     }
   }
 
+  /**
+   * The connection this workspace had for the same account before, when it was
+   * given up. Throws when that one works.
+   */
+  async function earlierConnectionOf(
+    ctx: IntegrationsServiceContext,
+    providerId: string,
+    id: string,
+    account: unknown,
+  ): Promise<IntegrationConnectionRecord | null> {
+    if (typeof account !== "string") return null
+    const { data } = await deps.store.list(ctx.workspaceId, { providerId, limit: 200 })
+    const other = data.find((row) => row.id !== id && row.externalAccountId === account)
+    if (other?.status === "connected") throw new IntegrationAlreadyConnectedError(account)
+    return other ?? null
+  }
+
+  /** A connection moves to this account, so one that was given up lets go of it. */
+  async function takeAccount(
+    ctx: IntegrationsServiceContext,
+    connection: IntegrationConnectionRecord,
+    account: unknown,
+  ): Promise<void> {
+    const earlier = await earlierConnectionOf(ctx, connection.providerId, connection.id, account)
+    if (!earlier) return
+    await deps.store.update(ctx.workspaceId, earlier.id, { externalAccountId: null }, ctx.actorId)
+  }
+
+  async function save(
+    ctx: IntegrationsServiceContext,
+    connection: IntegrationConnectionRecord,
+    values: Record<string, unknown>,
+  ): Promise<IntegrationConnectionRecord> {
+    const { providerId, id } = connection
+    const saved = await deps.store
+      .update(ctx.workspaceId, id, values, ctx.actorId)
+      .catch(async (error: unknown) => {
+        // The database allows one connection per account. After a double click
+        // the other try was faster, and this finds it.
+        await earlierConnectionOf(ctx, providerId, id, values.externalAccountId)
+        throw error
+      })
+    if (!saved) throw new IntegrationConnectionNotFoundError(id)
+    return saved
+  }
+
   async function detailOf(
     workspaceId: string,
     connection: IntegrationConnectionRecord,
@@ -417,6 +472,9 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
    * provider handshake has an id to bind credentials to; a rejected handshake
    * leaves a visible `error` connection the admin can rotate keys on, rather
    * than a silent failure. The next attempt replaces it.
+   *
+   * An account that was connected before goes on with its old connection, so
+   * that its emails, its history and its webhook address stay valid.
    */
   async function connect(
     ctx: IntegrationsServiceContext,
@@ -485,10 +543,31 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       throw err
     }
 
+    const values = {
+      ...verifiedValues(config, result),
+      displayName: result.displayName ?? input.displayName,
+    }
+    let connected: IntegrationConnectionRecord | null = null
+    try {
+      const earlier = await earlierConnectionOf(
+        ctx,
+        provider.id,
+        created.id,
+        result.externalAccountId,
+      )
+      // Its old secret must not meet the new settings, not even for a moment.
+      if (earlier) await deps.credentials.delete(ctx.workspaceId, earlier.id, "api_key")
+      connected = await save(ctx, earlier ?? created, values)
+    } finally {
+      if (connected?.id !== created.id) {
+        await deps.store.softDelete(ctx.workspaceId, created.id, ctx.actorId)
+      }
+    }
+
     await deps.credentials.put(
       ctx.workspaceId,
       {
-        connectionId: created.id,
+        connectionId: connected.id,
         kind: "api_key",
         secret: input.apiKey,
         ...hintFor(provider),
@@ -499,21 +578,10 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     if (input.webhookSecret !== undefined) {
       await deps.credentials.put(
         ctx.workspaceId,
-        { connectionId: created.id, kind: "webhook_secret", secret: input.webhookSecret },
+        { connectionId: connected.id, kind: "webhook_secret", secret: input.webhookSecret },
         ctx.actorId,
       )
     }
-
-    const connected = await deps.store.update(
-      ctx.workspaceId,
-      created.id,
-      {
-        ...verifiedValues(config, result),
-        ...(result.displayName ? { displayName: result.displayName } : {}),
-      },
-      ctx.actorId,
-    )
-    if (!connected) throw new IntegrationConnectionNotFoundError(created.id)
 
     await events.emit(
       createEvent({
@@ -571,11 +639,11 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
           config,
           secret,
         })
+        await takeAccount(ctx, before, result.externalAccountId)
         Object.assign(values, verifiedValues(config, result))
       }
     }
-    const after = await deps.store.update(ctx.workspaceId, id, values, ctx.actorId)
-    if (!after) throw new IntegrationConnectionNotFoundError(id)
+    const after = await save(ctx, before, values)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -621,6 +689,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
         },
         input.webhookSecret,
       )
+      await takeAccount(ctx, before, result.externalAccountId)
       await deps.credentials.put(
         ctx.workspaceId,
         {
@@ -648,8 +717,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       )
     }
 
-    const after = await deps.store.update(ctx.workspaceId, before.id, values, ctx.actorId)
-    if (!after) throw new IntegrationConnectionNotFoundError(id)
+    const after = await save(ctx, before, values)
     if (input.apiKey !== undefined) {
       await events.emit(
         createEvent({

@@ -118,6 +118,18 @@ function makeHarness(options: HarnessOptions = {}): Harness {
         return row as unknown as IntegrationConnectionRecord
       },
       update: async (workspaceId, id, patch) => {
+        // As in Postgres: an account can be connected once per workspace.
+        const providerId = connections.get(id, workspaceId)?.providerId
+        const taken = connections
+          .list(workspaceId)
+          .some(
+            (row) =>
+              row.id !== id &&
+              row.providerId === providerId &&
+              typeof patch.externalAccountId === "string" &&
+              row.externalAccountId === patch.externalAccountId,
+          )
+        if (taken) throw Object.assign(new Error("duplicate key"), { code: "23505" })
         const row = connections.update(id, workspaceId, patch)
         if (row) allConnections.set(row.id, row)
         return (row as IntegrationConnectionRecord | null) ?? null
@@ -307,6 +319,71 @@ describe("integrations/service", () => {
     await mail.service.rotateCredentials(ctx, connection.id, { apiKey: "another long password" })
     expect(mail.secrets.get(`${connection.id}:api_key`)).toBe("another long password")
     expect(readable()).toEqual([["api_key", "••••"], webhook])
+  })
+
+  describe("one connection for one account", () => {
+    const mailbox = (): IntegrationProviderPort => ({
+      ...createGenericWebhookIntegrationProvider(),
+      id: "mail",
+      configSchema: z.object({ fromAddress: z.string() }),
+      connect: async ({ config }) => ({ externalAccountId: String(config.fromAddress) }),
+    })
+    const as = (fromAddress: string, apiKey = API_KEY) =>
+      connectInput({ providerId: "mail", config: { fromAddress }, apiKey })
+    let mail: Harness
+    beforeEach(() => {
+      mail = makeHarness({ providers: [mailbox()] })
+    })
+
+    test("an account that was disconnected can be connected again", async () => {
+      const first = await mail.service.connect(ctx, as("a@x.test"))
+      await mail.service.disconnect(ctx, first.connection.id)
+      const again = await mail.service.connect(ctx, as("a@x.test", "another key of some length"))
+      // The same one, so its history and its webhook address stay valid.
+      expect(again.connection).toMatchObject({
+        id: first.connection.id,
+        status: "connected",
+        disconnectedAt: null,
+      })
+      expect(mail.secrets.get(`${first.connection.id}:api_key`)).toBe("another key of some length")
+      expect(mail.connections.list(ctx.workspaceId)).toHaveLength(1)
+    })
+
+    test("connecting it twice says so and keeps nothing of the second try", async () => {
+      await mail.service.connect(ctx, as("a@x.test"))
+      const second = mail.service.connect(ctx, as("a@x.test", "another key of some length"))
+      await expect(second).rejects.toMatchObject({
+        code: "ALREADY_CONNECTED",
+        message: "a@x.test is already connected. Open that connection to change it.",
+      })
+      // A double click: both tries run at the same moment.
+      const both = await Promise.allSettled([
+        mail.service.connect(ctx, as("b@x.test", "another key of some length")),
+        mail.service.connect(ctx, as("b@x.test", "another key of some length")),
+      ])
+      expect(both.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"])
+      const refused = both.find((result) => result.status === "rejected")
+      expect(refused?.reason).toMatchObject({ code: "ALREADY_CONNECTED" })
+      const kept = mail.connections.list(ctx.workspaceId)
+      expect(kept.map((row) => row.externalAccountId).sort()).toEqual(["a@x.test", "b@x.test"])
+      expect([...mail.secrets.keys()].filter((key) => key.endsWith(":api_key"))).toHaveLength(2)
+    })
+
+    test("a connection can move to an account nobody uses any more, not to a working one", async () => {
+      const a = await mail.service.connect(ctx, as("a@x.test"))
+      const b = await mail.service.connect(ctx, as("b@x.test"))
+      const config = { fromAddress: "a@x.test" }
+      const refused = { code: "ALREADY_CONNECTED" }
+      const update = () => mail.service.updateConnection(ctx, b.connection.id, { config })
+      await expect(update()).rejects.toMatchObject(refused)
+      await expect(
+        mail.service.rotateCredentials(ctx, b.connection.id, { apiKey: "a third key", config }),
+      ).rejects.toMatchObject(refused)
+      expect(mail.secrets.get(`${b.connection.id}:api_key`)).toBe(API_KEY)
+
+      await mail.service.disconnect(ctx, a.connection.id)
+      expect(await update()).toMatchObject({ status: "connected", externalAccountId: "a@x.test" })
+    })
   })
 
   test("audit rows never carry a credential", async () => {

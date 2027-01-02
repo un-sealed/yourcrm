@@ -1,6 +1,7 @@
 export {
   createIntegrationsService,
   IntegrationConnectFailedError,
+  IntegrationAlreadyConnectedError,
   IntegrationConnectionNotFoundError,
   IntegrationOAuthNotSupportedError,
   IntegrationProviderNotRegisteredError,

@@ -285,8 +285,8 @@ describe("api/integrations", () => {
     const app = makeTestApp(session, smtpService())
     const api = createApiClient({ app, session: owner })
     const connect = () => api.post("/api/v1/integrations", smtpBody())
-    for (let i = 0; i < 28; i += 1) expect((await connect()).status).toBe(201)
     const { connection } = (await connect()).expectSuccess().data as { connection: { id: string } }
+    for (let i = 0; i < 28; i += 1) expect((await connect()).status).toBe(409)
     // Every way to make this server log in somewhere counts.
     const path = `/api/v1/integrations/${connection.id}`
     expect((await api.post(`${path}/health`)).status).toBe(200)

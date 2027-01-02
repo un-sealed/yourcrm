@@ -208,6 +208,43 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
   })
 
   test(
+    "a mailbox can be connected again after it was disconnected, and only once",
+    async () => {
+      const api = makeApi()
+      const connect = () =>
+        api.post("/api/v1/integrations", {
+          providerId: "smtp",
+          displayName: "Sales",
+          apiKey: "not asked for by the catcher",
+          config: {
+            host: new URL(catcherUrl ?? "http://127.0.0.1").hostname,
+            port: Number(process.env.TEST_SMTP_PORT ?? 1025),
+            security: "none",
+            fromAddress: "again@example.test",
+          },
+        })
+      const idOf = (response: ApiResponse) =>
+        (response.expectSuccess().data as { connection: { id: string } }).connection.id
+      const first = idOf(await connect())
+      expect((await api.delete(`/api/v1/integrations/${first}`)).status).toBe(200)
+      expect(idOf(await connect())).toBe(first)
+
+      const twice = await Promise.all([connect(), connect()])
+      expect(twice.map((response) => response.status)).toEqual([409, 409])
+      twice[0]?.expectError("ALREADY_CONNECTED")
+      const list = (await api.get("/api/v1/integrations")).expectSuccess().data
+      expect(list).toMatchObject([{ id: first, status: "connected" }])
+      const sent = await api.post("/api/v1/email/messages", {
+        to: [{ address: `again-${run}@example.org` }],
+        bodyText: "Back again",
+      })
+      expect(messageOf(sent).status).toBe("sent")
+      await catcher.remove(await catcher.mailTo(`again-${run}@example.org`))
+    },
+    TIMEOUT_MS,
+  )
+
+  test(
     "an email that failed is sent again once, however many ask",
     async () => {
       const session = newOwner()

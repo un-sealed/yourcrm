@@ -166,7 +166,11 @@ export type IntegrationConnectInput = IntegrationProviderContext & {
  * to verify the key returns `{}`.
  */
 export type IntegrationConnectResult = {
-  /** Provider-side account/tenant id (mailbox, WABA id, phone number, …). */
+  /**
+   * Provider-side account/tenant id (mailbox, WABA id, phone number, …). A
+   * workspace has one connection for each: connecting it again after it was
+   * disconnected continues that one.
+   */
   externalAccountId?: string | null
   /** Overrides the user-supplied display name (e.g. the real mailbox name). */
   displayName?: string | null
