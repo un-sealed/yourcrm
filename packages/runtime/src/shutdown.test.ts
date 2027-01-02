@@ -23,7 +23,7 @@ function setup(options: { pending?: number; drainMs?: number; failing?: boolean 
   return { steps, server, shutdown }
 }
 
-describe("api/lib/shutdown", () => {
+describe("runtime/shutdown", () => {
   afterEach(__resetShutdown)
 
   test("waits for running requests before it closes what they use", async () => {

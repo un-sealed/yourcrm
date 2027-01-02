@@ -2,8 +2,9 @@ import { createEvent } from "@unsealed-crm/events"
 import { initObservability } from "@unsealed-crm/observability"
 import { jobHandlers } from "@unsealed-crm/runtime"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { ALL_QUEUES, QueueNames } from "@unsealed-crm/workflows"
 import { UnrecoverableError, type Job } from "bullmq"
-import { idsOf, reportFailure, startWorker } from "./worker"
+import { idsOf, optionsFor, reportFailure, startWorker } from "./worker"
 
 describe("starting", () => {
   test("is refused when a job has no handler, before anything is connected", () => {
@@ -11,6 +12,12 @@ describe("starting", () => {
       "No handler for: event.dispatch, automation.run",
     )
   })
+})
+
+test("an event outlives several crashes, because it exists only in its job", () => {
+  // BullMQ gives a job up that loses its worker more often than this.
+  expect(optionsFor(QueueNames.Events).maxStalledCount).toBeGreaterThanOrEqual(5)
+  for (const queue of ALL_QUEUES) expect(optionsFor(queue).concurrency).toBeGreaterThan(0)
 })
 
 describe("ids for the log", () => {

@@ -17,6 +17,21 @@ const CONCURRENCY: Record<QueueName, number> = {
   [QueueNames.Maintenance]: 1,
 }
 
+/**
+ * How a queue is worked on.
+ *
+ * `maxStalledCount` is how often a job may lose its worker, to a crash or a
+ * full memory, before BullMQ gives it up. An event exists nowhere but in its
+ * job, so giving up would lose it. All other work has a row in Postgres, and
+ * the reconcilers bring it back.
+ */
+export function optionsFor(queue: QueueName) {
+  return {
+    concurrency: CONCURRENCY[queue],
+    maxStalledCount: queue === QueueNames.Events ? 10 : 1,
+  }
+}
+
 export type RunningWorker = {
   /** Jobs that are being worked on right now. */
   readonly activeJobs: number
@@ -47,7 +62,7 @@ export function startWorker(handlers: readonly JobHandler[]): RunningWorker {
           activeJobs -= 1
         }
       },
-      { connection, concurrency: CONCURRENCY[queue] },
+      { connection, ...optionsFor(queue) },
     )
     worker.on("failed", reportFailure)
     worker.on("stalled", (jobId) => logger.warn("job_stalled", { queue, jobId }))
