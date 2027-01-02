@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { createEmailProviders } from "@unsealed-crm/crm/src/email"
 import { signIntegrationSvixWebhook } from "@unsealed-crm/crm/src/integrations"
-import { closeDb } from "@unsealed-crm/database"
+import { closeDb, getDb } from "@unsealed-crm/database"
 import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
 import { createResendClient } from "@unsealed-crm/mailer"
 import {
@@ -18,15 +18,16 @@ import { channelsEnvelope, createRoutes as createIntegrationRoutes } from "./int
 /**
  * Workspace email the way an admin and a colleague use it: connect an account
  * over the HTTP API, write, get an answer. Real routes, services, tables and
- * encryption. Needs a migrated database and a Mailpit, from the repo root:
+ * encryption. Needs a Mailpit and a migrated database, in apps/api:
  *
- *   MAIL_CATCHER_URL=http://127.0.0.1:8025 bun --env-file=.env \
- *     test apps/api/src/routes/modules/email.integration
+ *   TEST_MAIL_CATCHER_URL=http://127.0.0.1:8025 TEST_SMTP_PORT=1025 \
+ *     TEST_DATABASE_URL=postgres://... bun test email.integration
  *
  * Resend itself is never contacted: its stand-in holds us to the documented
  * rules. Every run works in a workspace of its own.
  */
-const catcherUrl = process.env.MAIL_CATCHER_URL
+const catcherUrl = process.env.TEST_MAIL_CATCHER_URL
+const databaseUrl = process.env.TEST_DATABASE_URL
 
 /** For a Mailpit that looks up the name of whoever connects. The README of packages/mailer says how to stop it. */
 const TIMEOUT_MS = 30_000
@@ -36,7 +37,7 @@ type Message = { id: string; threadId: string; status: string; messageId: string
   unknown
 >
 
-describe.if(Boolean(catcherUrl))("workspace email through the HTTP API", () => {
+describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTTP API", () => {
   const catcher = createMailCatcher(catcherUrl ?? "")
   const run = crypto.randomUUID().slice(0, 8)
 
@@ -64,6 +65,11 @@ describe.if(Boolean(catcherUrl))("workspace email through the HTTP API", () => {
       messages: { message: Message }[]
     }
 
+  // These tests write, so they never fall back to whatever database is the default.
+  beforeAll(async () => {
+    await closeDb()
+    getDb(databaseUrl)
+  })
   afterAll(closeDb)
 
   describe("smtp", () => {
@@ -73,8 +79,8 @@ describe.if(Boolean(catcherUrl))("workspace email through the HTTP API", () => {
       displayName: "Sales",
       apiKey: "not asked for by the catcher",
       config: {
-        host: process.env.SMTP_HOST ?? "127.0.0.1",
-        port: Number(process.env.SMTP_PORT ?? 1025),
+        host: new URL(catcherUrl ?? "http://127.0.0.1").hostname,
+        port: Number(process.env.TEST_SMTP_PORT ?? 1025),
         security: "none",
         fromAddress: "sales@example.test",
         fromName: "Zoë from Sales",

@@ -42,7 +42,7 @@ await getMailer().send({
   because our address delivers what a stranger typed as their workspace name.
 - **Shutdown.** Call `closeMailer()` to let go of open SMTP connections.
 
-Tests never reach a real service. `MAIL_CATCHER_URL` runs every template
+Tests never reach a real service. `TEST_MAIL_CATCHER_URL` runs every template
 through a real SMTP server, see `src/mail-catcher.integration.test.ts`.
 
 Start Mailpit with `MP_SMTP_DISABLE_RDNS=true`. Before it greets, it looks up

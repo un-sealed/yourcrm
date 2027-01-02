@@ -7,10 +7,10 @@ import { createMailCatcher } from "./testing/mail-catcher"
 /**
  * Every system email through a real SMTP server and back. Needs a Mailpit:
  *
- *   MAIL_CATCHER_URL=http://127.0.0.1:8025 SMTP_HOST=127.0.0.1 SMTP_PORT=1025 \
+ *   TEST_MAIL_CATCHER_URL=http://127.0.0.1:8025 TEST_SMTP_PORT=1025 \
  *     bun test mail-catcher.integration
  */
-const catcherUrl = process.env.MAIL_CATCHER_URL
+const catcherUrl = process.env.TEST_MAIL_CATCHER_URL
 
 /** For a Mailpit that looks up the name of whoever connects. The README says how to stop it. */
 const TIMEOUT_MS = 30_000
@@ -21,8 +21,8 @@ describe.if(Boolean(catcherUrl))("mailer: every template through a real SMTP ser
     NODE_ENV: "development",
     MAIL_TRANSPORT: "smtp",
     EMAIL_FROM: "Unsealed CRM <crm@example.test>",
-    SMTP_HOST: process.env.SMTP_HOST ?? "127.0.0.1",
-    SMTP_PORT: Number(process.env.SMTP_PORT ?? 1025),
+    SMTP_HOST: new URL(catcherUrl ?? "http://127.0.0.1").hostname,
+    SMTP_PORT: Number(process.env.TEST_SMTP_PORT ?? 1025),
   })
   afterAll(() => transport.close?.())
 
