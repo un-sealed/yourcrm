@@ -365,7 +365,9 @@ describe("database/portal-repository: cursors", () => {
     })
     const sql = whereOf(calls)
     expect(sql).toContain("person_id in")
-    expect(sql).toContain("created_at <")
+    expect(sql).toMatch(/created_at"?, \S*id"?\) < \(select/i)
+    // The row the cursor names is looked up inside the scope too.
+    expect(sql.slice(sql.toLowerCase().indexOf("< (select"))).toContain("person_id in")
   })
 })
 

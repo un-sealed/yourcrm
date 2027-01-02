@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createMemoryAuthStore, hashPassword, loginUser, type AuthStore } from "@unsealed-crm/auth"
+import { ReferenceNotFoundError } from "@unsealed-crm/database"
 import { initObservability } from "@unsealed-crm/observability"
 import { websocket, upgradeWebSocket } from "hono/bun"
 import { createApp, type AppDeps } from "./app"
@@ -332,6 +333,22 @@ describe("api: values the database cannot take", () => {
     const { status, code, levels } = await answerTo(sqlState)
     expect({ status, code }).toEqual({ status: 400, code: "BAD_REQUEST" })
     expect(levels).toMatchObject([{ level: "warn", msg: "value_refused", code: sqlState }])
+  })
+
+  test("so is a reference to a record of another workspace", async () => {
+    const lines: string[] = []
+    initObservability({ service: "api-test", write: (line) => void lines.push(line) })
+    const app = createApp()
+    app.post("/messages", () => {
+      throw new ReferenceNotFoundError("conversation")
+    })
+    const res = await app.request("/messages", { method: "POST" })
+    expect(res.status).toBe(404)
+    expect(await errorOf(res)).toMatchObject({
+      code: "NOT_FOUND",
+      message: "conversation not found",
+    })
+    expect(lines.filter((line) => line.includes("unhandled_error"))).toEqual([])
   })
 
   test("a query that is wrong by itself still is one", async () => {

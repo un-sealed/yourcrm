@@ -236,6 +236,7 @@ export const workflowRuns = pgTable(
   },
   (t) => [
     index("workflow_runs_workspace_idx").on(t.workspaceId),
+    index("workflow_runs_created_idx").on(t.workspaceId, t.createdAt, t.id),
     index("workflow_runs_workflow_idx").on(t.workflowId, t.createdAt),
     index("workflow_runs_status_idx").on(t.workspaceId, t.status),
     index("workflow_runs_parent_idx").on(t.parentRunId),

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, count, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   isSalesSequenceEnrollmentStatus,
@@ -21,7 +21,8 @@ import {
   type SalesSequenceStepConfig,
   type SalesSequenceStepRun,
 } from "../schema/sequences"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 /**
  * Sales sequences repository (spec 47-sales-engagement, P0).
@@ -369,6 +370,7 @@ export function createSalesSequencesRepository() {
         }
       })
 
+      await assertSameWorkspace(db, salesSequences, workspaceId, sequenceId, "sequence")
       return db.transaction(async (tx) => {
         await tx
           .delete(salesSequenceSteps)
@@ -396,23 +398,25 @@ export function createSalesSequencesRepository() {
       workspaceId: string,
       input: EnrollPersonInput,
     ): Promise<{ enrollment: SalesSequenceEnrollment; created: boolean }> {
+      const values = {
+        workspaceId,
+        sequenceId: input.sequenceId,
+        personId: input.personId,
+        dealId: input.dealId ?? null,
+        emailAddress: normalizeSalesSequenceEmail(input.emailAddress),
+        status: "active",
+        currentStepIndex: 0,
+        nextRunAt: input.nextRunAt ?? new Date(),
+        startedAt: new Date(),
+        enrolledBy: input.enrolledBy ?? null,
+        ...(input.enrolledBy == null
+          ? {}
+          : { createdBy: input.enrolledBy, updatedBy: input.enrolledBy }),
+      }
+      await assertSameWorkspace(db, salesSequences, workspaceId, input.sequenceId, "sequence")
       const inserted = await db
         .insert(salesSequenceEnrollments)
-        .values({
-          workspaceId,
-          sequenceId: input.sequenceId,
-          personId: input.personId,
-          dealId: input.dealId ?? null,
-          emailAddress: normalizeSalesSequenceEmail(input.emailAddress),
-          status: "active",
-          currentStepIndex: 0,
-          nextRunAt: input.nextRunAt ?? new Date(),
-          startedAt: new Date(),
-          enrolledBy: input.enrolledBy ?? null,
-          ...(input.enrolledBy == null
-            ? {}
-            : { createdBy: input.enrolledBy, updatedBy: input.enrolledBy }),
-        })
+        .values(values)
         .onConflictDoNothing({
           target: [salesSequenceEnrollments.sequenceId, salesSequenceEnrollments.personId],
         })
@@ -473,15 +477,18 @@ export function createSalesSequencesRepository() {
         const reason = validateSalesSequenceExitReason(opts.exitReason)
         if (reason !== null) conditions.push(eq(salesSequenceEnrollments.exitReason, reason))
       }
+      const page = keyset({
+        by: [salesSequenceEnrollments.createdAt],
+        id: salesSequenceEnrollments.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: eq(salesSequenceEnrollments.workspaceId, opts.workspaceId),
+      })
       const rows = await db
         .select()
         .from(salesSequenceEnrollments)
-        .where(and(...conditions))
-        .orderBy(
-          opts.order === "asc"
-            ? asc(salesSequenceEnrollments.createdAt)
-            : desc(salesSequenceEnrollments.createdAt),
-        )
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows
@@ -638,6 +645,14 @@ export function createSalesSequencesRepository() {
       if (!isSalesSequenceStepType(input.stepType)) {
         throw new SalesSequenceDefinitionError(`unknown step type '${String(input.stepType)}'`)
       }
+      await assertSameWorkspace(
+        db,
+        salesSequenceEnrollments,
+        workspaceId,
+        input.enrollmentId,
+        "enrollment",
+      )
+      await assertSameWorkspace(db, salesSequenceSteps, workspaceId, input.stepId, "sequence step")
       const inserted = await db
         .insert(salesSequenceStepRuns)
         .values({
@@ -759,6 +774,7 @@ export function createSalesSequencesRepository() {
         .where(
           and(
             eq(salesSequenceStepRuns.workspaceId, workspaceId),
+            eq(salesSequenceEnrollments.workspaceId, workspaceId),
             eq(salesSequenceEnrollments.sequenceId, sequenceId),
           ),
         )

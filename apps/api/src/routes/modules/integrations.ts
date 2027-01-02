@@ -140,8 +140,8 @@ function defaultService(providers: IntegrationProviderPort[]): IntegrationsServi
         repository.deleteCredentials(db, workspaceId, connectionId),
     },
     webhooks: {
-      find: (connectionId, providerEventId) =>
-        repository.findWebhookEvent(db, connectionId, providerEventId),
+      find: (workspaceId, connectionId, providerEventId) =>
+        repository.findWebhookEvent(db, workspaceId, connectionId, providerEventId),
       record: (workspaceId, input) => repository.recordWebhookEvent(db, workspaceId, input),
       mark: async (workspaceId, id, status, patch) => {
         await repository.markWebhookEvent(db, workspaceId, id, status, patch)

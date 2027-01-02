@@ -40,6 +40,18 @@ describe("config/env development", () => {
     expect(env.ENCRYPTION_KEY.length).toBeGreaterThanOrEqual(32)
   })
 
+  test("database pool settings have defaults and refuse nonsense", () => {
+    const env = loadEnv({})
+    expect(env.DATABASE_POOL_MAX).toBe(10)
+    expect(env.DATABASE_STATEMENT_TIMEOUT_MS).toBe(30_000)
+    // 0 switches the limit off, the way Postgres reads it.
+    expect(requireEnv({ DATABASE_STATEMENT_TIMEOUT_MS: "0" }).DATABASE_STATEMENT_TIMEOUT_MS).toBe(0)
+    expect(refused({ DATABASE_POOL_MAX: "0" })).toEqual(["DATABASE_POOL_MAX"])
+    expect(refused({ DATABASE_STATEMENT_TIMEOUT_MS: "soon" })).toEqual([
+      "DATABASE_STATEMENT_TIMEOUT_MS",
+    ])
+  })
+
   test("the new settings default to the closed side", () => {
     const env = loadEnv({})
     expect(env.ALLOW_DEV_SESSION).toBe(false)

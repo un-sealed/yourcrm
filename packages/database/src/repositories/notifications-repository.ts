@@ -1,7 +1,8 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import type { Database } from "../client"
 import { notifications, type Notification } from "../schema/system"
 import { createBaseRepository } from "./base-repository"
+import { keyset } from "./keyset"
 
 export type CreateNotificationInput = {
   userId: string
@@ -32,9 +33,10 @@ export type NotificationListResult = {
  * like an unknown id, so the service maps it to 404, never leaking that a
  * record with that id exists for a different user.
  *
- * Cursor pagination mirrors every other P0 repository (`nextCursor` signals
- * "more rows exist"; it is not yet a keyset offset — see
- * `base-repository.ts`).
+ * A page's `nextCursor` is the id of its last notification. Its place in the
+ * order depends on whether it is unread, so a notification read in between
+ * two pages moves the position: the client refetches from the top after
+ * marking something read.
  */
 export function createNotificationsRepository() {
   const base = createBaseRepository(notifications)
@@ -50,12 +52,22 @@ export function createNotificationsRepository() {
         eq(notifications.userId, opts.userId),
         isNull(notifications.deletedAt),
       ]
+      const page = keyset({
+        by: [sql`(${notifications.readAt} IS NULL)`, notifications.createdAt],
+        id: notifications.id,
+        order: "desc",
+        cursor: opts.cursor,
+        within: and(
+          eq(notifications.workspaceId, opts.workspaceId),
+          eq(notifications.userId, opts.userId),
+        ),
+      })
       if (opts.unreadOnly) conditions.push(isNull(notifications.readAt))
       const rows = await db
         .select()
         .from(notifications)
-        .where(and(...conditions))
-        .orderBy(desc(sql`${notifications.readAt} is null`), desc(notifications.createdAt))
+        .where(and(...conditions, page.after))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = hasMore ? rows.slice(0, limit) : rows

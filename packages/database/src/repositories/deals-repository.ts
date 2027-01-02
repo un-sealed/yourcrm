@@ -1,7 +1,9 @@
-import { and, asc, desc, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
+import { and, eq, ilike, isNull, or, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { deals, isDealStage, type Deal, type NewDeal } from "../schema/deals"
-import { createBaseRepository, ownedBy } from "./base-repository"
+import { pipelines, pipelineStages } from "../schema/pipelines"
+import { assertReference, createBaseRepository, ownedBy } from "./base-repository"
+import { keyset } from "./keyset"
 
 export type CreateDealInput = {
   name: string
@@ -162,10 +164,19 @@ export function dealWeightedValue(
   return Math.round(num * (probability / 100) * 100) / 100
 }
 
+async function assertPipelineAndStage(
+  db: Database,
+  workspaceId: string,
+  input: { pipelineId?: string | null; stageId?: string | null },
+): Promise<void> {
+  await assertReference(db, pipelines, workspaceId, input.pipelineId, "pipeline")
+  await assertReference(db, pipelineStages, workspaceId, input.stageId, "pipeline stage")
+}
+
 /**
- * Workspace-scoped deals. `pipelineId` / `stageId` / `personId` / `companyId`
- * stay plain columns (no joins here) until their owning modules land; tags,
- * custom fields and relationships attach via the shared repositories.
+ * Workspace-scoped deals. `personId` / `companyId` are plain ids of other
+ * modules and are not joined here; tags, custom fields and relationships
+ * attach via the shared repositories.
  */
 export function createDealsRepository() {
   const base = createBaseRepository(deals)
@@ -189,6 +200,7 @@ export function createDealsRepository() {
       input: CreateDealInput,
       actorId?: string,
     ): Promise<Deal> {
+      await assertPipelineAndStage(db, workspaceId, input)
       const rows = await db
         .insert(deals)
         .values({
@@ -245,12 +257,19 @@ export function createDealsRepository() {
               ? deals.expectedCloseDate
               : deals.createdAt
       const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200)
-      const ordering = opts.order === "asc" ? asc(sortColumn) : desc(sortColumn)
+      const inWorkspace = eq(deals.workspaceId, opts.workspaceId)
+      const page = keyset({
+        by: [sortColumn],
+        id: deals.id,
+        order: opts.order ?? "desc",
+        cursor: opts.cursor,
+        within: inWorkspace,
+      })
       const rows = await db
         .select()
         .from(deals)
-        .where(and(eq(deals.workspaceId, opts.workspaceId), isNull(deals.deletedAt), ...conditions))
-        .orderBy(ordering)
+        .where(and(inWorkspace, isNull(deals.deletedAt), page.after, ...conditions))
+        .orderBy(...page.orderBy)
         .limit(limit + 1)
       const hasMore = rows.length > limit
       const data = (hasMore ? rows.slice(0, limit) : rows) as Deal[]
@@ -268,6 +287,7 @@ export function createDealsRepository() {
       input: UpdateDealInput,
       actorId?: string,
     ): Promise<Deal | null> {
+      await assertPipelineAndStage(db, workspaceId, input)
       const rows = await db
         .update(deals)
         .set({ ...toDealValues(workspaceId, input, actorId), updatedAt: new Date() })
@@ -292,6 +312,7 @@ export function createDealsRepository() {
       actorId?: string,
     ): Promise<Deal | null> {
       const stage = normalizeDealStage(input.stage)
+      await assertPipelineAndStage(db, workspaceId, { stageId: input.stageId })
       const rows = await db
         .update(deals)
         .set({

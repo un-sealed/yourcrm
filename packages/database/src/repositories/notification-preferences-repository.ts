@@ -70,7 +70,12 @@ export function createNotificationPreferencesRepository() {
             updatedAt: new Date(),
             ...(actorId === undefined ? {} : { updatedBy: actorId }),
           })
-          .where(eq(notificationPreferences.id, existing.id))
+          .where(
+            and(
+              eq(notificationPreferences.id, existing.id),
+              eq(notificationPreferences.workspaceId, workspaceId),
+            ),
+          )
           .returning()
         const row = rows[0]
         if (!row) throw new Error("notification_preferences.upsert: update returned no rows")

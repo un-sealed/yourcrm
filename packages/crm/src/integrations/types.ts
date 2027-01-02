@@ -240,7 +240,11 @@ export type IntegrationCredentialStore = {
 
 export type IntegrationWebhookStore = {
   /** Idempotency probe on the provider event id. */
-  find(connectionId: string, providerEventId: string): Promise<IntegrationWebhookEventRecord | null>
+  find(
+    workspaceId: string,
+    connectionId: string,
+    providerEventId: string,
+  ): Promise<IntegrationWebhookEventRecord | null>
   record(
     workspaceId: string,
     input: {

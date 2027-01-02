@@ -1,3 +1,4 @@
+import { isNull } from "drizzle-orm"
 import { index, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core"
 import { baseColumns, ownerColumn, workspaceColumn } from "./base"
 
@@ -49,6 +50,11 @@ export const tasks = pgTable(
   },
   (t) => [
     index("tasks_workspace_idx").on(t.workspaceId),
+    index("tasks_created_idx").on(t.workspaceId, t.createdAt, t.id).where(isNull(t.deletedAt)),
+    index("tasks_search_idx")
+      .using("gin", t.title.op("gin_trgm_ops"), t.description.op("gin_trgm_ops"))
+      .with({ gin_pending_list_limit: 512 })
+      .where(isNull(t.deletedAt)),
     index("tasks_status_idx").on(t.workspaceId, t.status),
     index("tasks_priority_idx").on(t.workspaceId, t.priority),
     index("tasks_assignee_idx").on(t.workspaceId, t.assigneeId),

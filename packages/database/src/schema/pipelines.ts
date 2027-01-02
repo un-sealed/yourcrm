@@ -12,9 +12,9 @@ import { baseColumns, ownerColumn, workspaceColumn } from "./base"
  *   repository; `probability` is a 0-100 win likelihood; `is_won` / `is_lost`
  *   mark terminal stages. A stage must never be both won and lost.
  *
- * Cross-module references (deals pointing at a pipeline/stage) are plain
- * `uuid` columns owned by the deals module — no FK here, per the module
- * boundary rule (same as `people.company_id`).
+ * `deals.pipeline_id` and `deals.stage_id` reference these tables with
+ * ON DELETE SET NULL (0440_production_hardening): a deal outlives its
+ * pipeline.
  */
 
 export const PIPELINE_STATUSES = ["active", "archived"] as const

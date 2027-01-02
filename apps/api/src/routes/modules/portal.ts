@@ -132,8 +132,8 @@ function defaultService(portalBaseUrl: string): PortalService {
       consumeMagicLink: (tokenHash) => repository.consumeMagicLink(db, tokenHash),
       createSession: (input) => repository.createSession(db, input),
       findActiveSession: (tokenHash) => repository.findActiveSession(db, tokenHash),
-      touchSession: async (sessionId) => {
-        await repository.touchSession(db, sessionId)
+      touchSession: async (workspaceId, sessionId) => {
+        await repository.touchSession(db, workspaceId, sessionId)
       },
       revokeSession: async (workspaceId, sessionId) => {
         await repository.revokeSession(db, workspaceId, sessionId)

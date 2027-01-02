@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm"
+import { isNull, sql } from "drizzle-orm"
 import { boolean, check, index, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core"
 import { baseColumns, workspaceColumn } from "./base"
 
@@ -70,6 +70,7 @@ export const tickets = pgTable(
   },
   (t) => [
     index("tickets_workspace_idx").on(t.workspaceId),
+    index("tickets_created_idx").on(t.workspaceId, t.createdAt, t.id).where(isNull(t.deletedAt)),
     index("tickets_status_idx").on(t.workspaceId, t.status),
     index("tickets_priority_idx").on(t.workspaceId, t.priority),
     index("tickets_requester_idx").on(t.requesterId),

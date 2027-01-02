@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core"
+import { index, pgTable, text, timestamp, unique, uuid, varchar } from "drizzle-orm/pg-core"
 import { baseColumns } from "./base"
 
 /**
@@ -13,7 +13,7 @@ import { baseColumns } from "./base"
 export const workspaces = pgTable("workspaces", {
   ...baseColumns,
   name: varchar("name", { length: 255 }).notNull(),
-  slug: varchar("slug", { length: 255 }).notNull().unique(),
+  slug: varchar("slug", { length: 255 }).notNull().unique("workspaces_slug_key"),
   timezone: varchar("timezone", { length: 64 }).notNull().default("UTC"),
   currency: varchar("currency", { length: 8 }).notNull().default("USD"),
   /** Display date format, token form (e.g. `YYYY-MM-DD`). */
@@ -35,7 +35,7 @@ export type NewWorkspace = typeof workspaces.$inferInsert
 
 export const users = pgTable("users", {
   ...baseColumns,
-  email: varchar("email", { length: 320 }).notNull().unique(),
+  email: varchar("email", { length: 320 }).notNull().unique("users_email_key"),
   name: varchar("name", { length: 255 }),
   avatarUrl: text("avatar_url"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
@@ -51,16 +51,24 @@ export type User = typeof users.$inferSelect
 export type NewUser = typeof users.$inferInsert
 
 /** Workspace membership (user <-> workspace with role). */
-export const memberships = pgTable("memberships", {
-  ...baseColumns,
-  workspaceId: uuid("workspace_id")
-    .notNull()
-    .references(() => workspaces.id, { onDelete: "cascade" }),
-  userId: uuid("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  role: varchar("role", { length: 32 }).notNull().default("member"),
-})
+export const memberships = pgTable(
+  "memberships",
+  {
+    ...baseColumns,
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 32 }).notNull().default("member"),
+  },
+  (t) => [
+    unique("memberships_workspace_id_user_id_key").on(t.workspaceId, t.userId),
+    index("memberships_workspace_idx").on(t.workspaceId),
+    index("memberships_user_idx").on(t.userId),
+  ],
+)
 
 export type Membership = typeof memberships.$inferSelect
 export type NewMembership = typeof memberships.$inferInsert

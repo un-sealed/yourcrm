@@ -129,6 +129,7 @@ export type BookingLinksStore = {
   ): Promise<BookingListResult>
   /** Busy start/end pairs only — no invitee PII crosses this boundary. */
   listActiveBookingsInRange(
+    workspaceId: string,
     bookingLinkId: string,
     fromUtc: Date,
     toUtc: Date,

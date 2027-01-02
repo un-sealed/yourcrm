@@ -4,9 +4,10 @@
  * seed only foundation tables. Idempotent via fixed ids. Removable: run with
  * `SEED_RESET=1` to delete demo rows first.
  *
- * Usage: `bun run db:seed`
+ * Usage: `bun run db:seed`. Refuses to run in production (see seed-guard.ts).
  */
 import postgres from "postgres"
+import { assertSeedAllowed, seedFailure } from "./seed-guard"
 
 const DEMO_IDS = {
   workspace: "11111111-1111-4111-8111-111111111111",
@@ -21,6 +22,7 @@ const DEMO_IDS = {
 const DEMO_PASSWORD = "Password123!"
 
 async function main(): Promise<void> {
+  assertSeedAllowed()
   const url = process.env.DATABASE_URL
   if (!url) throw new Error("DATABASE_URL is required to seed")
   const sql = postgres(url, { max: 1 })
@@ -72,7 +74,7 @@ async function main(): Promise<void> {
 
     console.log("Seed complete: demo workspace + 2 users (marked demo data).")
     console.log("  workspace: Demo Workspace (demo)")
-    console.log("  admin:     admin@unsealed.local (workspace owner + system admin)")
+    console.log("  admin:     admin@unsealed.local (workspace owner)")
     console.log("  sales:     sales@unsealed.local")
     console.log(`  password:  ${DEMO_PASSWORD} (dev only)`)
   } finally {
@@ -81,6 +83,6 @@ async function main(): Promise<void> {
 }
 
 await main().catch((err) => {
-  console.error("Seed failed:", err)
+  console.error("Seed failed:", seedFailure(err))
   process.exit(1)
 })

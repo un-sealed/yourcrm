@@ -199,10 +199,15 @@ export type MarketingRecipientsStore = {
     limit: number
   }): Promise<MarketingCampaignRecipientRecord[]>
   markSent(
+    workspaceId: string,
     id: string,
     emailMessageId: string | null,
   ): Promise<MarketingCampaignRecipientRecord | null>
-  markFailed(id: string, reason: string): Promise<MarketingCampaignRecipientRecord | null>
+  markFailed(
+    workspaceId: string,
+    id: string,
+    reason: string,
+  ): Promise<MarketingCampaignRecipientRecord | null>
   countsByStatus(workspaceId: string, campaignId: string): Promise<Record<string, number>>
 }
 

@@ -1,7 +1,7 @@
 import { and, eq, getTableColumns, isNull } from "drizzle-orm"
 import type { Database } from "../client"
 import { taggables, tags, type Tag } from "../schema/tags"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 export type CreateTagInput = {
   name: string
@@ -70,6 +70,7 @@ export function createTagsRepository() {
         .where(
           and(
             eq(taggables.workspaceId, workspaceId),
+            eq(tags.workspaceId, workspaceId),
             eq(taggables.objectType, objectType),
             eq(taggables.recordId, recordId),
             isNull(taggables.deletedAt),
@@ -104,6 +105,7 @@ export function createTagsRepository() {
         .returning()
       const existing = restored[0]
       if (existing) return existing
+      await assertSameWorkspace(db, tags, workspaceId, tagId, "tag")
       const rows = await db
         .insert(taggables)
         .values({
