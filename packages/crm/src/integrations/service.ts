@@ -687,7 +687,11 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       bodyFingerprint(request.rawBody)
     const eventType = spec.extractEventType?.(payload, request.headers) ?? null
 
-    const existing = await deps.webhooks.find(connection.id, providerEventId)
+    const existing = await deps.webhooks.find(
+      connection.workspaceId,
+      connection.id,
+      providerEventId,
+    )
     if (existing && existing.status !== "failed") {
       return {
         status: "duplicate",

@@ -763,6 +763,7 @@ export function createSalesSequencesRepository() {
         .where(
           and(
             eq(salesSequenceStepRuns.workspaceId, workspaceId),
+            eq(salesSequenceEnrollments.workspaceId, workspaceId),
             eq(salesSequenceEnrollments.sequenceId, sequenceId),
           ),
         )

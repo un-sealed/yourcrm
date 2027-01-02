@@ -524,6 +524,7 @@ export function createIntegrationsRepository(cipher: IntegrationCipher = getInte
     /** Idempotency probe: has this provider event already been recorded? */
     async findWebhookEvent(
       db: Database,
+      workspaceId: string,
       connectionId: string,
       providerEventId: string,
     ): Promise<IntegrationWebhookEventRow | null> {
@@ -532,6 +533,7 @@ export function createIntegrationsRepository(cipher: IntegrationCipher = getInte
         .from(integrationWebhookEvents)
         .where(
           and(
+            eq(integrationWebhookEvents.workspaceId, workspaceId),
             eq(integrationWebhookEvents.connectionId, connectionId),
             eq(integrationWebhookEvents.providerEventId, providerEventId),
           ),

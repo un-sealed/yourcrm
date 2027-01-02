@@ -138,14 +138,15 @@ function makeHarness(
         secrets.set(id, secret)
         return { ...next }
       },
-      readSecret: async (id) => secrets.get(id) ?? null,
+      readSecret: async (workspaceId, id) =>
+        subscriptions.get(id)?.workspaceId === workspaceId ? (secrets.get(id) ?? null) : null,
       softDelete: async (workspaceId, id) => {
         const row = subscriptions.get(id)
         if (row && row.workspaceId === workspaceId) subscriptions.delete(id)
       },
-      recordOutcome: async (id, outcome) => {
+      recordOutcome: async (workspaceId, id, outcome) => {
         const row = subscriptions.get(id)
-        if (!row) return { consecutiveFailures: 0 }
+        if (!row || row.workspaceId !== workspaceId) return { consecutiveFailures: 0 }
         const previous = Number(row.consecutiveFailures ?? 0)
         const consecutiveFailures = outcome.failed ? previous + 1 : 0
         subscriptions.set(id, {
@@ -171,9 +172,9 @@ function makeHarness(
         const row = deliveries.get(id)
         return row && row.workspaceId === workspaceId ? { ...row } : null
       },
-      findForDelivery: async (id) => {
+      findForDelivery: async (workspaceId, id) => {
         const row = deliveries.get(id)
-        return row ? { ...row } : null
+        return row && row.workspaceId === workspaceId ? { ...row } : null
       },
       createIfAbsent: async (workspaceId, input) => {
         // Stands in for the UNIQUE (subscription_id, event_id) index.
@@ -198,9 +199,9 @@ function makeHarness(
         deliveries.set(id, row)
         return { delivery: { ...row }, created: true }
       },
-      claim: async (id) => {
+      claim: async (workspaceId, id) => {
         const row = deliveries.get(id)
-        if (!row) return null
+        if (!row || row.workspaceId !== workspaceId) return null
         if (row.status !== "pending" && row.status !== "failed") return null
         const next = {
           ...row,
@@ -210,9 +211,9 @@ function makeHarness(
         deliveries.set(id, next)
         return { ...next }
       },
-      recordAttempt: async (id, input) => {
+      recordAttempt: async (workspaceId, id, input) => {
         const row = deliveries.get(id)
-        if (!row) return null
+        if (!row || row.workspaceId !== workspaceId) return null
         const attempts = [...((row.attempts as unknown[]) ?? []), input.attempt]
         const next = {
           ...row,
@@ -271,9 +272,9 @@ function makeHarness(
           expiresAt,
         }
       },
-      touchLastUsed: async (id, at) => {
+      touchLastUsed: async (workspaceId, id, at) => {
         const row = keys.get(id)
-        if (row) keys.set(id, { ...row, lastUsedAt: at })
+        if (row?.workspaceId === workspaceId) keys.set(id, { ...row, lastUsedAt: at })
       },
       revoke: async (workspaceId, id) => {
         const row = keys.get(id)
@@ -526,6 +527,19 @@ describe("api-webhooks/delivery", () => {
     expect(request.body).not.toContain(created.signingSecret)
 
     expect(h.emitted.map((e) => e.event)).toContain(WebhookEvents.DeliverySucceeded)
+  })
+
+  test("a job that names another workspace delivers nothing", async () => {
+    const h = makeHarness()
+    await seedSubscription(h)
+    await h.service.dispatch(personCreated("evt_foreign"))
+    const job = h.enqueued[0]
+    if (!job) throw new Error("expected a queued delivery")
+
+    const result = await h.service.executeDelivery({ ...job, workspaceId: crypto.randomUUID() })
+
+    expect(result.status).toBe("skipped")
+    expect(h.sent).toHaveLength(0)
   })
 
   test("IDEMPOTENCY: re-running the same job does not deliver twice", async () => {

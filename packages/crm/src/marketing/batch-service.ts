@@ -54,10 +54,10 @@ export function createMarketingBatchService(deps: MarketingBatchServiceDeps) {
         bodyText: (campaign.bodyText as string | null | undefined) ?? null,
       })
       if (result.outcome === "sent") {
-        await deps.recipients.markSent(recipient.id, result.emailMessageId)
+        await deps.recipients.markSent(workspaceId, recipient.id, result.emailMessageId)
         sent += 1
       } else {
-        await deps.recipients.markFailed(recipient.id, result.reason)
+        await deps.recipients.markFailed(workspaceId, recipient.id, result.reason)
         failed += 1
       }
     }

@@ -154,8 +154,8 @@ describe("database/api-webhooks-repository/secrets", () => {
         },
       ],
     ])
-    expect(await repo.readSubscriptionSecret(db, SUB)).toBe(secret)
-    expect(await repo.readSubscriptionSecret(mockDb([[]]), SUB)).toBeNull()
+    expect(await repo.readSubscriptionSecret(db, WS, SUB)).toBe(secret)
+    expect(await repo.readSubscriptionSecret(mockDb([[]]), WS, SUB)).toBeNull()
   })
 
   test("a tampered ciphertext fails authentication instead of decrypting", async () => {
@@ -172,7 +172,7 @@ describe("database/api-webhooks-repository/secrets", () => {
         },
       ],
     ])
-    await expect(repo.readSubscriptionSecret(db, SUB)).rejects.toThrow(/authentication/)
+    await expect(repo.readSubscriptionSecret(db, WS, SUB)).rejects.toThrow(/authentication/)
   })
 
   test("the cipher is the integrations cipher — one implementation, not two", () => {
@@ -273,9 +273,10 @@ describe("database/api-webhooks-repository/deliveries", () => {
   })
 
   test("a claim that matches no row returns null so the job no-ops", async () => {
-    expect(await repo.claimDelivery(mockDb([[]]), DLV, new Date())).toBeNull()
+    expect(await repo.claimDelivery(mockDb([[]]), WS, DLV, new Date())).toBeNull()
     const claimed = await repo.claimDelivery(
       mockDb([[makeDelivery({ status: "delivering", attemptCount: 1 })]]),
+      WS,
       DLV,
       new Date(),
     )

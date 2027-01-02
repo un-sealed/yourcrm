@@ -308,6 +308,7 @@ describe("booking-links/repository", () => {
       mockDb([
         [{ startsAt: new Date("2026-06-15T14:00:00Z"), endsAt: new Date("2026-06-15T14:30:00Z") }],
       ]),
+      WS,
       LINK_ID,
       new Date("2026-06-15T00:00:00Z"),
       new Date("2026-06-16T00:00:00Z"),

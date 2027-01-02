@@ -281,7 +281,13 @@ export function createWorkspaceTeamRepository() {
           workspaceRole: memberships.role,
         })
         .from(workspaceTeamMembers)
-        .leftJoin(memberships, eq(memberships.id, workspaceTeamMembers.membershipId))
+        .leftJoin(
+          memberships,
+          and(
+            eq(memberships.id, workspaceTeamMembers.membershipId),
+            eq(memberships.workspaceId, workspaceId),
+          ),
+        )
         .leftJoin(users, eq(users.id, memberships.userId))
         .where(
           and(

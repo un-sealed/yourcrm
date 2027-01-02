@@ -92,7 +92,7 @@ function makeFakeService() {
         secrets.set(id, secret)
         return { ...next }
       },
-      readSecret: async (id) => secrets.get(id) ?? null,
+      readSecret: async (_workspaceId, id) => secrets.get(id) ?? null,
       softDelete: async (_workspaceId, id) => {
         subscriptions.delete(id)
       },
@@ -107,7 +107,7 @@ function makeFakeService() {
         const row = deliveries.get(id)
         return row && row.workspaceId === workspaceId ? { ...row } : null
       },
-      findForDelivery: async (id) => deliveries.get(id) ?? null,
+      findForDelivery: async (_workspaceId, id) => deliveries.get(id) ?? null,
       createIfAbsent: async (workspaceId, input) => {
         const existing = [...deliveries.values()].find(
           (row) => row.subscriptionId === input.subscriptionId && row.eventId === input.eventId,

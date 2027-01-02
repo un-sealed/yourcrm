@@ -214,9 +214,8 @@ const portalQuoteLineItemColumns = {
  * and that outer row has already passed {@link portalScopeCondition} — a
  * subquery cannot reach a record the outer query was not allowed to return.
  *
- * `::bigint` rather than `::int`: individual amounts fit in int4, a SUM of
- * them need not. postgres.js hands bigints back as strings, so every value
- * goes through {@link toCents}.
+ * The SUM of bigints is a NUMERIC, hence `::bigint`. postgres.js hands
+ * bigints back as strings, so every value goes through {@link toCents}.
  *
  * THE CORRELATION IS WRITTEN OUT AS `"invoices"."id"`, NOT INTERPOLATED.
  * Drizzle renders a column placed in a SELECT list unqualified (`"id"`), and
@@ -228,19 +227,22 @@ const portalQuoteLineItemColumns = {
 const invoiceTotalCentsSql = sql<string>`COALESCE((
   SELECT SUM(li.quantity * li.unit_amount_cents)
   FROM invoice_line_items li
-  WHERE li.invoice_id = "invoices"."id" AND li.deleted_at IS NULL
+  WHERE li.invoice_id = "invoices"."id" AND li.workspace_id = "invoices"."workspace_id"
+    AND li.deleted_at IS NULL
 ), 0)::bigint`
 
 const invoicePaidCentsSql = sql<string>`COALESCE((
   SELECT SUM(p.amount_cents)
   FROM payments p
-  WHERE p.invoice_id = "invoices"."id" AND p.deleted_at IS NULL
+  WHERE p.invoice_id = "invoices"."id" AND p.workspace_id = "invoices"."workspace_id"
+    AND p.deleted_at IS NULL
 ), 0)::bigint`
 
 const quoteSubtotalCentsSql = sql<string>`COALESCE((
   SELECT SUM(qli.quantity * qli.unit_amount_cents)
   FROM quote_line_items qli
-  WHERE qli.quote_id = "quotes"."id" AND qli.deleted_at IS NULL
+  WHERE qli.quote_id = "quotes"."id" AND qli.workspace_id = "quotes"."workspace_id"
+    AND qli.deleted_at IS NULL
 ), 0)::bigint`
 
 /** Coerce a bigint-as-string (or number, or null) to an integer cent count. */
@@ -615,11 +617,16 @@ export function createPortalRepository() {
       return rows[0] ?? null
     },
 
-    async touchSession(db: Database, id: string, now = new Date()): Promise<void> {
+    async touchSession(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      now = new Date(),
+    ): Promise<void> {
       await db
         .update(portalSessions)
         .set({ lastUsedAt: now, updatedAt: now })
-        .where(eq(portalSessions.id, id))
+        .where(and(eq(portalSessions.id, id), eq(portalSessions.workspaceId, workspaceId)))
     },
 
     async revokeSession(db: Database, workspaceId: string, id: string, now = new Date()) {
@@ -712,6 +719,7 @@ export function createPortalRepository() {
         .where(
           and(
             eq(invoiceLineItems.invoiceId, invoiceId),
+            eq(invoiceLineItems.workspaceId, scope.workspaceId),
             isNull(invoiceLineItems.deletedAt),
             invoiceScope(scope),
             inArray(invoices.status, [...PORTAL_VISIBLE_INVOICE_STATUSES]),
@@ -737,6 +745,7 @@ export function createPortalRepository() {
         .where(
           and(
             eq(payments.invoiceId, invoiceId),
+            eq(payments.workspaceId, scope.workspaceId),
             isNull(payments.deletedAt),
             invoiceScope(scope),
             inArray(invoices.status, [...PORTAL_VISIBLE_INVOICE_STATUSES]),
@@ -816,6 +825,7 @@ export function createPortalRepository() {
         .where(
           and(
             eq(quoteLineItems.quoteId, quoteId),
+            eq(quoteLineItems.workspaceId, scope.workspaceId),
             isNull(quoteLineItems.deletedAt),
             quoteScope(scope),
             inArray(quotes.status, [...PORTAL_VISIBLE_QUOTE_STATUSES]),

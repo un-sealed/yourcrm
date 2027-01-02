@@ -70,6 +70,7 @@ export function createTagsRepository() {
         .where(
           and(
             eq(taggables.workspaceId, workspaceId),
+            eq(tags.workspaceId, workspaceId),
             eq(taggables.objectType, objectType),
             eq(taggables.recordId, recordId),
             isNull(taggables.deletedAt),

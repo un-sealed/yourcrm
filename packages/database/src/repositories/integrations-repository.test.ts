@@ -260,11 +260,12 @@ describe("integrations/repository", () => {
     const repo = createIntegrationsRepository(cipher)
     const existing = await repo.findWebhookEvent(
       mockDb([[makeWebhookRow()]]),
+      WS,
       CONNECTION_ID,
       "evt_1",
     )
     expect(existing?.providerEventId).toBe("evt_1")
-    expect(await repo.findWebhookEvent(mockDb([[]]), CONNECTION_ID, "evt_2")).toBeNull()
+    expect(await repo.findWebhookEvent(mockDb([[]]), WS, CONNECTION_ID, "evt_2")).toBeNull()
     const marked = await repo.markWebhookEvent(
       mockDb([[makeWebhookRow({ status: "processed" })]]),
       WS,

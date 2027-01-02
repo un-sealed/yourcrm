@@ -311,6 +311,7 @@ export function createBookingLinksRepository() {
         .where(
           and(
             eq(bookingAvailabilityRules.bookingLinkId, bookingLink.id),
+            eq(bookingAvailabilityRules.workspaceId, bookingLink.workspaceId),
             isNull(bookingAvailabilityRules.deletedAt),
           ),
         )
@@ -371,6 +372,7 @@ export function createBookingLinksRepository() {
     /** Busy intervals (start/end only — no invitee PII) for a link in a UTC range. */
     async listActiveBookingsInRange(
       db: Database,
+      workspaceId: string,
       bookingLinkId: string,
       fromUtc: Date,
       toUtc: Date,
@@ -380,6 +382,7 @@ export function createBookingLinksRepository() {
         .from(bookings)
         .where(
           and(
+            eq(bookings.workspaceId, workspaceId),
             eq(bookings.bookingLinkId, bookingLinkId),
             eq(bookings.status, "confirmed"),
             isNull(bookings.deletedAt),

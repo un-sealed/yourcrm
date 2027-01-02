@@ -208,8 +208,10 @@ function defaultCampaignsService(): MarketingCampaignsService {
     recipients: {
       prepareRecipients: (params) => recipientsRepo.prepareRecipients(db, params),
       claimBatch: (params) => recipientsRepo.claimBatch(db, params),
-      markSent: (id, emailMessageId) => recipientsRepo.markSent(db, id, emailMessageId),
-      markFailed: (id, reason) => recipientsRepo.markFailed(db, id, reason),
+      markSent: (workspaceId, id, emailMessageId) =>
+        recipientsRepo.markSent(db, workspaceId, id, emailMessageId),
+      markFailed: (workspaceId, id, reason) =>
+        recipientsRepo.markFailed(db, workspaceId, id, reason),
       countsByStatus: (workspaceId, campaignId) =>
         recipientsRepo.countsByStatus(db, workspaceId, campaignId),
     },

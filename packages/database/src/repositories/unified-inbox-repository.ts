@@ -519,12 +519,13 @@ export function createUnifiedInboxRepository() {
     // One CTE per branch, each already ordered and cut to `fetch` rows. CTEs
     // (rather than parenthesised UNION arms) keep the generated SQL legal for
     // a single branch as well as three.
+    const cte = (channel: InboxChannel) => sql.raw(`inbox_${channel}`)
     const ctes = sql.join(
-      branches.map((entry) => sql`${sql.raw(`inbox_${entry.channel}`)} AS (${entry.query})`),
+      branches.map(({ channel, query }) => sql`${cte(channel)} AS (${query})`),
       sql`, `,
     )
     const arms = sql.join(
-      branches.map((entry) => sql`SELECT * FROM ${sql.raw(`inbox_${entry.channel}`)}`),
+      branches.map(({ channel }) => sql`SELECT * FROM ${cte(channel)}`),
       sql` UNION ALL `,
     )
     const statement = sql`
