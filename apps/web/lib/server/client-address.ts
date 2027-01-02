@@ -1,5 +1,6 @@
 import { subscribe } from "node:diagnostics_channel"
-import type { IncomingMessage } from "node:http"
+import type { IncomingMessage, Server } from "node:http"
+import type { Socket } from "node:net"
 
 /**
  * The visitor's network address, for the API's rate limits.
@@ -16,9 +17,23 @@ export const PEER_ADDRESS_HEADER = "x-unsealed-peer-address"
 /** Called once at start-up from `instrumentation.ts`. */
 export function recordPeerAddresses(): void {
   subscribe("http.server.request.start", (message) => {
-    const { request } = message as { request: IncomingMessage }
-    request.headers[PEER_ADDRESS_HEADER] = request.socket.remoteAddress ?? ""
+    notePeer((message as { request: IncomingMessage }).request)
   })
+  // Node announces every request there except websocket handshakes. Those only reach the server's
+  // own "upgrade" listeners, so ours has to run before the one Next answers them with. The first
+  // connection is the earliest moment the server can be found from here.
+  const known = new WeakSet<Server>()
+  subscribe("net.server.socket", (message) => {
+    const { server } = (message as { socket: Socket & { server?: Server } }).socket
+    // Without a listener Node treats a handshake as an ordinary request; adding one would end that.
+    if (!server || known.has(server) || server.listenerCount("upgrade") === 0) return
+    known.add(server)
+    server.prependListener("upgrade", notePeer)
+  })
+}
+
+function notePeer(request: IncomingMessage): void {
+  request.headers[PEER_ADDRESS_HEADER] = request.socket.remoteAddress ?? ""
 }
 
 /**

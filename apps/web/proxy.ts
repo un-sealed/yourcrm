@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { publicApiUrl } from "@/lib/env"
+import { clientAddress, PEER_ADDRESS_HEADER } from "@/lib/server/client-address"
 import { createNonce, securityHeaders } from "@/lib/server/security-headers"
 import { getWebSettings } from "@/lib/server/settings"
 import { NONCE_HEADER, REQUESTED_PATH_HEADER } from "@/lib/server/request-headers"
@@ -20,7 +21,16 @@ export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl
 
   if (pathname.startsWith("/api/")) {
-    return NextResponse.rewrite(new URL(pathname + search, settings.API_URL))
+    const headers = new Headers(request.headers)
+    // The API counts its rate limits per visitor and believes what this server says about who that
+    // is, so nothing the visitor wrote there may pass.
+    const visitor = clientAddress(headers, settings.TRUSTED_PROXY_HOPS)
+    if (visitor) headers.set("x-forwarded-for", visitor)
+    else headers.delete("x-forwarded-for")
+    headers.delete(PEER_ADDRESS_HEADER)
+    return NextResponse.rewrite(new URL(pathname + search, settings.API_URL), {
+      request: { headers },
+    })
   }
 
   const nonce = createNonce()
@@ -44,7 +54,15 @@ export function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   matcher: [
-    { source: "/api/:path*", has: [{ type: "header", key: "upgrade", value: "websocket" }] },
+    // Real handshakes only, which need both headers. With `Upgrade` alone it is an ordinary request
+    // and belongs to the route handler, like any other.
+    {
+      source: "/api/:path*",
+      has: [
+        { type: "header", key: "connection", value: "(?:.*,)?\\s*[Uu]pgrade\\s*(?:,.*)?" },
+        { type: "header", key: "upgrade", value: "[Ww]eb[Ss]ocket" },
+      ],
+    },
     // Pages only. The service worker must stay out: under this policy it could not load its
     // own helper script.
     "/((?!api/|_next/|icons/|brand/|sw\\.js|sw-cache-policy\\.js|offline\\.html|manifest\\.webmanifest).*)",
