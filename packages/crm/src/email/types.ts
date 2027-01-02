@@ -125,11 +125,16 @@ export type EmailMessageStore = {
     input: Record<string, unknown>,
     actorId?: string,
   ): Promise<EmailMessageDetail>
+  /**
+   * With `onlyIfStatus` the change is made in one step with the check, and
+   * the answer is null when somebody else has moved the email on.
+   */
   update(
     workspaceId: string,
     id: string,
     patch: Record<string, unknown>,
     actorId?: string,
+    onlyIfStatus?: readonly string[],
   ): Promise<EmailMessageRecord | null>
   findById(workspaceId: string, id: string): Promise<EmailMessageRecord | null>
   /** Idempotency probe for webhook re-delivery, on the normalised Message-ID. */

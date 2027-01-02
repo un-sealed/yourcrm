@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { createEmailProviders } from "@unsealed-crm/crm/src/email"
 import { signIntegrationSvixWebhook } from "@unsealed-crm/crm/src/integrations"
 import { closeDb, getDb } from "@unsealed-crm/database"
+import { createEmailRepository } from "@unsealed-crm/database/src/repositories/email-repository"
 import { getIntegrationProviderRegistry } from "@unsealed-crm/integrations"
 import { createResendClient } from "@unsealed-crm/mailer"
 import {
@@ -41,12 +42,14 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
   const catcher = createMailCatcher(catcherUrl ?? "")
   const run = crypto.randomUUID().slice(0, 8)
 
-  function makeApi() {
-    const session = makeSession({
+  const newOwner = () =>
+    makeSession({
       role: "owner",
       workspaceId: crypto.randomUUID(),
       userId: crypto.randomUUID(),
     })
+
+  function makeApi(session = newOwner()) {
     const app = new Hono<AppEnv>()
     app.use("*", async (c, next) => {
       c.set("session", session)
@@ -203,6 +206,47 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
       TIMEOUT_MS,
     )
   })
+
+  test(
+    "an email that failed is sent again once, however many ask",
+    async () => {
+      const session = newOwner()
+      const connected = await makeApi(session).post("/api/v1/integrations", {
+        providerId: "smtp",
+        displayName: "Sales",
+        apiKey: "not asked for by the catcher",
+        config: {
+          host: new URL(catcherUrl ?? "http://127.0.0.1").hostname,
+          port: Number(process.env.TEST_SMTP_PORT ?? 1025),
+          security: "none",
+          fromAddress: "sales@example.test",
+        },
+      })
+      expect(connected.status).toBe(201)
+      const to = `once-${run}@example.org`
+      const workspaceId = session.workspaceId ?? ""
+      const ctx = { workspaceId, actorId: session.user.id, role: "owner" }
+      const send = () =>
+        createDefaultEmailService().sendMessage(
+          ctx,
+          { to: [{ address: to }], bodyText: "Only once" },
+          { idempotencyKey: `once-${run}` },
+        )
+      const { message } = await send()
+      // As if the mail server had said no.
+      await createEmailRepository().updateMessage(getDb(), workspaceId, message.id, {
+        status: "failed",
+        lastError: "The mail server refused this email.",
+        lastErrorAt: new Date(),
+      })
+      const again = await Promise.allSettled(Array.from({ length: 5 }, send))
+      expect(again.filter((result) => result.status === "fulfilled").length).toBeGreaterThan(0)
+      const caught = await catcher.mailTo(to, 2)
+      await catcher.remove(caught)
+      expect(caught).toHaveLength(2)
+    },
+    TIMEOUT_MS,
+  )
 
   describe("resend", () => {
     const api = makeApi()

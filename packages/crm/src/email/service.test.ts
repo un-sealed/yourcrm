@@ -256,7 +256,9 @@ function makeEmailStores() {
       }
       return detailOf(stored)
     },
-    update: async (workspaceId, id, patch) => {
+    update: async (workspaceId, id, patch, _actorId, onlyIfStatus) => {
+      const status = messages.get(id, workspaceId)?.status
+      if (onlyIfStatus && !onlyIfStatus.includes(String(status))) return null
       const row = messages.update(id, workspaceId, patch as Partial<StoredMessage>)
       return row ? asMessage(row) : null
     },
@@ -833,6 +835,21 @@ describe("email/service/sending once", () => {
     expect(inputs).toHaveLength(0)
   })
 
+  test("two calls that find the same failed email send it once", async () => {
+    const { transport, inputs } = scriptedTransport([busy()])
+    const { ctx, service } = setup({ transport })
+    await service.sendMessage(ctx, sendInput(), once).catch(() => undefined)
+
+    const retries = await Promise.allSettled([
+      service.sendMessage(ctx, sendInput(), once),
+      service.sendMessage(ctx, sendInput(), once),
+    ])
+    expect(inputs).toHaveLength(2)
+    expect(retries.map((retry) => retry.status).sort()).toEqual(["fulfilled", "rejected"])
+    const refused = retries.find((retry) => retry.status === "rejected")
+    expect(refused?.reason).toMatchObject({ code: "EMAIL_SEND_FAILED", retryable: true })
+  })
+
   test("the unsubscribe button of mail programs", async () => {
     const { ctx, service, provider } = setup()
     await service.sendMessage(ctx, sendInput(), {
@@ -879,6 +896,31 @@ describe("email/service/delivery news", () => {
     expect(stored()).toMatchObject({ status: "bounced", lastError: "No such mailbox." })
     expect(await report("delivered")).toMatchObject({ status: "ignored" })
     expect(stored()?.status).toBe("bounced")
+  })
+
+  test("a bounce is not lost when the delivery to somebody else is reported with it", async () => {
+    for (const order of [
+      ["delivered", "bounced"],
+      ["bounced", "delivered"],
+    ] as const) {
+      const { ctx, service, backing } = setup()
+      const sent = await service.sendMessage(ctx, sendInput())
+      await Promise.all(
+        order.map((status) =>
+          service.recordDelivery({
+            workspaceId: ctx.workspaceId,
+            connectionId: CONNECTION_ID,
+            emailMessageId: sent.message.id,
+            status,
+            reason: status === "bounced" ? "No such mailbox" : null,
+          }),
+        ),
+      )
+      expect(backing.messages.list(ctx.workspaceId)[0]).toMatchObject({
+        status: "bounced",
+        lastError: "No such mailbox",
+      })
+    }
   })
 
   test("only a bounce that will repeat tells others to stop writing", async () => {

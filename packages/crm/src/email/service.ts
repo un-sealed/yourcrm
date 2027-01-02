@@ -588,7 +588,16 @@ export function createEmailService(deps: EmailServiceDeps) {
 
     let detail: EmailMessageDetail
     if (previous) {
-      await deps.messages.update(workspaceId, previous.id, content, ctx.actorId)
+      // Two calls can find the same failed email. Whoever gets it back into
+      // the queue sends it. An undecided one is safe: the provider knows it.
+      const claimed = await deps.messages.update(
+        workspaceId,
+        previous.id,
+        content,
+        ctx.actorId,
+        undecided ? undefined : ["failed"],
+      )
+      if (!claimed) throw alreadySending()
       detail = await getStored(workspaceId, previous.id)
     } else {
       const placed = input.threadId
@@ -932,14 +941,21 @@ export function createEmailService(deps: EmailServiceDeps) {
     }
 
     const occurredAt = now()
-    const after =
-      (await deps.messages.update(workspaceId, message.id, {
+    const after = await deps.messages.update(
+      workspaceId,
+      message.id,
+      {
         ...(moves ? { status } : {}),
         providerMessageId: knownAs ?? input.providerMessageId ?? null,
         sentAt: message.sentAt ?? occurredAt,
         lastError: reason,
         lastErrorAt: reason === null ? null : occurredAt,
-      })) ?? message
+      },
+      undefined,
+      moves ? replaces[status] : [String(message.status)],
+    )
+    // Other news arrived at the same moment. Decide again with what it left.
+    if (!after) return recordDelivery(rawInput)
     if (input.status === "delivered") return { status: "updated" }
 
     const recipients = (detail?.participants ?? []).filter((entry) =>

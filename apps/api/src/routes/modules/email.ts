@@ -164,13 +164,14 @@ export function createDefaultEmailService(options: DefaultEmailServiceOptions = 
             actorId,
           ),
         ),
-      update: (workspaceId, id, patch, actorId) =>
+      update: (workspaceId, id, patch, actorId, onlyIfStatus) =>
         repository.updateMessage(
           db,
           workspaceId,
           id,
           patch as unknown as UpdateEmailMessageInput,
           actorId,
+          onlyIfStatus,
         ),
       findById: (workspaceId, id) => repository.findMessageById(db, workspaceId, id),
       findByMessageId: (workspaceId, messageId) =>
