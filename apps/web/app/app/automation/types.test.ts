@@ -81,8 +81,9 @@ describe("automation/summaries", () => {
     expect(formatRunTimestamp("2026-01-01T00:00:00Z")).not.toBe("—")
   })
 
-  test("every run status has a badge tone", () => {
-    for (const status of ["queued", "running", "succeeded", "failed", "skipped"]) {
+  test("every status of a run and of its steps has a badge tone", () => {
+    const statuses = ["queued", "running", "succeeded", "failed", "skipped", "interrupted"]
+    for (const status of statuses) {
       expect(RUN_STATUS_TONES[status], status).toBeDefined()
     }
   })

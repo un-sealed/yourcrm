@@ -36,11 +36,7 @@ export async function startRedisProxy(redisUrl: string, port: number): Promise<R
       if (isFrozen) from.pause()
     }
   })
-  const listen = () =>
-    new Promise<void>((resolve, reject) => {
-      server.once("error", reject)
-      server.listen(port, "127.0.0.1", resolve)
-    })
+  const listen = () => new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve))
 
   await listen()
   return {

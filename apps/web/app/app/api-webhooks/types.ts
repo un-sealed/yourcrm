@@ -40,7 +40,8 @@ export type WebhookSubscriptionCreated = {
 export type WebhookDeliveryAttempt = {
   attempt: number
   at: string
-  outcome: "succeeded" | "transient" | "permanent"
+  /** `interrupted`: our server stopped half way. It is sent again. */
+  outcome: "succeeded" | "transient" | "permanent" | "interrupted"
   statusCode: number | null
   durationMs: number
   responseSnippet: string | null

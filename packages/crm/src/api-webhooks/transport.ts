@@ -31,9 +31,33 @@ export function createFetchWebhookTransport(fetchImpl: typeof fetch = fetch): We
       redirect: "manual",
       signal: AbortSignal.timeout(request.timeoutMs),
     })
-    // Read at most what we are willing to store, then stop: a subscriber
-    // must not be able to stream a gigabyte into an error column.
-    const text = await response.text().catch(() => "")
-    return { statusCode: response.status, bodySnippet: text.slice(0, 1024) }
+    return { statusCode: response.status, bodySnippet: await startOf(response) }
   }
+}
+
+/** What we are willing to store of an answer. */
+const MAX_SNIPPET_LENGTH = 1_024
+
+/**
+ * Read only that much and then hang up: a subscriber must not be able to fill
+ * our memory with an answer that never ends. One that breaks off is fine, the
+ * status code has arrived and is what counts.
+ */
+async function startOf(response: Response): Promise<string> {
+  const reader = response.body?.getReader()
+  if (!reader) return ""
+  const decoder = new TextDecoder()
+  let text = ""
+  try {
+    while (text.length < MAX_SNIPPET_LENGTH) {
+      const { done, value } = await reader.read()
+      if (done) break
+      text += decoder.decode(value, { stream: true })
+    }
+  } catch {
+    // Keep what we have.
+  } finally {
+    await reader.cancel().catch(() => undefined)
+  }
+  return text.slice(0, MAX_SNIPPET_LENGTH)
 }
