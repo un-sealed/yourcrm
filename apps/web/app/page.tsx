@@ -7,7 +7,7 @@ import { getHealth } from "@/lib/api-client"
 import { BrandMark } from "@/components/sidebar"
 import { Card, CardHeader, Icon, PAGE_ICONS } from "@/components/page"
 
-/** Marketing/root page with live API connectivity status. */
+/** Public start page, with a live note on whether the service is reachable. */
 
 const pill =
   "inline-flex h-11 items-center gap-2 rounded-pill px-5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-page"
@@ -29,7 +29,8 @@ const VALUE_POINTS = [
 
 export default function HomePage() {
   const health = useQuery({ queryKey: ["health"], queryFn: ({ signal }) => getHealth(signal) })
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"
+  const up = health.data?.status === "ok"
+  const down = health.isError || (health.data !== undefined && !up)
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[1200px] flex-col gap-4 p-3 md:p-4">
@@ -103,58 +104,32 @@ export default function HomePage() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="lg:col-span-5" aria-labelledby="api-status-heading">
+        <Card className="lg:col-span-5" aria-labelledby="service-status-heading">
           <CardHeader
-            id="api-status-heading"
-            title="API connectivity"
-            subtitle={`${apiUrl}/health`}
+            id="service-status-heading"
+            title="Service status"
+            subtitle="Checked when you opened this page"
             action={
               <span
                 className={cn(
                   "inline-flex h-7 items-center gap-1.5 rounded-pill px-3 text-[12px] font-semibold",
                   health.isPending && "bg-surface-2 text-ink-secondary",
-                  health.isError && "bg-bad-soft text-bad",
-                  health.data && "bg-good-soft text-good",
+                  down && "bg-bad-soft text-bad",
+                  up && "bg-good-soft text-good",
                 )}
               >
-                <span aria-hidden="true">
-                  {health.isPending ? "…" : health.isError ? "✕" : "✓"}
-                </span>
-                {health.isPending ? "Checking" : health.isError ? "Offline" : "Online"}
+                <span aria-hidden="true">{up ? "✓" : down ? "✕" : "…"}</span>
+                {up ? "Online" : down ? "Unavailable" : "Checking"}
               </span>
             }
           />
-          <div className="text-sm" data-testid="api-status">
-            {health.isPending && <p className="text-ink-muted">Checking {apiUrl}/health…</p>}
-            {health.isError && (
+          <div className="text-sm" data-testid="service-status" aria-live="polite">
+            {health.isPending && <p className="text-ink-muted">Checking the service…</p>}
+            {up && <p className="text-ink-secondary">Everything is up and running.</p>}
+            {down && (
               <p className="rounded-[16px] bg-bad-soft px-4 py-3 text-bad">
-                API unreachable. Start it with `bun run dev` in apps/api.
+                We can&apos;t reach the service right now. Try again in a few minutes.
               </p>
-            )}
-            {health.data && (
-              <>
-                <p className="text-ink-secondary">
-                  Status: <strong className="text-ink-primary">{health.data.status}</strong> (v
-                  {health.data.version})
-                </p>
-                <ul className="mt-4 flex flex-wrap gap-2" aria-label="Service checks">
-                  {Object.entries(health.data.checks).map(([name, check]) => (
-                    <li
-                      key={name}
-                      className="inline-flex h-8 items-center gap-2 rounded-pill bg-surface-2 px-3 text-[12px] text-ink-secondary"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={cn("h-2 w-2 rounded-full", check.ok ? "bg-good" : "bg-bad")}
-                      />
-                      {name}
-                      <span className={cn("font-semibold", check.ok ? "text-good" : "text-bad")}>
-                        {check.ok ? "ok" : "down"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
             )}
           </div>
         </Card>

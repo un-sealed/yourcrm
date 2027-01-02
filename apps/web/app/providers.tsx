@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider, QueryCache } from "@tanstack/react-qu
 import { ThemeProvider } from "next-themes"
 
 /** TanStack Query (server state) + theme system providers. */
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ nonce, children }: { nonce?: string; children: React.ReactNode }) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -20,7 +20,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }),
   )
   return (
-    <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+    // The theme is applied by an inline script before the first paint, which needs the nonce.
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem nonce={nonce}>
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     </ThemeProvider>
   )

@@ -1,6 +1,6 @@
 "use client"
 
-import { EmptyState, Skeleton } from "@unsealed-crm/ui"
+import { EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import type { PermissionAction } from "@/lib/workspace-access"
 import { Card, PageHeader } from "./page"
@@ -25,6 +25,16 @@ export function RequireWorkspaceAccess({
   children: React.ReactNode
 }) {
   const access = useWorkspaceAccess()
+  if (access.failed) {
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        <PageHeader eyebrow={eyebrow} title={title} />
+        <Card>
+          <ErrorState message="We couldn't check your access." onRetry={access.retry} />
+        </Card>
+      </div>
+    )
+  }
   if (!access.ready) {
     return (
       <div className="mx-auto flex max-w-[1440px] flex-col gap-4" aria-busy="true">

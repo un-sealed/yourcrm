@@ -12,7 +12,7 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "next/navigation"
 import { Button } from "@unsealed-crm/ui"
-import { getClientEnv } from "@/lib/env"
+import { publicApiUrl } from "@/lib/env"
 import { BrandMark } from "@/components/sidebar"
 
 type Status = "idle" | "pending" | "done" | "error"
@@ -32,8 +32,7 @@ export default function UnsubscribePage() {
     }
     setStatus("pending")
     try {
-      const { NEXT_PUBLIC_API_URL } = getClientEnv()
-      const res = await fetch(`${NEXT_PUBLIC_API_URL}/api/v1/marketing/unsubscribe`, {
+      const res = await fetch(`${publicApiUrl()}/api/v1/marketing/unsubscribe`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ token: token.trim() }),

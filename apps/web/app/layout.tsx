@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next"
 import { Manrope } from "next/font/google"
+import { headers } from "next/headers"
 import "./globals.css"
 import { Providers } from "./providers"
 import { Toaster } from "@/components/toaster"
 import { ServiceWorkerRegister } from "@/components/service-worker-register"
+import { NONCE_HEADER } from "@/lib/server/request-headers"
 
 // Bundled at build time by next/font — no runtime request to Google.
 const sans = Manrope({ subsets: ["latin"], variable: "--font-sans", display: "swap" })
@@ -28,11 +30,14 @@ export const viewport: Viewport = {
   themeColor: "#111113",
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Reading a request header also makes every page render per request. It has to: a page built
+  // in advance cannot carry a nonce, and the browser would refuse to run its scripts.
+  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined
   return (
     <html lang="en" suppressHydrationWarning className={sans.variable}>
       <body>
-        <Providers>{children}</Providers>
+        <Providers nonce={nonce}>{children}</Providers>
         <Toaster />
         <ServiceWorkerRegister />
       </body>
