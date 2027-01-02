@@ -7,6 +7,9 @@
  * its place, and the pages cannot go live while one is left. The sentences
  * bring their own full stop, so a value ends without one.
  *
+ * Only server code may import this file. In a client component all of it would
+ * be sent to every visitor, published or not.
+ *
  * Engineers wrote the texts in `app/legal` from what the code does. A LAWYER
  * HAS TO REVIEW THEM before `published` becomes true.
  */
@@ -31,6 +34,7 @@ export const FACT_GAPS = {
   backups: "how often backups are made and how long they are kept",
   logRetention: "how long server logs are kept",
   trashRetention: "how long deleted records can be restored before they are removed for good",
+  signInRetention: "how long the entry of an ended sign-in is kept",
   exportPeriod: "how long the data can still be exported after the contract ends",
   prices: "prices, billing period and payment terms",
   availability: "promised availability, or a note that none is promised",
@@ -84,6 +88,7 @@ export const COMPANY: Company = {
     backups: null, // such as "every night, kept for 14 days"
     logRetention: null, // such as "30 days"
     trashRetention: null, // such as "30 days"
+    signInRetention: null, // such as "30 days"
     exportPeriod: null, // such as "30 days"
     prices: null,
     availability: null, // such as "We do not promise a certain availability"
@@ -104,6 +109,20 @@ export const COMPANY: Company = {
     {
       service: "File storage",
       data: "Uploaded files and email attachments",
+      name: null,
+      country: null,
+    },
+    // Only with BACKUP_OFFSITE_ENDPOINT.
+    {
+      service: "Second copy of the backups",
+      data: "Everything stored in the CRM, encrypted before it leaves our server",
+      name: null,
+      country: null,
+    },
+    // Only with SENTRY_DSN.
+    {
+      service: "Collection of error reports",
+      data: "What broke and on which page. Email addresses, phone numbers and keys are removed first",
       name: null,
       country: null,
     },

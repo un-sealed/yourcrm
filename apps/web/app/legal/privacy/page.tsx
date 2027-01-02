@@ -4,7 +4,8 @@ import { Fact, LegalPage, LegalSection, LegalTable, legalMetadata } from "@/comp
 export const metadata = legalMetadata("/legal/privacy")
 
 // DRAFT, to be reviewed by a lawyer. What it says about the product was read from the code: sessions
-// and passwords in packages/auth, logs in apps/api/src/middleware/logger.ts and apps/web/lib/report-error.ts,
+// and passwords in packages/auth, logs in infrastructure/caddy/Caddyfile (every request, with the IP address),
+// apps/api/src/middleware/logger.ts and apps/web/lib/report-error.ts,
 // form answers in packages/crm/src/forms, AI in packages/crm/src/ai-assistant. Change both together.
 export default function PrivacyPage() {
   return (
@@ -45,12 +46,12 @@ export default function PrivacyPage() {
               "Contract, Art. 6(1)(b)",
             ],
             [
-              "Your IP address, for a short time",
-              "To deliver pages and to stop repeated wrong passwords and floods of requests",
+              "How many requests and wrong passwords came from your IP address, for a short time",
+              "To stop attacks on accounts and floods of requests",
               "Legitimate interest in a secure service, Art. 6(1)(f)",
             ],
             [
-              "Server logs: time, address and result of each request with a number, and a technical description when something fails",
+              "Server logs: for each request the time, your IP address, the name your browser gives itself, the page or file and the result. When something fails, also a technical description",
               "To find errors and attacks",
               "Legitimate interest in a working service, Art. 6(1)(f)",
             ],
@@ -107,8 +108,9 @@ export default function PrivacyPage() {
         <ul>
           <li>Account: as long as you have it.</li>
           <li>
-            Sign-ins: 30 days, or until you sign out. In the customer portal: 12 hours, or until the
-            visitor signs out.
+            Sign-ins end after 30 days, or when you sign out. In the customer portal: after 12
+            hours, or when the visitor signs out. Their entries are kept after that for:{" "}
+            <Fact name="signInRetention" />.
           </li>
           <li>
             Server logs: <Fact name="logRetention" />.
