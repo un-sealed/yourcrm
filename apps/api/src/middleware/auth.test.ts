@@ -31,6 +31,7 @@ async function viewerStore(): Promise<{ store: AuthStore; viewerToken: string }>
     { email: "viewer@unsealed.local", password: "ViewerPass123!" },
     { ip: "10.9.0.1" },
   )
+  if (login.status !== "signed_in") throw new Error("a code was asked for")
   return { store, viewerToken: login.token }
 }
 

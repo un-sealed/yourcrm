@@ -22,7 +22,13 @@ import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import { websocket } from "hono/bun"
 import type { AppEnv } from "../../hono-env"
-import { channelSize, publishToChannel, resetRealtimeHub, userChannel } from "../../realtime/hub"
+import {
+  channelSize,
+  disconnectUser,
+  publishToChannel,
+  resetRealtimeHub,
+  userChannel,
+} from "../../realtime/hub"
 import { createRoutes, LIVE_CONNECTION_EXPIRED } from "./notifications"
 
 type StoredNotification = BaseRecord & {
@@ -329,6 +335,27 @@ describe("api/notifications live updates", () => {
 
       ada.ws.close()
       await ada.closed
+      await Bun.sleep(20)
+      expect(channelSize(userChannel("ws_live", "ada"))).toBe(0)
+      expect(channelSize(userChannel("ws_live", "bob"))).toBe(1)
+    } finally {
+      await server.stop(true)
+    }
+  })
+
+  test("somebody who loses access is disconnected on every device, and nobody else is", async () => {
+    resetRealtimeHub()
+    const server = serve()
+    try {
+      const laptop = connect(server.port, "ada")
+      const phone = connect(server.port, "ada")
+      const bob = connect(server.port, "bob")
+      expect(await Promise.all([laptop.opened, phone.opened, bob.opened])).not.toContain(false)
+      disconnectUser("ws_live", "ada")
+      expect(await Promise.all([laptop.closed, phone.closed])).toEqual([
+        LIVE_CONNECTION_EXPIRED,
+        LIVE_CONNECTION_EXPIRED,
+      ])
       await Bun.sleep(20)
       expect(channelSize(userChannel("ws_live", "ada"))).toBe(0)
       expect(channelSize(userChannel("ws_live", "bob"))).toBe(1)

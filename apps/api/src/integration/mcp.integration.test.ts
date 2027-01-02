@@ -53,7 +53,7 @@ describe.skipIf(!TEST_DATABASE_URL)("AI assistants at /mcp, down to the database
   async function signedIn(workspaceId: string, role: string): Promise<Person> {
     const id = crypto.randomUUID()
     const email = `${id}@example.test`
-    await db.insert(users).values({ id, email, name: role })
+    await db.insert(users).values({ id, email, name: role, emailVerifiedAt: new Date() })
     await db.insert(memberships).values({ workspaceId, userId: id, role })
     await db.insert(credentials).values({
       userId: id,

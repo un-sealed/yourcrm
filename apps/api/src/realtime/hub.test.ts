@@ -10,7 +10,7 @@ import {
 
 function fakeClient() {
   const received: string[] = []
-  const client: RealtimeClient = { send: (data) => received.push(data) }
+  const client: RealtimeClient = { send: (data) => received.push(data), close: () => {} }
   return { client, received }
 }
 
@@ -60,6 +60,7 @@ describe("realtime/hub", () => {
       send: () => {
         throw new Error("socket closed")
       },
+      close: () => {},
     }
     const ok = fakeClient()
     joinChannel(userChannel("ws_1", "u_1"), broken)

@@ -22,6 +22,7 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { countConditions } from "@/lib/filter-count"
 import { listAddress } from "@/lib/list-address"
+import { useSavedViews } from "@/lib/saved-views"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   ActionLink,
@@ -61,21 +62,6 @@ const LAYOUT_ICONS: Record<Layout, React.ReactNode> = {
     </>
   ),
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
-}
-
-function readViews(): SavedViewState[] {
-  try {
-    const raw = window.localStorage.getItem(VIEWS_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (v): v is SavedViewState =>
-        typeof v === "object" && v !== null && typeof (v as { id: string }).id === "string",
-    )
-  } catch {
-    return []
-  }
 }
 
 const COLUMNS: DataTableColumn<StoredFile>[] = [
@@ -123,7 +109,7 @@ export default function FilesPage() {
   const [cursor, setCursor] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [tree, setTree] = useState<FilterTree>(() => emptyFilterTree())
-  const [views, setViews] = useState<SavedViewState[]>([])
+  const [views, persistViews] = useSavedViews<SavedViewState>(VIEWS_KEY)
   const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
@@ -183,7 +169,6 @@ export default function FilesPage() {
   )
 
   useEffect(() => {
-    setViews(readViews())
     try {
       const url = new URL(window.location.href)
       const encoded = url.searchParams.get("filter")
@@ -202,15 +187,6 @@ export default function FilesPage() {
       // Non-browser render: skip URL persistence.
     }
   }, [tree, search])
-
-  const persistViews = (next: SavedViewState[]) => {
-    setViews(next)
-    try {
-      window.localStorage.setItem(VIEWS_KEY, JSON.stringify(next))
-    } catch {
-      // Private mode etc: views stay in memory for the session.
-    }
-  }
 
   const bulkDelete = async () => {
     setBulkWorking(true)

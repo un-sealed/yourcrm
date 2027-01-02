@@ -24,6 +24,7 @@ import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { countConditions } from "@/lib/filter-count"
 import { listAddress } from "@/lib/list-address"
+import { useSavedViews } from "@/lib/saved-views"
 import {
   ActionLink,
   ListToolbar,
@@ -39,21 +40,6 @@ import { treeToCompaniesParams } from "./filters"
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
 const VIEWS_KEY = "unsealed-crm.companies.views"
-
-function readViews(): SavedViewState[] {
-  try {
-    const raw = window.localStorage.getItem(VIEWS_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (v): v is SavedViewState =>
-        typeof v === "object" && v !== null && typeof (v as { id: string }).id === "string",
-    )
-  } catch {
-    return []
-  }
-}
 
 function companyColumns(): DataTableColumn<Company>[] {
   return [
@@ -139,7 +125,7 @@ export default function CompaniesListPage() {
   const [cursor, setCursor] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [tree, setTree] = useState<FilterTree>(() => emptyFilterTree())
-  const [views, setViews] = useState<SavedViewState[]>([])
+  const [views, persistViews] = useSavedViews<SavedViewState>(VIEWS_KEY)
   const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -177,7 +163,6 @@ export default function CompaniesListPage() {
   }, [load])
 
   useEffect(() => {
-    setViews(readViews())
     try {
       const url = new URL(window.location.href)
       const encoded = url.searchParams.get("filter")
@@ -196,15 +181,6 @@ export default function CompaniesListPage() {
       // Non-browser render: skip URL persistence.
     }
   }, [tree, search])
-
-  const persistViews = (next: SavedViewState[]) => {
-    setViews(next)
-    try {
-      window.localStorage.setItem(VIEWS_KEY, JSON.stringify(next))
-    } catch {
-      // Private mode etc: views stay in memory for the session.
-    }
-  }
 
   const inlineCommit = useCallback(
     async (rowId: string, patch: Partial<Company>) => {

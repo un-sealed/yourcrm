@@ -38,25 +38,11 @@ import {
 } from "./_components/model"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { listAddress } from "@/lib/list-address"
+import { useSavedViews } from "@/lib/saved-views"
 
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
 const VIEWS_KEY = "unsealed-crm.booking-links.views"
-
-function readViews(): SavedViewState[] {
-  try {
-    const raw = window.localStorage.getItem(VIEWS_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (v): v is SavedViewState =>
-        typeof v === "object" && v !== null && typeof (v as { id: string }).id === "string",
-    )
-  } catch {
-    return []
-  }
-}
 
 const CALENDAR_ICON = (
   <>
@@ -125,7 +111,7 @@ export default function BookingLinksListPage() {
   const [cursor, setCursor] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [tree, setTree] = useState<FilterTree>(() => emptyFilterTree())
-  const [views, setViews] = useState<SavedViewState[]>([])
+  const [views, persistViews] = useSavedViews<SavedViewState>(VIEWS_KEY)
   const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -164,7 +150,6 @@ export default function BookingLinksListPage() {
   }, [load])
 
   useEffect(() => {
-    setViews(readViews())
     try {
       const url = new URL(window.location.href)
       const encoded = url.searchParams.get("filter")
@@ -183,15 +168,6 @@ export default function BookingLinksListPage() {
       // Non-browser render: skip URL persistence.
     }
   }, [tree, search])
-
-  const persistViews = (next: SavedViewState[]) => {
-    setViews(next)
-    try {
-      window.localStorage.setItem(VIEWS_KEY, JSON.stringify(next))
-    } catch {
-      // Private mode etc: views stay in memory for the session.
-    }
-  }
 
   const columns = useMemo(() => bookingLinkColumns(), [])
 

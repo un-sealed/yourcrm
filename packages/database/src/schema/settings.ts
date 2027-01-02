@@ -144,6 +144,8 @@ export const workspaceInvites = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     revokedBy: uuid("revoked_by").references(() => users.id, { onDelete: "set null" }),
     invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+    /** When our email carried the current link; null = an admin got it to pass on. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
   },
   (t) => [
     index("workspace_invites_workspace_idx").on(t.workspaceId),

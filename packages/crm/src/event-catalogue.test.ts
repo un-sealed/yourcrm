@@ -466,18 +466,29 @@ describe("event catalogue", () => {
     },
     async settings() {
       const member = put(ctx.workspaceId, { userId: "user_2", role: "member", active: true })
+      change(rowIn([member.id]), { membershipId: member.id })
+      const setActive = (id: string, active: boolean) => change(rowIn([id]), { active })
       const service = createWorkspaceSettingsService({
         ...common,
         tokens: { generate: () => `${SECRET} invite`, hash: () => `${SECRET} hash` },
+        inviteMail: { delivers: true, send: async () => {} },
         store: port({
           getWorkspace: async () => ({ id: ctx.workspaceId, name: "Before" }),
           updateWorkspace: async () => ({ id: ctx.workspaceId, name: "After" }),
           countActiveOwners: async () => 2,
+          findActiveMemberByUser: async () => null,
+          isActiveMemberEmail: async () => false,
           findPendingInviteByEmail: async () => null,
-          updateMemberRole: async (_w: string, id: string, role: string) =>
-            change(rowIn([id]), { role }),
-          setMemberActive: async (_w: string, id: string, active: boolean) =>
-            change(rowIn([id]), { active }),
+          updateMemberRole: async (_w: string, id: string, role: string) => ({
+            member: change(rowIn([id]), { role }),
+            revokedInvites: [],
+          }),
+          deactivateMember: async (_w: string, id: string) => ({
+            member: setActive(id, false),
+            revokedApiKeys: 0,
+            revokedInvites: [],
+          }),
+          reactivateMember: async (_w: string, id: string) => setActive(id, true),
           revokeInvite: async (_w: string, id: string) =>
             change(rowIn([id]), { revokedAt: new Date().toISOString() }),
         }),

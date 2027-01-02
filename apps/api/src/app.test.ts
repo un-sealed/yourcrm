@@ -3,7 +3,7 @@ import { createMemoryAuthStore, hashPassword, loginUser, type AuthStore } from "
 import { ReferenceNotFoundError } from "@unsealed-crm/database"
 import { initObservability } from "@unsealed-crm/observability"
 import { websocket, upgradeWebSocket } from "hono/bun"
-import { createApp, type AppDeps } from "./app"
+import { createApp, EXTERNAL_MAIL_PATHS, LASTING_ACCESS_PATHS, type AppDeps } from "./app"
 import { createOriginCheck } from "./lib/origins"
 import { bodyLimitFor } from "./middleware/body-limit"
 
@@ -19,10 +19,12 @@ async function signedIn(role = "owner") {
     memberships: [{ userId: "user_1", workspaceId: "ws_1", role }],
     passwordHashes: { user_1: await hashPassword("Password123!") },
   })
-  const { token } = await loginUser(store, {
+  const login = await loginUser(store, {
     email: "ada@unsealed.local",
     password: "Password123!",
   })
+  if (login.status !== "signed_in") throw new Error("a code was asked for")
+  const { token } = login
   return { store, token, cookie: `unsealed_crm_session=${token}` }
 }
 
@@ -38,6 +40,7 @@ const keyFor = (role: string, scope = "api"): AppDeps["resolveApiKey"] => {
           lastFour: "abcd",
           scope,
           createdBy: "user_1",
+          creatorConfirmed: true,
           expiresAt: null,
         }
       : null
@@ -469,5 +472,66 @@ describe("api: API keys", () => {
     for (const headers of signedInHeaders) {
       expect((await app.request("/api/v1/auth/me", { headers })).status).toBe(200)
     }
+  })
+})
+
+describe("api/app what has to wait until an address is confirmed", () => {
+  const guarded = [...EXTERNAL_MAIL_PATHS, ...LASTING_ACCESS_PATHS]
+
+  test("every guarded address is a real route", () => {
+    const routes = new Set(createApp().routes.map((route) => `${route.method} ${route.path}`))
+    for (const path of guarded) {
+      const writes = ["POST", "PATCH", "PUT"].filter((method) => routes.has(`${method} ${path}`))
+      expect({ path, writes: writes.length > 0 }).toEqual({ path, writes: true })
+    }
+  })
+
+  test.each(guarded)("%s is refused, but only while mail could be sent", async (path) => {
+    const { store, cookie } = await signedIn()
+    for (const user of store.data.users.values()) user.emailVerifiedAt = null
+    const send = async (mailDelivers: boolean) => {
+      const app = createApp({ authStore: store, mailDelivers: () => mailDelivers })
+      const res = await app.request(path.replace(/:\w+/g, "not-an-id"), {
+        method: "POST",
+        headers: { cookie, origin: WEB, "content-type": "application/json" },
+        body: "not json",
+      })
+      return `${res.status} ${(await errorOf(res)).code}`
+    }
+    expect(await send(true)).toBe("403 EMAIL_NOT_VERIFIED")
+    // Past the guard it is refused for what it says, before anything needs a database.
+    expect(await send(false)).not.toContain("EMAIL_NOT_VERIFIED")
+  })
+})
+
+describe("api/app working in a workspace", () => {
+  const get = (app: ReturnType<typeof createApp>, cookie: string, headers = {}) =>
+    app.request("/api/v1/me", { headers: { cookie, ...headers } })
+
+  test("a page loaded for another workspace is told to reload, a key is not asked", async () => {
+    const { store, cookie } = await signedIn()
+    const app = createApp({ authStore: store, resolveApiKey: keyFor("admin") })
+    expect((await get(app, cookie, { "x-workspace-id": "ws_1" })).status).toBe(200)
+    const stale = await get(app, cookie, { "x-workspace-id": "ws_2" })
+    expect(stale.status).toBe(409)
+    expect((await errorOf(stale)).code).toBe("WORKSPACE_CHANGED")
+    const key = await app.request("/api/v1/me", {
+      headers: { authorization: `Bearer ${KEY}`, "x-workspace-id": "ws_2" },
+    })
+    expect(key.status).toBe(200)
+  })
+
+  test("somebody who was removed is not signed out, but gets nothing of the workspace", async () => {
+    const { store, cookie } = await signedIn()
+    const app = createApp({ authStore: store })
+    store.data.memberships.splice(0)
+    const refused = await get(app, cookie)
+    expect(refused.status).toBe(403)
+    expect((await errorOf(refused)).code).toBe("NO_WORKSPACE")
+    const me = await app.request("/api/v1/auth/me", { headers: { cookie } })
+    expect(me.status).toBe(200)
+    expect(((await me.json()) as { data: { workspaceId: string | null } }).data.workspaceId).toBe(
+      null,
+    )
   })
 })

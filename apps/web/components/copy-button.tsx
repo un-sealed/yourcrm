@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { cn } from "@unsealed-crm/ui"
+import { cn, toast } from "@unsealed-crm/ui"
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -29,6 +29,14 @@ export function CopyButton({
       onClick={() => {
         void copyText(text).then((ok) => {
           setState(ok ? "copied" : "failed")
+          // Some of these texts are shown only once, so nobody may miss it.
+          if (!ok) {
+            toast({
+              title: "Copying didn't work",
+              description: "Select the text and copy it yourself.",
+              tone: "error",
+            })
+          }
           window.setTimeout(() => setState("idle"), 1600)
         })
       }}

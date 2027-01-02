@@ -14,6 +14,7 @@ import {
   type WebhookDeliveryStatusValue,
   type WebhookSubscriptionRow,
 } from "../schema/api-webhooks"
+import { users } from "../schema/core"
 import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import {
   getIntegrationCipher,
@@ -126,6 +127,8 @@ export type ResolvedPublicApiKeyRow = {
   lastFour: string
   scope: string
   createdBy: string | null
+  /** Whether that person has confirmed their address. Until then the key writes to no outsider. */
+  creatorConfirmed: boolean
   expiresAt: Date | null
 }
 
@@ -724,9 +727,11 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           lastFour: publicApiKeys.lastFour,
           scope: publicApiKeys.scope,
           createdBy: publicApiKeys.createdBy,
+          creatorConfirmed: sql<boolean>`${users.emailVerifiedAt} is not null`,
           expiresAt: publicApiKeys.expiresAt,
         })
         .from(publicApiKeys)
+        .leftJoin(users, eq(users.id, publicApiKeys.createdBy))
         .where(
           and(
             eq(publicApiKeys.keyHash, hashApiKey(rawKey)),
