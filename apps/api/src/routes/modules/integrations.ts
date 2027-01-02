@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
+import { roleInWorkspace, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   connectIntegrationSchema,
   createGenericWebhookIntegrationProvider,
@@ -26,8 +26,10 @@ import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
+import { createMiddleware } from "hono/factory"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -69,6 +71,7 @@ export type IntegrationsRouteDeps = {
   service?: IntegrationsService
   /** Offer exactly these providers instead of everything in the registry. */
   providers?: IntegrationProviderPort[]
+  checkLimiter?: RateLimiter
 }
 
 /**
@@ -235,6 +238,21 @@ export function createRoutes(deps: IntegrationsRouteDeps = {}) {
         : getIntegrationProviderRegistry(),
     ))
 
+  // Counted per person, so that nobody can use up the tries of an admin.
+  const checkLimiter = deps.checkLimiter ?? createRateLimiter("connectionCheck")
+  const limitChecks = createMiddleware<AppEnv>(async (c, next) => {
+    const session = c.get("session") as Session | null
+    const budget = await checkLimiter.consume(session?.user.id ?? "")
+    if (!budget.allowed) {
+      return tooManyRequests(
+        c,
+        budget.retryAfterMs,
+        "Too many tries in a row. Wait a few minutes and try again.",
+      )
+    }
+    await next()
+  })
+
   // Static paths registered before "/:id" so they are never captured as an id.
   app.get("/providers", requireSession(), async (c) => {
     try {
@@ -272,6 +290,7 @@ export function createRoutes(deps: IntegrationsRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
+    limitChecks,
     zValidator("json", connectIntegrationSchema, (result, c) => {
       if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
@@ -296,6 +315,7 @@ export function createRoutes(deps: IntegrationsRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
+    limitChecks,
     zValidator("json", updateIntegrationConnectionSchema, (result, c) => {
       if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
@@ -316,6 +336,7 @@ export function createRoutes(deps: IntegrationsRouteDeps = {}) {
   app.post(
     "/:id/credentials",
     requireSession(),
+    limitChecks,
     zValidator("json", rotateIntegrationCredentialsSchema, (result, c) => {
       if (!result.success) return invalidBody(c, validationDetails(result.error))
     }),
@@ -333,7 +354,7 @@ export function createRoutes(deps: IntegrationsRouteDeps = {}) {
     },
   )
 
-  app.post("/:id/health", requireSession(), async (c) => {
+  app.post("/:id/health", requireSession(), limitChecks, async (c) => {
     try {
       return c.json({ data: await service().checkHealth(serviceContextOf(c), c.req.param("id")) })
     } catch (err) {

@@ -138,6 +138,8 @@ export type IntegrationCredentialStore = {
       connectionId: string
       kind: IntegrationCredentialKindValue
       secret: string
+      /** Kept readable next to the sealed secret. Left out, it is the masked secret. */
+      hint?: string
       scopes?: readonly string[]
       expiresAt?: Date | null
     },

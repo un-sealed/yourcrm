@@ -154,6 +154,14 @@ function movesSecret(
 }
 
 /**
+ * The usual hint is the start and the end of the secret, kept readable in the
+ * database. Of a password that is most of it, so there the hint says nothing.
+ */
+function hintFor(provider: IntegrationProviderPort): { hint?: string } {
+  return provider.secretIsPassword ? { hint: "••••" } : {}
+}
+
+/**
  * How long a delivery may sit in `received` before it counts as interrupted.
  * Handlers finish in seconds; this outlives the slowest of them.
  */
@@ -316,11 +324,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     ])
     return {
       connection,
-      credentials: credentials.map((credential) =>
-        provider?.secretIsPassword && credential.kind === "api_key"
-          ? { ...credential, hint: "••••" }
-          : credential,
-      ),
+      credentials,
       webhookEvents,
       webhookPath: provider?.webhook ? integrationWebhookPath(connection.id) : null,
     }
@@ -487,6 +491,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
         connectionId: created.id,
         kind: "api_key",
         secret: input.apiKey,
+        ...hintFor(provider),
         scopes: result.scopes ?? input.scopes,
       },
       ctx.actorId,
@@ -622,6 +627,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
           connectionId: before.id,
           kind: "api_key",
           secret: input.apiKey,
+          ...hintFor(provider),
           ...(result.scopes ? { scopes: result.scopes } : {}),
         },
         ctx.actorId,

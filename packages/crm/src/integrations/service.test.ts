@@ -54,6 +54,7 @@ type Harness = {
   events: CapturedEvents
   audits: IntegrationAuditInput[]
   secrets: Map<string, string>
+  credentialRows: Map<string, IntegrationCredentialMetadataRecord>
   webhookRows: (IntegrationWebhookEventRecord & { payload: unknown })[]
   handled: unknown[]
   connections: ReturnType<typeof createStore<StoredConnection>>
@@ -133,7 +134,7 @@ function makeHarness(options: HarnessOptions = {}): Harness {
           id: `cred_${input.connectionId}_${input.kind}`,
           connectionId: input.connectionId,
           kind: input.kind,
-          hint: maskFake(input.secret),
+          hint: input.hint ?? maskFake(input.secret),
           scopes: [...(input.scopes ?? [])],
         }
         credentialRows.set(slot(input.connectionId, input.kind), row)
@@ -196,7 +197,7 @@ function makeHarness(options: HarnessOptions = {}): Harness {
     now: () => new Date("2026-09-19T12:00:00.000Z"),
   })
 
-  return { service, events, audits, secrets, webhookRows, handled, connections }
+  return { service, events, audits, secrets, credentialRows, webhookRows, handled, connections }
 }
 
 function oauthProvider(): IntegrationProviderPort {
@@ -289,6 +290,23 @@ describe("integrations/service", () => {
 
     const listed = await harness.service.listConnections(ctx, {})
     expect(JSON.stringify(listed)).not.toContain(API_KEY)
+  })
+
+  test("nothing of a password is stored readable, when it is set and when it changes", async () => {
+    const mail = makeHarness({
+      providers: [
+        { ...createGenericWebhookIntegrationProvider(), id: "mail", secretIsPassword: true },
+      ],
+    })
+    const readable = () => [...mail.credentialRows.values()].map(({ kind, hint }) => [kind, hint])
+    const { connection } = await mail.service.connect(ctx, connectInput({ providerId: "mail" }))
+    // The webhook secret is a random key like any other.
+    const webhook = ["webhook_secret", maskFake(WEBHOOK_SECRET)]
+    expect(readable()).toEqual([["api_key", "••••"], webhook])
+
+    await mail.service.rotateCredentials(ctx, connection.id, { apiKey: "another long password" })
+    expect(mail.secrets.get(`${connection.id}:api_key`)).toBe("another long password")
+    expect(readable()).toEqual([["api_key", "••••"], webhook])
   })
 
   test("audit rows never carry a credential", async () => {

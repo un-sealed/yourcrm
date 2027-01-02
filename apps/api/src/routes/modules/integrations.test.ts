@@ -81,7 +81,7 @@ function makeFakeService(
           id: `cred_${input.connectionId}_${input.kind}`,
           connectionId: input.connectionId,
           kind: input.kind,
-          hint: `${input.secret.slice(0, 3)}…${input.secret.slice(-4)}`,
+          hint: input.hint ?? `${input.secret.slice(0, 3)}…${input.secret.slice(-4)}`,
           scopes: [...(input.scopes ?? [])],
         }
         credentials.set(slot(input.connectionId, input.kind), row)
@@ -279,6 +279,27 @@ describe("api/integrations", () => {
       status: "ready",
       reason: null,
     })
+  })
+
+  test("nobody can guess the passwords of a mail server through us", async () => {
+    const app = makeTestApp(session, smtpService())
+    const api = createApiClient({ app, session: owner })
+    const connect = () => api.post("/api/v1/integrations", smtpBody())
+    for (let i = 0; i < 28; i += 1) expect((await connect()).status).toBe(201)
+    const { connection } = (await connect()).expectSuccess().data as { connection: { id: string } }
+    // Every way to make this server log in somewhere counts.
+    const path = `/api/v1/integrations/${connection.id}`
+    expect((await api.post(`${path}/health`)).status).toBe(200)
+
+    const limited = await connect()
+    expect(limited.status).toBe(429)
+    limited.expectError("RATE_LIMITED")
+    expect(Number(limited.headers.get("retry-after"))).toBeWithin(1, 601)
+    expect((await api.post(`${path}/health`)).status).toBe(429)
+    expect((await api.post(`${path}/credentials`, { apiKey: "guess" })).status).toBe(429)
+    expect((await api.patch(path, { config: smtpBody().config })).status).toBe(429)
+    // Looking is not trying.
+    expect((await api.get(path)).status).toBe(200)
   })
 
   test("wrong settings come back as sentences, each with its field", async () => {
