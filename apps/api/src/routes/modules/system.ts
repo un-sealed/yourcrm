@@ -3,6 +3,7 @@ import type { AppEnv } from "../../hono-env"
 import { zValidator } from "@hono/zod-validator"
 import { z } from "zod"
 import type { Session } from "@unsealed-crm/auth"
+import { validationDetails } from "@unsealed-crm/validation"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -35,7 +36,7 @@ export function createRoutes() {
               code: "VALIDATION_ERROR",
               message: "Invalid request body",
               requestId: c.req.header("x-request-id") ?? undefined,
-              details: result.error.flatten(),
+              details: validationDetails(result.error),
             },
           },
           400,

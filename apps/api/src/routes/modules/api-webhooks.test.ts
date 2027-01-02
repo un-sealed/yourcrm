@@ -313,7 +313,7 @@ describe("api/api-webhooks", () => {
     const res = await post("/api-webhooks/keys", { name: "CI", role: "member" })
     expect(res.status).toBe(201)
     const created = (await res.json()) as Envelope<{ key: string; apiKey: { id: string } }>
-    expect(created.data.key.startsWith("ycrm_sk_")).toBe(true)
+    expect(created.data.key.startsWith("ucrm_sk_")).toBe(true)
 
     const list = await app.request("/api-webhooks/keys")
     expect(await list.text()).not.toContain(created.data.key)

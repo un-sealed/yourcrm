@@ -1,10 +1,5 @@
 import { zValidator } from "@hono/zod-validator"
-import {
-  createLoginRateLimiters,
-  generateSessionToken,
-  hashSessionToken,
-  type LoginRateLimiters,
-} from "@unsealed-crm/auth"
+import { generateSessionToken, hashSessionToken, type LoginRateLimiters } from "@unsealed-crm/auth"
 import {
   createPortalService,
   portalInvoiceQuerySchema,
@@ -22,13 +17,15 @@ import {
 } from "@unsealed-crm/crm/src/portal"
 import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createPortalRepository } from "@unsealed-crm/database/src/repositories/portal-repository"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { deleteCookie, getCookie, setCookie } from "hono/cookie"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
 import { getEnv } from "../../env"
+import { rateLimitAddressOf } from "../../lib/client-ip"
+import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
@@ -178,12 +175,6 @@ function requestId(c: Context<AppEnv>): string | undefined {
   return c.get("requestId") as string | undefined
 }
 
-function callerIp(c: Context<AppEnv>): string {
-  const forwarded = c.req.header("x-forwarded-for")
-  const first = forwarded?.split(",")[0]?.trim()
-  return first && first !== "" ? first : "unknown"
-}
-
 /** Cookie first, then `Authorization: Bearer` for non-browser clients. */
 function portalTokenOf(c: Context<AppEnv>): string | null {
   const cookie = getCookie(c, PORTAL_SESSION_COOKIE_NAME)
@@ -205,7 +196,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   if (err instanceof z.ZodError) {
     return c.json(
-      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId(c), err.flatten()),
+      errorEnvelope("VALIDATION_ERROR", "Invalid request", requestId(c), validationDetails(err)),
       400,
     )
   }
@@ -218,14 +209,14 @@ function mapError(c: Context<AppEnv>, err: unknown) {
  * rather than the typed context variable.
  */
 function validationHook(message: string) {
-  return (result: { success: boolean; error?: z.ZodError }, c: Context) => {
+  return (result: { success: boolean; error?: z.core.$ZodError }, c: Context) => {
     if (!result.success) {
       return c.json(
         errorEnvelope(
           "VALIDATION_ERROR",
           message,
           c.req.header("x-request-id") ?? undefined,
-          result.error?.flatten(),
+          result.error && validationDetails(result.error),
         ),
         400,
       )
@@ -235,7 +226,10 @@ function validationHook(message: string) {
 
 export function createRoutes(deps: PortalRouteDeps = {}) {
   const app = new Hono<AppEnv>()
-  const limiters = deps.limiters ?? createLoginRateLimiters()
+  const limiters = deps.limiters ?? {
+    perIp: createRateLimiter("portalLinkIp"),
+    perAccount: createRateLimiter("portalLinkEmail"),
+  }
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
   let cached: PortalService | null = deps.service ?? null
@@ -271,16 +265,10 @@ export function createRoutes(deps: PortalRouteDeps = {}) {
     zValidator("json", portalMagicLinkRequestSchema, validationHook("Invalid request body")),
     async (c) => {
       const { email } = c.req.valid("json")
-      const ip = callerIp(c)
-      if (
-        !limiters.perIp.isAllowed(`portal:ip:${ip}`) ||
-        !limiters.perAccount.isAllowed(`portal:email:${email}`)
-      ) {
-        return c.json(
-          errorEnvelope("RATE_LIMITED", "Too many requests. Please try again later.", requestId(c)),
-          429,
-        )
-      }
+      const perIp = await limiters.perIp.consume(rateLimitAddressOf(c))
+      if (!perIp.allowed) return tooManyRequests(c, perIp.retryAfterMs)
+      const perEmail = await limiters.perAccount.consume(email)
+      if (!perEmail.allowed) return tooManyRequests(c, perEmail.retryAfterMs)
       try {
         await service().requestMagicLink(
           { email },

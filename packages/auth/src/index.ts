@@ -5,7 +5,14 @@ export {
   roleInWorkspace,
   UnauthorizedError,
 } from "./session"
-export type { Session, SessionMembership, SessionUser, SystemRole, WorkspaceRole } from "./session"
+export type {
+  Session,
+  SessionMembership,
+  SessionOrigin,
+  SessionUser,
+  SystemRole,
+  WorkspaceRole,
+} from "./session"
 export { AuthError, AUTH_ERROR_CODES, type AuthErrorCode } from "./errors"
 export { hashPassword, verifyPassword } from "./password"
 export {
@@ -16,9 +23,14 @@ export {
 } from "./tokens"
 export {
   createLoginRateLimiters,
-  LoginRateLimiter,
+  decideRateLimit,
+  LOGIN_RATE_LIMITS,
+  MemoryRateLimiter,
+  RateLimitedError,
   type LoginRateLimiters,
-  type RateLimitOptions,
+  type RateLimitDecision,
+  type RateLimiter,
+  type RateLimitRule,
 } from "./rate-limit"
 export {
   emailSchema,

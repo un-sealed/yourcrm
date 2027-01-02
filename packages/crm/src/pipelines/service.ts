@@ -1,6 +1,6 @@
 import { PipelineEvents, createEvent, getEventBus } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
-import { paginationQuerySchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type {
   PipelineListResult,
@@ -48,12 +48,10 @@ export const createPipelineSchema = createPipelineBase.refine(
 
 export type CreatePipelineInput = z.infer<typeof createPipelineSchema>
 
-export const updatePipelineSchema = createPipelineBase
-  .omit({ stages: true })
-  .partial()
-  .refine((value: Record<string, unknown>) => Object.keys(value).length > 0, {
-    message: "patch must not be empty",
-  })
+export const updatePipelineSchema = patchSchema(createPipelineBase.omit({ stages: true })).refine(
+  (value: Record<string, unknown>) => Object.keys(value).length > 0,
+  { message: "patch must not be empty" },
+)
 
 export type UpdatePipelineInput = z.infer<typeof updatePipelineSchema>
 
@@ -61,9 +59,10 @@ export const createStageSchema = pipelineStageInputSchema.omit({ position: true 
 
 export type CreateStageInput = z.infer<typeof createStageSchema>
 
-export const updateStageSchema = createStageSchema
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, { message: "patch must not be empty" })
+export const updateStageSchema = patchSchema(createStageSchema).refine(
+  (value) => Object.keys(value).length > 0,
+  { message: "patch must not be empty" },
+)
 
 export type UpdateStageInput = z.infer<typeof updateStageSchema>
 

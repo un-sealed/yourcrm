@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import { apiFetchRaw } from "./api-client"
+import { ApiError, apiFetchRaw } from "./api-client"
+import { CURRENT_USER_PATH } from "./session-expiry"
 import {
   deniedReason,
   roleCan,
@@ -30,14 +31,15 @@ type MeResponse = {
 /**
  * The signed-in user, shared through TanStack Query so the topbar chip and
  * the dashboard greeting make one request between them. `null` means
- * "not signed in" (the API answered 401), distinct from still loading.
+ * "not signed in" (the API answered 401), distinct from still loading and from
+ * an error: an API that cannot be reached says nothing about the person.
  */
 export function useCurrentUser() {
   return useQuery({
     queryKey: ["me"],
     queryFn: async ({ signal }): Promise<CurrentUser | null> => {
       try {
-        const res = await apiFetchRaw<MeResponse>("/api/v1/auth/me", { signal })
+        const res = await apiFetchRaw<MeResponse>(CURRENT_USER_PATH, { signal })
         return {
           name: res.data.user.name ?? res.data.user.email,
           email: res.data.user.email,
@@ -45,8 +47,9 @@ export function useCurrentUser() {
           workspaceId: res.data.workspaceId ?? null,
           workspaceRole: roleFromMemberships(res.data.memberships, res.data.workspaceId),
         }
-      } catch {
-        return null
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return null
+        throw error
       }
     },
     staleTime: 5 * 60_000,
@@ -56,6 +59,9 @@ export function useCurrentUser() {
 export type WorkspaceAccess = {
   /** False until `/auth/me` has answered; gate pages on it to avoid a flash. */
   ready: boolean
+  /** `/auth/me` could not be loaded: offer `retry`, don't claim access is missing. */
+  failed: boolean
+  retry: () => void
   role: WorkspaceRole
   isSystemAdmin: boolean
   /** Would the API allow this action for the caller's workspace role? */
@@ -73,9 +79,11 @@ export type WorkspaceAccess = {
 export function useWorkspaceAccess(): WorkspaceAccess {
   const me = useCurrentUser()
   const role: WorkspaceRole = me.data?.workspaceRole ?? "viewer"
-  const ready = !me.isPending
+  const ready = me.data !== undefined
   return {
     ready,
+    failed: me.isError && !ready,
+    retry: () => void me.refetch(),
     role,
     isSystemAdmin: me.data?.isSystemAdmin === true,
     can: (action) => ready && roleCan(role, action),

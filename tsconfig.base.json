@@ -31,6 +31,7 @@
       "@unsealed-crm/events": ["./packages/events/src"],
       "@unsealed-crm/storage": ["./packages/storage/src"],
       "@unsealed-crm/notifications": ["./packages/notifications/src"],
+      "@unsealed-crm/observability": ["./packages/observability/src"],
       "@unsealed-crm/search": ["./packages/search/src"],
       "@unsealed-crm/crm": ["./packages/crm/src"],
       "@unsealed-crm/ai": ["./packages/ai/src"],

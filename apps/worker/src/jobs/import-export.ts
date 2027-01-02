@@ -26,7 +26,7 @@ export const exportJobPayloadSchema = z.object({
   jobId: z.string().min(1).max(255),
   workspaceId: z.string().min(1).max(255),
   objectType: z.string().trim().min(1).max(64),
-  filters: z.record(z.unknown()).optional(),
+  filters: z.record(z.string(), z.unknown()).optional(),
   correlationId: z.string().optional(),
 })
 

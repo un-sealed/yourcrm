@@ -1,0 +1,17 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "dev": {
+      "passThroughEnv": [
+        "API_URL",
+        "APP_URL",
+        "STORAGE_BUCKET",
+        "STORAGE_ENDPOINT",
+        "STORAGE_FORCE_PATH_STYLE",
+        "STORAGE_PUBLIC_ENDPOINT",
+        "TRUSTED_PROXY_HOPS",
+        "WEB_PORT"
+      ]
+    }
+  }
+}

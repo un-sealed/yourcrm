@@ -24,7 +24,7 @@ import {
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
-import { createRoutes, resetBookRateLimits } from "./booking-links"
+import { createRoutes } from "./booking-links"
 
 /**
  * Hermetic API test: mirrors `people.test.ts` / `forms.test.ts` — the route
@@ -341,7 +341,6 @@ describe("api/booking-links management", () => {
   let ctx: ReturnType<typeof makeServiceContext>
 
   beforeEach(() => {
-    resetBookRateLimits()
     const owner = makeSession({ role: "owner" })
     ctx = makeServiceContext({ session: owner })
     session = { current: owner }
@@ -414,7 +413,6 @@ describe("api/booking-links public surface", () => {
   let ctx: ReturnType<typeof makeServiceContext>
 
   beforeEach(async () => {
-    resetBookRateLimits()
     clock = freezeTime("2026-06-01T00:00:00.000Z")
     const owner = makeSession({ role: "owner" })
     ctx = makeServiceContext({ session: owner })
@@ -521,5 +519,24 @@ describe("api/booking-links public surface", () => {
       inviteeTimezone: "America/New_York",
     })
     expect(limited.status).toBe(429)
+  })
+
+  test("every spelling of a link shares one limit", async () => {
+    const api = createApiClient({ app: makeTestApp(session, service) })
+    const book = async (slug: string) =>
+      (
+        await api.post(`/api/v1/booking-links/public/${slug}/book`, {
+          startAt: "2026-06-15T13:07:00.000Z",
+          inviteeName: "Probe",
+          inviteeEmail: "probe@example.com",
+          inviteeTimezone: "America/New_York",
+        })
+      ).status
+    for (let i = 0; i < 20; i++) expect(await book("ada-30min")).not.toBe(429)
+    // The repository trims and lowercases before it looks the link up.
+    for (const spelling of ["Ada-30min", "ADA-30MIN", "ada-30min%20", "%20ada-30min"]) {
+      expect(await book(spelling)).toBe(429)
+    }
+    expect(await book("another-link")).not.toBe(429)
   })
 })

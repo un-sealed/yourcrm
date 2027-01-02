@@ -3,11 +3,10 @@ import { errorEnvelopeSchema, type ErrorEnvelope } from "@unsealed-crm/validatio
 import { nextId } from "./time"
 
 /**
- * Header carrying the exact session fixture (base64url JSON). The
- * foundation `apps/api` auth hook (`x-dev-session: 1`, also sent) only
- * resolves the dev owner session until Phase-1 auth lands; module agents'
- * test apps should honor this header via `decodeTestSession()` so
- * role-specific API tests run against the exact fixture.
+ * Header carrying the exact session fixture (base64url JSON). The real auth
+ * middleware does not know it: a test app reads it with
+ * `decodeTestSession()`, so role-specific API tests run against the exact
+ * fixture.
  */
 export const TEST_SESSION_HEADER = "x-test-session"
 
@@ -102,7 +101,6 @@ function buildHeaders(
 ): Record<string, string> {
   const headers: Record<string, string> = { "x-request-id": requestId, ...extra }
   if (session) {
-    headers["x-dev-session"] = "1"
     headers[TEST_SESSION_HEADER] = encodeTestSession(session)
   }
   return headers

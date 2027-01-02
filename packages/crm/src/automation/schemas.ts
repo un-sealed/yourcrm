@@ -266,7 +266,7 @@ export type WorkflowRunQuery = z.infer<typeof workflowRunQuerySchema>
 export const runWorkflowSchema = z.object({
   entityId: z.string().min(1).max(128).optional(),
   entityType: z.string().trim().max(64).optional(),
-  sample: z.record(z.unknown()).optional(),
+  sample: z.record(z.string(), z.unknown()).optional(),
 })
 
 export type RunWorkflowInput = z.infer<typeof runWorkflowSchema>

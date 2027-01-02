@@ -11,7 +11,8 @@
       "persistent": true
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "env": ["TEST_*"]
     },
     "lint": {},
     "typecheck": {

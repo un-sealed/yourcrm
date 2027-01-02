@@ -12,7 +12,7 @@ import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unse
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
-import { createRoutes } from "./custom-objects"
+import { createRoutes, openApiPaths } from "./custom-objects"
 
 type StoredObject = BaseRecord & { slug: string; name: string; pluralName: string }
 type StoredField = BaseRecord & {
@@ -223,6 +223,15 @@ describe("api/custom-objects", () => {
     expect(malformed.status).toBe(400)
     const traversal = await api.post(BASE, { slug: "../../secrets", name: "Escape" })
     expect(traversal.status).toBe(400)
+  })
+
+  test("clients are told to send values, but a record without them is not a bad request", async () => {
+    const { post } = openApiPaths["/api/v1/custom-objects/{slug}/records"]
+    const published = post.requestBody.content["application/json"].schema
+    expect(published).toHaveProperty("required", ["values"])
+
+    await api.post(BASE, { slug: "room", name: "Room" }, { expectedStatus: 201 })
+    await api.post(`${BASE}/room/records`, {}, { expectedStatus: 201 })
   })
 
   test("duplicate slugs are a CONFLICT", async () => {

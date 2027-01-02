@@ -27,7 +27,7 @@ import {
   createMarketingSegmentsRepository,
 } from "@unsealed-crm/database/src/repositories/marketing-repository"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
@@ -297,7 +297,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/segments",
     requireSession(),
     zValidator("query", marketingSegmentQuerySchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid query parameters", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid query parameters", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -322,7 +323,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/segments",
     requireSession(),
     zValidator("json", createMarketingSegmentSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -338,7 +340,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/segments/:id",
     requireSession(),
     zValidator("json", updateMarketingSegmentSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -388,7 +391,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/campaigns",
     requireSession(),
     zValidator("query", marketingCampaignQuerySchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid query parameters", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid query parameters", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -413,7 +417,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/campaigns",
     requireSession(),
     zValidator("json", createMarketingCampaignSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -429,7 +434,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/campaigns/:id",
     requireSession(),
     zValidator("json", updateMarketingCampaignSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -458,7 +464,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/campaigns/:id/schedule",
     requireSession(),
     zValidator("json", scheduleMarketingCampaignSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -500,7 +507,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
     "/consents",
     requireSession(),
     zValidator("json", upsertMarketingConsentSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
@@ -521,7 +529,8 @@ export function createRoutes(deps: MarketingRouteDeps = {}) {
   app.post(
     "/unsubscribe",
     zValidator("json", unsubscribeByTokenSchema, (result, c) => {
-      if (!result.success) return invalidBody(c, "Invalid request body", result.error.flatten())
+      if (!result.success)
+        return invalidBody(c, "Invalid request body", validationDetails(result.error))
     }),
     async (c) => {
       try {
