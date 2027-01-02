@@ -65,6 +65,8 @@ test("trying again brings the page back once the cause is gone", async ({ page }
 test("after a deploy a page loads the new version by itself, once", async ({ page }) => {
   await page.goto("/app/dashboard")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  // The heading comes with the HTML. The page has to have all its own files before others vanish.
+  await page.waitForLoadState("networkidle")
 
   let gone = true
   let loads = 0
@@ -78,8 +80,12 @@ test("after a deploy a page loads the new version by itself, once", async ({ pag
     gone ? route.fulfill({ status: 404, body: "" }) : route.continue(),
   )
   const open = async (name: string) => {
-    await page.keyboard.press("Control+k")
     const palette = page.getByRole("dialog", { name: "Command palette" })
+    // The shortcut works only once React has taken the page over, and the heading is there before.
+    await expect(async () => {
+      if (!(await palette.isVisible())) await page.keyboard.press("Control+k")
+      await expect(palette).toBeVisible({ timeout: 500 })
+    }).toPass()
     await palette.getByRole("textbox").fill(name)
     await palette.getByRole("link", { name, exact: true }).click()
   }
@@ -87,6 +93,7 @@ test("after a deploy a page loads the new version by itself, once", async ({ pag
   await open("Customer success")
   await expect.poll(() => loads).toBe(1)
   await expect(page.getByRole("heading", { level: 1, name: "Customer success" })).toBeVisible()
+  await page.waitForLoadState("networkidle")
 
   // Still broken right after that reload: the page has to speak instead of reloading forever.
   gone = true
