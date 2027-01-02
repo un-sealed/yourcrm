@@ -16,7 +16,6 @@ import {
   Skeleton,
   decodeFilterTree,
   emptyFilterTree,
-  encodeFilterTree,
   toast,
   type DataTableColumn,
   type FilterTree,
@@ -24,6 +23,7 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { countConditions } from "@/lib/filter-count"
 import { useWorkspaceAccess } from "@/lib/use-me"
+import { listAddress } from "@/lib/list-address"
 import { Icon, ListToolbar, Monogram, PAGE_ICONS, PageHeader, SearchInput } from "@/components/page"
 import { treeToLeadsParams } from "./_components/filters"
 import {
@@ -193,11 +193,7 @@ export default function LeadsListPage() {
 
   useEffect(() => {
     try {
-      const url = new URL(window.location.href)
-      url.searchParams.set("filter", encodeFilterTree(tree))
-      if (search.trim() !== "") url.searchParams.set("q", search.trim())
-      else url.searchParams.delete("q")
-      window.history.replaceState(null, "", url.toString())
+      window.history.replaceState(null, "", listAddress(window.location.href, tree, search))
     } catch {
       // Non-browser render: skip URL persistence.
     }

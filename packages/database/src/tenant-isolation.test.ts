@@ -218,6 +218,22 @@ describe("tenant isolation/scanner", () => {
     ])
   })
 
+  test("does not count the workspace that is only given to the page cursor", () => {
+    const list = (where: string) => `
+      function list(db, workspaceId, cursor) {
+        const inWorkspace = eq(deals.workspaceId, workspaceId)
+        const page = keyset({ by: [deals.createdAt], id: deals.id, cursor, within: inWorkspace })
+        const conditions = [isNull(deals.deletedAt)]
+        conditions.push(settingsKeysetCondition(deals.createdAt, deals.id, cursor, inWorkspace))
+        return db.select().from(deals).where(${where}).orderBy(...page.orderBy)
+      }`
+    expect(unscoped(list("and(isNull(deals.deletedAt), page.after)"))).toEqual([
+      "list: select deals",
+    ])
+    expect(unscoped(list("and(...conditions)"))).toEqual(["list: select deals"])
+    expect(unscoped(list("and(inWorkspace, page.after)"))).toEqual([])
+  })
+
   test("reports a joined table that is not limited itself", () => {
     const join = (on: string) => `
       const recent = (db, workspaceId) =>

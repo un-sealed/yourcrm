@@ -46,10 +46,11 @@ describe("database/schema", () => {
   // INTEGER ends at 2 GB and at 21,474,836.47 in cents; both were too small.
   // The comparison with the migrations is in integration/schema.integration.test.ts.
   test("sizes and money are 64-bit", () => {
-    const tooSmall = columnTypes((name) => name.endsWith("_cents") || name === "size_bytes").filter(
-      (column) => !column.endsWith(" bigint"),
-    )
-    expect(tooSmall).toEqual([])
+    // Columns that hold cents without saying so in their name.
+    const alsoMoney = ["size_bytes", "discount_value"]
+    const columns = columnTypes((name) => name.endsWith("_cents") || alsoMoney.includes(name))
+    expect(columns.length).toBeGreaterThan(6)
+    expect(columns.filter((column) => !column.endsWith(" bigint"))).toEqual([])
   })
 
   test("every currency column has the same type", () => {
