@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { apiFetch } from "./api-client"
+import { useSharedQuery } from "./shared-query"
 import type { WaxUsage } from "./wax"
 
 /**
@@ -23,7 +24,7 @@ export function useWax(): {
   /** True only when the API said so: an unknown state hides nothing. */
   notSetUp: boolean
 } {
-  const query = useQuery({
+  const query = useSharedQuery({
     queryKey: WAX_QUERY_KEY,
     queryFn: ({ signal }) => apiFetch<WaxStatus>("/api/v1/ai/provider", { signal }),
     staleTime: 60_000,

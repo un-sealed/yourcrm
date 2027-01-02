@@ -1,13 +1,13 @@
-import { useQuery } from "@tanstack/react-query"
 import { apiFetch } from "./api-client"
 import type { ChannelId, Channels, ChannelState } from "./channels"
+import { useSharedQuery } from "./shared-query"
 
 /** Invalidate this after connecting or disconnecting a provider. */
 export const CHANNELS_QUERY_KEY = ["integration-channels"] as const
 
 /** One request for the navigation, the palette and every channel page. */
 export function useChannels() {
-  return useQuery({
+  return useSharedQuery({
     queryKey: CHANNELS_QUERY_KEY,
     queryFn: ({ signal }) => apiFetch<Channels>("/api/v1/integrations/channels", { signal }),
     staleTime: 60_000,

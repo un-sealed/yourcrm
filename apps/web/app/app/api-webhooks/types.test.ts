@@ -5,6 +5,7 @@ import {
   deliveryStatusTone,
   describeAttempt,
   groupEventsByDomain,
+  keyUseLabel,
   subscriptionStatusLabel,
   subscriptionStatusTone,
   toggleEventName,
@@ -99,5 +100,10 @@ describe("web/api-webhooks/presentation", () => {
     expect(canReplay({ ...base, status: "failed" })).toBe(false)
     expect(canReplay({ ...base, status: "pending" })).toBe(false)
     expect(canReplay({ ...base, status: "delivering" })).toBe(false)
+  })
+
+  test("a key says whether it only works for AI assistants", () => {
+    expect(keyUseLabel({ scope: "mcp" })).toBe("AI assistants only")
+    expect(keyUseLabel({ scope: "api" })).toBe("API")
   })
 })

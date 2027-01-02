@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun run --watch src/index.ts",
-    "build": "bun build src/index.ts --target bun --outfile dist/index.js --external postgres --external ioredis",
+    "build": "bun build src/index.ts --target bun --env=disable --sourcemap=linked --outdir dist",
     "start": "bun run dist/index.js",
     "test": "bun test",
     "test:integration": "bun test src/integration",
@@ -23,6 +23,7 @@
     "@unsealed-crm/events": "workspace:*",
     "@unsealed-crm/integrations": "workspace:*",
     "@unsealed-crm/mailer": "workspace:*",
+    "@unsealed-crm/mcp": "workspace:*",
     "@unsealed-crm/notifications": "workspace:*",
     "@unsealed-crm/observability": "workspace:*",
     "@unsealed-crm/permissions": "workspace:*",
@@ -36,6 +37,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/bun": "latest",
     "@unsealed-crm/testing": "workspace:*",
     "eslint": "^9.39.5",

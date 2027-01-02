@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { Session, WorkspaceRole } from "@unsealed-crm/auth"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { MCP_UNAUTHORIZED_MESSAGE, type McpSession } from "./auth"
-import { createDevMcpRuntime, DEV_WORKSPACE_ID } from "./dev-runtime"
+import { createDevMcpRuntime, DEV_WORKSPACE_ID, type DevMcpRuntimeOptions } from "./test-runtime"
 import { createMcpToolset, type McpJsonSchema } from "./tools"
 
 /**
@@ -20,13 +20,18 @@ function sessionFor(actorId: string, role: WorkspaceRole): Session {
 }
 
 function callerFor(actorId: string, role: WorkspaceRole): McpSession {
-  return { session: sessionFor(actorId, role), correlationId: `corr_${actorId}`, clientId: "probe" }
+  return {
+    session: sessionFor(actorId, role),
+    correlationId: `corr_${actorId}`,
+    clientId: "probe",
+    clientName: "Ada's laptop",
+  }
 }
 
 const ANONYMOUS: McpSession = { session: null, correlationId: "corr_anon", clientId: "probe" }
 
-function setup() {
-  const dev = createDevMcpRuntime()
+function setup(options: DevMcpRuntimeOptions = {}) {
+  const dev = createDevMcpRuntime(options)
   return { dev, toolset: createMcpToolset(dev.runtime) }
 }
 
@@ -163,16 +168,43 @@ describe("mcp/permission-inheritance", () => {
 
   test("identity comes from the session: arguments cannot widen the scope", async () => {
     const { toolset } = setup()
-    const result = (
-      await toolset.call(
-        "unsealed_crm_list_deals",
-        // A hopeful client trying to pass itself off as somebody else.
-        { workspaceId: "ws_other", actorId: "user_admin", role: "owner", scope: "workspace" },
-        callerFor("user_viewer", "viewer"),
-      )
-    ).result as QueryResult
+    const list = (args: Record<string, unknown>) =>
+      toolset.call("unsealed_crm_list_deals", args, callerFor("user_viewer", "viewer"))
+    // A hopeful client trying to pass itself off as somebody else.
+    for (const claim of [
+      { workspaceId: "ws_other" },
+      { actorId: "user_admin" },
+      { role: "owner" },
+      { scope: "workspace" },
+      { objectType: "person" },
+    ]) {
+      await expect(list(claim)).rejects.toThrow(`no argument "${Object.keys(claim)[0]}"`)
+    }
+    const result = (await list({})).result as QueryResult
     expect(result.scope).toBe("own")
     expect(result.rows.map((row) => row.id)).toEqual(["deal_3"])
+  })
+
+  test("a misspelled filter is refused instead of answered with every record", async () => {
+    const { toolset } = setup()
+    const count = (args: Record<string, unknown>) =>
+      toolset.call(
+        "unsealed_crm_query_records",
+        { objectType: "deal", aggregations: [{ fn: "count" }], ...args },
+        callerFor("user_dev", "owner"),
+      )
+    await expect(count({ where: { stage: "won" } })).rejects.toThrow(
+      'There is no argument "where". Possible here: objectType, filters,',
+    )
+    const inside = [{ fn: "count", where: { stage: "won" } }]
+    await expect(count({ aggregations: inside })).rejects.toThrow(
+      'There is no argument "aggregations.where". Possible here: fn, field, label.',
+    )
+    await expect(
+      toolset.call("unsealed_crm_ping", { verbose: true }, callerFor("user_dev", "owner")),
+    ).rejects.toThrow("This tool takes none.")
+    const open = [{ field: "stage", operator: "eq", value: "proposal" }]
+    expect((await count({ filters: open })).result).toMatchObject({ rows: [{ count_0: 1 }] })
   })
 })
 
@@ -244,13 +276,15 @@ describe("mcp/audit", () => {
     expect(row?.workspaceId).toBe(DEV_WORKSPACE_ID)
     expect(row?.actorId).toBe("user_member")
     expect(row?.object).toBe("mcp_tool")
-    expect(row?.recordId).toBe("unsealed_crm_list_tasks")
+    // The column holds record ids only; a tool name there fails the insert.
+    expect(row?.recordId).toBeUndefined()
     expect(row?.source).toBe("mcp")
     expect(row?.correlationId).toBe("corr_user_member")
     expect(row?.after).toMatchObject({
       tool: "unsealed_crm_list_tasks",
       role: "member",
       clientId: "probe",
+      clientName: "Ada's laptop",
       arguments: { limit: 5 },
       outcome: "succeeded",
     })
@@ -269,6 +303,19 @@ describe("mcp/audit", () => {
     expect(row?.after).toMatchObject({ outcome: "denied", errorCode: "FORBIDDEN" })
   })
 
+  test("without its audit row a call does not succeed, and nobody is told why", async () => {
+    const { dev, toolset } = setup()
+    const failures: unknown[] = []
+    dev.runtime.audit = async () => {
+      throw new Error("insert into audit_events failed")
+    }
+    dev.runtime.onAuditFailure = (err) => void failures.push(err)
+    await expect(
+      toolset.call("unsealed_crm_ping", {}, callerFor("user_member", "member")),
+    ).rejects.toThrow("Something went wrong in Unsealed CRM")
+    expect(failures).toHaveLength(1)
+  })
+
   test("an unauthenticated call writes no audit row — there is no workspace to write it to", async () => {
     const { dev, toolset } = setup()
     await toolset.call("unsealed_crm_ping", {}, ANONYMOUS).catch(() => null)
@@ -285,6 +332,8 @@ describe("mcp/tools", () => {
       workspaceId: DEV_WORKSPACE_ID,
       actorId: "user_member",
       role: "member",
+      apiKey: "Ada's laptop",
+      canProposeChanges: true,
     })
   })
 
@@ -310,5 +359,92 @@ describe("mcp/tools", () => {
     await expect(
       toolset.call("unsealed_crm_nope", {}, callerFor("user_dev", "owner")),
     ).rejects.toThrow("unknown tool")
+  })
+
+  test("rows carry the record id, so a change can name its record", async () => {
+    const { toolset } = setup()
+    const ids = async (args: Record<string, unknown>) => {
+      const outcome = await toolset.call(
+        "unsealed_crm_list_deals",
+        args,
+        callerFor("user_dev", "owner"),
+      )
+      return (outcome.result as QueryResult).rows.map((row) => row.id)
+    }
+    expect(await ids({})).toContain("deal_1")
+    expect(await ids({ columns: ["name"] })).toContain("deal_1")
+  })
+
+  test("totals are not broken up by record", async () => {
+    const { toolset } = setup()
+    const outcome = await toolset.call(
+      "unsealed_crm_query_records",
+      { objectType: "deal", aggregations: [{ fn: "count" }] },
+      callerFor("user_dev", "owner"),
+    )
+    expect((outcome.result as QueryResult).rows).toHaveLength(1)
+  })
+
+  test("search finds records the index does not know, each of them once", async () => {
+    const { dev, toolset } = setup()
+    const search = async (query: string, object?: string) => {
+      const outcome = await toolset.call(
+        "unsealed_crm_search",
+        { query, ...(object ? { object } : {}) },
+        callerFor("user_dev", "owner"),
+      )
+      return (outcome.result as SearchResult).data.map((hit) => hit.recordId)
+    }
+    const person = dev.dataset.person?.[0]
+    const name = `${String(person?.firstName)} ${String(person?.lastName)}`
+    expect(await search(name)).toEqual([person?.id ?? ""])
+
+    dev.runtime.search.search = async () => ({
+      data: [],
+      pagination: { nextCursor: null, limit: 20 },
+    })
+    expect(await search(name)).toEqual([person?.id ?? ""])
+    expect(await search(name, "company")).toEqual([])
+    expect(await search("nobody is called this")).toEqual([])
+  })
+})
+
+describe("mcp/limits", () => {
+  test("calls are counted before anything runs, and the limit leaves no audit row", async () => {
+    const { dev, toolset } = setup({ callLimit: 2 })
+    const caller = callerFor("user_member", "member")
+    await toolset.call("unsealed_crm_ping", {}, caller)
+    // A tool that does not exist costs a call as well.
+    await toolset.call("unsealed_crm_nothing", {}, caller).catch(() => null)
+    await expect(toolset.call("unsealed_crm_ping", {}, caller)).rejects.toThrow(
+      "Too many calls in a short time. Wait 30 seconds, then continue.",
+    )
+    expect(dev.auditLog).toHaveLength(1)
+  })
+
+  test("arguments nested without end are refused before anything works on them, and audited", async () => {
+    const { dev, toolset } = setup()
+    const value = JSON.parse(`${"[".repeat(200_000)}${"]".repeat(200_000)}`)
+    await expect(
+      toolset.call(
+        "unsealed_crm_list_people",
+        { filters: [{ field: "title", operator: "eq", value }] },
+        callerFor("user_member", "member"),
+      ),
+    ).rejects.toThrow("nested too deep")
+    expect(dev.auditLog).toHaveLength(1)
+    expect(dev.auditLog[0]?.after).toMatchObject({ outcome: "failed", errorCode: "BAD_REQUEST" })
+  })
+
+  test("the workspace's visibility rule reaches the services", async () => {
+    const { toolset } = setup()
+    const caller = callerFor("user_member", "member")
+    const scopeOf = async (session: Session) => {
+      const outcome = await toolset.call("unsealed_crm_list_deals", {}, { ...caller, session })
+      return (outcome.result as QueryResult).scope
+    }
+    const session = sessionFor("user_member", "member")
+    expect(await scopeOf(session)).toBe("own")
+    expect(await scopeOf({ ...session, recordVisibility: "workspace" })).toBe("workspace")
   })
 })

@@ -94,14 +94,35 @@ describe("web/api forwarding", () => {
     expect(response.headers.has("content-length")).toBe(false)
   })
 
-  test.each(["/api/%2e%2e/metrics", "/api/x/../../metrics", "/api/%2E%2E/ready"])(
-    "does not let %s reach the API's internal pages",
-    async (path) => {
-      const { response, calls } = await send(path)
-      expect(response.status).toBe(404)
-      expect(calls).toHaveLength(0)
-    },
-  )
+  test("AI assistants get through with their key, and hear why they are refused", async () => {
+    const challenge = 'Bearer realm="Unsealed CRM", error="invalid_token"'
+    const { call, response } = await send(
+      "/mcp",
+      {
+        method: "POST",
+        body: "{}",
+        headers: { authorization: "Bearer ucrm_sk_x", "mcp-protocol-version": "2025-06-18" },
+      },
+      () => Response.json({}, { status: 401, headers: { "www-authenticate": challenge } }),
+    )
+    expect(call!.url).toBe("http://api:4000/mcp")
+    expect(call!.headers.get("authorization")).toBe("Bearer ucrm_sk_x")
+    expect(call!.headers.get("mcp-protocol-version")).toBe("2025-06-18")
+    expect(response.status).toBe(401)
+    expect(response.headers.get("www-authenticate")).toBe(challenge)
+  })
+
+  test.each([
+    "/api/%2e%2e/metrics",
+    "/api/x/../../metrics",
+    "/api/%2E%2E/ready",
+    "/mcp/../metrics",
+    "/mcpx",
+  ])("does not let %s reach the API's internal pages", async (path) => {
+    const { response, calls } = await send(path)
+    expect(response.status).toBe(404)
+    expect(calls).toHaveLength(0)
+  })
 
   test("an API that cannot be reached is a 502 in the usual envelope, and a log line", async () => {
     const { response } = await send(

@@ -71,6 +71,6 @@ export const config = {
     },
     // Pages only. The service worker must stay out: under this policy it could not load its
     // own helper script.
-    "/((?!api/|_next/|icons/|brand/|sw\\.js|sw-cache-policy\\.js|offline\\.html|manifest\\.webmanifest).*)",
+    "/((?!api/|mcp$|_next/|icons/|brand/|sw\\.js|sw-cache-policy\\.js|offline\\.html|manifest\\.webmanifest).*)",
   ],
 }

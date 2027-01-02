@@ -15,9 +15,10 @@ import { ApiError, apiFetch, apiFetchRaw, problemOf, type Problem } from "@/lib/
 import { useWax, WAX_USAGE_QUERY_KEY } from "@/lib/use-wax"
 import { WAX } from "@/lib/wax"
 import { Icon, PAGE_ICONS, PageHeader } from "@/components/page"
+import { CopyButton } from "@/components/copy-button"
 import { WaxIcon } from "@/components/wax-icon"
 import { WaxAllowance, WaxNotSetUp, WaxProblem } from "@/components/wax-notice"
-import { AnswerBody, CopyButton, SourcesPanel, type SourceEntry } from "./answer-view"
+import { AnswerBody, SourcesPanel, type SourceEntry } from "./answer-view"
 import { parseToolDataset } from "./answer"
 import {
   describeAttribution,

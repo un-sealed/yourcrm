@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
-import { anonymousMcpSession, devMcpSession, MCP_UNAUTHORIZED_MESSAGE } from "./auth"
-import { createDevMcpRuntime } from "./dev-runtime"
-import { createMcpServer, defaultMcpRuntime, defaultMcpSessionResolver } from "./index"
-import { createUnconfiguredMcpRuntime } from "./runtime"
+import { MCP_UNAUTHORIZED_MESSAGE } from "./auth"
+import { createMcpServer, type McpServerDeps } from "./server"
+import { anonymousMcpSession, createDevMcpRuntime, devMcpSession } from "./test-runtime"
 
 /**
  * The protocol surface, exercised by a REAL MCP client over a linked
  * transport pair. `tools/list` and `tools/call` here are the same requests
- * Claude Desktop sends over stdio — a catalogue that has only ever been
+ * an assistant sends — a catalogue that has only ever been
  * read from an array is not a catalogue anyone has listed.
  */
 
@@ -20,9 +19,11 @@ type ToolSchema = {
   additionalProperties?: unknown
 }
 
-async function connect(deps: Parameters<typeof createMcpServer>[0]): Promise<Client> {
+async function connect(
+  deps: Omit<McpServerDeps, "onFault"> & Partial<McpServerDeps>,
+): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-  const server = createMcpServer(deps)
+  const server = createMcpServer({ onFault: () => undefined, ...deps })
   const client = new Client({ name: "test-client", version: "1.0.0" })
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
   return client
@@ -93,26 +94,5 @@ describe("mcp/protocol", () => {
     // The catalogue is still public — it describes capabilities, not data.
     expect((await client.listTools()).tools).toHaveLength(12)
     await client.close()
-  })
-
-  test("a server with no CRM wired lists tools and refuses every call", async () => {
-    const client = await connect({
-      runtime: createUnconfiguredMcpRuntime(),
-      resolveCaller: () => devMcpSession(),
-    })
-    expect((await client.listTools()).tools).toHaveLength(12)
-    const result = await client.callTool({ name: "unsealed_crm_describe_objects", arguments: {} })
-    expect(result.isError).toBe(true)
-    expect(textOf(result)).toContain("MCP_RUNTIME_NOT_CONFIGURED")
-    await client.close()
-  })
-
-  test("production defaults are closed: no CRM, no caller", async () => {
-    const runtime = defaultMcpRuntime("production")
-    expect(() => runtime.reports.describeObjects()).toThrow("no CRM runtime wired")
-    const caller = await defaultMcpSessionResolver("production")()
-    expect(caller.session).toBeNull()
-    // ...and development is usable, which is the whole point of the split.
-    expect((await defaultMcpSessionResolver("development")()).session).not.toBeNull()
   })
 })

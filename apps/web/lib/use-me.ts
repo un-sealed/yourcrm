@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
 import { ApiError, apiFetchRaw } from "./api-client"
+import { useSharedQuery } from "./shared-query"
 import { CURRENT_USER_PATH } from "./session-expiry"
 import {
   deniedReason,
@@ -36,7 +36,7 @@ type MeResponse = {
  * an error: an API that cannot be reached says nothing about the person.
  */
 export function useCurrentUser() {
-  return useQuery({
+  return useSharedQuery({
     queryKey: ["me"],
     queryFn: async ({ signal }): Promise<CurrentUser | null> => {
       try {

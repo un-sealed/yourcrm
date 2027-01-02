@@ -1,47 +1,30 @@
-# ---------------------------------------------------------------------------
-# Unsealed CRM — Docker build context exclusions.
-# Keeps `node_modules`, build output, local data and secrets out of the
-# image build context so `docker build` ships kilobytes, not hundreds of MB.
-# ---------------------------------------------------------------------------
+# What `docker build` must not send to the builder. Patterns without `**/` only match at the root.
 
-# Dependencies (reinstalled in the `deps` stage via `bun install`)
-node_modules
+# Installed and built inside the image; the host's copies may be for another platform.
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.turbo
 
-# Build output (rebuilt inside the image; never copy host artifacts)
-.next
-out
-dist
-build
-coverage
-*.tsbuildinfo
+# Secrets. Images get their settings when they run.
+**/.env
+**/.env.*
+!**/.env.example
+infrastructure/env.production
+.deploy
 
-# Monorepo / tool caches
-.turbo
-
-# Version control
+# Not needed to build, and would throw away cached layers on every edit.
 .git
-
-# Test artifacts
-test-results
-playwright-report
-
-# Local stateful data (mounted as named volumes at runtime, never baked in)
-pgdata
-minio-data
-redisdata
-.drizzle
-
-# Secrets and local env (config comes from the runtime environment instead)
-.env
-.env.local
-.env.*.local
-
-# OS / editor noise
-.DS_Store
-*.log
-
-# Agent scratch state
-.agent-runs/
-
-# Local-only app (Expo client is not a server image target)
-apps/mobile
+.github
+docs
+*.md
+**/*.log
+**/.DS_Store
+.agent-runs
+# The browser tests. `next build` checks the types of every file it finds, so config and tests go together.
+apps/web/e2e
+apps/web/playwright.config.ts
+apps/web/playwright-report
+apps/web/test-results
