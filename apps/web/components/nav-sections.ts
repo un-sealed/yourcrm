@@ -8,7 +8,7 @@ export type NavItem = {
   /**
    * Workspace permission needed for the page to be useful. Entries the
    * caller's role cannot use are left out of the sidebar, mobile menu and
-   * command palette (`navForRole` in sidebar-nav.ts). Ergonomics only — the
+   * command palette (`navFor` in sidebar-nav.ts). Ergonomics only — the
    * page and the API still enforce it. Omitted = every member can use it.
    */
   requires?: PermissionAction
