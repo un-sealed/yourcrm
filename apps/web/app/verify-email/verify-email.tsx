@@ -19,6 +19,10 @@ type EmailLink = {
 /** Where the link in a "confirm your email" mail leads. */
 export function VerifyEmail() {
   const token = useLinkToken()
+  return <Confirmation key={token} token={token} />
+}
+
+function Confirmation({ token }: { token: string | null | undefined }) {
   const link = useLinkCheck<EmailLink>("/api/v1/auth/email/check", token)
   const [confirmed, setConfirmed] = useState<EmailLink | null>(null)
   const [failure, setFailure] = useState<unknown>(null)

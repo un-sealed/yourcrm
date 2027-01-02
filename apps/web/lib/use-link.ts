@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react"
+import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { apiFetch } from "./api-client"
 
@@ -10,18 +10,20 @@ import { apiFetch } from "./api-client"
  * is used up before somebody presses a button.
  */
 
-function onHashChange(callback: () => void): () => void {
-  window.addEventListener("hashchange", callback)
-  return () => window.removeEventListener("hashchange", callback)
-}
-
-/** Null without a token, and undefined until the browser has had a look. */
+/**
+ * Null without a token, and undefined until the browser has had a look. Opening another link in
+ * the same tab changes only the part behind the "#", so the page stays and gets the new token:
+ * use it as the `key` of whatever remembers how far the person got with the old one.
+ */
 export function useLinkToken(): string | null | undefined {
-  return useSyncExternalStore(
-    onHashChange,
-    () => window.location.hash.slice(1) || null,
-    () => undefined,
-  )
+  const [token, setToken] = useState<string | null>()
+  useEffect(() => {
+    const read = () => setToken(window.location.hash.slice(1) || null)
+    read()
+    window.addEventListener("hashchange", read)
+    return () => window.removeEventListener("hashchange", read)
+  }, [])
+  return token
 }
 
 /** Asks the API what a link leads to. `checkPath` must be a route that leaves the link usable. */
@@ -37,7 +39,10 @@ export function useLinkCheck<T>(checkPath: string, token: string | null | undefi
   })
 }
 
-/** A used token is worth nothing, but it has no business in the history either. */
+/**
+ * A used token is worth nothing, but it has no business in the history either. The page keeps the
+ * one it has, because browsers only report a new "#" when somebody goes there.
+ */
 export function forgetLinkToken(): void {
   const { pathname, search } = window.location
   window.history.replaceState(window.history.state, "", pathname + search)

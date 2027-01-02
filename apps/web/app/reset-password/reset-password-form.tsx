@@ -13,6 +13,10 @@ import { CheckingLink, INCOMPLETE_LINK, isLinkProblem, LinkProblem } from "../lo
 /** Where the link in a "reset your password" email leads. */
 export function ResetPasswordForm() {
   const token = useLinkToken()
+  return <NewPassword key={token} token={token} />
+}
+
+function NewPassword({ token }: { token: string | null | undefined }) {
   const link = useLinkCheck<{ email: string }>("/api/v1/auth/password/check", token)
   const [password, setPassword] = useState("")
   const [done, setDone] = useState(false)

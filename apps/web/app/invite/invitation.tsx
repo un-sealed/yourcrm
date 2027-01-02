@@ -45,6 +45,10 @@ const strong = "font-semibold text-ink-primary"
 
 export function Invitation() {
   const token = useLinkToken()
+  return <OpenInvitation key={token} token={token} />
+}
+
+function OpenInvitation({ token }: { token: string | null | undefined }) {
   const link = useLinkCheck<InvitationView>("/api/v1/auth/invitations/check", token)
   const [failure, setFailure] = useState<unknown>(null)
   const [pending, setPending] = useState(false)
@@ -129,8 +133,6 @@ export function Invitation() {
       return (
         <AuthShell>
           <SignInSteps
-            // Starts over when the invitation in the address is replaced by another.
-            key={invitation.email}
             email={invitation.email}
             intro={intro}
             submitLabel="Log in and join"
