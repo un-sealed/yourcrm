@@ -168,16 +168,43 @@ describe("mcp/permission-inheritance", () => {
 
   test("identity comes from the session: arguments cannot widen the scope", async () => {
     const { toolset } = setup()
-    const result = (
-      await toolset.call(
-        "unsealed_crm_list_deals",
-        // A hopeful client trying to pass itself off as somebody else.
-        { workspaceId: "ws_other", actorId: "user_admin", role: "owner", scope: "workspace" },
-        callerFor("user_viewer", "viewer"),
-      )
-    ).result as QueryResult
+    const list = (args: Record<string, unknown>) =>
+      toolset.call("unsealed_crm_list_deals", args, callerFor("user_viewer", "viewer"))
+    // A hopeful client trying to pass itself off as somebody else.
+    for (const claim of [
+      { workspaceId: "ws_other" },
+      { actorId: "user_admin" },
+      { role: "owner" },
+      { scope: "workspace" },
+      { objectType: "person" },
+    ]) {
+      await expect(list(claim)).rejects.toThrow(`no argument "${Object.keys(claim)[0]}"`)
+    }
+    const result = (await list({})).result as QueryResult
     expect(result.scope).toBe("own")
     expect(result.rows.map((row) => row.id)).toEqual(["deal_3"])
+  })
+
+  test("a misspelled filter is refused instead of answered with every record", async () => {
+    const { toolset } = setup()
+    const count = (args: Record<string, unknown>) =>
+      toolset.call(
+        "unsealed_crm_query_records",
+        { objectType: "deal", aggregations: [{ fn: "count" }], ...args },
+        callerFor("user_dev", "owner"),
+      )
+    await expect(count({ where: { stage: "won" } })).rejects.toThrow(
+      'There is no argument "where". Possible here: objectType, filters,',
+    )
+    const inside = [{ fn: "count", where: { stage: "won" } }]
+    await expect(count({ aggregations: inside })).rejects.toThrow(
+      'There is no argument "aggregations.where". Possible here: fn, field, label.',
+    )
+    await expect(
+      toolset.call("unsealed_crm_ping", { verbose: true }, callerFor("user_dev", "owner")),
+    ).rejects.toThrow("This tool takes none.")
+    const open = [{ field: "stage", operator: "eq", value: "proposal" }]
+    expect((await count({ filters: open })).result).toMatchObject({ rows: [{ count_0: 1 }] })
   })
 })
 

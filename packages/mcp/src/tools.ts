@@ -124,6 +124,31 @@ function withoutProperty(schema: McpJsonSchema, key: string): McpJsonSchema {
   return { ...schema, properties, required: schema.required.filter((name) => name !== key) }
 }
 
+/**
+ * Refuses arguments the schema does not have. Clients may ignore the schema, and
+ * leaving a name out without a word answers a question nobody asked: with "where"
+ * instead of "filters", the number of won deals is the number of all deals.
+ */
+function requireKnownArguments(schema: unknown, value: unknown, path = ""): void {
+  if (!isRecord(schema)) return
+  if (Array.isArray(value)) {
+    for (const entry of value) requireKnownArguments(schema.items, entry, path)
+    return
+  }
+  const known = schema.properties
+  if (!isRecord(value) || !isRecord(known) || schema.additionalProperties !== false) return
+  for (const [name, entry] of Object.entries(value)) {
+    if (!Object.hasOwn(known, name)) {
+      const possible = Object.keys(known).join(", ")
+      throw new McpCallError(
+        "BAD_REQUEST",
+        `There is no argument "${path}${truncate(name, 64)}". ${possible ? `Possible here: ${possible}.` : "This tool takes none."}`,
+      )
+    }
+    requireKnownArguments(known[name], entry, `${path}${name}.`)
+  }
+}
+
 const NO_ARGUMENTS: McpJsonSchema = {
   type: "object",
   properties: {},
@@ -683,6 +708,7 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       if (isNestedTooDeep(args)) {
         throw new McpCallError("BAD_REQUEST", "The arguments are nested too deep.")
       }
+      requireKnownArguments(tool.inputSchema, args)
       outcome = await tool.handler(args, { service, session, caller })
     } catch (err) {
       const { code } = describeMcpFailure(err)
