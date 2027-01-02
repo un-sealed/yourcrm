@@ -2,6 +2,7 @@ import { createMiddleware } from "hono/factory"
 import type { RateLimiter, Session, WorkspaceRole } from "@unsealed-crm/auth"
 import {
   looksLikePublicApiKey,
+  roleExceedsCeiling,
   type ResolvedPublicApiKey,
 } from "@unsealed-crm/crm/src/api-webhooks"
 import { captureException } from "@unsealed-crm/observability"
@@ -32,6 +33,32 @@ import { tooManyRequests } from "./rate-limit"
 
 export type PublicApiKeyResolver = (rawKey: string) => Promise<ResolvedPublicApiKey | null>
 
+/** A person's role in a workspace today, or null when they are not (or no longer) in it. */
+export type WorkspaceRoleLookup = (workspaceId: string, userId: string) => Promise<string | null>
+
+/**
+ * A key may never do more than the person who made it (spec 32 §8). Creating
+ * one checks that once; this checks it on every use, because people change
+ * roles and leave. Without it somebody who was deactivated would keep their
+ * access through a key they still have, although the members page promises
+ * that they lose it immediately.
+ *
+ * Such a key ends in the same 401 as a revoked one. It works again when its
+ * maker is reactivated.
+ */
+export function limitToCreator(
+  resolve: PublicApiKeyResolver,
+  roleOf: WorkspaceRoleLookup,
+): PublicApiKeyResolver {
+  return async (rawKey) => {
+    const key = await resolve(rawKey)
+    if (!key?.createdBy) return null
+    const ceiling = await roleOf(key.workspaceId, key.createdBy)
+    if (ceiling === null) return null
+    return roleExceedsCeiling(key.role, ceiling) ? { ...key, role: ceiling } : key
+  }
+}
+
 const WORKSPACE_ROLES: readonly WorkspaceRole[] = ["owner", "admin", "member", "viewer"]
 
 /**
@@ -46,12 +73,14 @@ function toWorkspaceRole(role: string): WorkspaceRole {
 /**
  * Build the session a key acts as.
  *
- * `user.id` is the key's ISSUER when there is one, so audit rows point at
- * a real person (and `audit_events.actor_id` is a uuid column, which a
- * synthetic `apikey:…` string would violate). It falls back to the key's
- * own id — also a uuid — when the issuer is gone. `user.name` says plainly
- * that the actor is a key, so an audit reader is never misled into
- * thinking the human was at a keyboard.
+ * `user.id` is the person who made the key, because `audit_events.actor_id`
+ * is a uuid column and a synthetic `apikey:…` string would violate it. The
+ * key's own id, also a uuid, stands in when there is no such person;
+ * `limitToCreator()` refuses those keys before they get here.
+ *
+ * NOTE: audit rows store only that id, so a change made with a key reads as
+ * if its maker had made it. `via` is what an audit writer would need to
+ * tell the two apart.
  */
 export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
   const role = toWorkspaceRole(key.role)

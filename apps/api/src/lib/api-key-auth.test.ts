@@ -1,0 +1,83 @@
+import { describe, expect, test } from "bun:test"
+import type { ResolvedPublicApiKey } from "@unsealed-crm/crm/src/api-webhooks"
+import { Hono } from "hono"
+import type { AppEnv } from "../hono-env"
+import { limitToCreator, publicApiKeyAuth } from "./api-key-auth"
+
+const RAW = `ucrm_sk_${"k".repeat(43)}`
+
+const storedKey = (overrides: Partial<ResolvedPublicApiKey> = {}): ResolvedPublicApiKey => ({
+  id: "key_1",
+  workspaceId: "ws_1",
+  name: "CI",
+  role: "admin",
+  createdBy: "user_1",
+  expiresAt: null,
+  ...overrides,
+})
+
+describe("api/lib/api-key-auth: a key never outranks the person who made it", () => {
+  /** The role a key ends up with when its maker has `creatorRole` today. */
+  async function roleToday(key: ResolvedPublicApiKey, creatorRole: string | null) {
+    const asked: string[] = []
+    const resolve = limitToCreator(
+      async () => key,
+      async (workspaceId, userId) => {
+        asked.push(`${workspaceId}/${userId}`)
+        return creatorRole
+      },
+    )
+    return { role: (await resolve(RAW))?.role ?? null, asked }
+  }
+
+  test("it keeps its own role while its maker may do at least as much", async () => {
+    expect(await roleToday(storedKey(), "admin")).toEqual({ role: "admin", asked: ["ws_1/user_1"] })
+    expect((await roleToday(storedKey({ role: "viewer" }), "owner")).role).toBe("viewer")
+  })
+
+  test("it follows its maker down", async () => {
+    expect((await roleToday(storedKey(), "member")).role).toBe("member")
+    expect((await roleToday(storedKey({ role: "member" }), "viewer")).role).toBe("viewer")
+  })
+
+  test("it stops working when its maker has left the workspace", async () => {
+    expect((await roleToday(storedKey(), null)).role).toBeNull()
+  })
+
+  test("nobody to answer for it: it does not work either", async () => {
+    expect(await roleToday(storedKey({ createdBy: null }), "owner")).toEqual({
+      role: null,
+      asked: [],
+    })
+  })
+
+  test("an unknown key stays unknown", async () => {
+    const resolve = limitToCreator(
+      async () => null,
+      async () => "owner",
+    )
+    expect(await resolve(RAW)).toBeNull()
+  })
+})
+
+describe("api/lib/api-key-auth: the session a key acts as", () => {
+  test.each(["own", "workspace"] as const)(
+    "carries the workspace's record visibility (%s)",
+    async (rule) => {
+      const app = new Hono<AppEnv>()
+      app.use(
+        publicApiKeyAuth({
+          resolve: async () => storedKey(),
+          loadRecordVisibility: async (workspaceId) => (workspaceId === "ws_1" ? rule : undefined),
+        }),
+      )
+      app.get("/", (c) => c.json(c.get("session")))
+      const res = await app.request("/", { headers: { authorization: `Bearer ${RAW}` } })
+      expect(await res.json()).toMatchObject({
+        workspaceId: "ws_1",
+        recordVisibility: rule,
+        via: "api_key",
+      })
+    },
+  )
+})

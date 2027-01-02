@@ -2,10 +2,18 @@ import { Hono } from "hono"
 import { cors } from "hono/cors"
 import type { AuthStore } from "@unsealed-crm/auth"
 import { getDb } from "@unsealed-crm/database"
-import { findWorkspaceRecordVisibility } from "@unsealed-crm/database/src/schema/auth"
+import {
+  findWorkspaceRecordVisibility,
+  listMembershipsForUser,
+} from "@unsealed-crm/database/src/schema/auth"
 import type { AppEnv } from "./hono-env"
 import { getEnv } from "./env"
-import { publicApiKeyAuth, type PublicApiKeyResolver } from "./lib/api-key-auth"
+import {
+  limitToCreator,
+  publicApiKeyAuth,
+  type PublicApiKeyResolver,
+  type WorkspaceRoleLookup,
+} from "./lib/api-key-auth"
 import { createOriginCheck } from "./lib/origins"
 import { createRateLimiter } from "./lib/rate-limit"
 import { auth, denyApiKeys } from "./middleware/auth"
@@ -48,6 +56,13 @@ const PERSONAL_PATHS = [
   "/api/v1/ai/chat/*",
   "/api/v1/ai/governance/*",
 ]
+
+/** The same memberships a signed-in session gets its role from. */
+const currentRoleOf: WorkspaceRoleLookup = async (workspaceId, userId) => {
+  const memberships = await listMembershipsForUser(getDb(), userId)
+  const membership = memberships.find((m) => m.workspaceId === workspaceId)
+  return membership ? (membership.role ?? "viewer") : null
+}
 
 export function createApp(deps: AppDeps = {}) {
   const app = new Hono<AppEnv>()
@@ -92,7 +107,7 @@ export function createApp(deps: AppDeps = {}) {
   app.use(
     "/api/*",
     publicApiKeyAuth({
-      resolve: deps.resolveApiKey ?? resolvePublicApiKey,
+      resolve: deps.resolveApiKey ?? limitToCreator(resolvePublicApiKey, currentRoleOf),
       limiter: createRateLimiter("apiKey"),
       loadRecordVisibility: deps.resolveApiKey
         ? undefined
