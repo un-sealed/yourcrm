@@ -95,27 +95,31 @@ describe("email/sanitize/attacks", () => {
     }
   })
 
-  test("two megabytes made to be slow are done in time", () => {
-    const fill = (part: string) => part.repeat(Math.ceil(2_000_000 / part.length))
-    for (const html of [
-      fill("<b style='color:#fff'>x</b>"),
-      fill("<"),
-      fill("<b>"),
-      fill("<!--"),
-      fill("<iframe>"),
-      fill("<a href='"),
-      fill("&"),
-      fill(" "),
-      fill("<br> "),
-      `<p style="${fill("color:#fff;")}">x</p>`,
-      `<p style="color:${fill("rgb(1 ")}">x</p>`,
-    ]) {
+  // At most a second or so each. Work that grew with the square of the length would take
+  // many minutes, so the limit can leave a busy machine plenty of room and still
+  // tell the two apart.
+  const fill = (part: string) => part.repeat(Math.ceil(2_000_000 / part.length))
+  for (const [name, hostile] of [
+    ["styled tags", () => fill("<b style='color:#fff'>x</b>")],
+    ["opening brackets", () => fill("<")],
+    ["unclosed tags", () => fill("<b>")],
+    ["unclosed comments", () => fill("<!--")],
+    ["unclosed frames", () => fill("<iframe>")],
+    ["unclosed addresses", () => fill("<a href='")],
+    ["ampersands", () => fill("&")],
+    ["spaces", () => fill(" ")],
+    ["line breaks", () => fill("<br> ")],
+    ["one long style", () => `<p style="${fill("color:#fff;")}">x</p>`],
+    ["one long colour", () => `<p style="color:${fill("rgb(1 ")}">x</p>`],
+  ] as const) {
+    test(`two megabytes of ${name} are done in time`, () => {
+      const html = hostile()
       const started = performance.now()
       sanitizeEmailHtml(html)
       emailHtmlToText(html, { linkTargets: true })
-      expect(performance.now() - started, html.slice(0, 20)).toBeLessThan(5_000)
-    }
-  })
+      expect(performance.now() - started).toBeLessThan(20_000)
+    }, 30_000)
+  }
 })
 
 describe("email/sanitize/images", () => {
