@@ -19,6 +19,7 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     because: `The caller presents a secret that only they have (the hash of a random token, or the
       token itself), and no workspace is known before the row is found. The row names it.`,
     statements: [
+      "repositories/api-webhooks-repository.ts findApiKeyByRawKey: join users",
       "repositories/api-webhooks-repository.ts findApiKeyByRawKey: select publicApiKeys",
       "repositories/marketing-repository.ts findByToken: select marketingConsents",
       "repositories/marketing-repository.ts unsubscribeByToken: update marketingConsents",

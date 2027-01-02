@@ -77,6 +77,8 @@ export type ResolvedPublicApiKey = {
   scope: string
   /** User who issued the key — the actor writes are attributed to. */
   createdBy: string | null
+  /** Whether that person has confirmed their address. Until then the key writes to no outsider. */
+  creatorConfirmed: boolean
   expiresAt: Date | null
 }
 

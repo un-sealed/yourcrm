@@ -91,6 +91,7 @@ export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
       id: actorId,
       email: `${key.id}@api-key.invalid`,
       name: `API key: ${key.name}`,
+      emailVerified: key.creatorConfirmed,
     },
     memberships: [{ workspaceId: key.workspaceId, role }],
     workspaceId: key.workspaceId,

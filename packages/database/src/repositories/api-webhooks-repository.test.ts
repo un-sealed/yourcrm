@@ -237,6 +237,7 @@ describe("database/api-webhooks-repository/api-keys", () => {
             role: "viewer",
             scope: "mcp",
             createdBy: "u1",
+            creatorConfirmed: true,
             expiresAt: null,
           },
         ],

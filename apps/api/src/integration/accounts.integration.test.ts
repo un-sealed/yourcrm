@@ -281,15 +281,27 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts on Postgres", () => {
     expect((await sessionOf(admin.token)).workspaceId).toBe(workspaceId)
 
     const keys = createApiWebhooksRepository()
-    const rawKey = `ucrm_sk_${generateSessionToken()}`
-    await keys.createApiKey(
-      db,
-      workspaceId,
-      { name: "CI", role: "admin", scope: "api", rawKey, keyPrefix: "ucrm_sk", lastFour: rawKey.slice(-4) },
-      admin.session.user.id,
-    )
+    const keyOf = async (userId: string) => {
+      const rawKey = `ucrm_sk_${generateSessionToken()}`
+      const key = { name: "CI", role: "admin", scope: "api", keyPrefix: "ucrm_sk" }
+      await keys.createApiKey(
+        db,
+        workspaceId,
+        { ...key, rawKey, lastFour: rawKey.slice(-4) },
+        userId,
+      )
+      return rawKey
+    }
+    const rawKey = await keyOf(admin.session.user.id)
     const own = await inviteTo({ ...admin.session, workspaceId }, "accomplice@example.com", "admin")
-    expect(await keys.findApiKeyByRawKey(db, rawKey, new Date())).not.toBeNull()
+    // The mailed invitation confirmed the address of one, nothing that of the other.
+    expect(await keys.findApiKeyByRawKey(db, rawKey, new Date())).toMatchObject({
+      creatorConfirmed: true,
+    })
+    const ownersKey = await keyOf(owner.session.user.id)
+    expect(await keys.findApiKeyByRawKey(db, ownersKey, new Date())).toMatchObject({
+      creatorConfirmed: false,
+    })
 
     const member = await settings.findActiveMemberByUser(db, workspaceId, admin.session.user.id)
     const ended = await settings.deactivateMember(db, workspaceId, member?.membershipId ?? "")
