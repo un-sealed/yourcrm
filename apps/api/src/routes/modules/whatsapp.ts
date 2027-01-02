@@ -110,6 +110,12 @@ function defaultService(): WhatsAppService {
       list: (workspaceId, query) => repository.listConversations(db, { workspaceId, ...query }),
       findById: (workspaceId, id) => repository.findConversationById(db, workspaceId, id),
       findOrCreate: async (workspaceId, input, actorId) => {
+        // Otherwise people open a conversation in which nobody can ever write.
+        // A connection in trouble is fine: messages still come in through it.
+        const connectionId = String(input.connectionId)
+        if (!(await findConnection(workspaceId, connectionId))) {
+          throw new WhatsAppNotConnectedError(connectionId)
+        }
         const { row, created } = await repository.findOrCreateConversation(
           db,
           workspaceId,
@@ -228,8 +234,17 @@ const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 409 | 500 | 502> = {
   WHATSAPP_SEND_FAILED: 502,
 }
 
+/** WhatsApp's own rules, for whoever tried to write. The texts of the service name ids. */
+const SENDING_RULES: Record<string, string> = {
+  WHATSAPP_SESSION_WINDOW_CLOSED:
+    "You can write freely for 24 hours after their last message. Until they write again, send an approved template.",
+  TEMPLATE_NOT_APPROVED: "WhatsApp has not approved this template, so it cannot be sent.",
+}
+
 function mapError(c: Context<AppEnv>, err: unknown) {
   const requestId = c.get("requestId") as string | undefined
+  const code = err instanceof Error ? (err as { code?: string }).code : undefined
+  const rule = code ? SENDING_RULES[code] : undefined
   if (err instanceof PermissionDeniedError) {
     return c.json(errorEnvelope("FORBIDDEN", err.message, requestId), 403)
   }
@@ -241,16 +256,17 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   }
   // Nobody can send: the connection is gone, or its provider is one this
   // server does not have (the simulated one, in production). The caller gets
-  // the same sentence `GET /integrations/channels` has for it.
-  if (err instanceof WhatsAppNotConnectedError) {
-    const offered = getIntegrationProviderRegistry().byCapability("messaging.send").length > 0
+  // the same sentence `GET /integrations/channels` has for it. Without any
+  // provider it replaces WhatsApp's own rules, because following them would
+  // not help.
+  const offered = getIntegrationProviderRegistry().byCapability("messaging.send").length > 0
+  if (err instanceof WhatsAppNotConnectedError || (rule && !offered)) {
     const reason = integrationChannelReason("whatsapp", offered ? "not_connected" : "not_offered")
-    return c.json(errorEnvelope(err.code, reason, requestId), 409)
+    return c.json(errorEnvelope("WHATSAPP_NOT_CONNECTED", reason, requestId), 409)
   }
-  if (err instanceof Error) {
-    const code = (err as { code?: string }).code
-    const status = code ? STATUS_BY_CODE[code] : undefined
-    if (code && status) return c.json(errorEnvelope(code, err.message, requestId), status)
+  const status = code ? STATUS_BY_CODE[code] : undefined
+  if (err instanceof Error && code && status) {
+    return c.json(errorEnvelope(code, rule ?? err.message, requestId), status)
   }
   throw err
 }
