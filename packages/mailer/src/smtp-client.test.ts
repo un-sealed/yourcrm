@@ -143,6 +143,43 @@ describe("mailer/smtp-client: verify", () => {
     expect(server.messages).toHaveLength(0)
   })
 
+  test("a line that dies after the message leaves open whether it arrived", async () => {
+    for (const pool of [false, true]) {
+      const server = await serve({ hangUpAt: "END" })
+      const client = clientFor(server, { security: "opportunistic", pool })
+      const error = await failureOf(client.send(message))
+      // Once, also with kept connections: a second try could be a second email.
+      expect(server.messages).toHaveLength(1)
+      expect(error).toMatchObject({ maybeDelivered: true, responseCode: null })
+      client.close()
+    }
+  })
+
+  test("a line that dies before the message leaves nothing open", async () => {
+    for (const pool of [false, true]) {
+      const server = await serve({ hangUpAt: "RCPT" })
+      const client = clientFor(server, { security: "opportunistic", pool })
+      const error = await failureOf(client.send(message))
+      expect(server.messages).toHaveLength(0)
+      expect(error).toMatchObject({ maybeDelivered: false, retryable: true })
+      // A kept connection may have been closed before, so that one is tried twice.
+      expect(server.connections).toBe(pool ? 2 : 1)
+      client.close()
+    }
+  })
+
+  test("any reply settles it: the message was not taken", async () => {
+    for (const replies of [{ END: "451 4.3.0 later" }, { END: "554 5.7.1 spam" }]) {
+      const server = await serve({ replies })
+      const client = clientFor(server, { security: "opportunistic" })
+      const error = await failureOf(client.send(message))
+      expect(error).toMatchObject({ kind: "refused", maybeDelivered: false })
+      // For the people who have to fix it. The message stays free of it.
+      expect(error.detail).toBe(replies.END)
+      expect(error.message).not.toContain("5.7.1")
+    }
+  })
+
   test("a closed port and a silent server end quickly and may be tried again", async () => {
     const server = await serve()
     const { port } = server
@@ -151,7 +188,7 @@ describe("mailer/smtp-client: verify", () => {
     const closed = await failureOf(
       createSmtpClient({ host: "127.0.0.1", port, security: "opportunistic" }).verify(),
     )
-    expect(closed).toMatchObject({ kind: "connect", retryable: true, beforeMessage: true })
+    expect(closed).toMatchObject({ kind: "connect", retryable: true, maybeDelivered: false })
 
     const silent = await serve({ silent: true })
     const started = Date.now()

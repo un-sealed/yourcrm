@@ -18,6 +18,8 @@ export type FakeSmtpOptions = {
   replies?: Partial<Record<"GREETING" | "MAIL" | "RCPT" | "DATA" | "END", string>>
   /** Accept the connection and then say nothing. */
   silent?: boolean
+  /** Close the connection instead of answering: at a command, or after the whole message. */
+  hangUpAt?: "RCPT" | "END"
 }
 
 export type FakeSmtpServer = {
@@ -73,6 +75,7 @@ export async function startFakeSmtpServer(options: FakeSmtpOptions = {}): Promis
           state.messages.push(buffer.slice(0, end))
           buffer = buffer.slice(end + 5)
           receivingMessage = false
+          if (options.hangUpAt === "END") return socket.destroy()
           reply(options.replies?.END ?? "250 2.0.0 queued")
           continue
         }
@@ -82,6 +85,7 @@ export async function startFakeSmtpServer(options: FakeSmtpOptions = {}): Promis
         buffer = buffer.slice(end + 2)
         state.commands.push({ line, encrypted })
         const verb = (line.split(" ")[0] ?? "").toUpperCase()
+        if (verb === options.hangUpAt) return socket.destroy()
 
         if (verb === "EHLO") {
           const starttls = options.offerStartTls ?? Boolean(options.certificate)

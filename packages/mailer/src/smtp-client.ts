@@ -1,7 +1,9 @@
 import { isIP } from "node:net"
-import nodemailer from "nodemailer"
+import { Readable } from "node:stream"
+import nodemailer, { type SendMailOptions } from "nodemailer"
 import SMTPConnection from "nodemailer/lib/smtp-connection"
 import type { Mailbox } from "@unsealed-crm/config"
+import { singleLine } from "./message"
 
 /**
  * A thin layer over nodemailer shared by the system transport and the
@@ -101,23 +103,30 @@ export class SmtpClientError extends Error {
   readonly kind: SmtpFailureKind
   /** The server's three-digit reply, when it gave one. */
   readonly responseCode: number | null
+  /** The server's own words. They can hold an address, so they never go into `message`. */
+  readonly detail: string | null
   readonly retryable: boolean
-  /** False once the message may have reached the server, so a second try could deliver twice. */
-  readonly beforeMessage: boolean
+  /**
+   * The line went dead after the server may have had the whole message. It
+   * may or may not arrive, so a second try could deliver it twice.
+   */
+  readonly maybeDelivered: boolean
 
   constructor(input: {
     kind: SmtpFailureKind
     responseCode: number | null
+    detail: string | null
     retryable: boolean
-    beforeMessage: boolean
+    maybeDelivered: boolean
     cause: unknown
   }) {
     super(describeFailure(input.kind, input.responseCode), { cause: input.cause })
     this.name = "SmtpClientError"
     this.kind = input.kind
     this.responseCode = input.responseCode
+    this.detail = input.detail
     this.retryable = input.retryable
-    this.beforeMessage = input.beforeMessage
+    this.maybeDelivered = input.maybeDelivered
   }
 }
 
@@ -160,39 +169,83 @@ export function createSmtpClient(options: SmtpClientOptions): SmtpClient {
         pool: true,
         maxConnections: 5,
         maxMessages: 100,
-        maxRequeues: 2,
+        // By itself the pool sends a message again after any lost connection,
+        // also when the server already had the text. `send` below knows better.
+        maxRequeues: 0,
       })
     : nodemailer.createTransport(shared)
+
+  // nodemailer reports every broken connection in the same way, before and
+  // after the message. The server asks for the text last, so its first read is
+  // the moment from which the message may have been taken.
+  transporter.use("stream", (mail, done) => {
+    const { onTextRequested } = mail.data as WatchedMail
+    const open = mail.message.createReadStream.bind(mail.message)
+    mail.message.createReadStream = (streamOptions) => {
+      const text = open(streamOptions)
+      return Readable.from(
+        (async function* () {
+          onTextRequested?.()
+          yield* text
+        })(),
+        { objectMode: false },
+      )
+    }
+    done()
+  })
+
+  function sendOnce(message: SmtpMessage): Promise<SmtpSendResult> {
+    let textRequested = false
+    const mail: WatchedMail = {
+      onTextRequested: () => {
+        textRequested = true
+      },
+      from: addressOf(message.from),
+      to: message.to.map(addressOf),
+      cc: message.cc?.map(addressOf),
+      bcc: message.bcc?.map(addressOf),
+      replyTo: message.replyTo ? addressOf(message.replyTo) : undefined,
+      subject: message.subject,
+      text: message.text,
+      html: message.html ?? undefined,
+      messageId: `<${message.messageId}>`,
+      inReplyTo: message.inReplyTo ? `<${message.inReplyTo}>` : undefined,
+      references: message.references?.map((id) => `<${id}>`),
+      headers: { ...message.headers },
+      attachments: message.attachments?.map((attachment) => ({
+        filename: attachment.fileName,
+        contentType: attachment.contentType,
+        content: Buffer.from(attachment.content),
+        ...(attachment.contentId
+          ? { cid: attachment.contentId, contentDisposition: "inline" as const }
+          : {}),
+      })),
+      signal: AbortSignal.timeout(timeouts.totalMs),
+    }
+    return new Promise((resolve, reject) => {
+      // The callback and not the promise: after a refusal nodemailer reads
+      // the text to throw it away, and a promise would only settle then.
+      transporter.sendMail(mail, (error, info) => {
+        if (error) reject(toSmtpClientError(error, textRequested))
+        else resolve({ rejected: (info.rejected ?? []).map(String) })
+      })
+    })
+  }
 
   return {
     async send(message) {
       try {
-        const info = await transporter.sendMail({
-          from: addressOf(message.from),
-          to: message.to.map(addressOf),
-          cc: message.cc?.map(addressOf),
-          bcc: message.bcc?.map(addressOf),
-          replyTo: message.replyTo ? addressOf(message.replyTo) : undefined,
-          subject: message.subject,
-          text: message.text,
-          html: message.html ?? undefined,
-          messageId: `<${message.messageId}>`,
-          inReplyTo: message.inReplyTo ? `<${message.inReplyTo}>` : undefined,
-          references: message.references?.map((id) => `<${id}>`),
-          headers: { ...message.headers },
-          attachments: message.attachments?.map((attachment) => ({
-            filename: attachment.fileName,
-            contentType: attachment.contentType,
-            content: Buffer.from(attachment.content),
-            ...(attachment.contentId
-              ? { cid: attachment.contentId, contentDisposition: "inline" as const }
-              : {}),
-          })),
-          signal: AbortSignal.timeout(timeouts.totalMs),
-        })
-        return { rejected: (info.rejected ?? []).map(String) }
+        return await sendOnce(message)
       } catch (error) {
-        throw toSmtpClientError(error)
+        // A server may close a kept connection just when it is used again.
+        const stale =
+          options.pool &&
+          error instanceof SmtpClientError &&
+          error.kind === "connect" &&
+          error.responseCode === null &&
+          !error.maybeDelivered
+        if (stale) return sendOnce(message)
+        throw error
       }
     },
 
@@ -229,6 +282,8 @@ export function createSmtpClient(options: SmtpClientOptions): SmtpClient {
   }
 }
 
+type WatchedMail = SendMailOptions & { onTextRequested?: () => void }
+
 function addressOf(mailbox: Mailbox): { name: string; address: string } {
   return { name: mailbox.name ?? "", address: mailbox.address }
 }
@@ -238,13 +293,14 @@ type NodemailerFailure = Error & {
   originalCode?: string
   command?: string
   responseCode?: number
+  response?: string
 }
 
 /** Node names its certificate errors this way; Bun uses the same names. */
 const CERTIFICATE_ERROR =
   /CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY|DECRYPT|DECODE)|ERR_TLS|ERR_SSL|HOSTNAME_MISMATCH/
 
-function toSmtpClientError(error: unknown): SmtpClientError {
+function toSmtpClientError(error: unknown, textRequested = false): SmtpClientError {
   const failure = (error instanceof Error ? error : new Error(String(error))) as NodemailerFailure
   const code = failure.code ?? ""
   const responseCode = typeof failure.responseCode === "number" ? failure.responseCode : null
@@ -264,8 +320,10 @@ function toSmtpClientError(error: unknown): SmtpClientError {
   return new SmtpClientError({
     kind,
     responseCode,
+    detail: kind === "refused" && failure.response ? singleLine(failure.response) : null,
     retryable: isRetryable(kind, responseCode),
-    beforeMessage: greeting || kind === "tls" || kind === "auth" || kind === "invalid",
+    // Any reply is an answer, and it was not "accepted".
+    maybeDelivered: textRequested && responseCode === null,
     cause: failure,
   })
 }
