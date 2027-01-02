@@ -299,7 +299,10 @@ export const openApiPaths = {
     delete: { summary: "Soft-delete a workflow", operationId: "deleteWorkflow" },
   },
   "/api/v1/automation/{id}/restore": {
-    post: { summary: "Restore a soft-deleted workflow", operationId: "restoreWorkflow" },
+    post: {
+      summary: "Restore a deleted workflow, switched off",
+      operationId: "restoreWorkflow",
+    },
   },
   "/api/v1/automation/{id}/enable": {
     post: {

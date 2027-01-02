@@ -147,6 +147,7 @@ export type WorkflowAutomationStore = {
     actorId?: string,
   ): Promise<WorkflowRecord | null>
   softDelete(workspaceId: string, id: string, actorId?: string): Promise<void>
+  /** Comes back switched off: switching on takes more than restoring does. */
   restore(workspaceId: string, id: string): Promise<void>
   /** Live, enabled definitions listening to this event. */
   listEnabledByTrigger(workspaceId: string, triggerEvent: string): Promise<WorkflowRecord[]>

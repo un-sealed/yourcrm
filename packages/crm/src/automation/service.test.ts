@@ -106,6 +106,7 @@ function createFakeAutomationStore() {
     },
     restore: async (workspaceId, id) => {
       workflows.restore(id, workspaceId)
+      workflows.update(id, workspaceId, { status: "disabled" })
     },
     listEnabledByTrigger: async (workspaceId, triggerEvent) =>
       workflows
@@ -538,6 +539,41 @@ describe("automation/execution", () => {
     expect(h.calls.createTask).toHaveLength(0)
   })
 
+  test("turning an automation off stops the runs that still wait for it", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    const workflow = seedWorkflow(h)
+    const result = await h.service.dispatch(personCreated())
+    const runId = String(result.decisions[0]?.runId)
+    const member = makeServiceContext({ workspaceId: WS, actorId: "member_1", role: "member" })
+    await h.service.setEnabled(member, workflow.id, false)
+
+    const outcome = await h.service.executeRun(WS, runId)
+    expect(outcome).toEqual({
+      runId,
+      status: "skipped",
+      executedSteps: 0,
+      error: "Skipped, because this automation was turned off before the run could start.",
+    })
+    expect(h.calls.createTask).toHaveLength(0)
+    expect(h.runs.get(runId)?.status).toBe("skipped")
+  })
+
+  test("a run of a deleted automation says so without an internal id", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    const workflow = seedWorkflow(h)
+    const result = await h.service.dispatch(personCreated())
+    const runId = String(result.decisions[0]?.runId)
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "admin_1", role: "admin" })
+    await h.service.softDelete(admin, workflow.id)
+
+    const outcome = await h.service.executeRun(WS, runId)
+    expect(outcome).toMatchObject({
+      status: "failed",
+      error: "This automation was deleted before the run could start.",
+    })
+    expect(h.calls.createTask).toHaveLength(0)
+  })
+
   test("a manual test run takes the production path", async () => {
     const h = makeHarness({ roles: ADMIN_ROLES, driveInline: true })
     const workflow = seedWorkflow(h)
@@ -792,6 +828,16 @@ describe("automation/idempotency", () => {
       interrupted: true,
       stepIndex: 0,
     })
+  })
+
+  test("a run that had already begun is finished, also when its automation was turned off", async () => {
+    const { h, runId } = await abandonedRun("running")
+    for (const workflow of h.workflows.list(WS)) {
+      h.workflows.update(workflow.id, WS, { status: "disabled" })
+    }
+    const outcome = await h.service.executeRun(WS, runId)
+    expect(outcome.status).toBe("failed")
+    expect([...h.steps.values()].map((step) => step.status)).toEqual(["interrupted"])
   })
 
   test("a step that had failed ends the run with its own reason", async () => {

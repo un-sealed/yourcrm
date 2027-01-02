@@ -560,7 +560,23 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
 
     const workflow = await deps.store.findById(workspaceId, run.workflowId)
     if (!workflow) {
-      return finishRun(run, "failed", 0, `workflow ${run.workflowId} no longer exists`)
+      return finishRun(run, "failed", 0, "This automation was deleted before the run could start.")
+    }
+    const envelope = triggerEnvelopeOf(run)
+    // Switching an automation off also stops what is still waiting for it. Not
+    // a test run, trying out one that is off is what that is for, and not a run
+    // that has already done something: that is finished like any other.
+    if (
+      !envelope.manual &&
+      workflow.status !== "enabled" &&
+      (await deps.store.listRunSteps(workspaceId, run.id)).length === 0
+    ) {
+      return finishRun(
+        run,
+        "skipped",
+        0,
+        "Skipped, because this automation was turned off before the run could start.",
+      )
     }
     // LOOP PROTECTION, second line: a payload that claims a legal depth
     // cannot outrun the record.
@@ -607,7 +623,6 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       })
     }
 
-    const envelope = triggerEnvelopeOf(run)
     if (!ownerMaySeeRecord(actorCtx, envelope)) {
       return finishRun(
         run,

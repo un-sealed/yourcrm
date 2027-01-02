@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import { tags } from "../schema/tags"
 import {
@@ -396,6 +396,23 @@ export function createAutomationRepository() {
       return rows[0] ?? null
     },
 
+    /**
+     * Comes back switched off. Restoring takes less than switching on does, so
+     * an automation that was on when it was deleted must not start by itself.
+     */
+    async restore(db: Database, workspaceId: string, id: string): Promise<void> {
+      await db
+        .update(workflows)
+        .set({ deletedAt: null, status: "disabled", updatedAt: new Date() })
+        .where(
+          and(
+            eq(workflows.id, id),
+            eq(workflows.workspaceId, workspaceId),
+            isNotNull(workflows.deletedAt),
+          ),
+        )
+    },
+
     async findById(db: Database, workspaceId: string, id: string): Promise<Workflow | null> {
       // The shared base narrows rows to the BaseRecord columns; re-cast here
       // so callers get the full Workflow shape.
@@ -773,13 +790,38 @@ export function createAutomationRepository() {
     ): Promise<{ tagId: string }> {
       const repo = createTagsRepository()
       const normalized = normalizeTagName(name)
-      const found = await repo.list(db, {
-        workspaceId,
-        limit: 1,
-        where: [ilike(tags.name, normalized)],
-      })
-      const existing = found.data[0] as { id: string } | undefined
-      const tag = existing ?? (await repo.create(db, workspaceId, { name: normalized }, actorId))
+      // The same comparison as the unique index. `ilike` would read a "%" or
+      // "_" in the name as a pattern and find another tag.
+      const find = async () => {
+        const rows = await db
+          .select({ id: tags.id })
+          .from(tags)
+          .where(
+            and(
+              eq(tags.workspaceId, workspaceId),
+              sql`lower(${tags.name}) = lower(${normalized})`,
+              isNull(tags.deletedAt),
+            ),
+          )
+          .limit(1)
+        return rows[0]
+      }
+      let tag = await find()
+      if (!tag) {
+        // Ten new records start ten runs, and all of them need the same new
+        // tag at the same moment. One creates it, the others use that one.
+        const created = await db
+          .insert(tags)
+          .values({
+            workspaceId,
+            name: normalized,
+            ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+          })
+          .onConflictDoNothing()
+          .returning({ id: tags.id })
+        tag = created[0] ?? (await find())
+      }
+      if (!tag) throw new WorkflowDefinitionError(`tag '${normalized}' was deleted meanwhile`)
       await repo.attach(db, workspaceId, tag.id, target.entityType, target.entityId, actorId)
       return { tagId: tag.id }
     },
