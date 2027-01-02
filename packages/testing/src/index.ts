@@ -1,3 +1,18 @@
+export {
+  FAKE_AI_API_KEY,
+  FAKE_AI_LEAKY_MESSAGE,
+  FAKE_AI_MODEL,
+  startFakeAiProvider,
+} from "./ai-provider"
+export type {
+  FakeAiBehaviour,
+  FakeAiDialect,
+  FakeAiMessage,
+  FakeAiProvider,
+  FakeAiProviderOptions,
+  FakeAiReply,
+  FakeAiRequest,
+} from "./ai-provider"
 export { createApiClient, decodeTestSession, encodeTestSession, TEST_SESSION_HEADER } from "./api"
 export type {
   ApiClientOptions,
@@ -19,3 +34,5 @@ export { createStore } from "./store"
 export type { InMemoryStore } from "./store"
 export { createIdGenerator, freezeTime, nextId, resetIdCounter } from "./time"
 export type { FrozenTime, IdGeneratorOptions } from "./time"
+export { createFakeAiUsageStore } from "./ai-usage"
+export type { FakeAiUsageStore } from "./ai-usage"

@@ -38,31 +38,26 @@ Rules baked into the shape:
   returns the calls the model _wants_; running them under the caller's
   permissions is the assistant service's job. A provider never touches CRM
   data.
-- **No secret reaches an error.** Implementations redact before throwing.
+- **An error message never names the provider.** `AiProviderError` picks its
+  plain `message` from its code. What really happened travels separately in
+  `detail`, redacted, for the server log and system admins only.
+- **Reasoning is replayed, never kept.** Some models return their reasoning
+  apart from the answer and refuse the next step of a tool loop unless it
+  comes back. Copy `completion.reasoningContent` onto the assistant message
+  you replay within the same run. Do not store, log or show it.
 - **Streaming is a P1 extension** of this same type (`streamComplete`),
   not a second port.
 
 ## Where the implementations live
 
-`packages/ai` is not yet a declared dependency of `apps/api`, `apps/worker`,
-`apps/mcp` or `packages/crm`, so `import "@unsealed-crm/ai"` does not resolve
-from any of them (bun symlinks only declared dependencies). Until that is
-fixed, the shipping implementations live in
-`packages/crm/src/ai-assistant/providers/`:
+`packages/crm/src/ai-assistant/providers/`, because they share the
+integrations module's redaction helper and this package has no dependencies:
 
 - `createOpenAiCompatibleAiProvider` — `POST {baseUrl}/chat/completions`
   with `fetch`, always sending `AI_USER_AGENT` (gateways reject
   unrecognised clients), a per-attempt timeout and one bounded retry.
 - `createStubAiProvider` — deterministic echo/scripted provider. **Every
   test uses this; no test touches the network.**
-
-They are written against `AiProviderPort`, a byte-identical structural
-mirror of `AiProvider` (the same pattern
-`packages/crm/src/integrations/types.ts` uses for `IntegrationProviderPort`).
-Once `"@unsealed-crm/ai": "workspace:*"` is added to `packages/crm` and
-`apps/api`, the move is mechanical: the mirror collapses to
-`export type AiProviderPort = AiProvider` and the two provider files move
-here unchanged.
 
 ## Consumers
 

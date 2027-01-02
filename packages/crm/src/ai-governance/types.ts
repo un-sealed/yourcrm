@@ -1,4 +1,5 @@
 import type { ServiceContext } from "../index"
+import type { AiFailureLog } from "../ai-assistant/failures"
 import type { AuditWriter, EventEmitter } from "../ports"
 import type { AiActionType, AiActorType, AiPolicyMode } from "./schemas"
 
@@ -175,12 +176,20 @@ export type AiGovernanceStore = {
   ): Promise<AiPolicyRecord | null>
   softDeletePolicy(workspaceId: string, id: string, actorId?: string): Promise<void>
 
-  /* requests */
+  /*
+   * requests. `visibleTo` is null, or the person who may only open their own
+   * records: they get the requests made in their name and those about a
+   * record they own, created or are assigned.
+   */
   listRequests(
     workspaceId: string,
-    query: AiActionRequestListQuery,
+    query: AiActionRequestListQuery & { visibleTo: string | null },
   ): Promise<AiActionRequestListResult>
-  findRequestById(workspaceId: string, id: string): Promise<AiActionRequestRecord | null>
+  findRequestById(
+    workspaceId: string,
+    id: string,
+    visibleTo: string | null,
+  ): Promise<AiActionRequestRecord | null>
   createRequest(
     workspaceId: string,
     input: Record<string, unknown>,
@@ -258,6 +267,8 @@ export type AiGovernanceServiceDeps = {
   applier: AiActionApplierPort
   /** Live role lookup for the requester AND the approver. */
   resolveActorRole: AiActorRoleResolver
+  /** Where the real reason goes when a change could not be made. */
+  logFailure: AiFailureLog
   /** Injectable clock so expiry and claim timing are deterministic. */
   now?: () => Date
 }

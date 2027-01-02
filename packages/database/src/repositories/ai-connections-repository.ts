@@ -3,6 +3,7 @@ import type { Database } from "../client"
 import { aiConnections, systemAuditEvents, type AiConnectionRow } from "../schema/ai-connections"
 import {
   getIntegrationCipher,
+  IntegrationCredentialCryptoError,
   maskIntegrationSecret,
   type IntegrationCipher,
 } from "./integrations-repository"
@@ -36,8 +37,11 @@ export type AiConnection = {
   updatedBy: string | null
 }
 
-/** The active connection with its key opened — composition roots only. */
+/** A connection with its key opened — composition roots only. */
 export type ActiveAiConnection = AiConnection & { apiKey: string }
+
+/** `apiKey` is null when it cannot be opened: see `findActiveWithKey`. */
+export type ActiveAiConnectionOrSealed = AiConnection & { apiKey: string | null }
 
 export type CreateAiConnectionInput = {
   name: string
@@ -121,15 +125,27 @@ export function createAiConnectionsRepository(cipher: IntegrationCipher = getInt
       return row ? { ...toConnection(row), apiKey: openKey(row) } : null
     },
 
-    /** The installation's active connection with its key opened, or null. */
-    async findActiveWithKey(db: Database): Promise<ActiveAiConnection | null> {
+    /**
+     * The installation's active connection with its key opened, or null.
+     *
+     * A key sealed with another ENCRYPTION_KEY (a backup restored on a new
+     * server) comes back as `apiKey: null`, not as an error: every AI page asks
+     * for this, and the ones that only read have no use for the key.
+     */
+    async findActiveWithKey(db: Database): Promise<ActiveAiConnectionOrSealed | null> {
       const rows = await db
         .select()
         .from(aiConnections)
         .where(and(live(), eq(aiConnections.isActive, true)))
         .limit(1)
       const row = rows[0]
-      return row ? { ...toConnection(row), apiKey: openKey(row) } : null
+      if (!row) return null
+      try {
+        return { ...toConnection(row), apiKey: openKey(row) }
+      } catch (err) {
+        if (!(err instanceof IntegrationCredentialCryptoError)) throw err
+        return { ...toConnection(row), apiKey: null }
+      }
     },
 
     async create(
