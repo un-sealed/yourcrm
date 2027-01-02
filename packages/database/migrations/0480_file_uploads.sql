@@ -4,9 +4,14 @@
 -- Statement by statement, so that the indexes can be built while the
 -- application keeps writing. Every statement may run twice.
 --
--- 1. files.status
+-- 1. files.status, files.discard_after
 --   'pending'  somebody asked for an upload link. Nobody sees the file yet.
 --   'ready'    the server found the stored object and compared size and type.
+--   'canceled' given up. The row stays for a while, because its link may still
+--              work: whatever arrives with it has to be found and removed.
+-- From discard_after on, the clean-up may remove a row that is not 'ready',
+-- together with what is stored for it. Without that moment an object could
+-- stay in the bucket that no row knows of.
 -- Until now a row was written on the word of the browser, whether the file had
 -- arrived or not. Rows from before this migration are 'ready', because there
 -- is nothing to wait for.
@@ -25,16 +30,20 @@
 -- 3. Indexes for the clean-up of uploads nobody finished and of deleted files,
 -- and for adding up what a workspace stores (answered from the index alone).
 --
--- Locks: adding the two columns blocks the two tables for a moment (the check
+-- Locks: adding the columns blocks the two tables for a moment (the check
 -- reads files once, about 0.2 s per million rows). The rest blocks nothing.
 -- Down migration: ALTER TABLE email_attachments DROP COLUMN file_id;
--- ALTER TABLE files DROP COLUMN status; the indexes go with the columns,
--- except files_usage_idx and files_deleted_idx (DROP INDEX).
+-- ALTER TABLE files DROP COLUMN status, DROP COLUMN discard_after;
+-- DROP INDEX files_usage_idx, files_deleted_idx. The other indexes go with the
+-- columns.
 
 ALTER TABLE files ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'ready'
-  CONSTRAINT files_status_chk CHECK (status IN ('pending', 'ready'));
+  CONSTRAINT files_status_chk CHECK (status IN ('pending', 'ready', 'canceled'));
+ALTER TABLE files ADD COLUMN IF NOT EXISTS discard_after TIMESTAMPTZ;
 COMMENT ON COLUMN files.status IS
-  'pending = upload link given out, file not confirmed, nobody sees it; ready = the stored object was checked';
+  'pending = upload link given out, nobody sees the file yet; ready = the stored object was checked; canceled = given up';
+COMMENT ON COLUMN files.discard_after IS
+  'Not ready by then: the clean-up removes the row and what is stored for it';
 
 ALTER TABLE email_attachments ADD COLUMN IF NOT EXISTS file_id UUID
   CONSTRAINT email_attachments_file_id_fkey REFERENCES files (id) ON DELETE SET NULL;
@@ -50,8 +59,8 @@ BEGIN
   END IF;
 END $$;
 
-CREATE INDEX CONCURRENTLY IF NOT EXISTS files_pending_idx
-  ON files (updated_at) WHERE status = 'pending';
+CREATE INDEX CONCURRENTLY IF NOT EXISTS files_discard_idx
+  ON files (discard_after) WHERE status <> 'ready';
 CREATE INDEX CONCURRENTLY IF NOT EXISTS files_deleted_idx
   ON files (deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX CONCURRENTLY IF NOT EXISTS files_usage_idx

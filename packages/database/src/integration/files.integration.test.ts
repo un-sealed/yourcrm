@@ -11,6 +11,7 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
   const OTHER_WS = randomUUID()
   const ANNA = randomUUID()
   const BEN = randomUUID()
+  const LATER = new Date(Date.now() + 3_600_000)
   const repository = createFilesRepository()
   let database: ScratchDatabase
   let admin: postgres.Sql
@@ -132,7 +133,7 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
         workspaceId,
         { fileName: "part.bin", sizeBytes: size, storageKey: `${workspaceId}/x/part.bin` },
         ANNA,
-        limit,
+        { limitBytes: limit, discardAfter: LATER },
       )
     const started = await Promise.all(Array.from({ length: 12 }, () => start(30)))
     expect(started.filter((file) => file !== null)).toHaveLength(3)
@@ -145,14 +146,17 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     await repository.confirmUpload(db, workspaceId, first!.id)
     await repository.setDeleted(db, workspaceId, first!.id, true)
     expect(await start(1)).toBeNull()
-    expect(await repository.discardUpload(db, workspaceId, second!.id)).toBe(true)
+    expect(await repository.cancelUpload(db, workspaceId, second!.id, LATER)).toBe(true)
     expect(await start(30)).not.toBeNull()
   })
 
   test("an unconfirmed upload is nobody's file, and becomes one only once", async () => {
     const workspaceId = randomUUID()
     const input = { fileName: "new.pdf", sizeBytes: 5, storageKey: `${workspaceId}/x/new.pdf` }
-    const { id } = (await repository.reserveUpload(db, workspaceId, input, ANNA, null))!
+    const { id } = (await repository.reserveUpload(db, workspaceId, input, ANNA, {
+      limitBytes: null,
+      discardAfter: LATER,
+    }))!
     const visible = async () => [
       (await repository.search(db, { workspaceId })).data.length,
       await repository.findVisible(db, workspaceId, id),
@@ -168,7 +172,7 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
       repository.confirmUpload(db, workspaceId, id),
     ])
     expect(confirmed.filter((file) => file !== null)).toHaveLength(1)
-    expect(await repository.discardUpload(db, workspaceId, id)).toBe(false)
+    expect(await repository.cancelUpload(db, workspaceId, id, LATER)).toBe(false)
     expect((await repository.findVisible(db, workspaceId, id))?.fileName).toBe("new.pdf")
   })
 
@@ -187,15 +191,23 @@ describe.skipIf(!TEST_DATABASE_URL)("files (integration)", () => {
     expect(trash.data.map((file) => file.id)).toEqual([gone.id])
 
     const input = { fileName: "half.bin", sizeBytes: 5, storageKey: `${workspaceId}/x/half.bin` }
-    const half = (await repository.reserveUpload(db, workspaceId, input, ANNA, null))!
-    const removable = async (kind: "abandoned-uploads" | "deleted-files", before: Date) =>
+    const half = (await repository.reserveUpload(db, workspaceId, input, ANNA, {
+      limitBytes: null,
+      discardAfter: LATER,
+    }))!
+    const removable = async (kind: "unfinished-uploads" | "deleted-files", before: Date) =>
       (await repository.listRemovable(db, kind, before, 1_000))
         .filter((file) => file.workspaceId === workspaceId)
         .map((file) => file.id)
     const past = new Date(Date.now() - 60_000)
     const future = new Date(Date.now() + 60_000)
-    expect(await removable("abandoned-uploads", past)).toEqual([])
-    expect(await removable("abandoned-uploads", future)).toEqual([half.id])
+    expect(await removable("unfinished-uploads", future)).toEqual([])
+    await repository.cancelUpload(db, workspaceId, half.id, new Date())
+    expect(await repository.findUpload(db, workspaceId, half.id, ANNA)).toBeNull()
+    expect(await repository.confirmUpload(db, workspaceId, half.id)).toBeNull()
+    expect(await removable("unfinished-uploads", past)).toEqual([])
+    expect(await removable("unfinished-uploads", future)).toEqual([half.id])
+    expect(await repository.purge(db, workspaceId, half.id)).toBe(true)
     expect(await removable("deleted-files", past)).toEqual([])
     expect(await removable("deleted-files", future)).toEqual([gone.id])
 

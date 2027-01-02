@@ -7,6 +7,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   or,
   sql,
   type SQL,
@@ -15,7 +16,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
 import { companies } from "../schema/companies"
 import { deals } from "../schema/deals"
-import { emailAttachments, emailMessages } from "../schema/email"
+import { emailAttachments, emailMessages, emailThreads } from "../schema/email"
 import {
   FILE_SUBJECT_TYPES,
   files,
@@ -165,6 +166,14 @@ export function createFilesRepository() {
           eq(emailMessages.id, emailAttachments.emailMessageId),
           eq(emailMessages.workspaceId, workspaceId),
           isNull(emailMessages.deletedAt),
+        ),
+      )
+      .innerJoin(
+        emailThreads,
+        and(
+          eq(emailThreads.id, emailMessages.threadId),
+          eq(emailThreads.workspaceId, workspaceId),
+          isNull(emailThreads.deletedAt),
         ),
       )
       .where(
@@ -358,15 +367,21 @@ export function createFilesRepository() {
 
     /**
      * Take note of an upload that is about to start, if the workspace has room
-     * for it. Null = no room. `limitBytes: null` = no limit.
+     * for it. Null = no room.
      */
     async reserveUpload(
       db: Database,
       workspaceId: string,
       input: CreateFileInput,
       actorId: string,
-      limitBytes: number | null,
+      options: {
+        /** All files of the workspace together. Null = no limit. */
+        limitBytes: number | null
+        /** Not confirmed by then: the clean-up removes it. */
+        discardAfter: Date
+      },
     ): Promise<FileRow | null> {
+      const { limitBytes, discardAfter } = options
       return db.transaction(async (tx) => {
         if (limitBytes !== null) {
           // One at a time per workspace: two uploads that start together would
@@ -383,6 +398,7 @@ export function createFilesRepository() {
             ...toFileValues(input),
             ...newFile(workspaceId, input, actorId),
             status: "pending",
+            discardAfter,
           })
           .returning()
         return rows[0] ?? null
@@ -405,6 +421,7 @@ export function createFilesRepository() {
             eq(files.id, id),
             eq(files.workspaceId, workspaceId),
             eq(files.createdBy, actorId),
+            ne(files.status, "canceled"),
             isNull(files.deletedAt),
           ),
         )
@@ -412,11 +429,16 @@ export function createFilesRepository() {
       return rows[0] ?? null
     },
 
-    /** Somebody is still at it: the clean-up leaves the upload alone for another day. */
-    async touchUpload(db: Database, workspaceId: string, id: string): Promise<boolean> {
+    /** Somebody is still at it: the clean-up leaves the upload alone for longer. */
+    async extendUpload(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      discardAfter: Date,
+    ): Promise<boolean> {
       const rows = await db
         .update(files)
-        .set({ updatedAt: new Date() })
+        .set({ discardAfter, updatedAt: new Date() })
         .where(
           and(eq(files.id, id), eq(files.workspaceId, workspaceId), eq(files.status, "pending")),
         )
@@ -432,7 +454,7 @@ export function createFilesRepository() {
     ): Promise<FileWithRecord | null> {
       const rows = await db
         .update(files)
-        .set({ status: "ready", updatedAt: new Date() })
+        .set({ status: "ready", discardAfter: null, updatedAt: new Date() })
         .where(
           and(eq(files.id, id), eq(files.workspaceId, workspaceId), eq(files.status, "pending")),
         )
@@ -440,10 +462,19 @@ export function createFilesRepository() {
       return (await withRecords(db, workspaceId, rows))[0] ?? null
     },
 
-    /** Forget an upload that was never confirmed. Remove its object first. */
-    async discardUpload(db: Database, workspaceId: string, id: string): Promise<boolean> {
+    /**
+     * Give up an upload. It takes up no space any more, and the clean-up looks
+     * again after `discardAfter` whether something arrived in spite of it.
+     */
+    async cancelUpload(
+      db: Database,
+      workspaceId: string,
+      id: string,
+      discardAfter: Date,
+    ): Promise<boolean> {
       const rows = await db
-        .delete(files)
+        .update(files)
+        .set({ status: "canceled", sizeBytes: 0, discardAfter, updatedAt: new Date() })
         .where(
           and(eq(files.id, id), eq(files.workspaceId, workspaceId), eq(files.status, "pending")),
         )
@@ -509,26 +540,29 @@ export function createFilesRepository() {
       const rows = await db
         .delete(files)
         .where(
-          and(eq(files.id, id), eq(files.workspaceId, workspaceId), isNotNull(files.deletedAt)),
+          and(
+            eq(files.id, id),
+            eq(files.workspaceId, workspaceId),
+            or(isNotNull(files.deletedAt), ne(files.status, "ready")),
+          ),
         )
         .returning({ id: files.id })
       return rows.length > 0
     },
 
     /**
-     * For the clean-up job, of ALL workspaces: what may be removed for good,
-     * oldest first. Uploads nobody confirmed since `before`, or files that were
-     * put in the trash before then.
+     * For the clean-up job, of ALL workspaces, oldest first: uploads that were
+     * not finished in time, or files that went into the trash before `before`.
      */
     async listRemovable(
       db: Database,
-      kind: "abandoned-uploads" | "deleted-files",
+      kind: "unfinished-uploads" | "deleted-files",
       before: Date,
       limit = 100,
     ): Promise<Array<Pick<FileRow, "id" | "workspaceId" | "storageKey">>> {
       const [condition, since] =
-        kind === "abandoned-uploads"
-          ? [eq(files.status, "pending"), files.updatedAt]
+        kind === "unfinished-uploads"
+          ? [ne(files.status, "ready"), files.discardAfter]
           : [isNotNull(files.deletedAt), files.deletedAt]
       return db
         .select({ id: files.id, workspaceId: files.workspaceId, storageKey: files.storageKey })
