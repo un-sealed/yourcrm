@@ -16,8 +16,11 @@ OIDC, or magic links (later phases).
   platform-seams agent mounts these on the HTTP endpoints below.
 - `src/cookies.ts` — `unsealed_crm_session` cookie helpers (httpOnly, Secure,
   SameSite=Lax). Raw tokens are never stored — only their SHA-256 hash.
-- `src/password.ts`, `src/tokens.ts`, `src/rate-limit.ts` — argon2id via
-  `Bun.password`, 32-byte CSPRNG tokens, per-IP + per-account limiters.
+- `src/password.ts`, `src/tokens.ts` — argon2id via `Bun.password`, 32-byte
+  CSPRNG tokens.
+- `src/rate-limit.ts` — the async `RateLimiter` contract and the in-memory
+  `MemoryRateLimiter`. `apps/api/src/lib/rate-limit.ts` has the Redis version
+  that several API processes share.
 - `src/memory-store.ts` — hermetic `AuthStore` for tests.
 
 ## HTTP contract (platform-seams agent mounts these)
