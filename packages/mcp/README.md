@@ -50,9 +50,12 @@ All names start with `unsealed_crm_`.
   workspace, person or role.
 - **One query path.** The reading tools use the report engine, like Wax does.
   No argument ever becomes SQL.
-- **The old value comes from the CRM.** What the assistant claims about a
-  record before its change is replaced by what is stored. A record the key may
-  not see and a record that does not exist get the same answer.
+- **The old value comes from the CRM.** A suggestion shows what every changed
+  field holds now, read from the record itself. The assistant cannot send its
+  own version of it. A record the key may not see and a record that does not
+  exist get the same answer.
+- **Ids have to lead somewhere.** A company or a person in charge that the
+  workspace does not have is refused before anybody is asked to approve it.
 - **Every call is audited**, refused ones too: object `mcp_tool`, source `mcp`,
   with the key's id and name.
 - **No database.** `src/boundary.test.ts` reads the source text to make sure.
@@ -64,6 +67,7 @@ All names start with `unsealed_crm_`.
 | Calls per key     | 120 a minute      | `RATE_LIMITS.mcpCall` in the API |
 | Requests per key  | 600 a minute      | `RATE_LIMITS.apiKey` in the API  |
 | Size of a request | 1 MB              | `DEFAULT_BODY_LIMIT` in the API  |
+| Depth of a call   | 20 levels         | `ARGUMENTS_MAX_DEPTH`            |
 | Size of an answer | 60,000 characters | `MCP_RESULT_MAX_CHARS`           |
 
 A longer answer is shortened and says so. A call over the limit is a readable
@@ -94,8 +98,11 @@ entry point. If it needs something new from the CRM, add a narrow port to
 1. Add an applier for it to `AI_ACTION_APPLIERS` in
    `apps/api/src/routes/modules/ai-governance.ts`. The tools offer the type from
    then on. This is a product decision: it also holds for Wax and for agents.
+   Its `read` has to return every field that can be changed, because that is
+   the old value people see and the one an undo writes back.
 2. Add its schemas to `RULES` in `src/changes.ts`, so that a wrong field is
-   refused before a person has to look at it.
+   refused before a person has to look at it, and its fields that hold an id
+   to `REFERENCES`.
 
 ## Tests
 
