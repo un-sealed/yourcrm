@@ -1,7 +1,7 @@
 import type { Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
-import { captureException, scrubText } from "@unsealed-crm/observability"
+import { captureException, logger, scrubText } from "@unsealed-crm/observability"
 import { errorEnvelope } from "@unsealed-crm/validation"
 import type { AppEnv } from "../hono-env"
 
@@ -25,14 +25,30 @@ export function internalError(c: Context, err: unknown) {
     )
   }
 
-  captureException(err, {
+  const context = {
     requestId: requestIdOf(c),
     method: c.req.method,
     // The pattern, not the address: `/people/:id` groups errors, and some
     // addresses contain tokens.
     route: c.req.routePath,
-  })
-  if (isUnavailable(err)) return serviceUnavailable(c)
+  }
+
+  // The caller's mistake as well, found even later.
+  const refused = findCode(err, BAD_VALUE_CODE)
+  if (refused) {
+    logger.warn("value_refused", { ...context, code: refused })
+    return c.json(
+      errorEnvelope(
+        "BAD_REQUEST",
+        "The request contains a value that is not valid.",
+        requestIdOf(c),
+      ),
+      400,
+    )
+  }
+
+  captureException(err, context)
+  if (findCode(err, UNAVAILABLE_CODE)) return serviceUnavailable(c)
 
   const message =
     process.env.NODE_ENV === "production" ? "Internal server error" : scrubText(String(err))
@@ -71,14 +87,25 @@ const CLIENT_ERROR_CODES: Record<number, string> = {
 const UNAVAILABLE_CODE =
   /^(ECONN|EPIPE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|CONNECT_TIMEOUT|CONNECTION_|08|57P0|53300)/
 
-function isUnavailable(err: unknown): boolean {
-  // Drizzle wraps the driver's error, so look at the causes too.
+/**
+ * SQLSTATEs for a value Postgres cannot read or store: an id that is not a
+ * uuid, a NUL character, a number or date out of range, a text longer than
+ * its column.
+ *
+ * Anyone can send those, on some routes without signing in. Reported as our
+ * errors, one visitor in a loop would use up what the error tracker accepts
+ * per minute and hide the real ones.
+ */
+const BAD_VALUE_CODE = /^22(P02|P05|021|001|003|007|008)$/
+
+/** The first matching error code. Drizzle wraps the driver's error, so look at the causes too. */
+function findCode(err: unknown, pattern: RegExp): string | undefined {
   for (let current = err, depth = 0; current instanceof Error && depth < 5; depth++) {
     const { code } = current as { code?: unknown }
-    if (typeof code === "string" && UNAVAILABLE_CODE.test(code)) return true
+    if (typeof code === "string" && pattern.test(code)) return code
     current = current.cause
   }
-  return false
+  return undefined
 }
 
 function requestIdOf(c: Context): string | undefined {

@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { createMemoryAuthStore, hashPassword, loginUser, type AuthStore } from "@unsealed-crm/auth"
+import { initObservability } from "@unsealed-crm/observability"
 import { websocket, upgradeWebSocket } from "hono/bun"
 import { createApp, type AppDeps } from "./app"
 import { createOriginCheck } from "./lib/origins"
@@ -298,6 +299,46 @@ describe("api: when the database does not answer", () => {
     })
     expect((await app.request("/broken")).status).toBe(503)
     expect((await app.request("/bug")).status).toBe(500)
+  })
+})
+
+describe("api: values the database cannot take", () => {
+  afterEach(() => initObservability({ service: "api-test" }))
+
+  /** What a route that passes `value` on to Postgres answers and logs. */
+  async function answerTo(code: string) {
+    const lines: string[] = []
+    initObservability({ service: "api-test", write: (line) => void lines.push(line) })
+    const app = createApp()
+    app.get("/things/:id", () => {
+      const reason = Object.assign(new Error("refused"), { code })
+      throw new Error('Failed query: select 1 where "id" = $1', { cause: reason })
+    })
+    const res = await app.request("/things/garbage")
+    const levels = lines
+      .map((line) => JSON.parse(line) as { level: string; msg: string; code?: string })
+      .filter(({ msg }) => msg !== "http_request")
+    return { status: res.status, code: (await errorOf(res)).code, levels }
+  }
+
+  test.each([
+    ["an id that is not a uuid", "22P02"],
+    ["a NUL character", "22021"],
+    ["a NUL character inside JSON", "22P05"],
+    ["a number out of range", "22003"],
+    ["a date that does not exist", "22008"],
+    ["a text longer than its column", "22001"],
+  ])("%s is the caller's mistake, not an error report", async (_name, sqlState) => {
+    const { status, code, levels } = await answerTo(sqlState)
+    expect({ status, code }).toEqual({ status: 400, code: "BAD_REQUEST" })
+    expect(levels).toMatchObject([{ level: "warn", msg: "value_refused", code: sqlState }])
+  })
+
+  test("a query that is wrong by itself still is one", async () => {
+    // undefined_column: nothing a caller sends can cause that.
+    const { status, levels } = await answerTo("42703")
+    expect(status).toBe(500)
+    expect(levels).toMatchObject([{ level: "error", msg: "unhandled_error" }])
   })
 })
 
