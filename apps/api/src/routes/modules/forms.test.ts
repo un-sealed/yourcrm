@@ -252,4 +252,18 @@ describe("api/forms", () => {
     limited.expectError("RATE_LIMITED")
     expect(Number(limited.headers.get("retry-after"))).toBeWithin(1, 601)
   })
+
+  test("every spelling of a form's id shares one limit", async () => {
+    const api = createApiClient({ app: makeTestApp(session, service) })
+    const submit = async (id: string) =>
+      (await api.post(`/api/v1/forms/${id}/submit`, { values: {} })).status
+    const id = "cbc7980f-1047-4215-9cef-8576d7d45654"
+    for (let i = 0; i < 30; i += 1) expect(await submit(id)).toBe(404)
+    // Postgres finds the same form by any of these.
+    for (const spelling of [id.toUpperCase(), id.replaceAll("-", ""), `%7B${id}%7D`]) {
+      expect(await submit(spelling)).toBe(429)
+    }
+    // Another form is another budget.
+    expect(await submit("cbc7980f-1047-4215-9cef-8576d7d45655")).toBe(404)
+  })
 })

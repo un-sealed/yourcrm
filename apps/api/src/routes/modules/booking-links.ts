@@ -303,7 +303,10 @@ export function createRoutes(deps: BookingLinksRouteDeps = {}) {
     async (c) => {
       try {
         const slug = c.req.param("slug")
-        const budget = await bookingLimiter.consume(`${slug}:${rateLimitAddressOf(c)}`)
+        // Spelled the way the lookup spells it, or "My-Link" and "my-link "
+        // would each get a budget of their own for one and the same link.
+        const sameLink = slug.trim().toLowerCase()
+        const budget = await bookingLimiter.consume(`${sameLink}:${rateLimitAddressOf(c)}`)
         if (!budget.allowed) {
           return tooManyRequests(
             c,

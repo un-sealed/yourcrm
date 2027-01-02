@@ -519,4 +519,23 @@ describe("api/booking-links public surface", () => {
     })
     expect(limited.status).toBe(429)
   })
+
+  test("every spelling of a link shares one limit", async () => {
+    const api = createApiClient({ app: makeTestApp(session, service) })
+    const book = async (slug: string) =>
+      (
+        await api.post(`/api/v1/booking-links/public/${slug}/book`, {
+          startAt: "2026-06-15T13:07:00.000Z",
+          inviteeName: "Probe",
+          inviteeEmail: "probe@example.com",
+          inviteeTimezone: "America/New_York",
+        })
+      ).status
+    for (let i = 0; i < 20; i++) expect(await book("ada-30min")).not.toBe(429)
+    // The repository trims and lowercases before it looks the link up.
+    for (const spelling of ["Ada-30min", "ADA-30MIN", "ada-30min%20", "%20ada-30min"]) {
+      expect(await book(spelling)).toBe(429)
+    }
+    expect(await book("another-link")).not.toBe(429)
+  })
 })

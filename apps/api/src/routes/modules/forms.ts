@@ -219,7 +219,10 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
     async (c) => {
       try {
         const formId = c.req.param("id")
-        const budget = await submitLimiter.consume(`${formId}:${rateLimitAddressOf(c)}`)
+        // Postgres accepts a uuid in capitals, without dashes and in braces.
+        // Count the digits alone, or every spelling would be a fresh budget.
+        const sameForm = formId.toLowerCase().replace(/[^0-9a-f]/g, "")
+        const budget = await submitLimiter.consume(`${sameForm}:${rateLimitAddressOf(c)}`)
         if (!budget.allowed) {
           return tooManyRequests(
             c,
