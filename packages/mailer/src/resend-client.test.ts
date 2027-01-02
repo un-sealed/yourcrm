@@ -194,6 +194,9 @@ describe("mailer/resend-client: what went wrong", () => {
   })
 
   test("no answer and no server are both temporary", async () => {
+    // An unknown name as the runtime reports it. Asking a real name server
+    // would make this test depend on the network.
+    const unknownName = Object.assign(new TypeError("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" })
     const { server, client } = await serve({}, { timeoutMs: 60 })
     server.stall = true
     expect(await failureOf(client.sendEmail(email))).toMatchObject({
@@ -201,9 +204,14 @@ describe("mailer/resend-client: what went wrong", () => {
       retryable: true,
       maybeDelivered: true,
     })
-    for (const baseUrl of ["http://127.0.0.1:1", "http://no-such-host.invalid"]) {
-      const closed = createResendClient({ apiKey: "re_full", baseUrl })
-      expect(await failureOf(closed.sendEmail(email))).toMatchObject({
+    for (const unreachable of [
+      createResendClient({ apiKey: "re_full", baseUrl: "http://127.0.0.1:1" }),
+      createResendClient({
+        apiKey: "re_full",
+        fetch: Object.assign(() => Promise.reject(unknownName), { preconnect: () => undefined }),
+      }),
+    ]) {
+      expect(await failureOf(unreachable.sendEmail(email))).toMatchObject({
         kind: "unavailable",
         retryable: true,
         maybeDelivered: false,
