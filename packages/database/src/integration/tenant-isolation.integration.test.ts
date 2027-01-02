@@ -1,0 +1,408 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { randomUUID } from "node:crypto"
+import { readdirSync } from "node:fs"
+import { getTableName, sql } from "drizzle-orm"
+import type { PgTable } from "drizzle-orm/pg-core"
+import postgres from "postgres"
+import { closeDb, getDb, type Database } from "../client"
+import { createMigratedDatabase, TEST_DATABASE_URL, type ScratchDatabase } from "./scratch-database"
+import { personEmails } from "../schema/people"
+import { fingerprint, insertTenantRows, PHONE, tenantTables, type Tenant } from "./tenant-rows"
+
+/**
+ * One workspace can neither read nor change what belongs to another.
+ *
+ * Every function of every repository is called three times with the ids and
+ * texts of the VICTIM's rows (also as the parents of new rows):
+ *  1. as the STRANGER, before the victim exists,
+ *  2. as the STRANGER, after: the answer must be the same as before (so
+ *     nothing of the victim is in it, not even in a count) and the victim's
+ *     rows must be untouched,
+ *  3. as the VICTIM: the call must reach the rows. Without this a call with
+ *     bad arguments would look safe.
+ * The stranger has rows too, and they name the victim's ids wherever no
+ * foreign key forbids it, as if somebody had guessed them.
+ *
+ * The functions and their parameters are read from the code. A new function
+ * is tested without doing anything, or fails (3) until ARGUMENTS says how to
+ * call it.
+ */
+
+const VICTIM: Tenant = { workspaceId: randomUUID(), recordId: randomUUID(), text: "only-a" }
+const STRANGER: Tenant = { workspaceId: randomUUID(), recordId: randomUUID(), text: "only-b" }
+/** A workspace without any rows: what an answer looks like when nothing was found. */
+const NOBODY = randomUUID()
+
+type Argument = string | number | object | ((workspaceId: string) => unknown)
+
+const { recordId: id, text } = VICTIM
+const now = new Date()
+const everyone = { type: "group", id: "root", combinator: "and", children: [] }
+
+/** Arguments for functions that do nothing useful with the general ones of `argumentFor`. */
+const ARGUMENTS: Readonly<Record<string, Readonly<Record<string, Argument>>>> = {
+  "Ai.recordRun": {
+    input: {
+      ...{ id: randomUUID(), outcome: "succeeded", latencyMs: 1, toolCallCount: 0 },
+      ...{ promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+    },
+  },
+  "AiAgents.createRun": { input: { triggerType: "event" } },
+  "AiGovernance.claimRequestApply": { claim: { claimedBy: id, claimedAt: now } },
+  "AiGovernance.claimRequestRevert": { claim: { claimedBy: id, claimedAt: now } },
+  "AiGovernance.createPolicy": { input: { action: "delete" } },
+  "AiGovernance.createRequest": { input: { action: "create" } },
+  "AiGovernance.recordDecision": {
+    input: { requestId: id, decision: "approved", approverId: id },
+  },
+  "ApiWebhooks.createApiKey": { input: { role: "member", rawKey: "new-a", lastFour: "1234" } },
+  "ApiWebhooks.createDeliveryIfAbsent": {
+    input: { subscriptionId: id, eventId: id, eventName: text, body: text, maxAttempts: 1 },
+  },
+  "ApiWebhooks.createSubscription": { input: { eventNames: ["person.created"], secret: "new-a" } },
+  "ApiWebhooks.recordDeliveryAttempt": {
+    input: { attempt: { statusCode: 200 }, status: "succeeded", at: now },
+  },
+  "ApiWebhooks.recordSubscriptionOutcome": {
+    outcome: { at: now, status: "succeeded", failed: false },
+  },
+  "Automation.attachTagByName": { target: { entityType: "person", entityId: NOBODY } },
+  "Automation.claimRunStep": { input: { runId: id, stepIndex: 1, actionType: text } },
+  "Automation.create": { input: { actions: [{ type: "add_tag" }] } },
+  "Automation.updateTargetField": {
+    target: { entityType: "person", entityId: id },
+    field: "title",
+  },
+  "BookingLinks.listActiveBookingsInRange": {
+    fromUtc: new Date("2000-01-01"),
+    toUtc: new Date("2100-01-01"),
+  },
+  "BookingLinks.replaceRules": { rules: [{ dayOfWeek: 1, startMinute: 0, endMinute: 60 }] },
+  "Calling.advanceStatus": { next: { status: "completed", occurredAt: now } },
+  "Companies.clearOtherPrimaries": { keepId: NOBODY },
+  "ConversationIntelligence.createAnalysis": {
+    input: { subjectType: "email_thread", analysisType: "sentiment" },
+  },
+  "ConversationIntelligence.createTranscript": { input: { subjectType: "call", source: "manual" } },
+  "ConversationIntelligence.listAnalyses": {
+    opts: (workspaceId) => ({ workspaceId, subjectTypes: ["email_thread"] }),
+  },
+  "ConversationIntelligence.listTranscripts": { subjectType: "email_thread" },
+  "CustomerSuccess.accounts.create": { input: { companyId: NOBODY } },
+  "CustomFieldDefinitions.create": { input: { fieldType: "text" } },
+  "CustomObjects.createRecord": { input: { fieldValues: {} } },
+  "Dashboards.addWidget": { input: { type: "metric" } },
+  "Dashboards.repositionWidget": { input: { positionX: 0, positionY: 0 } },
+  "DataRequest.create": { input: { kind: "export" } },
+  "DataRequest.markStatus": { status: "fulfilled" },
+  "Email.findThreadByMatch": { match: { normalizedSubject: text, participantKey: text } },
+  "Email.findThreadIdsByMessageIds": { messageIds: [text] },
+  "Integrations.deleteCredential": { kind: "api_key" },
+  "Integrations.markWebhookEvent": { status: "processed" },
+  "Integrations.putCredential": { input: { connectionId: id, kind: "api_key", secret: text } },
+  "Integrations.readCredentialSecret": { kind: "api_key" },
+  "Invoices.recordPayment": { input: { amountCents: 1 } },
+  "KbArticle.setStatus": { status: "archived" },
+  "MarketingCampaigns.setStatus": { status: "sending", extra: {} },
+  "MarketingConsent.upsert": { input: { personId: id, marketingConsent: true } },
+  "MarketingRecipients.prepareRecipients": {
+    params: (workspaceId) => ({ workspaceId, campaignId: id, segmentFilter: everyone }),
+  },
+  "MarketingSegments.evaluate": { filter: everyone },
+  "MarketingSegments.recordEvaluation": { memberCount: 7 },
+  "Marketplace.createGrants": { scopes: [{ object: "person", action: "delete" }] },
+  "People.clearOtherPrimaries": { table: personEmails, keepId: NOBODY },
+  "Portal.createGrant": { input: { scopeType: "company", scopeId: NOBODY } },
+  "Products.replacePrices": { prices: [{ currency: "USD", unitAmount: 1 }] },
+  "Quotes.create": { input: { expiresAt: "2030-01-01" } },
+  "Quotes.update": { input: { expiresAt: "2030-01-01" } },
+  "Reports.execute": { request: { objectType: "person" } },
+  "SalesSequences.claimStepRun": { input: { enrollmentId: id, stepIndex: 1, stepType: "email" } },
+  "SalesSequences.findActiveEnrollmentsByTarget": { target: { personId: id } },
+  "SalesSequences.findSuppression": { target: { personId: id } },
+  "SalesSequences.replaceSteps": { steps: [{ stepType: "wait", waitDays: 1 }] },
+  "Search.query": { opts: (workspaceId) => ({ workspaceId, query: text, objects: ["person"] }) },
+  "Search.removeByRecord": { objectType: "person" },
+  "Search.upsert": { input: { objectType: "person", recordId: id, title: text } },
+  "UnifiedInbox.findItem": { channel: "email" },
+  "UnifiedInbox.findItemState": { channel: "email" },
+  "UnifiedInbox.listItems": {
+    opts: (workspaceId) => ({
+      workspaceId,
+      channels: ["email", "whatsapp", "call"],
+      scope: { kind: "own", actorId: id },
+    }),
+  },
+  "UnifiedInbox.upsertItemState": { channel: "email" },
+  "WhatsApp.applyMessageStatus": { status: "read" },
+  "WhatsApp.findConversationByPhone": { contactPhone: PHONE },
+  "WhatsApp.findOrCreateConversation": { input: { connectionId: id, contactPhone: PHONE } },
+  "WhatsApp.recordInboundMessage": {
+    input: { conversationId: id, direction: "inbound", providerMessageId: text },
+  },
+  "WorkspaceSettings.createInvite": { input: { role: "member" } },
+  "WorkspaceSettings.expiredInviteCount": { now: new Date("2100-01-01") },
+  "WorkspaceTeam.addMember": { membershipId: NOBODY, teamRole: "member" },
+}
+
+type AnyFunction = (...args: unknown[]) => unknown
+type Target = { name: string; parameters: string[]; run: AnyFunction; table: string | null }
+
+describe.skipIf(!TEST_DATABASE_URL)("tenant isolation (integration)", () => {
+  let database: ScratchDatabase
+  let admin: postgres.Sql
+  let db: Database
+  let tables: string[]
+  let targets: Target[]
+  const before = new Map<string, string>()
+
+  beforeAll(async () => {
+    database = await createMigratedDatabase()
+    admin = postgres(database.url, { max: 1, onnotice: () => {} })
+    db = getDb(database.url)
+    tables = await tenantTables(admin)
+    targets = await findTargets()
+    await admin`INSERT INTO workspaces (id, name, slug) VALUES (${NOBODY}, 'nobody', 'nobody')`
+    await insertTenantRows(admin, STRANGER, VICTIM.recordId)
+    for (const target of targets) {
+      before.set(target.name, (await call(target, STRANGER.workspaceId)).answer)
+    }
+    await insertTenantRows(admin, VICTIM)
+  }, 120_000)
+
+  afterAll(async () => {
+    await closeDb()
+    await admin?.end({ timeout: 5 })
+    await database?.drop()
+  })
+
+  /** One call that leaves no trace: what it answered, and whether the victim's rows changed. */
+  async function call(
+    target: Target,
+    workspaceId: string,
+  ): Promise<{ answer: string; changed: string[] }> {
+    const args = target.parameters.map((name) => argumentFor(target.name, name, workspaceId))
+    let answer = ""
+    let changed: string[] = []
+    const undo = new Error("undo")
+    try {
+      await db.transaction(async (tx) => {
+        const connection = tx as unknown as Database
+        // There has to be something to restore.
+        if (target.table && /\.restore$/.test(target.name)) {
+          await tx.execute(sql`UPDATE ${sql.identifier(target.table)} SET deleted_at = now()
+                               WHERE workspace_id = ${VICTIM.workspaceId}`)
+        }
+        const untouched = await fingerprint(asSql(connection), tables, VICTIM.workspaceId)
+        try {
+          answer = describeAnswer(
+            await connection.transaction((inner) => target.run(inner, ...args) as Promise<unknown>),
+          )
+        } catch (err) {
+          // The driver's own error says why, drizzle's wrapper only repeats the query.
+          const reason = err instanceof Error && err.cause instanceof Error ? err.cause : err
+          answer = `refused: ${describeAnswer(reason instanceof Error ? reason.message : reason)}`
+        }
+        const now = await fingerprint(asSql(connection), tables, VICTIM.workspaceId)
+        changed = [...now]
+          .filter(([name, hash]) => untouched.get(name) !== hash)
+          .map(([name]) => name)
+        throw undo
+      })
+    } catch (err) {
+      if (err !== undo) throw err
+    }
+    return { answer, changed }
+  }
+
+  test("a stranger gets the same answers as if the other workspace did not exist", async () => {
+    const leaks: string[] = []
+    for (const target of targets) {
+      const { answer, changed } = await call(target, STRANGER.workspaceId)
+      const expected = before.get(target.name)
+      if (answer !== expected) leaks.push(`${target.name} answers ${answer}, before: ${expected}`)
+      if (changed.length > 0) leaks.push(`${target.name} changes ${changed.join(", ")}`)
+    }
+    expect(leaks).toEqual([])
+  }, 120_000)
+
+  test("the same calls reach the rows when their owner makes them", async () => {
+    const withoutEffect: string[] = []
+    for (const target of targets) {
+      const { answer, changed } = await call(target, VICTIM.workspaceId)
+      if (changed.length > 0) continue
+      const nothing = (await call(target, NOBODY)).answer
+      // The stored secret is no real one: failing to open it means it was found.
+      const found = !answer.startsWith("refused") || answer.includes("tampered ciphertext")
+      if (answer === nothing || !found) withoutEffect.push(`${target.name}: ${answer}`)
+    }
+    expect(withoutEffect).toEqual([])
+  }, 120_000)
+})
+
+function asSql(connection: Database): postgres.Sql {
+  const unsafe = async (text: string) => [...(await connection.execute(text))]
+  return { unsafe } as unknown as postgres.Sql
+}
+
+/** The answer as text, without what differs from call to call. */
+function describeAnswer(value: unknown): string {
+  const known = [VICTIM, STRANGER].flatMap(({ workspaceId, recordId }) => [workspaceId, recordId])
+  return (
+    JSON.stringify(value, (_key, part: unknown) =>
+      part instanceof Map ? [...part] : part instanceof Set ? [...part] : part,
+    )
+      ?.replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d[.\d]*(Z|\+00)/g, "<time>")
+      .replace(/"publicId":"\w{24}"/, '"publicId":"<random>"')
+      .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, (id) => (known.includes(id) ? id : "<id>")) ??
+    "undefined"
+  )
+}
+
+async function findTargets(): Promise<Target[]> {
+  const directory = new URL("../repositories/", import.meta.url).pathname
+  const found: Target[] = []
+  const add = (path: string, repository: object) => {
+    const table = "table" in repository ? getTableName(repository.table as PgTable) : null
+    for (const [name, member] of Object.entries(repository)) {
+      if (typeof member === "function") {
+        const parameters = parametersOf(member as AnyFunction)
+        // Without a workspace to limit it to, a function is one of the
+        // exceptions that tenant-isolation.test.ts lists with the reason.
+        const limited = parameters.some((name) => /^(workspaceId|opts|params|scope)$/.test(name))
+        if (!limited) continue
+        found.push({
+          name: `${path}.${name}`,
+          parameters,
+          run: (member as AnyFunction).bind(repository),
+          table,
+        })
+      } else if (isRepository(member)) {
+        add(`${path}.${name}`, member)
+      }
+    }
+  }
+  for (const file of readdirSync(directory)
+    .filter((name) => /-repository\.ts$/.test(name))
+    .sort()) {
+    const exported = (await import(directory + file)) as Record<string, unknown>
+    for (const [name, create] of Object.entries(exported)) {
+      if (!/^create\w+(Repository|Reader)$/.test(name) || name === "createBaseRepository") continue
+      const path = name.replace(/^create|Repository$/g, "")
+      add(path, (create as () => object)())
+    }
+  }
+  return found
+}
+
+function isRepository(member: unknown): member is object {
+  return (
+    typeof member === "object" &&
+    member !== null &&
+    Object.values(member).some((part) => typeof part === "function") &&
+    "findById" in member
+  )
+}
+
+/** `["workspaceId", "id"]` for `async findById(db, workspaceId, id) {...}`. */
+function parametersOf(fn: AnyFunction): string[] {
+  const source = fn.toString()
+  const names: string[] = []
+  let depth = 0
+  let current = ""
+  for (const char of source.slice(source.indexOf("(") + 1)) {
+    if (depth === 0 && (char === "," || char === ")")) {
+      names.push((current.split("=")[0] ?? "").trim())
+      current = ""
+      if (char === ")") break
+      continue
+    }
+    if ("([{".includes(char)) depth += 1
+    if (")]}".includes(char)) depth -= 1
+    current += char
+  }
+  return names.slice(1).filter((name) => name !== "")
+}
+
+/** What a parameter with this name is given: the victim's ids and texts, in the caller's workspace. */
+function argumentFor(target: string, name: string, workspaceId: string): unknown {
+  const given = ARGUMENTS[target]?.[name]
+  if (typeof given === "function") return given(workspaceId)
+  if (/^(input|patch)$/.test(name)) return { ...everyField(), ...(given as object) }
+  if (given !== undefined) return given
+  if (name === "workspaceId") return workspaceId
+  if (name === "scope") return { workspaceId, kind: "own", actorId: id, ...everyFilter() }
+  if (/^(opts|params)$/.test(name)) return { workspaceId, limit: 50, ...everyFilter() }
+  if (/^(actorId|visibleTo|onlyIf|limit)$/.test(name)) return undefined
+  // Ids that somebody else gave out are text here.
+  if (/^(external|message|provider\w*)Id$/.test(name)) return text
+  if (/Ids$/.test(name)) return [id]
+  if (/^id$|Id$/.test(name)) return id
+  if (/^(object|source|subject|target)Type$/.test(name)) return "person"
+  if (/^(at|now)$|At$/.test(name)) return now
+  if (/^(counters|delta)$/.test(name)) return {}
+  return text
+}
+
+/** Filters that match the victim's rows, for every list: unknown ones are ignored. */
+function everyFilter(): Record<string, unknown> {
+  const names = ["bookingLinkId", "campaignId", "formId", "objectId", "subjectId", "userId"]
+  return {
+    ...Object.fromEntries(names.map((name) => [name, id])),
+    personIds: [id],
+    companyIds: [id],
+    subjectType: "person",
+    scope: { kind: "own", actorId: id },
+  }
+}
+
+/** A row that names the victim's records as its parents, for every create and update. */
+function everyField(): Record<string, unknown> {
+  const parents = [
+    ...["accountId", "agentId", "appId", "authorId", "callId", "categoryId", "companyId"],
+    ...["connectionId"],
+    ...["conversationId", "objectId", "ownerId", "parentRunId", "personId", "pipelineId"],
+    ...[
+      "policyId",
+      "portalIdentityId",
+      "requestId",
+      "requesterId",
+      "runId",
+      "scopeId",
+      "segmentId",
+    ],
+    ...["sequenceId", "sourceId", "stageId", "subjectId", "subscriptionId", "targetId"],
+    ...["templateId", "threadId", "userId", "workflowId"],
+  ]
+  const texts = ["displayName", "fileName", "firstName", "key", "keyPrefix", "label", "name"]
+  texts.push("number", "pluralName", "sku", "slug", "storageKey", "subject", "title", "tokenHash")
+  texts.push("body", "bodyText", "content", "text", "triggerEventId", "providerEventId")
+  texts.push("appVersion", "fromNumber", "instructions", "inviteeName", "model", "providerId")
+  texts.push("relationshipType", "toNumber", "type")
+  return {
+    ...Object.fromEntries(parents.map((name) => [name, id])),
+    ...Object.fromEntries(texts.map((name) => [name, "new-a"])),
+    direction: "inbound",
+    email: "new-a@example.com",
+    emailAddress: "new-a@example.com",
+    durationMinutes: 30,
+    endAt: now,
+    endsAt: now,
+    expiresAt: now,
+    inviteeEmail: "new-a@example.com",
+    inviteeTimezone: "UTC",
+    objectType: "person",
+    phone: "+15550002",
+    renewalDate: "2030-01-01",
+    role: "user",
+    sourceType: "person",
+    startAt: now,
+    startsAt: now,
+    subjectType: "person",
+    targetType: "company",
+    targetUrl: "https://new-a.example.com",
+    triggerEvent: "person.created",
+    url: "https://new-a.example.com",
+    values: {},
+  }
+}

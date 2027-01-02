@@ -11,6 +11,7 @@ import {
 } from "../schema/portal"
 import { quoteLineItems, quotes } from "../schema/quotes"
 import { keyset } from "./keyset"
+import { assertSameWorkspace } from "./base-repository"
 
 /**
  * Customer portal repository (spec 45-customer-portal, P0).
@@ -480,6 +481,13 @@ export function createPortalRepository() {
       input: CreatePortalGrantInput,
       actorId?: string,
     ) {
+      await assertSameWorkspace(
+        db,
+        portalIdentities,
+        workspaceId,
+        input.portalIdentityId,
+        "portal identity",
+      )
       const rows = await db
         .insert(portalAccessGrants)
         .values({
@@ -529,6 +537,13 @@ export function createPortalRepository() {
       db: Database,
       input: CreatePortalSessionInput,
     ): Promise<PortalSessionRow> {
+      await assertSameWorkspace(
+        db,
+        portalIdentities,
+        input.workspaceId,
+        input.portalIdentityId,
+        "portal identity",
+      )
       const rows = await db
         .insert(portalSessions)
         .values({
@@ -576,6 +591,13 @@ export function createPortalRepository() {
     },
 
     async createSession(db: Database, input: CreatePortalSessionInput): Promise<PortalSessionRow> {
+      await assertSameWorkspace(
+        db,
+        portalIdentities,
+        input.workspaceId,
+        input.portalIdentityId,
+        "portal identity",
+      )
       const rows = await db
         .insert(portalSessions)
         .values({

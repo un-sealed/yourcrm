@@ -17,6 +17,9 @@ const OWNER = "22222222-2222-4222-8222-222222222222"
 const LINK_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const MIGRATION = new URL("../../migrations/0280_booking_links.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /**
  * Thenable chain stub: every query builder call returns the proxy; each
  * await pops one queued result. Same hermetic pattern as
@@ -30,14 +33,16 @@ const MIGRATION = new URL("../../migrations/0280_booking_links.sql", import.meta
  * typed `BookingSlotTakenError` instead of the naive check-then-insert being
  * the only protection against a lost race.
  */
-function mockDb(queued: unknown[][] = []): Database {
+function mockDb(queued: (unknown[] | Error)[] = []): Database {
   let step = 0
   const proxy = new Proxy(function () {}, {
     get(_target, prop: string | symbol) {
       if (prop === "then") {
-        return (resolve: (value: unknown) => void) => {
-          resolve(queued[step] ?? [])
+        return (resolve: (value: unknown) => void, reject: (err: unknown) => void) => {
+          const result = queued[step] ?? []
           step += 1
+          if (result instanceof Error) reject(result)
+          else resolve(result)
         }
       }
       return (..._args: unknown[]) => proxy
@@ -237,7 +242,7 @@ describe("booking-links/repository", () => {
   test("createBooking returns the inserted row on success", async () => {
     const repo = createBookingLinksRepository()
     const booking = makeBooking()
-    const row = await repo.createBooking(mockDb([[booking]]), WS, LINK_ID, {
+    const row = await repo.createBooking(mockDb([PARENT, [booking]]), WS, LINK_ID, {
       startsAt: booking.startsAt,
       endsAt: booking.endsAt,
       inviteeName: booking.inviteeName,
@@ -258,7 +263,7 @@ describe("booking-links/repository", () => {
     const repo = createBookingLinksRepository()
     const startsAt = new Date("2026-06-15T14:00:00.000Z")
     const endsAt = new Date("2026-06-15T14:30:00.000Z")
-    const db = mockDbRejecting(makePostgresUniqueViolation())
+    const db = mockDb([PARENT, makePostgresUniqueViolation()])
     const err = await repo
       .createBooking(db, WS, LINK_ID, {
         startsAt,

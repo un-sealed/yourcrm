@@ -14,7 +14,7 @@ import {
   type IntegrationWebhookEventRow,
   type IntegrationWebhookEventStatusValue,
 } from "../schema/integrations"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /* -------------------------------------------------------------------------
  * Credential encryption at rest
@@ -409,6 +409,13 @@ export function createIntegrationsRepository(cipher: IntegrationCipher = getInte
       input: PutIntegrationCredentialInput,
       actorId?: string,
     ): Promise<IntegrationCredentialMetadata> {
+      await assertSameWorkspace(
+        db,
+        integrationConnections,
+        workspaceId,
+        input.connectionId,
+        "connection",
+      )
       const sealed = cipher.seal(input.secret)
       await this.deleteCredential(db, workspaceId, input.connectionId, input.kind)
       const rows = await db
@@ -547,6 +554,13 @@ export function createIntegrationsRepository(cipher: IntegrationCipher = getInte
       workspaceId: string,
       input: RecordIntegrationWebhookEventInput,
     ): Promise<IntegrationWebhookEventRow> {
+      await assertSameWorkspace(
+        db,
+        integrationConnections,
+        workspaceId,
+        input.connectionId,
+        "connection",
+      )
       const rows = await db
         .insert(integrationWebhookEvents)
         .values({

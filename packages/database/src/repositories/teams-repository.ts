@@ -10,6 +10,7 @@ import {
   type SettingsListOptions,
   type SettingsPage,
 } from "./settings-repository"
+import { assertSameWorkspace } from "./base-repository"
 
 /**
  * Teams persistence (spec 41, P0).
@@ -332,6 +333,7 @@ export function createWorkspaceTeamRepository() {
       teamRole: string,
       actorId?: string,
     ): Promise<WorkspaceTeamMemberRecordRow | null> {
+      await assertSameWorkspace(db, workspaceTeams, workspaceId, teamId, "team")
       const rows = await db
         .insert(workspaceTeamMembers)
         .values({

@@ -9,7 +9,7 @@ import {
   type AiAgent,
   type AiAgentRun,
 } from "../schema/ai-agents"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import { keyset } from "./keyset"
 
 /**
@@ -384,26 +384,29 @@ export function createAiAgentsRepository() {
       workspaceId: string,
       input: CreateAiAgentRunInput,
     ): Promise<{ run: AiAgentRun; created: boolean }> {
+      const values = {
+        workspaceId,
+        agentId: input.agentId,
+        triggerType: validateAiAgentTriggerType(input.triggerType),
+        triggerEvent: input.triggerEvent ?? null,
+        triggerEventId: input.triggerEventId,
+        triggerPayload: input.triggerPayload ?? null,
+        input: input.input ?? null,
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        actorId: input.actorId ?? null,
+        actorRole: input.actorRole ?? null,
+        status: validateAiAgentRunStatus(input.status ?? "queued"),
+        depth: input.depth ?? 0,
+        parentRunId: input.parentRunId ?? null,
+        correlationId: input.correlationId ?? null,
+        error: input.error ?? null,
+      }
+      await assertSameWorkspace(db, aiAgents, workspaceId, input.agentId, "agent")
+      await assertSameWorkspace(db, aiAgentRuns, workspaceId, input.parentRunId, "agent run")
       const inserted = await db
         .insert(aiAgentRuns)
-        .values({
-          workspaceId,
-          agentId: input.agentId,
-          triggerType: validateAiAgentTriggerType(input.triggerType),
-          triggerEvent: input.triggerEvent ?? null,
-          triggerEventId: input.triggerEventId,
-          triggerPayload: input.triggerPayload ?? null,
-          input: input.input ?? null,
-          entityType: input.entityType ?? null,
-          entityId: input.entityId ?? null,
-          actorId: input.actorId ?? null,
-          actorRole: input.actorRole ?? null,
-          status: validateAiAgentRunStatus(input.status ?? "queued"),
-          depth: input.depth ?? 0,
-          parentRunId: input.parentRunId ?? null,
-          correlationId: input.correlationId ?? null,
-          error: input.error ?? null,
-        })
+        .values(values)
         .onConflictDoNothing({ target: [aiAgentRuns.agentId, aiAgentRuns.triggerEventId] })
         .returning()
       const created = inserted[0]

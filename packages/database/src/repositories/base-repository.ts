@@ -1,5 +1,5 @@
 import { and, eq, isNull, or, type SQL } from "drizzle-orm"
-import type { PgColumn, PgTableWithColumns } from "drizzle-orm/pg-core"
+import type { PgColumn, PgTable, PgTableWithColumns } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
 import { isUuid, keyset } from "./keyset"
 
@@ -66,6 +66,30 @@ export async function assertReference(
   if (id === null || id === undefined) return
   const row = isUuid(id) ? await createBaseRepository(table).findById(db, workspaceId, id) : null
   if (!row) throw new ReferenceNotFoundError(what)
+}
+
+/**
+ * Check the parent of a row before the row is added to it. Like
+ * `assertReference`, but a deleted parent will do: an AI answer or a webhook
+ * may still arrive for something that was deleted a moment ago. Whether a
+ * deleted parent takes new rows is up to the service.
+ */
+export async function assertSameWorkspace(
+  db: Database,
+  table: PgTable & { id: PgColumn; workspaceId: PgColumn },
+  workspaceId: string,
+  id: string | null | undefined,
+  what: string,
+): Promise<void> {
+  if (id === null || id === undefined) return
+  const rows = isUuid(id)
+    ? await db
+        .select({ id: table.id })
+        .from(table as PgTable)
+        .where(and(eq(table.id, id), eq(table.workspaceId, workspaceId)))
+        .limit(1)
+    : []
+  if (rows.length === 0) throw new ReferenceNotFoundError(what)
 }
 
 /**

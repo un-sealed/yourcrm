@@ -8,7 +8,7 @@ import {
   type AppScopeGrantRow,
   type MarketplaceAppRow,
 } from "../schema/marketplace"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import { keyset } from "./keyset"
 
 /**
@@ -234,6 +234,13 @@ export function createMarketplaceRepository() {
       actorId?: string,
     ): Promise<AppScopeGrantRow[]> {
       if (scopes.length === 0) return []
+      await assertSameWorkspace(
+        db,
+        appInstallations,
+        workspaceId,
+        installationId,
+        "app installation",
+      )
       const rows = await db
         .insert(appScopeGrants)
         .values(

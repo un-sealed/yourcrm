@@ -19,6 +19,9 @@ const SUB = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const DLV = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 const MIGRATION = new URL("../../migrations/0360_api_webhooks.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -249,7 +252,7 @@ describe("database/api-webhooks-repository/deliveries", () => {
   test("IDEMPOTENCY: a conflicting insert returns the existing row, not a new one", async () => {
     // First await: the ON CONFLICT DO NOTHING insert returns no rows.
     // Second: the follow-up select finds the row that already existed.
-    const db = mockDb([[], [makeDelivery({ status: "succeeded" })]])
+    const db = mockDb([PARENT, [], [makeDelivery({ status: "succeeded" })]])
     const result = await repo.createDeliveryIfAbsent(db, WS, {
       subscriptionId: SUB,
       eventId: "evt_1",
@@ -262,7 +265,7 @@ describe("database/api-webhooks-repository/deliveries", () => {
   })
 
   test("a fresh insert reports created: true", async () => {
-    const result = await repo.createDeliveryIfAbsent(mockDb([[makeDelivery()]]), WS, {
+    const result = await repo.createDeliveryIfAbsent(mockDb([PARENT, [makeDelivery()]]), WS, {
       subscriptionId: SUB,
       eventId: "evt_2",
       eventName: "person.created",

@@ -17,7 +17,7 @@ import {
 } from "../schema/marketing"
 import { compileReportFilter, resolveReportObject } from "./reports-repository"
 import type { ReportFilterTree } from "../schema/reports"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Marketing / Campaigns repository (spec 24-marketing, P0). Migration
@@ -349,18 +349,17 @@ export function createMarketingCampaignsRepository() {
       input: CreateMarketingCampaignInput,
       actorId?: string,
     ): Promise<MarketingCampaign> {
-      const rows = await db
-        .insert(campaigns)
-        .values({
-          ...toCampaignValues(input, actorId),
-          workspaceId,
-          name: input.name.trim(),
-          subject: input.subject.trim(),
-          segmentId: input.segmentId,
-          status: "draft",
-          ...(actorId === undefined ? {} : { createdBy: actorId }),
-        })
-        .returning()
+      const values = {
+        ...toCampaignValues(input, actorId),
+        workspaceId,
+        name: input.name.trim(),
+        subject: input.subject.trim(),
+        segmentId: input.segmentId,
+        status: "draft",
+        ...(actorId === undefined ? {} : { createdBy: actorId }),
+      }
+      await assertSameWorkspace(db, marketingSegments, workspaceId, input.segmentId, "segment")
+      const rows = await db.insert(campaigns).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("campaigns.create: insert returned no rows")
       return row
@@ -405,9 +404,11 @@ export function createMarketingCampaignsRepository() {
       input: UpdateMarketingCampaignInput,
       actorId?: string,
     ): Promise<MarketingCampaign | null> {
+      const values = { ...toCampaignValues(input, actorId), updatedAt: new Date() }
+      await assertSameWorkspace(db, marketingSegments, workspaceId, input.segmentId, "segment")
       const rows = await db
         .update(campaigns)
-        .set({ ...toCampaignValues(input, actorId), updatedAt: new Date() })
+        .set(values)
         .where(
           and(
             eq(campaigns.id, id),

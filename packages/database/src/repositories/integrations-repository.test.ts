@@ -21,6 +21,9 @@ const WS = "11111111-1111-4111-8111-111111111111"
 const CONNECTION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const MIGRATION = new URL("../../migrations/0180_integrations.sql", import.meta.url)
 
+/** What the check of the parent finds: a row of the same workspace. */
+const PARENT = [{ id: "parent" }]
+
 /** Thenable chain stub: every builder call returns the proxy; each await pops one result. */
 function mockDb(queued: unknown[][] = []) {
   let step = 0
@@ -193,7 +196,7 @@ describe("integrations/repository", () => {
   test("putCredential seals the secret and returns metadata only", async () => {
     const repo = createIntegrationsRepository(cipher)
     const sealed = cipher.seal("sk-live-1234567890abcd4f2a")
-    const db = mockDb([[], [makeCredentialRow(sealed)]])
+    const db = mockDb([PARENT, [], [makeCredentialRow(sealed)]])
     const metadata = await repo.putCredential(db, WS, {
       connectionId: CONNECTION_ID,
       kind: "api_key",

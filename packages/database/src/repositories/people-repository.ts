@@ -11,7 +11,7 @@ import {
   type PersonEmail,
   type PersonPhone,
 } from "../schema/people"
-import { createBaseRepository, ownedBy } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository, ownedBy } from "./base-repository"
 
 export type CreatePersonInput = {
   firstName: string
@@ -260,17 +260,16 @@ export function createPeopleRepository() {
       input: { email: string; label?: string | null; isPrimary?: boolean },
       actorId?: string,
     ): Promise<PersonEmail> {
-      const rows = await db
-        .insert(personEmails)
-        .values({
-          workspaceId,
-          personId,
-          email: validatePersonEmail(input.email),
-          label: input.label?.trim() || null,
-          isPrimary: input.isPrimary ?? false,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        personId,
+        email: validatePersonEmail(input.email),
+        label: input.label?.trim() || null,
+        isPrimary: input.isPrimary ?? false,
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      }
+      await assertSameWorkspace(db, people, workspaceId, personId, "person")
+      const rows = await db.insert(personEmails).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("people.addEmail: insert returned no rows")
       if (row.isPrimary)
@@ -285,17 +284,16 @@ export function createPeopleRepository() {
       input: { phone: string; label?: string | null; isPrimary?: boolean },
       actorId?: string,
     ): Promise<PersonPhone> {
-      const rows = await db
-        .insert(personPhones)
-        .values({
-          workspaceId,
-          personId,
-          phone: validatePersonPhone(input.phone),
-          label: input.label?.trim() || null,
-          isPrimary: input.isPrimary ?? false,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        personId,
+        phone: validatePersonPhone(input.phone),
+        label: input.label?.trim() || null,
+        isPrimary: input.isPrimary ?? false,
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      }
+      await assertSameWorkspace(db, people, workspaceId, personId, "person")
+      const rows = await db.insert(personPhones).values(values).returning()
       const row = rows[0]
       if (!row) throw new Error("people.addPhone: insert returned no rows")
       if (row.isPrimary)

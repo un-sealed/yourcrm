@@ -15,7 +15,7 @@ import {
   type NewBookingLink,
 } from "../schema/booking-links"
 import { isUniqueViolation } from "../postgres-errors"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 /**
  * Booking Links repository (spec 48-booking-links, P0) — mirrors the
@@ -326,6 +326,7 @@ export function createBookingLinksRepository() {
       rules: AvailabilityRuleInput[],
       actorId?: string,
     ): Promise<BookingAvailabilityRule[]> {
+      await assertSameWorkspace(db, bookingLinks, workspaceId, bookingLinkId, "booking link")
       await db
         .delete(bookingAvailabilityRules)
         .where(
@@ -422,6 +423,7 @@ export function createBookingLinksRepository() {
         status: "confirmed",
         notes: input.notes?.trim() || null,
       }
+      await assertSameWorkspace(db, bookingLinks, workspaceId, bookingLinkId, "booking link")
       try {
         const rows = await db.insert(bookings).values(values).returning()
         const row = rows[0]

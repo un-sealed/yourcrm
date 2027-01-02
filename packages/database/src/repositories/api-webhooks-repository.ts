@@ -13,7 +13,7 @@ import {
   type WebhookDeliveryStatusValue,
   type WebhookSubscriptionRow,
 } from "../schema/api-webhooks"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import {
   getIntegrationCipher,
   maskIntegrationSecret,
@@ -451,6 +451,20 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       workspaceId: string,
       input: CreateWebhookDeliveryInput,
     ): Promise<{ delivery: WebhookDeliveryRow; created: boolean }> {
+      await assertSameWorkspace(
+        db,
+        webhookSubscriptions,
+        workspaceId,
+        input.subscriptionId,
+        "webhook subscription",
+      )
+      await assertSameWorkspace(
+        db,
+        webhookDeliveries,
+        workspaceId,
+        input.replayOfId,
+        "webhook delivery",
+      )
       const inserted = await db
         .insert(webhookDeliveries)
         .values({

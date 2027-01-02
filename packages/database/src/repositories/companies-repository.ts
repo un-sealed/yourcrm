@@ -8,7 +8,12 @@ import {
   type CompanyAddress,
   type NewCompany,
 } from "../schema/companies"
-import { assertReference, createBaseRepository, ownedBy } from "./base-repository"
+import {
+  assertReference,
+  assertSameWorkspace,
+  createBaseRepository,
+  ownedBy,
+} from "./base-repository"
 
 export type CreateCompanyInput = {
   name: string
@@ -278,6 +283,7 @@ export function createCompaniesRepository() {
       },
       actorId?: string,
     ): Promise<CompanyAddress> {
+      await assertSameWorkspace(db, companies, workspaceId, companyId, "company")
       const rows = await db
         .insert(companyAddresses)
         .values({

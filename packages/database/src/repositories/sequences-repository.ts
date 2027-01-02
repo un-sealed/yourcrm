@@ -21,7 +21,7 @@ import {
   type SalesSequenceStepConfig,
   type SalesSequenceStepRun,
 } from "../schema/sequences"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import { keyset } from "./keyset"
 
 /**
@@ -370,6 +370,7 @@ export function createSalesSequencesRepository() {
         }
       })
 
+      await assertSameWorkspace(db, salesSequences, workspaceId, sequenceId, "sequence")
       return db.transaction(async (tx) => {
         await tx
           .delete(salesSequenceSteps)
@@ -397,23 +398,25 @@ export function createSalesSequencesRepository() {
       workspaceId: string,
       input: EnrollPersonInput,
     ): Promise<{ enrollment: SalesSequenceEnrollment; created: boolean }> {
+      const values = {
+        workspaceId,
+        sequenceId: input.sequenceId,
+        personId: input.personId,
+        dealId: input.dealId ?? null,
+        emailAddress: normalizeSalesSequenceEmail(input.emailAddress),
+        status: "active",
+        currentStepIndex: 0,
+        nextRunAt: input.nextRunAt ?? new Date(),
+        startedAt: new Date(),
+        enrolledBy: input.enrolledBy ?? null,
+        ...(input.enrolledBy == null
+          ? {}
+          : { createdBy: input.enrolledBy, updatedBy: input.enrolledBy }),
+      }
+      await assertSameWorkspace(db, salesSequences, workspaceId, input.sequenceId, "sequence")
       const inserted = await db
         .insert(salesSequenceEnrollments)
-        .values({
-          workspaceId,
-          sequenceId: input.sequenceId,
-          personId: input.personId,
-          dealId: input.dealId ?? null,
-          emailAddress: normalizeSalesSequenceEmail(input.emailAddress),
-          status: "active",
-          currentStepIndex: 0,
-          nextRunAt: input.nextRunAt ?? new Date(),
-          startedAt: new Date(),
-          enrolledBy: input.enrolledBy ?? null,
-          ...(input.enrolledBy == null
-            ? {}
-            : { createdBy: input.enrolledBy, updatedBy: input.enrolledBy }),
-        })
+        .values(values)
         .onConflictDoNothing({
           target: [salesSequenceEnrollments.sequenceId, salesSequenceEnrollments.personId],
         })
@@ -642,6 +645,14 @@ export function createSalesSequencesRepository() {
       if (!isSalesSequenceStepType(input.stepType)) {
         throw new SalesSequenceDefinitionError(`unknown step type '${String(input.stepType)}'`)
       }
+      await assertSameWorkspace(
+        db,
+        salesSequenceEnrollments,
+        workspaceId,
+        input.enrollmentId,
+        "enrollment",
+      )
+      await assertSameWorkspace(db, salesSequenceSteps, workspaceId, input.stepId, "sequence step")
       const inserted = await db
         .insert(salesSequenceStepRuns)
         .values({

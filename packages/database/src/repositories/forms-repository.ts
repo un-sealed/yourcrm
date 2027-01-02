@@ -11,7 +11,7 @@ import {
   type FormSubmission,
   type NewForm,
 } from "../schema/forms"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 
 export type CreateFormInput = {
   name: string
@@ -389,6 +389,7 @@ export function createFormsRepository() {
       input: CreateSubmissionInput,
       actorId?: string,
     ): Promise<FormSubmission> {
+      await assertSameWorkspace(db, forms, workspaceId, formId, "form")
       const rows = await db
         .insert(formSubmissions)
         .values({

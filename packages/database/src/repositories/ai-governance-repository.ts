@@ -14,7 +14,7 @@ import {
   type AiActionRequest,
   type AiPolicy,
 } from "../schema/ai-governance"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import { keyset } from "./keyset"
 
 /**
@@ -334,31 +334,30 @@ export function createAiGovernanceRepository() {
       input: CreateAiActionRequestInput,
       actorId?: string,
     ): Promise<AiActionRequest> {
-      const rows = await db
-        .insert(aiActionRequests)
-        .values({
-          workspaceId,
-          actorType: validateAiActorType(input.actorType ?? "agent"),
-          actorId: input.actorId,
-          agentId: input.agentId ?? null,
-          model: input.model ?? null,
-          runId: input.runId ?? null,
-          correlationId: input.correlationId ?? null,
-          objectType: normalizeAiObjectType(input.objectType),
-          recordId: input.recordId ?? null,
-          action: validateAiActionType(input.action),
-          before: input.before ?? null,
-          after: input.after ?? null,
-          rationale: input.rationale ?? null,
-          status: validateAiActionStatus(input.status ?? "pending"),
-          policyId: input.policyId ?? null,
-          policyMode: validateAiPolicyMode(input.policyMode ?? "require_approval"),
-          requestedRole: input.requestedRole ?? null,
-          expiresAt: input.expiresAt ?? null,
-          decidedAt: input.decidedAt ?? null,
-          ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
-        })
-        .returning()
+      const values = {
+        workspaceId,
+        actorType: validateAiActorType(input.actorType ?? "agent"),
+        actorId: input.actorId,
+        agentId: input.agentId ?? null,
+        model: input.model ?? null,
+        runId: input.runId ?? null,
+        correlationId: input.correlationId ?? null,
+        objectType: normalizeAiObjectType(input.objectType),
+        recordId: input.recordId ?? null,
+        action: validateAiActionType(input.action),
+        before: input.before ?? null,
+        after: input.after ?? null,
+        rationale: input.rationale ?? null,
+        status: validateAiActionStatus(input.status ?? "pending"),
+        policyId: input.policyId ?? null,
+        policyMode: validateAiPolicyMode(input.policyMode ?? "require_approval"),
+        requestedRole: input.requestedRole ?? null,
+        expiresAt: input.expiresAt ?? null,
+        decidedAt: input.decidedAt ?? null,
+        ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
+      }
+      await assertSameWorkspace(db, aiPolicies, workspaceId, input.policyId, "policy")
+      const rows = await db.insert(aiActionRequests).values(values).returning()
       const row = rows[0]
       if (!row) throw new AiGovernanceDefinitionError("ai_action_requests.create returned no row")
       return row
@@ -495,20 +494,22 @@ export function createAiGovernanceRepository() {
       workspaceId: string,
       input: RecordAiDecisionInput,
     ): Promise<{ approval: AiActionApproval; created: boolean }> {
+      const values = {
+        workspaceId,
+        requestId: input.requestId,
+        decision: validateAiDecision(input.decision),
+        approverId: input.approverId,
+        approverRole: input.approverRole ?? null,
+        requesterRole: input.requesterRole ?? null,
+        reason: input.reason ?? null,
+        correlationId: input.correlationId ?? null,
+        createdBy: input.approverId,
+        updatedBy: input.approverId,
+      }
+      await assertSameWorkspace(db, aiActionRequests, workspaceId, input.requestId, "request")
       const inserted = await db
         .insert(aiActionApprovals)
-        .values({
-          workspaceId,
-          requestId: input.requestId,
-          decision: validateAiDecision(input.decision),
-          approverId: input.approverId,
-          approverRole: input.approverRole ?? null,
-          requesterRole: input.requesterRole ?? null,
-          reason: input.reason ?? null,
-          correlationId: input.correlationId ?? null,
-          createdBy: input.approverId,
-          updatedBy: input.approverId,
-        })
+        .values(values)
         .onConflictDoNothing({ target: [aiActionApprovals.requestId] })
         .returning()
       const created = inserted[0]

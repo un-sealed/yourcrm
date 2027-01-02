@@ -19,7 +19,7 @@ import {
   type WorkflowRun,
   type WorkflowRunStep,
 } from "../schema/automation"
-import { createBaseRepository } from "./base-repository"
+import { assertSameWorkspace, createBaseRepository } from "./base-repository"
 import { createCompaniesRepository } from "./companies-repository"
 import { createDealsRepository } from "./deals-repository"
 import { createLeadsRepository } from "./leads-repository"
@@ -473,24 +473,27 @@ export function createAutomationRepository() {
       if (!isWorkflowRunStatus(status)) {
         throw new WorkflowDefinitionError(`unknown run status '${String(status)}'`)
       }
+      const values = {
+        workspaceId,
+        workflowId: input.workflowId,
+        triggerEventId: input.triggerEventId,
+        triggerEvent: validateTriggerEvent(input.triggerEvent),
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        triggerPayload: input.triggerPayload ?? null,
+        status,
+        depth: input.depth ?? 0,
+        parentRunId: input.parentRunId ?? null,
+        actorId: input.actorId ?? null,
+        actorRole: input.actorRole ?? null,
+        correlationId: input.correlationId ?? null,
+        error: input.error ?? null,
+      }
+      await assertSameWorkspace(db, workflows, workspaceId, input.workflowId, "workflow")
+      await assertSameWorkspace(db, workflowRuns, workspaceId, input.parentRunId, "workflow run")
       const inserted = await db
         .insert(workflowRuns)
-        .values({
-          workspaceId,
-          workflowId: input.workflowId,
-          triggerEventId: input.triggerEventId,
-          triggerEvent: validateTriggerEvent(input.triggerEvent),
-          entityType: input.entityType ?? null,
-          entityId: input.entityId ?? null,
-          triggerPayload: input.triggerPayload ?? null,
-          status,
-          depth: input.depth ?? 0,
-          parentRunId: input.parentRunId ?? null,
-          actorId: input.actorId ?? null,
-          actorRole: input.actorRole ?? null,
-          correlationId: input.correlationId ?? null,
-          error: input.error ?? null,
-        })
+        .values(values)
         .onConflictDoNothing({ target: [workflowRuns.workflowId, workflowRuns.triggerEventId] })
         .returning()
       const created = inserted[0]
@@ -588,6 +591,7 @@ export function createAutomationRepository() {
       if (!Number.isInteger(input.stepIndex) || input.stepIndex < 0) {
         throw new WorkflowDefinitionError("stepIndex must be a non-negative integer")
       }
+      await assertSameWorkspace(db, workflowRuns, workspaceId, input.runId, "workflow run")
       const inserted = await db
         .insert(workflowRunSteps)
         .values({
