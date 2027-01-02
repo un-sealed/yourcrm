@@ -265,7 +265,7 @@ export type WorkflowTargetDef = {
     id: string,
     patch: Record<string, unknown>,
     actorId?: string,
-  ): Promise<{ id: string } | null>
+  ): Promise<({ id: string } & Record<string, unknown>) | null>
 }
 
 function targetDef(
@@ -742,7 +742,7 @@ export function createAutomationRepository() {
       field: string,
       value: unknown,
       actorId?: string,
-    ): Promise<{ recordId: string }> {
+    ): Promise<{ recordId: string; record: Record<string, unknown> }> {
       const def = resolveWorkflowTargetField(target.entityType, field)
       const updated = await def.update(
         db,
@@ -756,7 +756,7 @@ export function createAutomationRepository() {
           `${target.entityType} ${target.entityId} was not found or is deleted`,
         )
       }
-      return { recordId: updated.id }
+      return { recordId: updated.id, record: updated }
     },
 
     /**

@@ -13,7 +13,7 @@ import {
   type DataTableColumn,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
-import { useWorkspaceAccess } from "@/lib/use-me"
+import { useCurrentUser, useWorkspaceAccess } from "@/lib/use-me"
 import {
   BackLink,
   Card,
@@ -88,6 +88,7 @@ export default function AutomationDetailPage() {
   const id = params.id
   const router = useRouter()
   const access = useWorkspaceAccess()
+  const me = useCurrentUser()
   const canUpdate = access.can("update")
   const canDelete = access.can("delete")
   // Enabling and test runs need run_automation (admin); disabling only update.
@@ -226,6 +227,9 @@ export default function AutomationDetailPage() {
   }
 
   const enabled = workflow.status === "enabled"
+  // It works with its owner's rights, so nobody else but an admin may change it.
+  const isMine = me.data != null && workflow.ownerId === me.data.id
+  const canEdit = canUpdate && (isMine || access.can("admin"))
   const trigger =
     catalogue?.triggers.find((t) => t.event === workflow.triggerEvent)?.label ??
     workflow.triggerEvent
@@ -299,10 +303,15 @@ export default function AutomationDetailPage() {
               <WorkflowEditor
                 draft={draft}
                 catalogue={catalogue}
-                disabled={working || !canUpdate}
+                disabled={working || !canEdit}
                 onChange={setDraft}
               />
-              {canUpdate ? (
+              {canUpdate && !canEdit ? (
+                <p className="mt-3 text-[13px] text-ink-muted">
+                  Only the owner of this automation and admins can change it.
+                </p>
+              ) : null}
+              {canEdit ? (
                 <FormActions>
                   <Button
                     disabled={working || !isWorkflowDraftValid(draft)}

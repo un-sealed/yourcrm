@@ -1,12 +1,14 @@
 import {
+  canSeeRecord,
   PermissionDeniedError,
   requirePermission,
   type PermissionAction,
   type PermissionContext,
+  type RecordVisibilityContext,
 } from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { WorkflowActionType } from "./schemas"
-import type { WorkflowActionTarget } from "./types"
+import type { WorkflowActionTarget, WorkflowTriggerEnvelope } from "./types"
 
 /**
  * Workflow automation access policy.
@@ -93,6 +95,34 @@ export function assertWorkflowActionAllowed(
   target: WorkflowActionTarget | null,
 ): void {
   requirePermission(workflowActionPermission(actorCtx, actionType, target))
+}
+
+/** The records a workspace can hide from its members. */
+const HIDEABLE_RECORDS: ReadonlySet<string> = new Set([
+  "person",
+  "company",
+  "lead",
+  "deal",
+  "task",
+  "activity",
+])
+
+/**
+ * Whether the owner of a workflow may see the record an event is about.
+ *
+ * The event carries the whole record and an action can pass it on, in a title
+ * for example. Without this a workflow would be a way around `canSeeRecord()`.
+ */
+export function ownerMaySeeRecord(
+  owner: RecordVisibilityContext,
+  event: WorkflowTriggerEnvelope,
+): boolean {
+  if (event.manual || !HIDEABLE_RECORDS.has(event.entityType ?? "")) return true
+  const record = event.after ?? event.before
+  return canSeeRecord(
+    owner,
+    typeof record === "object" && record !== null ? (record as Record<string, unknown>) : {},
+  )
 }
 
 /**

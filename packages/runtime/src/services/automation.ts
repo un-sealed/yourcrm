@@ -11,6 +11,7 @@ import {
   type CreateWorkflowInput,
   type UpdateWorkflowInput,
 } from "@unsealed-crm/database/src/repositories/automation-repository"
+import { findWorkspaceRecordVisibility } from "@unsealed-crm/database/src/schema/auth"
 import { databaseErrorCode, isQueryError } from "@unsealed-crm/database/src/postgres-errors"
 import { createEvent, getEventBus } from "@unsealed-crm/events"
 import { captureException } from "@unsealed-crm/observability"
@@ -56,7 +57,7 @@ function defaultExecutor(): WorkflowActionExecutorPort {
     },
 
     updateRecordField: async (ctx, target, field, value) => {
-      const updated = await repository.updateTargetField(
+      const { recordId, record } = await repository.updateTargetField(
         db,
         ctx.workspaceId,
         target,
@@ -74,7 +75,9 @@ function defaultExecutor(): WorkflowActionExecutorPort {
             actorType: "automation",
             entityType: target.entityType,
             entityId: target.entityId,
-            after: { [field]: value },
+            // All of it, as after a change by hand: whoever reacts to the event
+            // looks at other fields too, and at whose record it is.
+            after: record,
             // Carries the cascade chain — see loop protection.
             ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
           }),
@@ -85,12 +88,12 @@ function defaultExecutor(): WorkflowActionExecutorPort {
         actorId: ctx.actorId,
         action: "update",
         object: target.entityType,
-        recordId: updated.recordId,
+        recordId,
         after: { [field]: value },
         correlationId: ctx.correlationId ?? null,
         source: "automation",
       })
-      return updated
+      return { recordId }
     },
 
     addTag: async (ctx, target, tag) => {
@@ -221,6 +224,7 @@ export function createDefaultAutomationService(): WorkflowAutomationService {
     // PERMISSION INHERITANCE: the owner's role is read from memberships at
     // run time, so a demotion or removal takes effect on the next run.
     resolveActorRole: currentRoleOf,
+    resolveRecordVisibility: (workspaceId) => findWorkspaceRecordVisibility(db, workspaceId),
   })
 }
 

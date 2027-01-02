@@ -1,3 +1,4 @@
+import type { RecordVisibility } from "@unsealed-crm/permissions"
 import type { ServiceContext } from "../index"
 import type { AuditWriter, EventEmitter } from "../ports"
 
@@ -125,6 +126,8 @@ export type WorkflowTriggerEnvelope = {
   before?: unknown
   after?: unknown
   correlationId?: string
+  /** A test run. Its record is made up by whoever started it. */
+  manual?: true
 }
 
 /* ---------------------------------- store --------------------------------- */
@@ -286,6 +289,8 @@ export type WorkflowAutomationServiceDeps = {
   queue: WorkflowRunQueuePort
   executor: WorkflowActionExecutorPort
   resolveActorRole: WorkflowActorRoleResolver
+  /** Whether members of this workspace see all records, or only their own. */
+  resolveRecordVisibility(workspaceId: string): Promise<RecordVisibility>
   /** Injectable clock so run timing is deterministic in tests. */
   now?: () => Date
 }

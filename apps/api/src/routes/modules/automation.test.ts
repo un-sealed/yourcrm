@@ -227,6 +227,7 @@ function makeFakeService(options: { roles: Record<string, string> }) {
     },
     executor,
     resolveActorRole: async (_workspaceId, actorId) => options.roles[actorId] ?? null,
+    resolveRecordVisibility: async () => "workspace",
   })
   executeRun = service.executeRun
 

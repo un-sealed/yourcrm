@@ -4,6 +4,7 @@ import { ZodError } from "zod"
 import {
   assertWorkflowActionAllowed,
   assertWorkflowActorResolved,
+  ownerMaySeeRecord,
   workflowPermission,
   WORKFLOW_OBJECT,
 } from "./access"
@@ -126,6 +127,19 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null
 }
 
+/** Whose rights a workflow has. Null when it names nobody. */
+function runsAs(workflow: WorkflowRecord): string | null {
+  return stringOrNull(workflow.ownerId) ?? stringOrNull(workflow.createdBy)
+}
+
+/**
+ * The run history is open to every member, and the event behind a run holds a
+ * record that not all of them may see.
+ */
+function withoutRecord(run: WorkflowRunRecord): WorkflowRunRecord {
+  return { ...run, triggerPayload: undefined }
+}
+
 /** Why it failed, for the run history. People read it there. */
 function errorMessage(err: unknown): string {
   // Its own message is a list of problems as JSON.
@@ -227,6 +241,8 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     const patch = updateWorkflowSchema.parse(rawPatch)
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new WorkflowNotFoundError(id)
+    // It works with its owner's rights, so nobody else may decide what it does.
+    if (runsAs(before) !== ctx.actorId) requirePermission(workflowPermission(ctx, "admin"))
     const ownerId =
       patch.ownerId == null || patch.ownerId === ctx.actorId
         ? patch.ownerId
@@ -334,7 +350,8 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
   ): Promise<WorkflowRunListResult> {
     requirePermission(workflowPermission(ctx, "read"))
     const query = workflowRunQuerySchema.parse(rawQuery)
-    return deps.store.listRuns(ctx.workspaceId, query)
+    const page = await deps.store.listRuns(ctx.workspaceId, query)
+    return { ...page, data: page.data.map(withoutRecord) }
   }
 
   async function getRun(
@@ -345,7 +362,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     const run = await deps.store.findRunById(ctx.workspaceId, runId)
     if (!run) throw new WorkflowRunNotFoundError(runId)
     const steps = await deps.store.listRunSteps(ctx.workspaceId, runId)
-    return { run, steps }
+    return { run: withoutRecord(run), steps }
   }
 
   /* ------------------------------- dispatch ------------------------------- */
@@ -386,7 +403,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
         status: tooDeep ? "skipped" : "queued",
         depth,
         parentRunId,
-        actorId: stringOrNull(workflow.ownerId) ?? stringOrNull(workflow.createdBy),
+        actorId: runsAs(workflow),
         correlationId: event.correlationId ?? null,
         error: tooDeep ? TOO_DEEP : null,
       })
@@ -478,7 +495,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       after: { triggerEventId: envelope.eventId, manual: true },
       correlationId: ctx.correlationId,
     })
-    return startRuns(envelope, [workflow])
+    return startRuns({ ...envelope, manual: true }, [workflow])
   }
 
   /* ------------------------------- execution ------------------------------ */
@@ -516,7 +533,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
 
     // PERMISSION INHERITANCE: resolve the owner's role NOW, not when the
     // workflow was written, and refuse to run at all if they have left.
-    const ownerId = stringOrNull(workflow.ownerId) ?? stringOrNull(workflow.createdBy) ?? ""
+    const ownerId = runsAs(workflow) ?? ""
     let actorRole: string
     try {
       const resolved = ownerId === "" ? null : await deps.resolveActorRole(workspaceId, ownerId)
@@ -540,6 +557,7 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
       workspaceId,
       actorId: ownerId,
       role: actorRole,
+      recordVisibility: await deps.resolveRecordVisibility(workspaceId),
       correlationId: workflowRunCorrelationId(run.id),
     }
     await deps.store.updateRun(workspaceId, run.id, run.attempts, { actorRole })
@@ -553,6 +571,14 @@ export function createWorkflowAutomationService(deps: WorkflowAutomationServiceD
     }
 
     const envelope = triggerEnvelopeOf(run)
+    if (!ownerMaySeeRecord(actorCtx, envelope)) {
+      return finishRun(
+        run,
+        "skipped",
+        0,
+        "Skipped, because the owner of this automation cannot see the record it was about.",
+      )
+    }
     if (!matchesWorkflowConditions(workflow.conditions, envelope)) {
       return finishRun(run, "skipped", 0, "conditions did not match")
     }

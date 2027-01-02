@@ -253,6 +253,7 @@ function makeHarness(
     roles?: Record<string, string>
     driveInline?: boolean
     notificationsOff?: boolean
+    recordVisibility?: "own" | "workspace"
     onUpdateField?: (ctx: ServiceContext, target: WorkflowActionTarget) => Promise<void>
   } = {},
 ) {
@@ -289,6 +290,7 @@ function makeHarness(
     queue,
     executor,
     resolveActorRole: async (_workspaceId, actorId) => roles[actorId] ?? null,
+    resolveRecordVisibility: async () => options.recordVisibility ?? "workspace",
   })
   executeRun = service.executeRun
 
@@ -574,6 +576,7 @@ describe("automation/execution", () => {
       resolveActorRole: async () => {
         throw new Error("Failed query: select ... from memberships")
       },
+      resolveRecordVisibility: async () => "workspace",
     })
     seedWorkflow(h)
     const runId = String((await service.dispatch(personCreated())).decisions[0]?.runId)
@@ -604,6 +607,7 @@ describe("automation/execution", () => {
       },
       executor: createFakeExecutor().executor,
       resolveActorRole: async () => "admin",
+      resolveRecordVisibility: async () => "workspace",
     })
     seedWorkflow(h)
     const result = await broken.dispatch(personCreated())
@@ -810,6 +814,59 @@ describe("automation/permission-inheritance", () => {
     await h.service.dispatch(personCreated())
     expect(h.calls.createTask).toHaveLength(1)
     expect(h.calls.createTask[0]?.ctx.role).toBe("member")
+  })
+
+  test("nobody decides what runs with somebody else's rights, except an admin", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES })
+    const member = makeServiceContext({ workspaceId: WS, actorId: "member_owner", role: "member" })
+    const admin = makeServiceContext({ workspaceId: WS, actorId: "admin_1", role: "admin" })
+    const change = { actions: [{ type: "notify", userId: "member_owner", title: "{{email}}" }] }
+    const ofAdmin = seedWorkflow(h)
+    await expectDenied(() => h.service.update(member, ofAdmin.id, change))
+    await expectDenied(() => h.service.update(member, ofAdmin.id, { ownerId: "member_owner" }))
+    expect(h.workflows.get(ofAdmin.id, WS)?.actions).toEqual(ofAdmin.actions)
+
+    const ofMember = seedWorkflow(h, { ownerId: "member_owner" })
+    for (const ctx of [member, admin]) {
+      expect((await h.service.update(ctx, ofMember.id, change)).actions).toEqual(change.actions)
+    }
+  })
+
+  test("a workflow does not show its owner a record they may not see", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES, driveInline: true, recordVisibility: "own" })
+    const action = { type: "notify", title: "New: {{firstName}}" }
+    seedWorkflow(h, { ownerId: "member_owner", actions: [action] })
+    const created = (firstName: string, ownerId: string) =>
+      h.service.dispatch(personCreated({ after: { firstName, ownerId } }))
+
+    const { decisions } = await created("Hidden", "colleague_1")
+    expect(h.calls.notify).toEqual([])
+    expect(h.runs.get(String(decisions[0]?.runId))).toMatchObject({ status: "skipped" })
+    await created("Mine", "member_owner")
+    expect(h.calls.notify.map((sent) => sent.title)).toEqual(["New: Mine"])
+
+    // Admins see everything, and a form belongs to nobody in particular.
+    seedWorkflow(h, { actions: [{ ...action, title: "Admin: {{firstName}}" }] })
+    await created("Other", "colleague_1")
+    const form = { event: "form.submitted", entityType: "form_submission" }
+    seedWorkflow(h, { ownerId: "member_owner", triggerEvent: form.event, actions: [action] })
+    await h.service.dispatch(personCreated({ ...form, after: { firstName: "Visitor" } }))
+    expect(h.calls.notify.map((sent) => sent.title).slice(1)).toEqual([
+      "Admin: Other",
+      "New: Visitor",
+    ])
+  })
+
+  test("the run history says what happened, and not what was in the record", async () => {
+    const h = makeHarness({ roles: ADMIN_ROLES, driveInline: true })
+    seedWorkflow(h)
+    const { decisions } = await h.service.dispatch(personCreated())
+    const viewer = makeServiceContext({ workspaceId: WS, actorId: "viewer_1", role: "viewer" })
+    const { run } = await h.service.getRun(viewer, String(decisions[0]?.runId))
+    const page = await h.service.listRuns(viewer, {})
+    expect(run.status).toBe("succeeded")
+    expect(page.data).toHaveLength(1)
+    expect(JSON.stringify([run, page])).not.toContain("Ada")
   })
 
   test("the owner's LIVE role is used, so a demotion takes effect immediately", async () => {

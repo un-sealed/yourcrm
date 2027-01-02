@@ -293,6 +293,36 @@ describe.skipIf(!TEST_DATABASE_URL || !TEST_REDIS_URL)("background work", () => 
     TIMEOUT_MS,
   )
 
+  test(
+    "an automation that reacts to another one gets the whole record",
+    async () => {
+      const automate = async (name: string, triggerEvent: string, action: unknown) => {
+        const { id } = await admin.post<{ id: string }>(apis[0], "/automation", {
+          name,
+          triggerEvent,
+          actions: [action],
+        })
+        await admin.post(apis[0], `/automation/${id}/enable`)
+      }
+      await automate("First", "company.created", {
+        type: "update_field",
+        field: "industry",
+        value: "Space",
+      })
+      await automate("Second", "company.updated", {
+        type: "create_task",
+        title: "Look at {{name}}, now in {{industry}}",
+      })
+      await admin.post(apis[0], "/companies", { name: "Apollo" })
+      await eventually(async () =>
+        expect((await getDb().select().from(tasks)).map((task) => task.title)).toContain(
+          "Look at Apollo, now in Space",
+        ),
+      )
+    },
+    TIMEOUT_MS,
+  )
+
   test.each(["stopped", "hanging"] as const)(
     "while Redis is %s requests work and stay fast, and the events arrive later",
     async (state) => {
