@@ -16,7 +16,7 @@ import {
 import type { ServiceContext } from "@unsealed-crm/validation"
 import { z } from "zod"
 import { mcpServiceContext, requireMcpSession, type McpSession } from "./auth"
-import { assertChangeFits, changeableFields } from "./changes"
+import { assertChangeFits, changeableFields, requireReferences } from "./changes"
 import {
   describeMcpFailure,
   FAULT_MESSAGE,
@@ -24,7 +24,7 @@ import {
   McpTooManyCallsError,
   McpUnknownToolError,
 } from "./errors"
-import { auditedArguments, limitResult } from "./limits"
+import { auditedArguments, isNestedTooDeep, limitResult } from "./limits"
 import { currentValues, findByName, mergeHits, withRecordIds } from "./records"
 import type { McpRuntime } from "./runtime"
 
@@ -277,7 +277,6 @@ const proposeUpdateArgs = z
   .object({
     objectType: z.string().trim().min(1).max(64),
     recordId: z.string().trim().min(1).max(128),
-    before: z.record(z.string(), z.unknown()).optional(),
     after: z
       .record(z.string(), z.unknown())
       .refine((value) => Object.keys(value).length > 0, { message: "name at least one field" }),
@@ -316,7 +315,8 @@ function fieldsHint(changeable: readonly string[], action: "create" | "update"):
     .map((type) => ({ type, fields: changeableFields(type, action) }))
     .filter((entry) => entry.fields.length > 0)
     .map((entry) => `${entry.type}: ${entry.fields.join(", ")}`)
-  return known.length === 0 ? "" : ` Fields: ${known.join("; ")}.`
+  if (known.length === 0) return ""
+  return ` Fields: ${known.join("; ")}. A field whose name ends in Id takes an id, never a name.`
 }
 
 function proposeCreateSchema(changeable: readonly string[]): McpJsonSchema {
@@ -351,13 +351,7 @@ function proposeUpdateSchema(changeable: readonly string[]): McpJsonSchema {
       after: {
         type: "object",
         additionalProperties: true,
-        description: `Only the fields that change, with their new values.${fieldsHint(changeable, "update")}`,
-      },
-      before: {
-        type: "object",
-        additionalProperties: true,
-        description:
-          "Optional. The present values are read from the CRM. Use this only for fields unsealed_crm_describe_objects does not list, with the value as you read it.",
+        description: `Only the fields that change, with their new values. A new value replaces the whole old one.${fieldsHint(changeable, "update")}`,
       },
       rationale: rationaleProperty,
       expiresInMinutes: expiresInMinutesProperty,
@@ -487,9 +481,10 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
    */
   async function propose(
     invocation: McpToolInvocation,
-    input: Record<string, unknown>,
+    input: { after: Record<string, unknown>; [field: string]: unknown },
     describe: string,
   ): Promise<McpToolOutcome> {
+    await requireReferences(runtime, invocation.service, input.after)
     const { request, mode } = await runtime.governance.requestAction(
       {
         ...invocation.service,
@@ -571,22 +566,20 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
         const input = proposeUpdateArgs.parse(args)
         requireChangeable(input.objectType)
         assertChangeFits(input.objectType, "update", input.after)
-        const fields = Object.keys(input.after)
-        const present = await currentValues(
-          reports,
+        const before = await currentValues(
+          runtime,
           invocation.service,
           input.objectType,
           input.recordId,
-          fields,
+          Object.keys(input.after),
         )
-        const told = Object.entries(input.before ?? {}).filter(([name]) => fields.includes(name))
         return propose(
           invocation,
           {
             objectType: input.objectType,
             recordId: input.recordId,
             action: "update",
-            before: { ...Object.fromEntries(told), ...present },
+            before,
             after: input.after,
             rationale: input.rationale,
             expiresInMinutes: input.expiresInMinutes,
@@ -687,6 +680,9 @@ export function createMcpToolset(runtime: McpRuntime): McpToolset {
       // 4. The module gate, INSIDE the try so a refusal is audited like
       //    any other outcome. The domain service runs its own check after.
       requireToolAccess(service, tool.access)
+      if (isNestedTooDeep(args)) {
+        throw new McpCallError("BAD_REQUEST", "The arguments are nested too deep.")
+      }
       outcome = await tool.handler(args, { service, session, caller })
     } catch (err) {
       const { code } = describeMcpFailure(err)

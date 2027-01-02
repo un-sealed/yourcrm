@@ -20,7 +20,7 @@ import {
   type AiActionApplierPort,
   type AiGovernanceService,
 } from "@unsealed-crm/crm/src/ai-governance"
-import { createPeopleService } from "@unsealed-crm/crm/src/people"
+import { createPeopleService, PersonNotFoundError } from "@unsealed-crm/crm/src/people"
 import type { PeopleService } from "@unsealed-crm/crm/src/people"
 import { getDb, writeAudit } from "@unsealed-crm/database"
 import {
@@ -103,6 +103,8 @@ export type AiGovernanceRouteDeps = {
  * attributable.
  */
 type AiObjectApplier = {
+  /** The record as it is now, or null when the caller may not see it or it does not exist. */
+  read(ctx: ServiceContext, recordId: string): Promise<Record<string, unknown> | null>
   create(ctx: ServiceContext, after: unknown): Promise<{ recordId: string }>
   update(ctx: ServiceContext, recordId: string, patch: unknown): Promise<{ recordId: string }>
   remove(ctx: ServiceContext, recordId: string): Promise<{ recordId: string }>
@@ -157,6 +159,14 @@ const AI_ACTION_APPLIERS: Record<string, () => AiObjectApplier> = {
   person: () => {
     const people = defaultPeopleService()
     return {
+      read: (ctx, recordId) =>
+        people.get(ctx, recordId).then(
+          ({ person }) => person,
+          (err: unknown) => {
+            if (err instanceof PersonNotFoundError) return null
+            throw err
+          },
+        ),
       create: async (ctx, after) => {
         const person = await people.create(ctx, after)
         return { recordId: String(person.id) }
@@ -687,6 +697,15 @@ export { aiActionRequestEnvelope, aiActionRequestListEnvelope, aiPolicyListEnvel
 
 /** What an approved proposal can be applied to today. */
 export const AI_APPLIABLE_OBJECTS: readonly string[] = Object.keys(AI_ACTION_APPLIERS)
+
+/** One such record with all its fields, for the old values in a proposal from outside. */
+export async function readAiAppliableRecord(
+  ctx: ServiceContext,
+  objectType: string,
+  recordId: string,
+): Promise<Record<string, unknown> | null> {
+  return applierFor(objectType).read(ctx, recordId)
+}
 
 /**
  * The governance composition root, exported for the two other places that

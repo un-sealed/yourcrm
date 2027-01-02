@@ -1,6 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import {
   CallToolRequestSchema,
+  CancelledNotificationSchema,
   ListToolsRequestSchema,
   type ToolAnnotations,
 } from "@modelcontextprotocol/sdk/types.js"
@@ -69,6 +70,11 @@ export function createMcpServer(deps: McpServerDeps): Server {
     capabilities: { tools: {} },
     instructions: INSTRUCTIONS,
   })
+
+  // Every request has a server of its own, so the only call a cancellation can
+  // meet is one sent together with it. The SDK would then never answer that
+  // request, and its connection would stay open for minutes.
+  server.setNotificationHandler(CancelledNotificationSchema, () => undefined)
 
   // The same for every caller: it describes capabilities, not data. Every
   // call it advertises still has to get past `toolset.call`.

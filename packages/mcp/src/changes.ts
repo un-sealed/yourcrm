@@ -1,5 +1,8 @@
 import { createPersonSchema, updatePersonSchema } from "@unsealed-crm/crm/src/people"
+import type { ServiceContext } from "@unsealed-crm/validation"
 import { McpCallError } from "./errors"
+import { requireVisible } from "./records"
+import type { McpRuntime } from "./runtime"
 
 /**
  * The rules a proposed change must already meet.
@@ -35,6 +38,34 @@ export function assertChangeFits(
     )
   }
   schema.parse(values)
+}
+
+/** Fields that hold the id of something else, whatever kind of record they are on. */
+const REFERENCES: Record<string, "company" | "member"> = {
+  companyId: "company",
+  ownerId: "member",
+  assigneeId: "member",
+}
+
+/**
+ * Refuses ids that lead nowhere. The services store what they are given, and the
+ * person who approves sees an id and cannot tell. Assistants do get this wrong:
+ * they write the company's name.
+ */
+export async function requireReferences(
+  runtime: Pick<McpRuntime, "isMember" | "reports">,
+  ctx: ServiceContext,
+  values: Record<string, unknown>,
+): Promise<void> {
+  for (const [name, kind] of Object.entries(REFERENCES)) {
+    const id = values[name]
+    // Empty is fine: nobody's, or without a company.
+    if (typeof id !== "string") continue
+    if (kind === "company") await requireVisible(runtime.reports, ctx, kind, id)
+    else if (!(await runtime.isMember(ctx.workspaceId, id))) {
+      throw new McpCallError("NOT_FOUND", `Nobody in this workspace has the id given as ${name}.`)
+    }
+  }
 }
 
 /** The fields an assistant may use, for the descriptions of the propose tools. */

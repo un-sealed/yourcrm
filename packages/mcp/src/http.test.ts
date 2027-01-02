@@ -113,6 +113,19 @@ describe("mcp/http", () => {
     expect(refused[0]?.result?.content[0]?.text).toContain("RATE_LIMITED")
   })
 
+  test("a call that is cancelled in the same batch is answered all the same", async () => {
+    const { send } = setup()
+    const batch = [
+      call(7, "unsealed_crm_ping"),
+      { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } },
+    ]
+    for (const accept of ["application/json", "text/event-stream"]) {
+      const text = send(batch, { accept }).then((response) => response.text())
+      const late = Bun.sleep(1000).then(() => "no answer, and the connection stays open")
+      expect(await Promise.race([text, late]), accept).toContain('"pong\\":true')
+    }
+  })
+
   test("a fault of ours is logged by the host and told without its text", async () => {
     const { dev, faults, send } = setup()
     dev.runtime.reports.execute = () => {

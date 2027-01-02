@@ -15,6 +15,20 @@ const TEXT_MAX_CHARS = 2_000
 /** Enough to see what was asked. The records themselves are in the CRM. */
 const AUDITED_ARGUMENTS_MAX_CHARS = 4_000
 
+/** Real arguments are a few levels deep. */
+const ARGUMENTS_MAX_DEPTH = 20
+
+/**
+ * A megabyte holds half a million brackets inside each other. Turning those into
+ * text ends in an overflowing stack, and until then, half a second, this process
+ * answers nobody else. So every call is checked for it first.
+ */
+export function isNestedTooDeep(value: unknown, levels = ARGUMENTS_MAX_DEPTH): boolean {
+  if (typeof value !== "object" || value === null) return false
+  if (levels === 0) return true
+  return Object.values(value).some((entry) => isNestedTooDeep(entry, levels - 1))
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -68,13 +82,11 @@ export function limitResult(result: unknown, maxChars = MCP_RESULT_MAX_CHARS): u
  * and characters Postgres refuses to store would cost us the row.
  */
 export function auditedArguments(args: Record<string, unknown>): unknown {
+  const names = Object.keys(args)
+    .slice(0, 20)
+    .map((name) => wellFormed(name).slice(0, 64))
+  if (isNestedTooDeep(args)) return { tooDeepToKeep: true, names }
   const size = JSON.stringify(args).length
   if (size <= AUDITED_ARGUMENTS_MAX_CHARS) return mapTexts(args, wellFormed)
-  return {
-    tooLongToKeep: true,
-    characters: size,
-    names: Object.keys(args)
-      .slice(0, 20)
-      .map((name) => wellFormed(name).slice(0, 64)),
-  }
+  return { tooLongToKeep: true, characters: size, names }
 }

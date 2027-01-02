@@ -9,7 +9,7 @@ import type { SearchHitListResult } from "@unsealed-crm/crm/src/search"
 import { checkPermission, requirePermission } from "@unsealed-crm/permissions"
 import type { ServiceContext } from "@unsealed-crm/validation"
 import { McpCallError } from "./errors"
-import type { McpReportsPort } from "./runtime"
+import type { McpReportsPort, McpRuntime } from "./runtime"
 
 /**
  * Finding and naming single records, on top of the query engine.
@@ -173,43 +173,54 @@ export function mergeHits(
   return [...found.values()].slice(0, limit)
 }
 
-/* ------------------------------ current values ----------------------------- */
+/* ------------------------------ single records ----------------------------- */
+
+/** The same words whether it does not exist or is out of reach, so nobody can try out ids. */
+function noSuchRecord(objectType: string): McpCallError {
+  return new McpCallError(
+    "NOT_FOUND",
+    `There is no ${objectType.replaceAll("_", " ")} with this id, or this API key may not see it.`,
+  )
+}
 
 /**
- * The present values of `fields` on one record, as far as the engine knows
- * them, or a refusal when the caller cannot see such a record.
+ * The present values of `fields` on one record, or a refusal when the caller
+ * cannot see such a record.
  *
  * The person who approves decides on "was this, becomes that", and undoing the
  * change writes the old value back. Neither may depend on what a program
- * outside our control says the old value was.
+ * outside our control says the old value was, or on a field it did not mention.
  */
 export async function currentValues(
-  reports: McpReportsPort,
+  runtime: Pick<McpRuntime, "readRecord">,
   ctx: ServiceContext,
   objectType: string,
   recordId: string,
   fields: readonly string[],
 ): Promise<Record<string, unknown>> {
   requirePermission(reportPermission(ctx, "read", objectType))
-  const object = reports.describeObjects().find((entry) => entry.objectType === objectType)
-  if (!object) return {}
-  const known = fields.filter((name) => object.fields.some((field) => field.name === name))
+  const record = await runtime.readRecord(ctx, objectType, recordId)
+  if (!record) throw noSuchRecord(objectType)
+  return Object.fromEntries(fields.map((name) => [name, record[name] ?? null]))
+}
+
+/** Refuses the id of a record the caller cannot see. */
+export async function requireVisible(
+  reports: McpReportsPort,
+  ctx: ServiceContext,
+  objectType: string,
+  recordId: string,
+): Promise<void> {
+  requirePermission(reportPermission(ctx, "read", objectType))
   const { rows } = await reports.execute(
     ctx.workspaceId,
     {
       objectType,
       filter: group("and", [condition(RECORD_ID.name, "eq", recordId)]),
-      columns: [RECORD_ID.name, ...known].map((field) => ({ field })),
+      columns: [{ field: RECORD_ID.name }],
       limit: 1,
     },
     resolveReportRowScope(ctx),
   )
-  const row = rows[0]
-  if (!row) {
-    throw new McpCallError(
-      "NOT_FOUND",
-      `There is no ${objectType.replaceAll("_", " ")} with this id, or this API key may not see it.`,
-    )
-  }
-  return Object.fromEntries(known.map((name) => [name, row[name] ?? null]))
+  if (rows.length === 0) throw noSuchRecord(objectType)
 }

@@ -27,6 +27,8 @@ function setup({
         throw new Error('Failed query: select "secret"')
       },
     },
+    readRecord: async () => null,
+    isMember: async () => true,
     search: { search: async () => ({ data: [], pagination: { nextCursor: null, limit: 20 } }) },
     governance: { requestAction: () => Promise.reject(new Error("not part of this test")) },
     audit: async (input) => void audited.push(input.after as Record<string, unknown>),

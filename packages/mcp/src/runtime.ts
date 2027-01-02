@@ -57,6 +57,18 @@ export type McpCallBudget = { allowed: boolean; retryAfterMs: number }
 
 export type McpRuntime = {
   reports: McpReportsPort
+  /**
+   * One record as its own page shows it, or null when there is none or the
+   * caller may not see it. The engine above knows only the fields reports need,
+   * and a suggested change has to show the old value of every field.
+   */
+  readRecord(
+    ctx: ServiceContext,
+    objectType: string,
+    recordId: string,
+  ): Promise<Record<string, unknown> | null>
+  /** Whether this person belongs to the workspace. */
+  isMember(workspaceId: string, userId: string): Promise<boolean>
   search: McpSearchPort
   governance: McpGovernancePort
   /** Every tool call writes one row through here. See `tools.ts`. */

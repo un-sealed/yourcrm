@@ -1,5 +1,5 @@
 import type { McpRuntime } from "@unsealed-crm/mcp"
-import { getDb, writeAudit } from "@unsealed-crm/database"
+import { getDb, listMembershipsForUser, writeAudit } from "@unsealed-crm/database"
 import {
   createReportsRepository,
   describeReportObjects,
@@ -11,6 +11,7 @@ import { getEnv } from "../env"
 import {
   AI_APPLIABLE_OBJECTS,
   createDefaultAiGovernanceService,
+  readAiAppliableRecord,
 } from "../routes/modules/ai-governance"
 import { createDefaultSearchService } from "../routes/modules/search"
 import { createRateLimiter } from "./rate-limit"
@@ -36,6 +37,9 @@ export function createMcpRuntime(): McpRuntime {
           scope as ReportRowScope,
         ),
     },
+    readRecord: readAiAppliableRecord,
+    isMember: async (workspaceId, userId) =>
+      (await listMembershipsForUser(db, userId)).some((m) => m.workspaceId === workspaceId),
     search: createDefaultSearchService(),
     governance: createDefaultAiGovernanceService(),
     audit: async (input) => {

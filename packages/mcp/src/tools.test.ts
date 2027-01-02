@@ -395,6 +395,20 @@ describe("mcp/limits", () => {
     expect(dev.auditLog).toHaveLength(1)
   })
 
+  test("arguments nested without end are refused before anything works on them, and audited", async () => {
+    const { dev, toolset } = setup()
+    const value = JSON.parse(`${"[".repeat(200_000)}${"]".repeat(200_000)}`)
+    await expect(
+      toolset.call(
+        "unsealed_crm_list_people",
+        { filters: [{ field: "title", operator: "eq", value }] },
+        callerFor("user_member", "member"),
+      ),
+    ).rejects.toThrow("nested too deep")
+    expect(dev.auditLog).toHaveLength(1)
+    expect(dev.auditLog[0]?.after).toMatchObject({ outcome: "failed", errorCode: "BAD_REQUEST" })
+  })
+
   test("the workspace's visibility rule reaches the services", async () => {
     const { toolset } = setup()
     const caller = callerFor("user_member", "member")

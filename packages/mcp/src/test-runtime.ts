@@ -22,6 +22,7 @@ import {
   type SearchStoreQuery,
 } from "@unsealed-crm/crm/src/search"
 import { devSession, type Session } from "@unsealed-crm/auth"
+import { canSeeRecord } from "@unsealed-crm/permissions"
 import type { McpSession } from "./auth"
 import type { McpAuditInput, McpRuntime } from "./runtime"
 
@@ -678,6 +679,11 @@ export function createDevMcpRuntime(options: DevMcpRuntimeOptions = {}): DevMcpR
   return {
     runtime: {
       reports: createDevReportsEngine(dataset),
+      readRecord: async (ctx, objectType, recordId) => {
+        const row = dataset[objectType]?.find((entry) => entry.id === recordId)
+        return row && canSeeRecord(ctx, row) ? row : null
+      },
+      isMember: async (_workspaceId, userId) => roles[userId] !== undefined,
       search,
       governance,
       audit: async (input) => {

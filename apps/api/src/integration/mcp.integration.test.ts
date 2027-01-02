@@ -30,7 +30,7 @@ type Answer = {
     error?: { code: string; message: string }
   }
 }
-type Row = { id: string; title?: string | null }
+type Row = { id: string; title?: string | null; notes?: string | null }
 type ActionRequest = { id: string; recordId: string | null; applied?: boolean }
 type Person = { id: string; cookie: string }
 type IssuedKey = { key: string; apiKey: { id: string; name: string } }
@@ -107,14 +107,15 @@ describe.skipIf(!TEST_DATABASE_URL)("AI assistants at /mcp, down to the database
   const namesSeenBy = async (key: string) =>
     (await call(key, "list_people", { limit: 50 })).value.rows!.map((row) => row.firstName).sort()
 
-  const suggestTitle = (key: string, recordId: string, title: string) =>
+  const suggest = (key: string, recordId: string, after: object) =>
     call(key, "propose_update_record", {
       objectType: "person",
       recordId,
-      before: { title: "what the assistant believes" },
-      after: { title },
+      after,
       rationale: "New business card",
     })
+  const suggestTitle = (key: string, recordId: string, title: string) =>
+    suggest(key, recordId, { title })
 
   const waiting = async (person: Person) =>
     (await as<ActionRequest[]>(person, "GET", "/ai/governance/requests?status=pending")).data
@@ -172,6 +173,17 @@ describe.skipIf(!TEST_DATABASE_URL)("AI assistants at /mcp, down to the database
     ).not.toContain(zoe)
   })
 
+  test("finds records by what they lack and by a part of their id", async () => {
+    const { key } = await keyOf(owner, "admin")
+    const found = async (operator: string, field: string, value?: string) => {
+      const filters = [{ field, operator, ...(value === undefined ? {} : { value }) }]
+      return (await call(key, "list_people", { filters })).value.rows?.map((row) => row.firstName)
+    }
+    expect((await found("isEmpty", "companyId"))?.sort()).toEqual(["Ada", "Bea"])
+    expect(await found("isNotEmpty", "companyId")).toEqual([])
+    expect(await found("startsWith", "id", ada.slice(0, 13))).toEqual(["Ada"])
+  })
+
   test("follows the workspace's visibility rule, like a person with that role", async () => {
     const { key } = await keyOf(owner, "member")
     expect(await namesSeenBy(key)).toEqual(["Ada"])
@@ -202,6 +214,42 @@ describe.skipIf(!TEST_DATABASE_URL)("AI assistants at /mcp, down to the database
     expect((await approve(owner)).status).toBe(403)
     expect(await approve(colleague)).toMatchObject({ status: 200, data: { applied: true } })
     expect((await as(owner, "GET", `/people/${ada}`)).data.title).toBe("Head of Engineering")
+  })
+
+  test("notes are shown before they are replaced, and undoing brings them back", async () => {
+    const notes = "Allergic to nuts. Never call before ten."
+    expect((await as(owner, "PATCH", `/people/${ada}`, { notes })).status).toBe(200)
+    const { key } = await keyOf(owner, "member")
+    await suggest(key, ada, { notes: "Likes tea" })
+    const request = (await waiting(colleague)).find((row) => row.recordId === ada)!
+    // No report knows this field, so the assistant could not have read it either.
+    expect(request).toMatchObject({ before: { notes }, after: { notes: "Likes tea" } })
+
+    const decide = (step: string) =>
+      as(colleague, "POST", `/ai/governance/requests/${request.id}/${step}`, {})
+    expect((await decide("approve")).status).toBe(200)
+    expect((await as(owner, "GET", `/people/${ada}`)).data.notes).toBe("Likes tea")
+    expect((await decide("revert")).status).toBe(200)
+    expect((await as(owner, "GET", `/people/${ada}`)).data.notes).toBe(notes)
+  })
+
+  test("an id that leads nowhere is refused before anybody has to look at it", async () => {
+    const { key } = await keyOf(owner, "admin")
+    const before = (await waiting(colleague)).length
+    const foreign = await as(stranger, "POST", "/companies", { name: "Elsewhere Ltd" })
+    expect(foreign.status).toBe(201)
+    for (const after of [
+      { companyId: "Acme" },
+      { companyId: foreign.data.id },
+      { ownerId: "Sarah" },
+      { ownerId: stranger.id },
+    ]) {
+      const { isError, value } = await suggest(key, ada, after)
+      expect(isError, JSON.stringify(after)).toBe(true)
+      expect(["BAD_REQUEST", "NOT_FOUND"]).toContain(value.error?.code ?? "none")
+    }
+    expect((await waiting(colleague)).length).toBe(before)
+    expect((await suggest(key, ada, { ownerId: colleague.id })).isError).toBe(false)
   })
 
   test("a policy that applies AI changes by itself does not cover outside assistants", async () => {

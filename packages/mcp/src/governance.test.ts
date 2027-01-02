@@ -88,7 +88,6 @@ describe("mcp/governed-writes", () => {
       {
         objectType: "deal",
         recordId: "deal_1",
-        before: { stage: "proposal" },
         after: { stage: "negotiation" },
         rationale: "They verbally agreed the scope",
       },
@@ -174,27 +173,61 @@ describe("mcp/governed-writes", () => {
     expect(dev.applyAttempts()).toBe(0)
   })
 
-  test("the old values come from the CRM, whatever the client says they are", async () => {
+  test("whoever approves sees what every field holds now, also when no report knows the field", async () => {
     const { dev, toolset } = setup()
-    await toolset.call(
-      "unsealed_crm_propose_update_record",
-      {
-        objectType: "deal",
-        recordId: "deal_1",
-        before: {
-          stage: "won",
-          name: "not part of the change",
-          nextStep: "unknown to the catalogue",
+    const ada = dev.dataset.person?.find((row) => row.id === "per_1")
+    ada!.notes = "Allergic to nuts. Never call before ten."
+    const fields = toolset.get("unsealed_crm_describe_objects")
+    const described = await fields!.handler({}, {
+      service: { workspaceId: DEV_WORKSPACE_ID, actorId: "user_member", role: "member" },
+    } as Parameters<NonNullable<typeof fields>["handler"]>[1])
+    expect(JSON.stringify(described.result)).not.toContain("notes")
+
+    const propose = (args: Record<string, unknown>) =>
+      toolset.call(
+        "unsealed_crm_propose_update_record",
+        {
+          objectType: "person",
+          recordId: "per_1",
+          after: { notes: "Likes tea", preferredChannel: "email" },
+          rationale: "She said so",
+          ...args,
         },
-        after: { stage: "negotiation", nextStep: "Send the contract" },
-        rationale: "They agreed",
-      },
-      callerFor("user_member", "member"),
-    )
+        callerFor("user_member", "member"),
+      )
+    await propose({})
     expect(dev.requests[0]?.before).toEqual({
-      stage: "proposal",
-      nextStep: "unknown to the catalogue",
+      notes: "Allergic to nuts. Never call before ten.",
+      preferredChannel: null,
     })
+    // What an assistant believes the old value was has no place in the proposal.
+    await expect(propose({ before: { notes: "" } })).rejects.toThrow("before")
+    expect(dev.requests).toHaveLength(1)
+  })
+
+  test("an id that leads nowhere comes back to the assistant, not to the approver", async () => {
+    const { dev, toolset } = setup()
+    const propose = (after: Record<string, unknown>) =>
+      toolset.call(
+        "unsealed_crm_propose_update_record",
+        { objectType: "person", recordId: "per_1", after, rationale: "x" },
+        callerFor("user_member", "member"),
+      )
+    await expect(propose({ companyId: "Harbour Systems" })).rejects.toThrow("There is no company")
+    // com_2 exists, and this member may not see it.
+    await expect(propose({ companyId: "com_2" })).rejects.toThrow("There is no company")
+    await expect(propose({ ownerId: "Sarah" })).rejects.toThrow("Nobody in this workspace")
+    await expect(
+      toolset.call(
+        "unsealed_crm_propose_create_record",
+        { objectType: "person", values: { firstName: "Bo", ownerId: "Sarah" }, rationale: "x" },
+        callerFor("user_member", "member"),
+      ),
+    ).rejects.toThrow("Nobody in this workspace")
+    expect(dev.requests).toHaveLength(0)
+    await propose({ companyId: "com_1", ownerId: "user_viewer" })
+    await propose({ companyId: null, ownerId: null })
+    expect(dev.requests).toHaveLength(2)
   })
 
   test("nobody can propose a change to a record they cannot see", async () => {
