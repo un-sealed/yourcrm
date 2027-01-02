@@ -1,4 +1,4 @@
-import { REDACTED, type ErrorDetails } from "./scrub"
+import type { ErrorDetails } from "./scrub"
 
 /**
  * The small part of Sentry's protocol this product needs: one error event per
@@ -60,7 +60,7 @@ export function buildSentryEvent(input: {
     extra: input.extra,
     exception: {
       // Innermost cause first: Sentry titles the issue after the last one.
-      values: input.errors.toReversed().map((error) => ({
+      values: [...input.errors].reverse().map((error) => ({
         type: error.type,
         value: error.code ? `${error.message} (${error.code})` : error.message,
         ...(error.frames ? { stacktrace: { frames: toFrames(error.frames) } } : {}),
@@ -149,5 +149,3 @@ export class SentryClient {
     if (!response.ok) this.onProblem(`http_${response.status}`)
   }
 }
-
-export { REDACTED }

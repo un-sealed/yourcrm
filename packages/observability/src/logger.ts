@@ -38,13 +38,26 @@ export function logLevelFromEnv(value = process.env.LOG_LEVEL): LogLevel {
  * `initObservability()`, whatever order modules were imported in.
  */
 export function createLogger(options: () => LoggerOptions): Logger {
-  const log = (level: LogLevel) => (msg: string, fields?: LogFields) => {
-    const { level: threshold, fields: shared, write } = options()
-    if (LOG_LEVELS.indexOf(level) < LOG_LEVELS.indexOf(threshold)) return
-    const line = { time: new Date().toISOString(), level, msg, ...shared }
-    // Caller fields cannot replace the fixed ones: a search for
-    // `level: error` must find every error.
-    write(JSON.stringify({ ...(scrub(fields ?? {}) as LogFields), ...line }), level)
-  }
+  const log =
+    (level: LogLevel) =>
+    (msg: string, fields: LogFields = {}) => {
+      const current = options()
+      if (LOG_LEVELS.indexOf(level) < LOG_LEVELS.indexOf(current.level)) return
+      writeLine(current, level, msg, scrub(fields) as LogFields)
+    }
   return { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") }
+}
+
+/** Write one line. `fields` must be scrubbed already. */
+export function writeLine(
+  { fields: shared, write }: LoggerOptions,
+  level: LogLevel,
+  msg: string,
+  fields: LogFields,
+): void {
+  const fixed = { time: new Date().toISOString(), level, msg, ...shared }
+  // The fixed fields are spread twice: first for their place at the start of
+  // the line, last so a caller's field cannot replace them. A search for
+  // `level: error` must find every error.
+  write(JSON.stringify({ ...fixed, ...fields, ...fixed }), level)
 }

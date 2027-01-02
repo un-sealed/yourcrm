@@ -22,6 +22,7 @@
     "@unsealed-crm/events": "workspace:*",
     "@unsealed-crm/integrations": "workspace:*",
     "@unsealed-crm/notifications": "workspace:*",
+    "@unsealed-crm/observability": "workspace:*",
     "@unsealed-crm/permissions": "workspace:*",
     "@unsealed-crm/search": "workspace:*",
     "@unsealed-crm/storage": "workspace:*",

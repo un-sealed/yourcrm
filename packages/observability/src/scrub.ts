@@ -62,9 +62,18 @@ export function scrubText(text: string, maxLength = MAX_TEXT): string {
   return redactLongTokens(cleaned)
 }
 
-/** A copy that is safe to log, and always safe to pass to `JSON.stringify`. */
+/**
+ * A copy that is safe to log, and always safe to pass to `JSON.stringify`.
+ * Never throws: it runs while an error is being handled, where a second error
+ * would hide the first.
+ */
 export function scrub(value: unknown, field = ""): unknown {
-  return scrubValue(value, field, 0, new WeakSet())
+  try {
+    return scrubValue(value, field, 0, new WeakSet())
+  } catch {
+    // A getter or proxy on somebody else's object threw.
+    return "[unreadable]"
+  }
 }
 
 function scrubValue(value: unknown, field: string, depth: number, seen: WeakSet<object>): unknown {
