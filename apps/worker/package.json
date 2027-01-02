@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun run --watch src/index.ts",
-    "build": "bun build src/index.ts --target bun --outfile dist/index.js --external ioredis",
+    "build": "bun build src/index.ts --target bun --env=disable --sourcemap=linked --outdir dist",
     "start": "bun run dist/index.js",
     "test": "bun test",
     "lint": "eslint src --max-warnings=0",

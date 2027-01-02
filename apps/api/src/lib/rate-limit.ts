@@ -22,6 +22,11 @@ export const RATE_LIMITS = {
    */
   global: { maxAttempts: 3_000, windowMs: MINUTE },
   apiKey: { maxAttempts: 600, windowMs: MINUTE },
+  /**
+   * What an AI assistant may ask for with one key, next to the limit above. Two
+   * a second is more than a conversation needs; a loop runs into it quickly.
+   */
+  mcpCall: { maxAttempts: 120, windowMs: MINUTE },
   loginIp: LOGIN_RATE_LIMITS.perIp,
   loginAccount: LOGIN_RATE_LIMITS.perAccount,
   signup: { maxAttempts: 20, windowMs: 60 * MINUTE },

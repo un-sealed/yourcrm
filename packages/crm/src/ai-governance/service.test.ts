@@ -657,6 +657,29 @@ describe("ai-governance/service", () => {
       expect(h.approvals.size).toBe(0)
     })
 
+    test("auto_apply is for our own agents: a program outside the product waits for a person", async () => {
+      const outcomeUnder = async (mode: "auto_apply" | "forbidden") => {
+        const h = makeHarness({
+          roles: { proposer: "member" },
+          policies: [{ objectType: "person", action: "update", mode }],
+        })
+        const ctx = ctxFor("proposer", "member", { actorType: "agent", alwaysAsk: true })
+        const { request, mode: decidedBy, applied } = await h.service.requestAction(ctx, PROPOSAL)
+        expect(applied).toBe(false)
+        expect(h.applies).toHaveLength(0)
+        return { status: request.status, decidedBy }
+      }
+      expect(await outcomeUnder("auto_apply")).toEqual({
+        status: "pending",
+        decidedBy: "require_approval",
+      })
+      // Asking a person is never a way around a ban.
+      expect(await outcomeUnder("forbidden")).toEqual({
+        status: "rejected",
+        decidedBy: "forbidden",
+      })
+    })
+
     test("auto_apply never escalates: the requester still needs the permission", async () => {
       const h = makeHarness({
         roles: { proposer: "member" },

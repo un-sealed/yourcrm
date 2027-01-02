@@ -2,7 +2,8 @@
 
 ## Module
 
-One module per PR (for example `apps/web` or `packages/crm`):
+One module per PR (for example `apps/web` or `packages/crm`). One that needs more, such as an
+upgrade, gets the label `several-modules` from a maintainer:
 
 - Module directory:
 
@@ -33,5 +34,5 @@ Exceptions (unchecked items and why):
 - [ ] `bun run lint` passes with zero warnings
 - [ ] `bun run test` passes
 - [ ] `bun run build` passes
-- [ ] No `bun.lock` or `package.json` changes
+- [ ] No `bun.lock` or `package.json` changes, or the label `dependencies`
 - [ ] No added lint suppressions, TypeScript ignores, or skipped tests

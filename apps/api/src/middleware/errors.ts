@@ -41,7 +41,7 @@ export function internalError(c: Context, err: unknown) {
   }
 
   // The caller's mistake as well, found even later.
-  const refused = findCode(err, BAD_VALUE_CODE)
+  const refused = refusedValueCode(err)
   if (refused) {
     logger.warn("value_refused", { ...context, code: refused })
     return c.json(
@@ -105,6 +105,11 @@ const UNAVAILABLE_CODE =
  * per minute and hide the real ones.
  */
 const BAD_VALUE_CODE = /^22(P02|P05|021|001|003|007|008)$/
+
+/** The code, when the database refused a value the caller sent. */
+export function refusedValueCode(err: unknown): string | undefined {
+  return findCode(err, BAD_VALUE_CODE)
+}
 
 /** The first matching error code. Drizzle wraps the driver's error, so look at the causes too. */
 function findCode(err: unknown, pattern: RegExp): string | undefined {

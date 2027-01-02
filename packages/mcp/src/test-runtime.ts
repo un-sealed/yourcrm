@@ -12,6 +12,7 @@ import {
   type AiActionApprovalRecord,
   type AiActionRequestRecord,
   type AiGovernanceStore,
+  type AiPolicyRecord,
 } from "@unsealed-crm/crm/src/ai-governance"
 import {
   createSearchService,
@@ -20,27 +21,25 @@ import {
   type SearchStore,
   type SearchStoreQuery,
 } from "@unsealed-crm/crm/src/search"
+import { devSession, type Session } from "@unsealed-crm/auth"
+import { canSeeRecord } from "@unsealed-crm/permissions"
+import type { McpSession } from "./auth"
 import type { McpAuditInput, McpRuntime } from "./runtime"
 
 /**
- * A fixture CRM behind the real domain services (dev + tests only).
+ * A fixture CRM behind the real domain services, for tests.
  *
- * ## Why this exists
- *
- * The production ports need the database package, which `apps/mcp` must
- * not depend on (see `runtime.ts` for the blocker). Without *some* runtime the
- * stdio server could never be driven by a real MCP client, and the
- * permission properties could never be tested end to end. So this file
- * provides the STORES — the layer below the services — in memory, and
- * wires the REAL services on top:
+ * It provides the STORES, the layer below the services, in memory and wires
+ * the REAL services on top, so the permission properties are tested end to end
+ * without a database:
  *
  *  - the assistant's own tools run against {@link createDevReportsEngine},
  *    which applies the same `ReportRowScope` contract the SQL engine does;
  *  - `createSearchService` — the real service, over an in-memory index;
  *  - `createAiGovernanceService` — the real service, over an in-memory
- *    queue, with an applier that THROWS. Nothing in this process can apply
- *    an approved action, so "an MCP write mutates nothing" is a property
- *    of the wiring and not of the test's restraint.
+ *    queue, with an applier that THROWS. Nothing here can apply an approved
+ *    action, so "an MCP write mutates nothing" is a property of the wiring
+ *    and not of the test's restraint.
  *
  * Fixtures are owned by different users on purpose: `user_member` owns
  * some records and `user_viewer` owns one, so row scoping is visible.
@@ -549,14 +548,17 @@ export class DevGovernanceUnsupportedError extends Error {
  * `requestAction` needs are implemented; everything a decision would touch
  * refuses, because no MCP tool may decide anything.
  */
-export function createDevGovernanceStore(requests: AiActionRequestRecord[]): AiGovernanceStore {
+export function createDevGovernanceStore(
+  requests: AiActionRequestRecord[],
+  policies: AiPolicyRecord[] = [],
+): AiGovernanceStore {
   let sequence = 0
   const unsupported = (what: string): never => {
     throw new DevGovernanceUnsupportedError(what)
   }
   return {
     listPolicies: async () => ({ data: [], pagination: { nextCursor: null, limit: 20 } }),
-    listActivePolicies: async () => [],
+    listActivePolicies: async () => policies,
     findPolicyById: async () => null,
     createPolicy: () => unsupported("policy writes"),
     updatePolicy: () => unsupported("policy writes"),
@@ -615,6 +617,26 @@ export type DevMcpRuntime = {
 export type DevMcpRuntimeOptions = {
   roles?: Record<string, string>
   dataset?: Record<string, DevRow[]>
+  /** Calls one caller may make. */
+  callLimit?: number
+  changeableObjects?: string[]
+  /** Workspace AI policies the governance service finds. */
+  policies?: AiPolicyRecord[]
+}
+
+/** The owner of the fixture workspace. */
+export function devMcpSession(overrides: Partial<Session> = {}): McpSession {
+  return {
+    session: devSession(overrides),
+    correlationId: crypto.randomUUID(),
+    clientId: "key_dev",
+    clientName: "Dev laptop",
+  }
+}
+
+/** Somebody nobody could identify. Every tool call is refused. */
+export function anonymousMcpSession(clientId = "mcp-anonymous"): McpSession {
+  return { session: null, correlationId: crypto.randomUUID(), clientId }
 }
 
 export function createDevMcpRuntime(options: DevMcpRuntimeOptions = {}): DevMcpRuntime {
@@ -622,6 +644,7 @@ export function createDevMcpRuntime(options: DevMcpRuntimeOptions = {}): DevMcpR
   const roles = options.roles ?? DEV_ROLES
   const requests: AiActionRequestRecord[] = []
   const auditLog: McpAuditInput[] = []
+  const calls = new Map<string, number>()
   let applyAttempts = 0
 
   /**
@@ -635,7 +658,7 @@ export function createDevMcpRuntime(options: DevMcpRuntimeOptions = {}): DevMcpR
   }
 
   const governance = createAiGovernanceService({
-    store: createDevGovernanceStore(requests),
+    store: createDevGovernanceStore(requests, options.policies),
     audit: async (input) => {
       auditLog.push({ ...input, source: input.source ?? "ai" })
     },
@@ -656,11 +679,26 @@ export function createDevMcpRuntime(options: DevMcpRuntimeOptions = {}): DevMcpR
   return {
     runtime: {
       reports: createDevReportsEngine(dataset),
+      readRecord: async (ctx, objectType, recordId) => {
+        const row = dataset[objectType]?.find((entry) => entry.id === recordId)
+        return row && canSeeRecord(ctx, row) ? row : null
+      },
+      isMember: async (_workspaceId, userId) => roles[userId] !== undefined,
       search,
       governance,
       audit: async (input) => {
         auditLog.push(input)
       },
+      onAuditFailure: (err) => {
+        throw err
+      },
+      takeCall: async (caller) => {
+        const taken = (calls.get(caller.clientId) ?? 0) + 1
+        calls.set(caller.clientId, taken)
+        return { allowed: taken <= (options.callLimit ?? Infinity), retryAfterMs: 30_000 }
+      },
+      changeableObjects: options.changeableObjects ?? ["person", "company", "deal", "task"],
+      approvalsUrl: "https://crm.test/app/ai/governance",
     },
     requests,
     dataset,
