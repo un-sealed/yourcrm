@@ -95,9 +95,13 @@ function makeFake(
     members.set("mem-owner-2", seed("mem-owner-2", OWNER_2_USER, "owner"))
   }
   const invites = new Map<string, WorkspaceInviteRecord>()
-  const withdrawInvitesOf = (userId: string) => {
+  const withdrawInvitesOf = (userId: string, forRole?: string) => {
     const open = [...invites.values()].filter(
-      (invite) => invite.invitedBy === userId && !invite.acceptedAt && !invite.revokedAt,
+      (invite) =>
+        invite.invitedBy === userId &&
+        (forRole === undefined || invite.role === forRole) &&
+        !invite.acceptedAt &&
+        !invite.revokedAt,
     )
     const withdrawn = open.map((invite) => ({ ...invite, revokedAt: NOW.toISOString() }))
     for (const invite of withdrawn) invites.set(invite.id, invite)
@@ -154,8 +158,9 @@ function makeFake(
         if (!current) return null
         const member = { ...current, role }
         members.set(membershipId, member)
-        const mayInvite = role === "owner" || role === "admin"
-        return { member, revokedInvites: mayInvite ? [] : withdrawInvitesOf(member.userId) }
+        if (role === "owner") return { member, revokedInvites: [] }
+        const tooHigh = role === "admin" ? "owner" : undefined
+        return { member, revokedInvites: withdrawInvitesOf(member.userId, tooHigh) }
       },
       deactivateMember: async (_workspaceId, membershipId) => {
         refuseLastOwner()

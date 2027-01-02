@@ -242,12 +242,14 @@ async function requireAnotherOwner(
   }
 }
 
+/** Withdraw what somebody sent: all of it, or only the invitations for one role. */
 async function revokeInvitesFrom(
   tx: Transaction,
   workspaceId: string,
   userId: string,
   actorId: string | undefined,
   now: Date,
+  forRole?: string,
 ): Promise<WorkspaceInviteRow[]> {
   const rows = await tx
     .update(workspaceInvites)
@@ -256,6 +258,7 @@ async function revokeInvitesFrom(
       and(
         eq(workspaceInvites.workspaceId, workspaceId),
         eq(workspaceInvites.invitedBy, userId),
+        forRole === undefined ? undefined : eq(workspaceInvites.role, forRole),
         isNull(workspaceInvites.acceptedAt),
         isNull(workspaceInvites.revokedAt),
         isNull(workspaceInvites.deletedAt),
@@ -422,9 +425,11 @@ export function createWorkspaceSettingsRepository() {
             ),
           )
           .returning({ userId: memberships.userId })
-        // An invitation is only as good as the rights of whoever sent it.
-        if (!changed[0] || role === "owner" || role === "admin") return []
-        return revokeInvitesFrom(tx, workspaceId, changed[0].userId, actorId, now)
+        // An invitation is only as good as the rights of whoever sent it: an admin
+        // makes nobody an owner, and everybody below invites nobody.
+        if (!changed[0] || role === "owner") return []
+        const tooHigh = role === "admin" ? "owner" : undefined
+        return revokeInvitesFrom(tx, workspaceId, changed[0].userId, actorId, now, tooHigh)
       })
       const member = await this.findMember(db, workspaceId, membershipId)
       return member ? { member, revokedInvites } : null
