@@ -84,15 +84,17 @@ function Step({
   children: React.ReactNode
 }) {
   return (
-    <li className="flex flex-col gap-3 border-t border-border pt-6 first:border-t-0 first:pt-0 sm:flex-row sm:gap-4">
-      <span
-        aria-hidden="true"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-[13px] font-semibold text-surface-1"
-      >
-        {number}
-      </span>
-      <div className="flex min-w-0 max-w-[760px] flex-1 flex-col gap-3 text-sm text-ink-secondary">
-        <h3 className="text-[15px] font-semibold text-ink-primary sm:leading-8">{title}</h3>
+    <li className="flex flex-col gap-3 border-t border-border pt-6 first:border-t-0 first:pt-0">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-[13px] font-semibold text-surface-1"
+        >
+          {number}
+        </span>
+        <h3 className="text-[15px] font-semibold text-ink-primary">{title}</h3>
+      </div>
+      <div className="flex max-w-[804px] flex-col gap-3 text-sm text-ink-secondary sm:pl-11">
         {children}
       </div>
     </li>
