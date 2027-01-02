@@ -21,20 +21,21 @@ Shared database access layer — the ONLY place postgres connections are created
 `bun run db:migrate` applies what is missing, `--status` lists every file,
 `--dry-run` shows what would be applied. Exit code 0 means the database is as
 described. It is safe to run during a deploy: two runs at once take turns,
-each file is applied completely or not at all, and a statement that cannot get
-its table lock within 3 seconds steps back and tries again, so it never holds
-up the site. Tools and tests call `runMigrations(url, options)` or
+each file runs in one transaction (unless it opts out, see below), and a
+statement that cannot get its table lock within 3 seconds steps back and tries
+again, so it never holds up the site. Tools and tests call `runMigrations(url, options)` or
 `readMigrationStatus(url)` from `@unsealed-crm/database/src/migrate`.
 
 - **Never edit a file that is merged.** Its checksum is stored when it is
   applied, and a changed file stops every later run. Write a new file.
-- Use the next free slot (`0450_name.sql`); only add, never drop or rename
+- Use the next free number (`0500_name.sql`); only add, never drop or rename
   what the running release still uses: it keeps running until the new one has
   started.
 - On a table with many rows use `CREATE INDEX CONCURRENTLY` and
   `NOT VALID` + `VALIDATE CONSTRAINT`. Both need the line
   `-- migrate:no-transaction` in the file, which runs it statement by
-  statement; every statement must then be safe to run twice. See
+  statement. After a failure the finished ones stay and the next run starts
+  from the top, so every statement must be safe to run twice. See
   `0440_production_hardening.sql`.
 - Change `src/schema/` in the same commit. A test compares the two.
 
@@ -50,6 +51,11 @@ who is connected as `unsealed-crm-api`, `unsealed-crm-worker` and so on
 (`PGAPPNAME` overrides the name). Call `closeDb()` on shutdown after the last
 request or job: it lets running and queued queries finish, for 5 seconds at
 most. Migrations use a connection of their own without the statement timeout.
+
+The limit is a start-up parameter of the connection. PgBouncer refuses every
+connection that has one it does not know: add `statement_timeout` to its
+`ignore_startup_parameters` and set the limit on the role instead
+(`ALTER ROLE ... SET statement_timeout`).
 
 ## Rules for repositories
 
