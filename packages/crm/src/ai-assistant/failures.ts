@@ -1,4 +1,4 @@
-import { AiProviderError } from "@unsealed-crm/ai"
+import { AiProviderError, type AiProvider } from "@unsealed-crm/ai"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { ZodError } from "zod"
 import { AiBudgetExceededError } from "../ai-usage/guard"
@@ -55,6 +55,19 @@ function reasonOf(err: unknown): string {
   const [line] = err.message.split("\n", 1)
   const reason = err.cause instanceof Error ? `${line ?? ""} (${reasonOf(err.cause)})` : line
   return redactIntegrationSecrets(reason ?? "").slice(0, DETAIL_MAX_CHARS)
+}
+
+/**
+ * The provider, or the failure to answer with when the installation has none.
+ * Called where a question, run or analysis STARTS. Everything that only reads
+ * takes `null` in its stride, so a new workspace sees empty lists, not errors.
+ */
+export function requireAiProvider(provider: AiProvider | null): AiProvider {
+  if (provider) return provider
+  throw new AiProviderError("AI_PROVIDER_NOT_CONFIGURED", {
+    detail:
+      "No AI connection is active. Add one under Admin → AI, or set AI_API_KEY and AI_DEFAULT_MODEL.",
+  })
 }
 
 /** `fallback` is used for everything that is not ours to explain. */

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, type SQL } from "drizzle-orm"
+import { and, desc, eq, ilike, inArray, isNull, ne, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
 import {
   aiConversations,
@@ -269,11 +269,15 @@ export function createAiRepository() {
       await conversations.softDelete(db, workspaceId, id, actorId)
     },
 
+    /**
+     * The NEWEST `limit` messages, oldest first: a long conversation loses its
+     * beginning, never what was just said. `proseOnly` leaves out tool steps.
+     */
     async listMessages(
       db: Database,
       workspaceId: string,
       conversationId: string,
-      limit = 200,
+      opts: { limit?: number; proseOnly?: boolean } = {},
     ): Promise<AiMessage[]> {
       const rows = await db
         .select()
@@ -283,11 +287,14 @@ export function createAiRepository() {
             eq(aiMessages.workspaceId, workspaceId),
             eq(aiMessages.conversationId, conversationId),
             isNull(aiMessages.deletedAt),
+            ...(opts.proseOnly === true
+              ? [inArray(aiMessages.role, ["user", "assistant"]), ne(aiMessages.content, "")]
+              : []),
           ),
         )
-        .orderBy(asc(aiMessages.createdAt))
-        .limit(Math.min(Math.max(limit, 1), 500))
-      return rows
+        .orderBy(desc(aiMessages.createdAt), desc(aiMessages.id))
+        .limit(Math.min(Math.max(opts.limit ?? 200, 1), 500))
+      return rows.reverse()
     },
 
     async appendMessage(

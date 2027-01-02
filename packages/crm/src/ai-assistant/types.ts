@@ -16,6 +16,7 @@ import type {
   ReportObjectCatalogEntry,
   ReportRowScope,
 } from "../reports/types"
+import type { AiFailureLog } from "./failures"
 
 /**
  * Ask-Your-CRM assistant ports (spec 34-ai-assistant, P0).
@@ -216,10 +217,15 @@ export type AiAssistantStore = {
     actorId?: string,
   ): Promise<AiConversationRecord | null>
   softDeleteConversation(workspaceId: string, id: string, actorId?: string): Promise<void>
+  /** The newest `limit` messages, oldest first. */
   listMessages(
     workspaceId: string,
     conversationId: string,
-    limit?: number,
+    opts?: {
+      limit?: number
+      /** Only what was said: questions and answers, without the tool steps between them. */
+      proseOnly?: boolean
+    },
   ): Promise<AiMessageRecord[]>
   appendMessage(
     workspaceId: string,
@@ -253,12 +259,19 @@ export type AiModelPricingTable = Record<string, AiModelPrice>
 export type AiAssistantServiceContext = ServiceContext & {
   /** From the session. Only `system_admin` may see which model answers. */
   systemRole?: string | null
+  /** Aborts when the asker goes away, so that nobody pays for an unread answer. */
+  signal?: AbortSignal
 }
 
 export type AiAssistantServiceDeps = {
   store: AiAssistantStore
-  provider: AiProviderPort
+  /** Null while the installation has no AI endpoint: only asking needs one. */
+  provider: AiProviderPort | null
+  /** Counts and limits every provider call. */
+  spend: AiSpendGuard
   tools: AiToolRegistry
+  /** Where the real reason of a failure goes; people get a plain sentence. */
+  logFailure: AiFailureLog
   audit: AuditWriter<AiAuditInput>
   events?: EventEmitter
   pricing?: AiModelPricingTable
@@ -266,6 +279,8 @@ export type AiAssistantServiceDeps = {
   maxToolIterations?: number
   /** History turns replayed to the model. Default 20. */
   historyLimit?: number
+  /** The longest one question may take, all steps together. Default 2 minutes. */
+  answerTimeoutMs?: number
   /** Extra guidance appended to the system prompt (workspace tone, etc). */
   systemPromptSuffix?: string
   /** Injectable clock — hermetic tests assert exact timestamps. */
@@ -298,6 +313,8 @@ export type AiAskResult = {
  * `model` are null for everyone but system admins: users only see Wax.
  */
 export type AiProviderStatus = {
+  /** False while no AI endpoint is set up: questions are answered with 503. */
+  configured: boolean
   providerId: string | null
   model: string | null
   tools: { name: string; description: string }[]
