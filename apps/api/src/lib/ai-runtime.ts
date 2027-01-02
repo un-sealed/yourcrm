@@ -1,7 +1,8 @@
-import type { AiProvider } from "@unsealed-crm/ai"
+import { AiProviderError, type AiProvider } from "@unsealed-crm/ai"
 import { loadEnv } from "@unsealed-crm/config"
 import {
   createOpenAiCompatibleAiProvider,
+  OPENAI_COMPATIBLE_AI_PROVIDER_ID,
   type AiFailureLog,
 } from "@unsealed-crm/crm/src/ai-assistant"
 import {
@@ -24,7 +25,8 @@ import { logger } from "@unsealed-crm/observability"
  */
 export type AiRuntimeConfig = {
   baseUrl: string
-  apiKey: string
+  /** Null when the saved key cannot be opened with this ENCRYPTION_KEY. */
+  apiKey: string | null
   model: string
   userAgent: string
   timeoutMs: number
@@ -97,20 +99,43 @@ export type AiRuntime = {
   answerTimeoutMs: number
 }
 
+/**
+ * Stands in for a connection whose key cannot be opened. Lists keep working,
+ * and asking fails the way any refused key does, with the cause for system
+ * admins and the log.
+ */
+function providerWithoutKey(model: string): AiProvider {
+  const refuse = () =>
+    Promise.reject(
+      new AiProviderError("AI_PROVIDER_UNAUTHORIZED", {
+        detail:
+          "The saved key of the active AI connection cannot be opened, because ENCRYPTION_KEY is not the one it was saved with. Enter the key again under Admin → AI.",
+      }),
+    )
+  return {
+    id: OPENAI_COMPATIBLE_AI_PROVIDER_ID,
+    defaultModel: model,
+    complete: refuse,
+    completeWithTools: refuse,
+  }
+}
+
+export function createAiProvider(config: AiRuntimeConfig): AiProvider {
+  if (config.apiKey === null) return providerWithoutKey(config.model)
+  return createOpenAiCompatibleAiProvider({
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
+    model: config.model,
+    // Required: gateways reject unrecognised clients. See the provider.
+    userAgent: config.userAgent,
+    timeoutMs: config.timeoutMs,
+  })
+}
+
 function createAiRuntime(config: AiRuntimeConfig | null): AiRuntime {
   const env = loadEnv()
   return {
-    provider:
-      config === null
-        ? null
-        : createOpenAiCompatibleAiProvider({
-            baseUrl: config.baseUrl,
-            apiKey: config.apiKey,
-            model: config.model,
-            // Required: gateways reject unrecognised clients. See the provider.
-            userAgent: config.userAgent,
-            timeoutMs: config.timeoutMs,
-          }),
+    provider: config === null ? null : createAiProvider(config),
     spend: createAiSpendGuard({
       store: createAiUsageStore(),
       defaultMonthlyTokenLimit: env.AI_WORKSPACE_MONTHLY_TOKEN_LIMIT,
