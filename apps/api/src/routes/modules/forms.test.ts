@@ -17,7 +17,7 @@ import {
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
-import { createRoutes, resetSubmitRateLimits } from "./forms"
+import { createRoutes } from "./forms"
 
 type StoredForm = BaseRecord & {
   name: string
@@ -151,7 +151,6 @@ describe("api/forms", () => {
     ctx = makeServiceContext({ session: owner })
     session = { current: owner }
     service = makeFakeService()
-    resetSubmitRateLimits()
   })
 
   test("unauthenticated staff requests get UNAUTHORIZED", async () => {
@@ -251,5 +250,20 @@ describe("api/forms", () => {
     const limited = await api.post("/api/v1/forms/does-not-exist/submit", { values: {} })
     expect(limited.status).toBe(429)
     limited.expectError("RATE_LIMITED")
+    expect(Number(limited.headers.get("retry-after"))).toBeWithin(1, 601)
+  })
+
+  test("every spelling of a form's id shares one limit", async () => {
+    const api = createApiClient({ app: makeTestApp(session, service) })
+    const submit = async (id: string) =>
+      (await api.post(`/api/v1/forms/${id}/submit`, { values: {} })).status
+    const id = "cbc7980f-1047-4215-9cef-8576d7d45654"
+    for (let i = 0; i < 30; i += 1) expect(await submit(id)).toBe(404)
+    // Postgres finds the same form by any of these.
+    for (const spelling of [id.toUpperCase(), id.replaceAll("-", ""), `%7B${id}%7D`]) {
+      expect(await submit(spelling)).toBe(429)
+    }
+    // Another form is another budget.
+    expect(await submit("cbc7980f-1047-4215-9cef-8576d7d45655")).toBe(404)
   })
 })

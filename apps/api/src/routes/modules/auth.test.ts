@@ -2,14 +2,13 @@ import { describe, expect, test } from "bun:test"
 import {
   createMemoryAuthStore,
   hashPassword,
-  LoginRateLimiter,
+  MemoryRateLimiter,
   type AuthStore,
-  type LoginRateLimiters,
 } from "@unsealed-crm/auth"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { auth } from "../../middleware/auth"
-import { createRoutes } from "./auth"
+import { createRoutes, type AuthRouteDeps } from "./auth"
 
 /**
  * Hermetic API tests: the route factory takes an `AuthStore`, so tests run
@@ -18,14 +17,14 @@ import { createRoutes } from "./auth"
  * exercises the real cookie -> session resolution path, exactly as the
  * running server does.
  */
-function testApp(store: AuthStore, limiters?: LoginRateLimiters) {
+function testApp(store: AuthStore, deps: Omit<AuthRouteDeps, "store"> = {}) {
   const app = new Hono<AppEnv>()
   app.use("*", async (c, next) => {
     c.set("requestId", "test-request")
     await next()
   })
   app.use("*", auth(store))
-  app.route("/api/v1/auth", createRoutes({ store, limiters }))
+  app.route("/api/v1/auth", createRoutes({ store, ...deps }))
   return app
 }
 
@@ -144,10 +143,10 @@ describe("api/auth", () => {
   test("login is rate limited per account", async () => {
     const store = await seededStore()
     const limiters = {
-      perIp: new LoginRateLimiter({ maxAttempts: 30 }),
-      perAccount: new LoginRateLimiter({ maxAttempts: 2 }),
+      perIp: new MemoryRateLimiter({ maxAttempts: 30, windowMs: 60_000 }),
+      perAccount: new MemoryRateLimiter({ maxAttempts: 2, windowMs: 60_000 }),
     }
-    const app = testApp(store, limiters)
+    const app = testApp(store, { limiters })
     const attempt = () =>
       postJson(app, "/api/v1/auth/login", {
         email: "owner@unsealed.local",
@@ -157,8 +156,43 @@ describe("api/auth", () => {
     await attempt()
     const third = await attempt()
     expect(third.status).toBe(429)
+    expect(Number(third.headers.get("retry-after"))).toBeWithin(1, 61)
     const body = (await third.json()) as { error: { code: string } }
     expect(body.error.code).toBe("RATE_LIMITED")
+  })
+
+  const newAccount = (n: number) => ({
+    email: `new${n}@unsealed.local`,
+    name: "New Person",
+    password: "Password123!",
+  })
+
+  test("signup is rate limited per address", async () => {
+    const app = testApp(await seededStore(), {
+      signupLimiter: new MemoryRateLimiter({ maxAttempts: 1, windowMs: 60_000 }),
+    })
+    expect((await postJson(app, "/api/v1/auth/signup", newAccount(1))).status).toBe(201)
+    const second = await postJson(app, "/api/v1/auth/signup", newAccount(2))
+    expect(second.status).toBe(429)
+    expect(Number(second.headers.get("retry-after"))).toBeWithin(1, 61)
+  })
+
+  test.each([
+    ["invite_only", "SIGNUP_INVITE_ONLY"],
+    ["closed", "SIGNUP_CLOSED"],
+  ] as const)("signup answers 403 when the mode is %s", async (signupMode, code) => {
+    const store = await seededStore()
+    const app = testApp(store, { signupMode })
+    // Also without a valid form: whoever may not sign up need not fill it in.
+    for (const body of [newAccount(1), {}]) {
+      const res = await postJson(app, "/api/v1/auth/signup", body)
+      expect(res.status).toBe(403)
+      expect(res.headers.get("set-cookie")).toBeNull()
+      const { error } = (await res.json()) as { error: { code: string; message: string } }
+      expect(error.code).toBe(code)
+      expect(error.message).not.toBe("")
+    }
+    expect(await store.findUserByEmail("new1@unsealed.local")).toBeNull()
   })
 
   test("logout revokes the session and clears the cookie; /me then 401", async () => {

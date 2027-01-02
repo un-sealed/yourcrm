@@ -30,7 +30,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { requireSession } from "../../middleware/auth"
+import { denyApiKeys, requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
 /**
@@ -346,6 +346,7 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
   app.get(
     "/keys",
     requireSession(),
+    denyApiKeys(),
     zValidator("query", publicApiKeyQuerySchema, (result, c) => {
       if (!result.success)
         return invalid(c, "Invalid query parameters", validationDetails(result.error))
@@ -362,6 +363,7 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
   app.post(
     "/keys",
     requireSession(),
+    denyApiKeys(),
     zValidator("json", createPublicApiKeySchema, (result, c) => {
       if (!result.success)
         return invalid(c, "Invalid request body", validationDetails(result.error))
@@ -377,7 +379,7 @@ export function createRoutes(deps: ApiWebhooksRouteDeps = {}) {
     },
   )
 
-  app.delete("/keys/:id", requireSession(), async (c) => {
+  app.delete("/keys/:id", requireSession(), denyApiKeys(), async (c) => {
     try {
       return c.json({ data: await service().revokeApiKey(serviceContextOf(c), c.req.param("id")) })
     } catch (err) {
@@ -413,17 +415,9 @@ export function subscribeWebhookDeliveryDispatcher(service?: ApiWebhooksService)
 }
 
 /**
- * Key resolution for the integrator to wire (see
- * `apps/api/src/lib/api-key-auth.ts`). Exposed as a function rather than
- * as an edit to `middleware/auth.ts`, which another concern owns:
- *
- * ```ts
- * // apps/api/src/app.ts, immediately after app.use("*", auth()):
- * app.use("*", publicApiKeyAuth({ resolve: resolvePublicApiKey }))
- * ```
- *
- * Lazy for the same reason the dispatcher is: importing this module must
- * not open a database connection.
+ * Key resolution for `publicApiKeyAuth()`, which `app.ts` mounts after
+ * `auth()`. Lazy for the same reason the dispatcher is: importing this
+ * module must not open a database connection.
  */
 export function resolvePublicApiKey(rawKey: string): Promise<ResolvedPublicApiKey | null> {
   return defaultService().resolveApiKey(rawKey)
