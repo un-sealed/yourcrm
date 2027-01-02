@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { join } from "node:path"
 import type { Session } from "@unsealed-crm/auth"
+import { createSmtpEmailProvider } from "@unsealed-crm/crm/src/email"
 import {
   createGenericWebhookIntegrationProvider,
   createIntegrationProviderCatalog,
   createIntegrationsService,
   signIntegrationWebhookBody,
+  type IntegrationChannelState,
   type IntegrationConnectionRecord,
   type IntegrationCredentialMetadataRecord,
+  type IntegrationProviderPort,
   type IntegrationsService,
   type IntegrationWebhookEventRecord,
 } from "@unsealed-crm/crm/src/integrations"
@@ -14,7 +18,7 @@ import { createApiClient, createStore, makeBaseRecord, makeSession } from "@unse
 import type { BaseRecord } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
-import { createRoutes } from "./integrations"
+import { channelsEnvelope, createRoutes } from "./integrations"
 
 const API_KEY = "sk-live-0123456789abcdef4f2a"
 const WEBHOOK_SECRET = "whsec_0123456789abcdef0123456789"
@@ -26,7 +30,9 @@ type StoredConnection = BaseRecord & Record<string, unknown>
  * real domain service over in-memory stores. Sessions ride a tiny test-only
  * middleware (role-accurate without touching the foundation auth hook).
  */
-function makeFakeService(): IntegrationsService {
+function makeFakeService(
+  providers: IntegrationProviderPort[] = [createGenericWebhookIntegrationProvider()],
+): IntegrationsService {
   const connections = createStore<StoredConnection>()
   const byId = new Map<string, StoredConnection>()
   const secrets = new Map<string, string>()
@@ -35,11 +41,17 @@ function makeFakeService(): IntegrationsService {
   const slot = (connectionId: string, kind: string) => `${connectionId}:${kind}`
 
   return createIntegrationsService({
-    providers: createIntegrationProviderCatalog([createGenericWebhookIntegrationProvider()]),
+    providers: createIntegrationProviderCatalog(providers),
     store: {
       list: async (workspaceId, query) => {
-        const rows = connections.list(workspaceId) as unknown as IntegrationConnectionRecord[]
-        return { data: rows, pagination: { nextCursor: null, limit: query.limit ?? 25 } }
+        const rows = connections
+          .list(workspaceId)
+          .filter((row) => !query.providerId || row.providerId === query.providerId)
+          .filter((row) => !query.status || row.status === query.status)
+        return {
+          data: rows as unknown as IntegrationConnectionRecord[],
+          pagination: { nextCursor: null, limit: query.limit ?? 25 },
+        }
       },
       findById: async (workspaceId, id) =>
         connections.get(id, workspaceId) as IntegrationConnectionRecord | null,
@@ -69,7 +81,7 @@ function makeFakeService(): IntegrationsService {
           id: `cred_${input.connectionId}_${input.kind}`,
           connectionId: input.connectionId,
           kind: input.kind,
-          hint: `${input.secret.slice(0, 3)}…${input.secret.slice(-4)}`,
+          hint: input.hint ?? `${input.secret.slice(0, 3)}…${input.secret.slice(-4)}`,
           scopes: [...(input.scopes ?? [])],
         }
         credentials.set(slot(input.connectionId, input.kind), row)
@@ -106,6 +118,7 @@ function makeFakeService(): IntegrationsService {
           providerEventId: input.providerEventId,
           eventType: input.eventType ?? null,
           status: "received",
+          receivedAt: new Date(),
         }
         webhookRows.push(row)
         return row
@@ -140,6 +153,38 @@ function connectBody(overrides: Record<string, unknown> = {}) {
     webhookSecret: WEBHOOK_SECRET,
     ...overrides,
   }
+}
+
+/** The real SMTP provider with a mail server that accepts every login. */
+function smtpService(): IntegrationsService {
+  return makeFakeService([
+    createSmtpEmailProvider({
+      production: false,
+      createClient: () => ({
+        verify: async () => undefined,
+        send: async () => ({ messageId: null, rejected: [] }),
+        close: () => undefined,
+      }),
+    }),
+  ])
+}
+
+function smtpBody() {
+  return {
+    providerId: "smtp",
+    displayName: "Sales",
+    apiKey: "mail password",
+    config: {
+      host: "mail.example.test",
+      security: "starttls",
+      username: "sales",
+      fromAddress: "sales@example.test",
+    },
+  }
+}
+
+function unavailable(reason: string): IntegrationChannelState {
+  return { available: false, status: "not_offered", reason, simulated: false, connectable: false }
 }
 
 function signed(rawBody: string) {
@@ -196,6 +241,132 @@ describe("api/integrations", () => {
     expect(JSON.stringify(data)).toContain("generic-webhook")
   })
 
+  test("every member may ask which channels can be used; no vendor is named", async () => {
+    session.current = makeSession({ role: "viewer" })
+    const api = createApiClient({ app: makeTestApp(session, service), session: session.current })
+    const res = await api.get("/api/v1/integrations/channels")
+    expect(res.status).toBe(200)
+    expect(channelsEnvelope.parse(res.body).data).toEqual({
+      email: unavailable("Email is not available yet."),
+      calling: unavailable("Calling is not available yet. You can still log your calls."),
+      whatsapp: unavailable("WhatsApp is not available yet."),
+    })
+
+    session.current = null
+    expect((await api.get("/api/v1/integrations/channels")).status).toBe(401)
+  })
+
+  test("a connected mail server makes email available", async () => {
+    const api = createApiClient({ app: makeTestApp(session, smtpService()), session: owner })
+    const before = await api.get("/api/v1/integrations/channels")
+    expect(channelsEnvelope.parse(before.body).data.email).toEqual({
+      available: false,
+      status: "not_connected",
+      reason: "No email account is connected yet. An admin can connect one under Integrations.",
+      simulated: false,
+      connectable: true,
+    })
+
+    const connected = await api.post("/api/v1/integrations", smtpBody())
+    expect(connected.status).toBe(201)
+    // Of a random key an admin may see the end. Of a password, nothing.
+    const { credentials } = connected.expectSuccess().data as { credentials: { hint: string }[] }
+    expect(credentials.map((credential) => credential.hint)).toEqual(["••••"])
+
+    const after = await api.get("/api/v1/integrations/channels")
+    expect(channelsEnvelope.parse(after.body).data.email).toMatchObject({
+      available: true,
+      status: "ready",
+      reason: null,
+    })
+  })
+
+  test("nobody can guess the passwords of a mail server through us", async () => {
+    const app = makeTestApp(session, smtpService())
+    const api = createApiClient({ app, session: owner })
+    const connect = () => api.post("/api/v1/integrations", smtpBody())
+    const { connection } = (await connect()).expectSuccess().data as { connection: { id: string } }
+    for (let i = 0; i < 28; i += 1) expect((await connect()).status).toBe(409)
+    // Every way to make this server log in somewhere counts.
+    const path = `/api/v1/integrations/${connection.id}`
+    expect((await api.post(`${path}/health`)).status).toBe(200)
+
+    const limited = await connect()
+    expect(limited.status).toBe(429)
+    limited.expectError("RATE_LIMITED")
+    expect(Number(limited.headers.get("retry-after"))).toBeWithin(1, 601)
+    expect((await api.post(`${path}/health`)).status).toBe(429)
+    expect((await api.post(`${path}/credentials`, { apiKey: "guess" })).status).toBe(429)
+    expect((await api.patch(path, { config: smtpBody().config })).status).toBe(429)
+    // Looking is not trying.
+    expect((await api.get(path)).status).toBe(200)
+  })
+
+  test("wrong settings come back as sentences, each with its field", async () => {
+    const api = createApiClient({ app: makeTestApp(session, smtpService()), session: owner })
+    const res = await api.post("/api/v1/integrations", { ...smtpBody(), config: { port: "x" } })
+    expect(res.status).toBe(400)
+    const { error } = res.expectError("VALIDATION_ERROR")
+    expect(error.message).toBe(
+      "Enter the name of the mail server, such as smtp.example.com. " +
+        "Enter a port number, usually 587. " +
+        "Enter the address to send from, such as hello@example.com.",
+    )
+    expect(Object.keys((error.details as { fieldErrors: object }).fieldErrors)).toEqual([
+      "host",
+      "port",
+      "fromAddress",
+    ])
+  })
+
+  test("a password never follows a changed mail server on its own", async () => {
+    const api = createApiClient({ app: makeTestApp(session, smtpService()), session: owner })
+    const created = await api.post("/api/v1/integrations", smtpBody())
+    const id = (created.expectSuccess().data as { connection: { id: string } }).connection.id
+    const config = { ...smtpBody().config, host: "other.example.test" }
+
+    const moved = await api.patch(`/api/v1/integrations/${id}`, { config })
+    expect(moved.status).toBe(422)
+    moved.expectError("SECRET_REQUIRED")
+
+    const together = await api.post(`/api/v1/integrations/${id}/credentials`, {
+      apiKey: "another password",
+      config,
+    })
+    expect(together.status).toBe(200)
+    expect(JSON.stringify(together.body)).toContain("other.example.test")
+  })
+
+  test("production offers no provider that only pretends to deliver", async () => {
+    // In a process of its own: modules register while they are imported, and
+    // this one imported them as a test run.
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `await import("./src/routes/modules/index")
+         const { getIntegrationProviderRegistry } = await import("@unsealed-crm/integrations")
+         const offered = getIntegrationProviderRegistry().list()
+         console.log(JSON.stringify(offered.map(({ id, simulated }) => ({ id, simulated }))))`,
+      ],
+      {
+        cwd: join(import.meta.dir, "../../.."),
+        env: { ...process.env, NODE_ENV: "production" },
+        stderr: "inherit",
+      },
+    )
+    const offered = JSON.parse(await new Response(child.stdout).text()) as {
+      id: string
+      simulated?: boolean
+    }[]
+    expect(offered.map((provider) => provider.id).sort()).toEqual([
+      "generic-webhook",
+      "resend",
+      "smtp",
+    ])
+    expect(offered.some((provider) => provider.simulated)).toBe(false)
+  }, 30_000)
+
   test("connect returns 201 and never echoes the credentials", async () => {
     const api = createApiClient({ app: makeTestApp(session, service), session: owner })
     const res = await api.post("/api/v1/integrations", connectBody())
@@ -242,13 +413,59 @@ describe("api/integrations", () => {
 
   test("invalid bodies are rejected with VALIDATION_ERROR", async () => {
     const api = createApiClient({ app: makeTestApp(session, service), session: owner })
-    const short = await api.post("/api/v1/integrations", connectBody({ apiKey: "tiny" }))
-    expect(short.status).toBe(400)
-    short.expectError("VALIDATION_ERROR")
+    const missing = await api.post("/api/v1/integrations", connectBody({ apiKey: "" }))
+    expect(missing.status).toBe(400)
+    missing.expectError("VALIDATION_ERROR")
 
     const emptyPatch = await api.patch("/api/v1/integrations/any", {})
     expect(emptyPatch.status).toBe(400)
     emptyPatch.expectError("VALIDATION_ERROR")
+  })
+
+  test("a secret the provider refuses comes back with the provider's own sentence", async () => {
+    const api = createApiClient({ app: makeTestApp(session, service), session: owner })
+    const short = await api.post("/api/v1/integrations", connectBody({ apiKey: "tiny" }))
+    expect(short.status).toBe(502)
+    expect(short.expectError("INTEGRATION_CONNECT_FAILED").error.message).toContain(
+      "at least 16 characters",
+    )
+  })
+
+  test("the same event delivered twice at once is asked for again, not dropped", async () => {
+    const started = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    const generic = createGenericWebhookIntegrationProvider()
+    const slow = makeFakeService([
+      {
+        ...generic,
+        webhook: generic.webhook && {
+          ...generic.webhook,
+          handle: async () => {
+            started.resolve()
+            await finish.promise
+            return { status: "processed" }
+          },
+        },
+      },
+    ])
+    const api = createApiClient({ app: makeTestApp(session, slow), session: owner })
+    const created = await api.post("/api/v1/integrations", connectBody())
+    const id = (created.expectSuccess().data as { connection: { id: string } }).connection.id
+    const rawBody = JSON.stringify({ id: "evt_twice", type: "lead.created" })
+    const deliver = () =>
+      api.request(`/api/v1/integrations/${id}/webhook`, {
+        method: "POST",
+        headers: signed(rawBody),
+        body: rawBody,
+      })
+
+    const first = deliver()
+    await started.promise
+    const second = await deliver()
+    expect(second.status).toBe(503)
+    second.expectError("WEBHOOK_BUSY")
+    finish.resolve()
+    expect((await first).status).toBe(202)
   })
 
   test("a correctly signed webhook is accepted without a session", async () => {

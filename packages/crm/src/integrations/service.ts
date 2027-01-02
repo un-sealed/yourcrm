@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto"
 import { createEvent, getEventBus } from "@unsealed-crm/events"
+import { IntegrationProviderError } from "@unsealed-crm/integrations"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { integrationChannels, type IntegrationChannels } from "./channels"
 import { IntegrationEvents } from "./event-names"
 import {
   connectIntegrationSchema,
@@ -9,8 +11,11 @@ import {
   updateIntegrationConnectionSchema,
 } from "./schemas"
 import type { IntegrationProviderSummaryDto } from "./schemas"
-import { IntegrationSignatureError, requireIntegrationWebhookSignature } from "./webhook-signature"
+import { toStorable } from "./storable"
+import { IntegrationSignatureError, requireIntegrationWebhookAuthentic } from "./webhook-signature"
 import type {
+  IntegrationConnectHookInput,
+  IntegrationConnectHookResult,
   IntegrationConnectionListResult,
   IntegrationConnectionRecord,
   IntegrationCredentialMetadataRecord,
@@ -24,16 +29,20 @@ import type {
 
 export class IntegrationConnectionNotFoundError extends Error {
   readonly code = "NOT_FOUND"
-  constructor(id: string) {
-    super(`integration connection ${id} not found`)
+  constructor(readonly connectionId: string) {
+    super("This connection no longer exists.")
     this.name = "IntegrationConnectionNotFoundError"
   }
 }
 
+/**
+ * Asked for a provider this server does not have. Also what remains of a
+ * simulated connection once the same workspace runs in production.
+ */
 export class IntegrationProviderNotRegisteredError extends Error {
   readonly code = "NOT_FOUND"
-  constructor(providerId: string) {
-    super(`integration provider "${providerId}" is not registered`)
+  constructor(readonly providerId: string) {
+    super("This kind of connection is not available on this server.")
     this.name = "IntegrationProviderNotRegisteredError"
   }
 }
@@ -45,18 +54,40 @@ export class IntegrationProviderNotRegisteredError extends Error {
  */
 export class IntegrationOAuthNotSupportedError extends Error {
   readonly code = "NOT_IMPLEMENTED"
-  constructor(providerId: string) {
-    super(`provider "${providerId}" needs OAuth, which is not supported yet (API keys only)`)
+  constructor(readonly providerId: string) {
+    super("This service needs a sign-in that is not supported yet.")
     this.name = "IntegrationOAuthNotSupportedError"
   }
 }
 
-/** The provider rejected the credential or was unreachable. */
+/** The provider rejected the credential or was unreachable. The message is for the admin. */
 export class IntegrationConnectFailedError extends Error {
   readonly code = "INTEGRATION_CONNECT_FAILED"
-  constructor(providerId: string, reason: string) {
-    super(`provider "${providerId}" rejected the connection: ${reason}`)
+  constructor(reason: string) {
+    super(reason)
     this.name = "IntegrationConnectFailedError"
+  }
+}
+
+/** One account at the provider has one connection per workspace. */
+export class IntegrationAlreadyConnectedError extends Error {
+  readonly code = "ALREADY_CONNECTED"
+  constructor(account: string) {
+    super(`${account} is already connected. Open that connection to change it.`)
+    this.name = "IntegrationAlreadyConnectedError"
+  }
+}
+
+/** The change cannot be made or checked without the secret, and nobody can read the stored one. */
+export class IntegrationSecretRequiredError extends Error {
+  readonly code = "SECRET_REQUIRED"
+  constructor(secretLabel = "API key") {
+    // "Password" reads as a word inside the sentence, "API key" stays as it is.
+    const label = /^[A-Z][a-z]/.test(secretLabel)
+      ? secretLabel.charAt(0).toLowerCase() + secretLabel.slice(1)
+      : secretLabel
+    super(`Enter the ${label} again to do this.`)
+    this.name = "IntegrationSecretRequiredError"
   }
 }
 
@@ -73,6 +104,15 @@ export class IntegrationWebhookHandlerError extends Error {
   constructor(reason: string) {
     super(`webhook handler failed: ${reason}`)
     this.name = "IntegrationWebhookHandlerError"
+  }
+}
+
+/** The same delivery is being handled at this moment. The provider should send it again later. */
+export class IntegrationWebhookBusyError extends Error {
+  readonly code = "WEBHOOK_BUSY"
+  constructor() {
+    super("this delivery is still being processed")
+    this.name = "IntegrationWebhookBusyError"
   }
 }
 
@@ -97,6 +137,44 @@ function reasonOf(err: unknown, ...secrets: (string | null | undefined)[]): stri
   const raw = err instanceof Error ? err.message : String(err)
   return redactIntegrationSecrets(raw, ...secrets)
 }
+
+/** Why connecting failed, in words for the admin. See `IntegrationProviderError`. */
+function connectReasonOf(
+  provider: IntegrationProviderPort,
+  err: unknown,
+  ...secrets: (string | null | undefined)[]
+): string {
+  const reason = reasonOf(err, ...secrets)
+  if (err instanceof IntegrationProviderError) return reason
+  return `${provider.displayName} did not accept the connection: ${reason}`
+}
+
+/** Settings that decide where the stored secret goes. */
+function movesSecret(
+  provider: IntegrationProviderPort,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): boolean {
+  return (provider.configFields ?? []).some(
+    (field) =>
+      field.bindsSecret === true &&
+      JSON.stringify(before[field.name]) !== JSON.stringify(after[field.name]),
+  )
+}
+
+/**
+ * The usual hint is the start and the end of the secret, kept readable in the
+ * database. Of a password that is most of it, so there the hint says nothing.
+ */
+function hintFor(provider: IntegrationProviderPort): { hint?: string } {
+  return provider.secretIsPassword ? { hint: "••••" } : {}
+}
+
+/**
+ * How long a delivery may sit in `received` before it counts as interrupted.
+ * Handlers finish in seconds; this outlives the slowest of them.
+ */
+const WEBHOOK_PROCESSING_LIMIT_MS = 2 * 60 * 1000
 
 function asConfigRecord(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {}
@@ -166,9 +244,10 @@ function permissionOf(ctx: IntegrationsServiceContext) {
     actorId: ctx.actorId,
     role: ctx.role ?? "viewer",
     object: "integration",
-    // Spec 31 §8: integrations are admin-only. Every method — including the
-    // read paths — gates on `admin`, so a member cannot enumerate which
-    // vendors a workspace is wired to.
+    // Spec 31 §8: integrations are admin-only. Every method but one —
+    // including the read paths — gates on `admin`, so a member cannot
+    // enumerate which vendors a workspace is wired to. `getChannels()` only
+    // needs `read`, because it names no vendor and every page needs it.
     action: "admin" as const,
   }
 }
@@ -176,8 +255,9 @@ function permissionOf(ctx: IntegrationsServiceContext) {
 /**
  * Integrations domain service (spec 31-integrations, P0).
  *
- * Every admin method:
- *  1. calls `requirePermission()` FIRST with the `admin` action;
+ * Every session method:
+ *  1. calls `requirePermission()` FIRST with the `admin` action
+ *     (`getChannels()`: `read`);
  *  2. works through the injected stores and the provider catalogue;
  *  3. emits the domain event via `IntegrationEvents` (never a literal);
  *  4. writes an audit row with before/after (mutations only).
@@ -208,6 +288,86 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     return found
   }
 
+  /**
+   * Ask the provider whether these settings work with this secret. Nothing
+   * is stored as working before this has passed.
+   */
+  async function verify(
+    provider: IntegrationProviderPort,
+    input: IntegrationConnectHookInput,
+    webhookSecret?: string,
+  ): Promise<IntegrationConnectHookResult> {
+    try {
+      return await provider.connect(input)
+    } catch (err) {
+      throw new IntegrationConnectFailedError(
+        connectReasonOf(provider, err, input.secret, webhookSecret),
+      )
+    }
+  }
+
+  /** The connection values that follow from a passed {@link verify}. */
+  function verifiedValues(
+    config: Record<string, unknown>,
+    result: IntegrationConnectHookResult,
+  ): Record<string, unknown> {
+    return {
+      status: "connected",
+      connectedAt: now(),
+      disconnectedAt: null,
+      lastError: null,
+      lastErrorAt: null,
+      externalAccountId: result.externalAccountId ?? null,
+      config: result.config ? asConfigRecord(result.config) : config,
+    }
+  }
+
+  /**
+   * The connection this workspace had for the same account before, when it was
+   * given up. Throws when that one works.
+   */
+  async function earlierConnectionOf(
+    ctx: IntegrationsServiceContext,
+    providerId: string,
+    id: string,
+    account: unknown,
+  ): Promise<IntegrationConnectionRecord | null> {
+    if (typeof account !== "string") return null
+    const { data } = await deps.store.list(ctx.workspaceId, { providerId, limit: 200 })
+    const other = data.find((row) => row.id !== id && row.externalAccountId === account)
+    if (other?.status === "connected") throw new IntegrationAlreadyConnectedError(account)
+    return other ?? null
+  }
+
+  /** A connection moves to this account, so one that was given up lets go of it. */
+  async function takeAccount(
+    ctx: IntegrationsServiceContext,
+    connection: IntegrationConnectionRecord,
+    account: unknown,
+  ): Promise<void> {
+    const earlier = await earlierConnectionOf(ctx, connection.providerId, connection.id, account)
+    if (!earlier) return
+    await deps.store.update(ctx.workspaceId, earlier.id, { externalAccountId: null }, ctx.actorId)
+  }
+
+  async function save(
+    ctx: IntegrationsServiceContext,
+    connection: IntegrationConnectionRecord,
+    values: Record<string, unknown>,
+  ): Promise<IntegrationConnectionRecord> {
+    const { providerId, id } = connection
+    const saved = await deps.store
+      .update(ctx.workspaceId, id, values, ctx.actorId)
+      .catch(async (error: unknown) => {
+        // The database allows one connection per account. After a double click
+        // the other try was faster, and this finds it.
+        await earlierConnectionOf(ctx, providerId, id, values.externalAccountId)
+        throw error
+      })
+    if (!saved) throw new IntegrationConnectionNotFoundError(id)
+    return saved
+  }
+
   async function detailOf(
     workspaceId: string,
     connection: IntegrationConnectionRecord,
@@ -233,6 +393,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     const installed = await deps.store.list(ctx.workspaceId, { limit: 200 })
     const counts = new Map<string, number>()
     for (const connection of installed.data) {
+      if (connection.status !== "connected") continue
       counts.set(connection.providerId, (counts.get(connection.providerId) ?? 0) + 1)
     }
     return deps.providers.list().map((provider) => ({
@@ -243,10 +404,27 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       capabilities: [...provider.capabilities],
       authKind: provider.authKind,
       secretLabel: provider.secretLabel ?? null,
+      secretHelp: provider.secretHelp ?? null,
+      configFields: (provider.configFields ?? []).map((field) => ({
+        ...field,
+        options: field.options ? [...field.options] : undefined,
+      })),
+      simulated: provider.simulated === true,
       docsUrl: provider.docsUrl ?? null,
       supportsWebhooks: provider.webhook !== undefined,
+      webhookHelp: provider.webhook?.setupHelp ?? null,
       connectionCount: counts.get(provider.id) ?? 0,
     }))
+  }
+
+  /**
+   * Which channels people can use right now. For every member, so that the
+   * app can hide or explain what would fail.
+   */
+  async function getChannels(ctx: IntegrationsServiceContext): Promise<IntegrationChannels> {
+    requirePermission({ ...permissionOf(ctx), action: "read" })
+    const installed = await deps.store.list(ctx.workspaceId, { limit: 200, order: "asc" })
+    return integrationChannels(deps.providers.list(), installed.data)
   }
 
   async function listConnections(
@@ -267,12 +445,36 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
   }
 
   /**
+   * Remove earlier attempts to connect this provider that never worked. Every
+   * typing error would otherwise leave one more broken connection in the list.
+   * A new attempt has a row of its own, so that a secret can never end up with
+   * the settings of somebody else's attempt.
+   */
+  async function dropFailedAttempts(
+    ctx: IntegrationsServiceContext,
+    providerId: string,
+  ): Promise<void> {
+    const failed = await deps.store.list(ctx.workspaceId, {
+      providerId,
+      status: "error",
+      limit: 200,
+    })
+    for (const row of failed.data) {
+      // One that worked before has a history, and it may work again.
+      if (!row.connectedAt) await deps.store.softDelete(ctx.workspaceId, row.id, ctx.actorId)
+    }
+  }
+
+  /**
    * Install a provider for this workspace.
    *
    * The connection row is created first (status `disconnected`) so the
    * provider handshake has an id to bind credentials to; a rejected handshake
    * leaves a visible `error` connection the admin can rotate keys on, rather
-   * than a silent failure.
+   * than a silent failure. The next attempt replaces it.
+   *
+   * An account that was connected before goes on with its old connection, so
+   * that its emails, its history and its webhook address stay valid.
    */
   async function connect(
     ctx: IntegrationsServiceContext,
@@ -295,18 +497,23 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       },
       ctx.actorId,
     )
+    await dropFailedAttempts(ctx, provider.id)
 
-    let result
+    let result: IntegrationConnectHookResult
     try {
-      result = await provider.connect({
-        workspaceId: ctx.workspaceId,
-        connectionId: created.id,
-        displayName: input.displayName,
-        config,
-        secret: input.apiKey,
-      })
+      result = await verify(
+        provider,
+        {
+          workspaceId: ctx.workspaceId,
+          connectionId: created.id,
+          displayName: input.displayName,
+          config,
+          secret: input.apiKey,
+        },
+        input.webhookSecret,
+      )
     } catch (err) {
-      const reason = reasonOf(err, input.apiKey, input.webhookSecret)
+      const reason = err instanceof Error ? err.message : String(err)
       const errored = await deps.store.update(
         ctx.workspaceId,
         created.id,
@@ -333,15 +540,37 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
         after: { providerId: provider.id, status: "error", lastError: reason },
         correlationId: ctx.correlationId,
       })
-      throw new IntegrationConnectFailedError(provider.id, reason)
+      throw err
+    }
+
+    const values = {
+      ...verifiedValues(config, result),
+      displayName: result.displayName ?? input.displayName,
+    }
+    let connected: IntegrationConnectionRecord | null = null
+    try {
+      const earlier = await earlierConnectionOf(
+        ctx,
+        provider.id,
+        created.id,
+        result.externalAccountId,
+      )
+      // Its old secret must not meet the new settings, not even for a moment.
+      if (earlier) await deps.credentials.delete(ctx.workspaceId, earlier.id, "api_key")
+      connected = await save(ctx, earlier ?? created, values)
+    } finally {
+      if (connected?.id !== created.id) {
+        await deps.store.softDelete(ctx.workspaceId, created.id, ctx.actorId)
+      }
     }
 
     await deps.credentials.put(
       ctx.workspaceId,
       {
-        connectionId: created.id,
+        connectionId: connected.id,
         kind: "api_key",
         secret: input.apiKey,
+        ...hintFor(provider),
         scopes: result.scopes ?? input.scopes,
       },
       ctx.actorId,
@@ -349,27 +578,10 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     if (input.webhookSecret !== undefined) {
       await deps.credentials.put(
         ctx.workspaceId,
-        { connectionId: created.id, kind: "webhook_secret", secret: input.webhookSecret },
+        { connectionId: connected.id, kind: "webhook_secret", secret: input.webhookSecret },
         ctx.actorId,
       )
     }
-
-    const connected = await deps.store.update(
-      ctx.workspaceId,
-      created.id,
-      {
-        status: "connected",
-        connectedAt: now(),
-        disconnectedAt: null,
-        lastError: null,
-        lastErrorAt: null,
-        externalAccountId: result.externalAccountId ?? null,
-        ...(result.displayName ? { displayName: result.displayName } : {}),
-        ...(result.config ? { config: asConfigRecord(result.config) } : {}),
-      },
-      ctx.actorId,
-    )
-    if (!connected) throw new IntegrationConnectionNotFoundError(created.id)
 
     await events.emit(
       createEvent({
@@ -394,6 +606,12 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     return detailOf(ctx.workspaceId, connected)
   }
 
+  /**
+   * Rename a connection or change its settings. New settings are verified
+   * with the stored secret first, so a connection never shows "connected"
+   * with settings that were never tried. Settings that decide where the
+   * secret is sent need it again, through {@link rotateCredentials}.
+   */
   async function updateConnection(
     ctx: IntegrationsServiceContext,
     id: string,
@@ -406,10 +624,26 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     const values: Record<string, unknown> = {}
     if (patch.displayName !== undefined) values.displayName = patch.displayName
     if (patch.config !== undefined) {
-      values.config = asConfigRecord(provider.configSchema.parse(patch.config))
+      const config = asConfigRecord(provider.configSchema.parse(patch.config))
+      const secret = await deps.credentials.readSecret(ctx.workspaceId, before.id, "api_key")
+      if (secret === null) {
+        values.config = config
+      } else {
+        if (movesSecret(provider, asConfigRecord(before.config), config)) {
+          throw new IntegrationSecretRequiredError(provider.secretLabel)
+        }
+        const result = await verify(provider, {
+          workspaceId: ctx.workspaceId,
+          connectionId: before.id,
+          displayName: before.displayName,
+          config,
+          secret,
+        })
+        await takeAccount(ctx, before, result.externalAccountId)
+        Object.assign(values, verifiedValues(config, result))
+      }
     }
-    const after = await deps.store.update(ctx.workspaceId, id, values, ctx.actorId)
-    if (!after) throw new IntegrationConnectionNotFoundError(id)
+    const after = await save(ctx, before, values)
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -437,27 +671,43 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     const input = rotateIntegrationCredentialsSchema.parse(rawInput)
     const before = await loadConnection(ctx, id)
     const provider = requireProvider(before.providerId)
+    const values: Record<string, unknown> = {}
 
     if (input.apiKey !== undefined) {
-      try {
-        await provider.connect({
+      const config =
+        input.config === undefined
+          ? asConfigRecord(before.config)
+          : asConfigRecord(provider.configSchema.parse(input.config))
+      const result = await verify(
+        provider,
+        {
           workspaceId: ctx.workspaceId,
           connectionId: before.id,
           displayName: before.displayName,
-          config: asConfigRecord(before.config),
+          config,
           secret: input.apiKey,
-        })
-      } catch (err) {
-        throw new IntegrationConnectFailedError(
-          provider.id,
-          reasonOf(err, input.apiKey, input.webhookSecret),
-        )
-      }
+        },
+        input.webhookSecret,
+      )
+      await takeAccount(ctx, before, result.externalAccountId)
       await deps.credentials.put(
         ctx.workspaceId,
-        { connectionId: before.id, kind: "api_key", secret: input.apiKey },
+        {
+          connectionId: before.id,
+          kind: "api_key",
+          secret: input.apiKey,
+          ...hintFor(provider),
+          ...(result.scopes ? { scopes: result.scopes } : {}),
+        },
         ctx.actorId,
       )
+      Object.assign(values, verifiedValues(config, result))
+    } else if (
+      (await deps.credentials.readSecret(ctx.workspaceId, before.id, "api_key")) === null
+    ) {
+      // A webhook secret alone would make a disconnected connection accept
+      // deliveries again.
+      throw new IntegrationSecretRequiredError(provider.secretLabel)
     }
     if (input.webhookSecret !== undefined) {
       await deps.credentials.put(
@@ -467,25 +717,21 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       )
     }
 
-    const after = await deps.store.update(
-      ctx.workspaceId,
-      before.id,
-      { status: "connected", connectedAt: now(), lastError: null, lastErrorAt: null },
-      ctx.actorId,
-    )
-    if (!after) throw new IntegrationConnectionNotFoundError(id)
-    await events.emit(
-      createEvent({
-        event: IntegrationEvents.Reconnected,
-        workspaceId: ctx.workspaceId,
-        actorId: ctx.actorId,
-        entityType: "integration_connection",
-        entityId: after.id,
-        before,
-        after,
-        correlationId: ctx.correlationId,
-      }),
-    )
+    const after = await save(ctx, before, values)
+    if (input.apiKey !== undefined) {
+      await events.emit(
+        createEvent({
+          event: IntegrationEvents.Reconnected,
+          workspaceId: ctx.workspaceId,
+          actorId: ctx.actorId,
+          entityType: "integration_connection",
+          entityId: after.id,
+          before,
+          after,
+          correlationId: ctx.correlationId,
+        }),
+      )
+    }
     await deps.audit({
       workspaceId: ctx.workspaceId,
       actorId: ctx.actorId,
@@ -582,6 +828,9 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     const before = await loadConnection(ctx, id)
     const provider = requireProvider(before.providerId)
     const secret = await deps.credentials.readSecret(ctx.workspaceId, before.id, "api_key")
+    // Disconnected, or never connected. There is nothing to check, and the
+    // answer must not turn "disconnected" into "error".
+    if (secret === null) throw new IntegrationSecretRequiredError(provider.secretLabel)
 
     let status: "connected" | "error" = "connected"
     let message: string | null = null
@@ -596,7 +845,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       message = health.message ? redactIntegrationSecrets(health.message, secret) : null
     } catch (err) {
       status = "error"
-      message = reasonOf(err, secret)
+      message = connectReasonOf(provider, err, secret)
     }
 
     const checkedAt = now()
@@ -648,9 +897,12 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
    *      constant time — a missing secret fails the same way as a bad one;
    *   3. only then parse, deduplicate on the provider event id and dispatch.
    *
-   * Deduplication is retry-aware: a delivery already `processed`/`ignored`/
-   * `received` short-circuits, while a previously `failed` one is dispatched
-   * again so provider retries can recover.
+   * Deduplication is retry-aware: a delivery already `processed` or
+   * `ignored` short-circuits, while a `failed` one is dispatched again so
+   * provider retries can recover. One still in `received` is either being
+   * handled right now or was cut off by a crash. Answering "done" would make
+   * the provider stop, and the message would be lost, so it is told to come
+   * back, and after a while the delivery is dispatched again.
    */
   async function ingestWebhook(
     request: IntegrationWebhookIngestRequest,
@@ -671,19 +923,17 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     )
     if (!secret) throw new IntegrationSignatureError()
 
-    requireIntegrationWebhookSignature({
+    requireIntegrationWebhookAuthentic(spec, {
       secret,
+      headers: request.headers,
       rawBody: request.rawBody,
-      algorithm: spec.algorithm,
-      encoding: spec.encoding,
-      prefix: spec.signaturePrefix,
-      signature: headerValue(request.headers, spec.signatureHeader),
+      now: now(),
     })
 
-    const payload = safeJsonParse(request.rawBody)
+    const payload = toStorable(safeJsonParse(request.rawBody))
     const providerEventId =
       spec.extractEventId?.(payload, request.headers) ??
-      headerValue(request.headers, spec.eventIdHeader) ??
+      headerValue(request.headers, spec.scheme === "svix" ? "svix-id" : spec.eventIdHeader) ??
       bodyFingerprint(request.rawBody)
     const eventType = spec.extractEventType?.(payload, request.headers) ?? null
 
@@ -692,7 +942,10 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
       connection.id,
       providerEventId,
     )
-    if (existing && existing.status !== "failed") {
+    if (existing?.status === "received" && existing.receivedAt instanceof Date) {
+      const waiting = now().getTime() - existing.receivedAt.getTime()
+      if (waiting < WEBHOOK_PROCESSING_LIMIT_MS) throw new IntegrationWebhookBusyError()
+    } else if (existing && existing.status !== "failed") {
       return {
         status: "duplicate",
         connectionId: connection.id,
@@ -735,6 +988,8 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
         headers: request.headers,
         rawBody: request.rawBody,
         payload,
+        readSecret: () =>
+          deps.credentials.readSecret(connection.workspaceId, connection.id, "api_key"),
       })
       await deps.webhooks.mark(connection.workspaceId, recorded.id, outcome.status, {
         eventType: outcome.eventType ?? eventType,
@@ -771,6 +1026,7 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
 
   return {
     listProviders,
+    getChannels,
     listConnections,
     getConnection,
     connect,

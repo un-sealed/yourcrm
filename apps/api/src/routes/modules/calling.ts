@@ -11,7 +11,6 @@ import {
   callQuerySchema,
   callRecordingSchema,
   callSchema,
-  createCallingProviderCatalog,
   createCallingService,
   createConsoleCallingProvider,
   logCallSchema,
@@ -20,10 +19,11 @@ import {
   placeCallSchema,
   RecordingConsentRequiredError,
   updateCallSchema,
+  type CallingProviderPort,
   type CallingService,
 } from "@unsealed-crm/crm/src/calling"
+import { integrationChannelReason } from "@unsealed-crm/crm/src/integrations"
 import {
-  defineIntegrationProvider,
   getIntegrationProviderRegistry,
   type IntegrationProvider,
 } from "@unsealed-crm/integrations"
@@ -57,7 +57,9 @@ import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
  * integrations module already exposes — this file does NOT add a second
  * webhook endpoint.
  *
- * BLOCKER (integrator) — see the package README note below.
+ * The only provider so far is the simulated one, which production does not
+ * have. There `POST /calling/place` refuses, and the app hides the button
+ * because `GET /integrations/channels` says so.
  */
 
 export const basePath = "/calling"
@@ -76,27 +78,14 @@ export type CallingRouteDeps = {
   service?: CallingService
 }
 
+/** A registered provider that can also place a call. */
+function callingProviderOf(provider: IntegrationProvider | null): CallingProviderPort | null {
+  return provider && "placeCall" in provider ? (provider as CallingProviderPort) : null
+}
+
 /**
- * Providers this deployment exposes for calling. Only the built-in
- * console/dev provider today — real vendor adapters (Twilio/Exotel/Plivo/…)
- * land in `packages/integrations/src/providers/` later and get added here.
- *
- * BLOCKER (integrator): for click-to-call AND inbound status webhooks to
- * work through the standard integrations surface, the SAME provider(s)
- * returned here must also be added to `defaultIntegrationProviders()` in
- * `apps/api/src/routes/modules/integrations.ts` — that file's webhook
- * endpoint dispatches on its OWN provider list, not this one. That file is
- * outside this module's ownership (shared with the Email/WhatsApp agents
- * building alongside this one), so it is not edited here. Once
- * `@unsealed-crm/integrations`'s `getIntegrationProviderRegistry()` is wired in
- * there instead of a hardcoded array (already possible — both `@unsealed-crm/crm`
- * and `apps/api` declare the dependency today), both provider lists collapse
- * into one and this note goes away.
- */
-/**
- * Module-scoped lazy service, so provider registration below stays
- * side-effect free at import time (no getDb() until a webhook actually
- * arrives). Same shape as apps/api/src/routes/modules/email.ts.
+ * One service for the routes below and for the status webhooks. Lazy, so that
+ * importing this file never touches the database.
  */
 let moduleService: CallingService | null = null
 const resolveModuleService = (): CallingService => (moduleService ??= defaultService())
@@ -106,28 +95,9 @@ function defaultService(): CallingService {
   const repository = createCallingRepository()
   const integrations = createIntegrationsRepository()
 
-  // The console provider's webhook handler needs to call back into this
-  // service (`applyProviderStatusEvent`); the service needs the provider
-  // catalogue to exist first. Bound once, immediately below.
-  let serviceRef: CallingService | null = null
+  const registry = getIntegrationProviderRegistry()
 
-  const providers = createCallingProviderCatalog([
-    createConsoleCallingProvider({
-      onStatusEvent: async (evt) => {
-        await serviceRef?.applyProviderStatusEvent({
-          workspaceId: evt.workspaceId,
-          providerId: evt.providerId,
-          providerCallId: evt.providerCallId,
-          status: evt.status,
-          occurredAt: evt.occurredAt,
-          durationSeconds: evt.durationSeconds,
-          errorMessage: evt.errorMessage,
-        })
-      },
-    }),
-  ])
-
-  const service = createCallingService({
+  return createCallingService({
     store: {
       list: (workspaceId, query) =>
         repository.search(db, {
@@ -196,15 +166,19 @@ function defaultService(): CallingService {
       readSecret: (workspaceId, connectionId) =>
         integrations.readCredentialSecret(db, workspaceId, connectionId, "api_key"),
     },
-    providers,
+    providers: {
+      get: (providerId) => callingProviderOf(registry.get(providerId)),
+      list: () =>
+        registry
+          .list()
+          .map(callingProviderOf)
+          .filter((provider) => provider !== null),
+    },
     audit: async (input) => {
       await writeAudit(db, { ...input, source: input.source ?? "user" })
     },
     events: getEventBus(),
   })
-
-  serviceRef = service
-  return service
 }
 
 function serviceContextOf(c: Context<AppEnv>) {
@@ -222,9 +196,7 @@ const STATUS_BY_CODE: Record<string, 400 | 403 | 404 | 409 | 502> = {
   NOT_FOUND: 404,
   VALIDATION_ERROR: 400,
   INVALID_PHONE_NUMBER: 400,
-  NO_PROVIDER_CONNECTED: 409,
   AMBIGUOUS_CONNECTION: 409,
-  CONNECTION_NOT_CONNECTED: 409,
   RECORDING_CONSENT_REQUIRED: 409,
   CALLING_PROVIDER_CALL_FAILED: 502,
 }
@@ -240,13 +212,25 @@ function mapError(c: Context<AppEnv>, err: unknown) {
       400,
     )
   }
+  // Nobody can call: the workspace has no phone service, or only one that this
+  // server does not have (the simulated one, in production). The caller gets
+  // the same sentence `GET /integrations/channels` has for it.
+  if (
+    err instanceof NoCallingProviderConnectedError ||
+    err instanceof CallingProviderNotRegisteredError
+  ) {
+    const offered = getIntegrationProviderRegistry().byCapability("calling.place").length > 0
+    const reason = integrationChannelReason("calling", offered ? "not_connected" : "not_offered")
+    return c.json(errorEnvelope("NO_PROVIDER_CONNECTED", reason, requestId), 409)
+  }
+  if (err instanceof CallingConnectionNotConnectedError) {
+    const reason = integrationChannelReason("calling", "connection_error")
+    return c.json(errorEnvelope(err.code, reason, requestId), 409)
+  }
   if (
     err instanceof CallNotFoundError ||
     err instanceof CallingConnectionNotFoundError ||
-    err instanceof CallingProviderNotRegisteredError ||
-    err instanceof NoCallingProviderConnectedError ||
     err instanceof AmbiguousCallingConnectionError ||
-    err instanceof CallingConnectionNotConnectedError ||
     err instanceof RecordingConsentRequiredError ||
     err instanceof MissingCallerIdError ||
     err instanceof CallingProviderCallFailedError
@@ -272,7 +256,7 @@ export function createRoutes(deps: CallingRouteDeps = {}) {
   // Lazy default wiring: route construction must never touch the database —
   // registry and full-app tests mount every module without a live Postgres.
   let cached: CallingService | null = deps.service ?? null
-  const service = () => (cached ??= defaultService())
+  const service = () => (cached ??= resolveModuleService())
 
   app.get(
     "/",
@@ -448,9 +432,10 @@ export const openApiPaths = {
 export { callDetailEnvelope, callEnvelope, callListEnvelope, recordingEnvelope }
 
 /**
- * Vendor adapters must be in the registry before `defaultIntegrationProviders()`
- * builds the catalogue, otherwise no connection can be created for this
- * provider and inbound webhooks have nothing to resolve.
+ * The catalogue, the webhook endpoint and the service above find a calling
+ * provider in the connector registry, so this is where one is added. The
+ * simulated provider is the only one yet, and the registry leaves it out in
+ * production.
  */
 function registerCallingProviders(): void {
   const registry = getIntegrationProviderRegistry()
@@ -459,10 +444,8 @@ function registerCallingProviders(): void {
       await resolveModuleService().applyProviderStatusEvent(input)
     },
   })
-  // Idempotent: a duplicate id just means the module graph was evaluated
-  // twice (hot reload, or a test importing this alongside another route).
-  if (registry.has(consoleProvider.id)) return
-  registry.register(defineIntegrationProvider(consoleProvider as unknown as IntegrationProvider))
+  // Idempotent: see `registerEmailProviders()` in `./email.ts`.
+  if (!registry.has(consoleProvider.id)) registry.register(consoleProvider)
 }
 
 registerCallingProviders()

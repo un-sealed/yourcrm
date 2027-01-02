@@ -56,6 +56,17 @@ describe("integrations/provider", () => {
     expect(() => defineIntegrationProvider(bogus)).toThrow(/unknown capability/)
   })
 
+  test("config fields need unique names, and a select needs choices", () => {
+    const field = { name: "host", label: "Host", kind: "text", required: true } as const
+    expect(() => defineIntegrationProvider(makeProvider({ configFields: [field] }))).not.toThrow()
+    expect(() => defineIntegrationProvider(makeProvider({ configFields: [field, field] }))).toThrow(
+      /"host" twice/,
+    )
+    expect(() =>
+      defineIntegrationProvider(makeProvider({ configFields: [{ ...field, kind: "select" }] })),
+    ).toThrow(/needs options/)
+  })
+
   test("value guards accept only contract members", () => {
     expect(isIntegrationCapability("email.send")).toBe(true)
     expect(isIntegrationCapability("email.teleport")).toBe(false)

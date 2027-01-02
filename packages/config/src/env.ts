@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { mailEnvProblems } from "./mail-env"
 
 /**
  * Values published in this repository so a fresh checkout runs with no
@@ -62,10 +63,10 @@ const originList = z
   })
 
 /** On/off switch. Anything but these words is an error, never a silent "off". */
-const flag = z
+const onOff = z
   .enum(["true", "false", "1", "0"])
-  .default("false")
   .transform((value) => value === "true" || value === "1")
+const flag = onOff.default(false)
 
 /**
  * Central environment schema. Every app validates at startup via
@@ -141,12 +142,26 @@ export const envSchema = z.object({
   MICROSOFT_CLIENT_ID: z.string().optional(),
   MICROSOFT_CLIENT_SECRET: z.string().optional(),
 
+  /**
+   * System email: password resets, invites, portal sign-in links and
+   * notifications, sent by `@unsealed-crm/mailer` from the product's own
+   * address. Mail people write to their contacts goes through the provider
+   * their workspace connected and never uses these.
+   *
+   * Nothing set: development prints mail to the log, production turns mail
+   * off and callers get `MAIL_NOT_CONFIGURED`. With a real transport,
+   * `loadEnv()` also refuses a missing or malformed EMAIL_FROM.
+   */
+  EMAIL_FROM: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().optional(),
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  EMAIL_FROM: z.string().optional(),
+  /** true = TLS from the first byte. Unset = that on port 465, STARTTLS on any other port. */
+  SMTP_SECURE: onOff.optional(),
+  /** Overrides the choice made from the credentials above. */
+  MAIL_TRANSPORT: z.enum(["resend", "smtp", "console"]).optional(),
 
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -274,11 +289,15 @@ export function loadEnv(source: EnvSource = process.env): Env {
     for (const [name, problem] of productionProblems(given)) problems.set(name, problem)
   }
 
-  if (!parsed.success || problems.size > 0) {
+  const mailProblems = parsed.success ? mailEnvProblems(parsed.data) : []
+
+  if (!parsed.success || problems.size > 0 || mailProblems.length > 0) {
     const order = Object.keys(envSchema.shape)
     const lines = [...problems]
       .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
-      .map(([name, problem]) => `- ${name}: ${problem}`)
+      .map(([name, problem]) => `${name}: ${problem}`)
+      .concat(mailProblems)
+      .map((line) => `- ${line}`)
     throw new Error(`Invalid environment configuration:\n${lines.join("\n")}`)
   }
   cached = parsed.data

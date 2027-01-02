@@ -27,6 +27,21 @@ export const emailAddressInputSchema = z.object({
 export type EmailAddressInput = z.infer<typeof emailAddressInputSchema>
 
 /**
+ * An address on mail we received. Looser than the one above: the message is
+ * already here, and a sender with an unusual address is still a person who
+ * wrote to somebody.
+ */
+export const receivedEmailAddressSchema = z.object({
+  address: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(320)
+    .regex(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/),
+  name: z.string().trim().max(255).nullish(),
+})
+
+/**
  * Attachment METADATA. `storageKey` points at an object already uploaded
  * through `@unsealed-crm/storage` — there is deliberately no field to POST bytes
  * or base64 through this API.
@@ -88,11 +103,11 @@ export const inboundEmailMessageSchema = z.object({
   /** Raw `References` header or an already-split list. */
   references: z.union([z.string().max(8000), z.array(z.string().max(998)).max(200)]).nullish(),
   subject: z.string().max(998).nullish(),
-  from: emailAddressInputSchema,
-  to: z.array(emailAddressInputSchema).max(200).default([]),
-  cc: z.array(emailAddressInputSchema).max(200).default([]),
-  bcc: z.array(emailAddressInputSchema).max(200).default([]),
-  replyTo: emailAddressInputSchema.nullish(),
+  from: receivedEmailAddressSchema,
+  to: z.array(receivedEmailAddressSchema).max(200).default([]),
+  cc: z.array(receivedEmailAddressSchema).max(200).default([]),
+  bcc: z.array(receivedEmailAddressSchema).max(200).default([]),
+  replyTo: receivedEmailAddressSchema.nullish(),
   bodyText: z.string().max(1_000_000).nullish(),
   bodyHtml: z.string().max(2_000_000).nullish(),
   attachments: z.array(emailAttachmentInputSchema).max(50).default([]),
@@ -101,6 +116,26 @@ export const inboundEmailMessageSchema = z.object({
 })
 
 export type InboundEmailMessageInput = z.infer<typeof inboundEmailMessageSchema>
+
+/** What became of an email after the provider took it, from a verified webhook. */
+export const emailDeliveryUpdateSchema = z.object({
+  workspaceId: emailRecordIdSchema,
+  connectionId: emailRecordIdSchema,
+  /** Our own id of the message, which the provider carried along. */
+  emailMessageId: emailRecordIdSchema,
+  providerMessageId: z.string().trim().max(255).nullish(),
+  /**
+   * `complained`: it arrived and the recipient marked it as spam. `failed`:
+   * the provider gave up before it contacted the recipient's server.
+   */
+  status: z.enum(["delivered", "bounced", "failed", "complained"]),
+  /** A bounce that will happen again, because the address does not work. */
+  permanent: z.boolean().default(false),
+  /** One plain sentence for the person who wrote the email. */
+  reason: z.string().trim().max(500).nullish(),
+})
+
+export type EmailDeliveryUpdateInput = z.input<typeof emailDeliveryUpdateSchema>
 
 export const emailThreadStatusSchema = z.enum(["open", "archived"])
 
