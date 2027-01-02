@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { captureException, flushObservability, initObservability, logger } from "./index"
+import { describeError } from "./scrub"
 import { buildSentryEvent, parseSentryDsn, SentryClient, type SentryEvent } from "./sentry"
 
 type Received = { path: string; headers: Headers; lines: Record<string, unknown>[] }
@@ -226,5 +227,46 @@ describe("observability/SentryClient", () => {
     await strict.flush(2_000)
     expect(received.map(({ path }) => path)).toEqual(["/api/42/envelope/"])
     expect(problems).toHaveLength(1)
+  })
+})
+
+describe("observability: stacks from every browser", () => {
+  const frame = (fn: string | undefined, lineno: number) => ({
+    ...(fn ? { function: fn } : {}),
+    filename: "https://crm.example.com/_next/a.js",
+    lineno,
+    colno: 7,
+    in_app: true,
+  })
+
+  test.each([
+    [
+      "Chrome",
+      "TypeError: x is undefined\n    at Deals (https://crm.example.com/_next/a.js:10:7)\n    at https://crm.example.com/_next/a.js:20:7",
+    ],
+    [
+      "Firefox and Safari",
+      "Deals@https://crm.example.com/_next/a.js:10:7\n@https://crm.example.com/_next/a.js:20:7\n[native code]",
+    ],
+  ])("%s", (_name, stack) => {
+    const error = new TypeError("x is undefined")
+    error.stack = stack
+    const errors = describeError(error)
+    expect(errors[0]!.frames).not.toContain("TypeError")
+    const event = buildSentryEvent({ errors, fatal: false, tags: {}, extra: {} })
+    // Oldest call first.
+    expect(event.exception).toMatchObject({
+      values: [{ stacktrace: { frames: [frame(undefined, 20), frame("Deals", 10)] } }],
+    })
+  })
+
+  test("a hostile stack does not hold up the server", () => {
+    const error = new Error("x")
+    const started = performance.now()
+    for (const unit of ["at a (", "a@", "at a:1:1 (", "a@b:1:1"]) {
+      error.stack = `at ${unit.repeat(20_000 / unit.length)}`
+      buildSentryEvent({ errors: describeError(error), fatal: false, tags: {}, extra: {} })
+    }
+    expect(performance.now() - started).toBeLessThan(500)
   })
 })

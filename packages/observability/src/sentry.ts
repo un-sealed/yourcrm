@@ -23,11 +23,17 @@ export function parseSentryDsn(dsn: string): SentryTarget | null {
   }
 }
 
-/** `    at fn (file:line:col)` lines, oldest call first as Sentry expects. */
+/** `at fn (file:1:2)` in Chrome and on the server, `fn@file:1:2` in Firefox and Safari. */
+const FRAME_LINES = [/^\s*at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/, /^(.*?)@(.+?):(\d+):(\d+)$/]
+/** Longer lines are not frames, and matching a hostile one would be slow. */
+const MAX_FRAME_LINE = 1_000
+
+/** Oldest call first, as Sentry expects. */
 function toFrames(frames: string) {
   return frames
     .split("\n")
-    .map((line) => /^\s*at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/.exec(line))
+    .filter((line) => line.length <= MAX_FRAME_LINE)
+    .map((line) => FRAME_LINES[0]!.exec(line) ?? FRAME_LINES[1]!.exec(line))
     .filter((match) => match !== null)
     .map(([, fn, filename = "", line, column]) => ({
       ...(fn ? { function: fn } : {}),

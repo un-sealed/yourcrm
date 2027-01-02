@@ -26,6 +26,13 @@ function isPrivateField(name: string): boolean {
   return SECRET_FIELD.test(plain) || PERSONAL_FIELD.test(plain)
 }
 
+/**
+ * `token=…`, `password: …` and `"apiKey":"…"` inside a longer text. Values of
+ * up to three characters stay: `token: }` is how a parser reports a typo.
+ */
+const NAMED_SECRET =
+  /\b([\w-]{0,40}(?:passw(?:or)?d|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credential|signature|otp)["']?\s{0,5}[=:]\s{0,5}["']?)(?!\[redacted\])[^\s"',;&)}\]]{4,}/gi
+
 const UUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi
 
 /**
@@ -56,6 +63,7 @@ export function scrubText(text: string, maxLength = MAX_TEXT): string {
     // postgres://user:password@host, redis://:password@host, https://key@host
     .replace(/(:\/\/)[^\s/@"']{1,512}@/g, `$1${REDACTED}@`)
     .replace(/\?[^\s"'`<>)=]{1,128}=[^\s"'`<>)]*/g, `?${REDACTED}`)
+    .replace(NAMED_SECRET, `$1${REDACTED}`)
     .replace(/[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}/gi, "[email]")
     .replace(/\+\d[\d ().-]{6,18}\d/g, "[phone]")
     .replace(/(?<![\w-])\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?![\w-])/g, "[phone]")
@@ -134,6 +142,9 @@ export function describeError(error: unknown): ErrorDetails[] {
   return chain
 }
 
+/** `at fn (file:1:2)` in Chrome and on the server, `fn@file:1:2` in Firefox and Safari. */
+const FIRST_FRAME = /^[ \t]*at |^[^\n@]{0,200}@[a-z][a-z+.-]{0,30}:\/\//m
+
 function describeOne(error: Error): ErrorDetails {
   const { code } = error as { code?: unknown }
   const stack = typeof error.stack === "string" ? error.stack : ""
@@ -141,7 +152,7 @@ function describeOne(error: Error): ErrorDetails {
   // the message may itself contain text that looks like a stack frame.
   const at = error.message ? stack.indexOf(error.message) : -1
   const frames = at >= 0 ? stack.slice(at + error.message.length) : stack
-  const firstFrame = frames.search(/^[ \t]*at /m)
+  const firstFrame = frames.search(FIRST_FRAME)
   // Many libraries, Drizzle among them, name the class but not the error.
   const type = error.name === "Error" ? error.constructor?.name : error.name
   return {

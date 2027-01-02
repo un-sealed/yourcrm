@@ -19,11 +19,20 @@ describe("observability/scrub: text", () => {
     ],
     ["a Redis password", "redis://:hunter2@cache:6379 down", "redis://[redacted]@cache:6379 down"],
     ["a query string", "GET /verify?token=abc&x=1 failed", "GET /verify?[redacted] failed"],
+    ["a named secret", "login failed, token=abc123secret", "login failed, token=[redacted]"],
+    [
+      "secrets in JSON",
+      '{"password":"Hunter-2-go","clientSecret": "s3cr","id":7}',
+      '{"password":"[redacted]","clientSecret": "[redacted]","id":7}',
+    ],
+    ["a login link", "open /app#access_token=abcd&x=1", "open /app#access_token=[redacted]&x=1"],
     ["an email address", "mail to ada@example.com bounced", "mail to [email] bounced"],
     ["a foreign phone number", "call +44 20 7946 0958 failed", "call [phone] failed"],
     ["a US phone number", "call (415) 555-0134 failed", "call [phone] failed"],
   ])("removes %s and keeps the rest", (_name, text, expected) => {
     expect(scrubText(text)).toBe(expected)
+    // Texts often pass through twice, once as an error and once as a log line.
+    expect(scrubText(expected)).toBe(expected)
   })
 
   test("keeps what is needed to find the problem", () => {
@@ -34,6 +43,9 @@ describe("observability/scrub: text", () => {
       "at run (/app/node_modules/.bun/postgres@3.4.9/node_modules/postgres/src/index.js:12:3)",
       "took 1250 ms, 42 rows, 2027-01-02T04:58:49.000Z",
       "Is this right? yes",
+      "Unexpected token: }",
+      "maxTokens: 800 is too low",
+      'password authentication failed for user "crm"',
     ]) {
       expect(scrubText(text)).toBe(text)
     }
@@ -55,7 +67,7 @@ describe("observability/scrub: text", () => {
   test("hostile text stays fast and short", () => {
     // Anyone may post a browser error report, so these must not be slow.
     const started = performance.now()
-    for (const unit of ["?", "a", "a@", "+1", "://a", "Bearer ", "eyJa.", "sk-", '"']) {
+    for (const unit of ["?", "a", "a@", "+1", "://a", "Bearer ", "eyJa.", "sk-", '"', "token "]) {
       expect(scrubText(unit.repeat(200_000)).length).toBeLessThanOrEqual(40_000)
     }
     expect(performance.now() - started).toBeLessThan(1_000)
