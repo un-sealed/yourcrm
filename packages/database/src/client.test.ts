@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { applicationNameOf, closeDb, poolOptions } from "./client"
+import { sql } from "drizzle-orm"
+import { applicationNameOf, closeDb, getDb, poolOptions } from "./client"
 
 /** What needs a server is in `integration/client.integration.test.ts`. */
 describe("database/client", () => {
@@ -30,5 +31,31 @@ describe("database/client", () => {
 
   test("closing a pool that was never opened does nothing", async () => {
     await closeDb()
+  })
+
+  test("while one database is open, nobody is handed it for another one", async () => {
+    await closeDb()
+    const first = getDb("postgres://127.0.0.1:9/first")
+    expect(getDb()).toBe(first)
+    expect(getDb("postgres://127.0.0.1:9/first")).toBe(first)
+    expect(() => getDb("postgres://127.0.0.1:9/second")).toThrow("connected to another database")
+    await closeDb()
+    expect(getDb("postgres://127.0.0.1:9/second")).not.toBe(first)
+    await closeDb()
+  })
+
+  test("a test that names no database does not reach the developer's own", async () => {
+    await closeDb()
+    const named = process.env.DATABASE_URL
+    delete process.env.DATABASE_URL
+    try {
+      const error: unknown = await getDb()
+        .execute(sql`SELECT 1`)
+        .catch((e: unknown) => e)
+      expect(Bun.inspect(error)).toContain("ECONNREFUSED")
+    } finally {
+      if (named !== undefined) process.env.DATABASE_URL = named
+      await closeDb()
+    }
   })
 })

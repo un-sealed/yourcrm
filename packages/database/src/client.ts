@@ -7,6 +7,7 @@ import * as schema from "./schema"
 export type Database = PostgresJsDatabase<typeof schema>
 
 let db: Database | null = null
+let openedFor: string | null = null
 let sqlClient: postgres.Sql | null = null
 let closing: Promise<void> | null = null
 
@@ -15,20 +16,30 @@ const CONNECT_TIMEOUT_S = 10
 /** Seconds an unused connection stays open after a busy moment. */
 const IDLE_TIMEOUT_S = 60
 
+/** Nothing listens here. A test that names no database must not find the developer's own. */
+const NOWHERE = "postgres://127.0.0.1:9/a-test-names-its-own-database"
+
 /**
  * Shared database client. This is the ONLY place a postgres connection is
  * created — apps and domain services import `getDb()`, never `postgres()`.
  */
 export function getDb(connectionString?: string): Database {
-  if (db) return db
+  if (db) {
+    if (connectionString && connectionString !== openedFor) {
+      throw new Error("getDb() is connected to another database. Call closeDb() first.")
+    }
+    return db
+  }
   // Resolve through @unsealed-crm/config, not raw process.env. The config schema
   // validates DATABASE_URL and supplies the local default, so reading
   // process.env directly gave two sources of truth: getEnv() would succeed
   // while getDb() threw, producing a 500 at request time instead of a clear
   // failure at boot. That surfaced as "invalid email or password" on login.
   const env = loadEnv()
-  const url = connectionString ?? env.DATABASE_URL
+  const inNamelessTest = process.env.NODE_ENV === "test" && !process.env.DATABASE_URL
+  const url = connectionString ?? (inNamelessTest ? NOWHERE : env.DATABASE_URL)
   if (!url) throw new Error("DATABASE_URL is required (see .env.example)")
+  openedFor = url
   sqlClient = postgres(url, poolOptions(env))
   db = drizzle(sqlClient, { schema })
   return db
