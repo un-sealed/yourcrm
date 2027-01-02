@@ -98,6 +98,23 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
     statements: ["repositories/files-repository.ts listRemovable: select files"],
   },
   {
+    because: `Recovery after a crash. Nobody asked: a job looks in every workspace for AI work whose
+      process died. Only ids come back, each with its workspace, and the work is then done there.`,
+    statements: [
+      "repositories/ai-agents-repository.ts listStuckRuns: select aiAgentRuns",
+      "repositories/conversation-intelligence-repository.ts listStuckAnalyses: select conversationAnalyses",
+    ],
+  },
+  {
+    because: `The workspace is part of the key that is inserted and that the conflict is found on, so
+      the statement can only reach the caller's own row.`,
+    statements: [
+      "repositories/ai-usage-repository.ts addTokens: upsert aiUsage",
+      "repositories/ai-usage-repository.ts countRequest: upsert aiUsage",
+      "repositories/ai-usage-repository.ts countRequest: sql aiUsage.windowStartedAt",
+    ],
+  },
+  {
     because: `Part of a larger statement that is limited: the position of a page's cursor (its
       \`within\` is the caller's workspace condition), and the merge of the inbox channels, each of
       which was limited when it was selected.`,
