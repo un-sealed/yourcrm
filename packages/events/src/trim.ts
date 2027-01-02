@@ -63,7 +63,7 @@ function shorten(
   if (typeof value === "string") {
     if (value.length <= limits.text) return value
     trimmed.push(path)
-    return `${value.slice(0, limits.text)}…`
+    return `${cutText(value, limits.text)}…`
   }
   if (Array.isArray(value)) {
     if (value.length > limits.items) trimmed.push(path)
@@ -79,6 +79,14 @@ function shorten(
       shorten(item, `${path}.${key}`, limits, trimmed),
     ]),
   )
+}
+
+/**
+ * The first `maxLength` characters. Never half an emoji: that is not valid
+ * text, and Postgres refuses the whole JSON document it is in.
+ */
+export function cutText(text: string, maxLength: number): string {
+  return text.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, "")
 }
 
 const encoder = new TextEncoder()

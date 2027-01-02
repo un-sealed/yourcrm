@@ -608,12 +608,19 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
    *
    * Idempotent by construction — `claim()` is an atomic
    * `pending|failed -> delivering` transition, so a duplicated or retried
-   * job that arrives after the delivery settled does nothing at all.
+   * job that arrives after the delivery settled does nothing at all. And a
+   * job can only make the attempt it was queued for: a leftover one would
+   * otherwise make the next attempt at once, without the pause before it.
    */
   async function executeDelivery(
     request: WebhookDeliveryJobRequest,
   ): Promise<WebhookDeliveryExecution> {
-    const claimed = await deps.deliveries.claim(request.workspaceId, request.deliveryId, now())
+    const claimed = await deps.deliveries.claim(
+      request.workspaceId,
+      request.deliveryId,
+      request.attempt,
+      now(),
+    )
     if (!claimed) {
       return {
         deliveryId: request.deliveryId,
@@ -621,7 +628,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
         attempt: request.attempt,
         statusCode: null,
         retryInMs: null,
-        reason: "delivery is already settled or in flight",
+        reason: "this attempt was already made or is in flight",
       }
     }
 

@@ -276,11 +276,12 @@ describe("database/api-webhooks-repository/deliveries", () => {
   })
 
   test("a claim that matches no row returns null so the job no-ops", async () => {
-    expect(await repo.claimDelivery(mockDb([[]]), WS, DLV, new Date())).toBeNull()
+    expect(await repo.claimDelivery(mockDb([[]]), WS, DLV, 1, new Date())).toBeNull()
     const claimed = await repo.claimDelivery(
       mockDb([[makeDelivery({ status: "delivering", attemptCount: 1 })]]),
       WS,
       DLV,
+      1,
       new Date(),
     )
     expect(claimed?.attemptCount).toBe(1)

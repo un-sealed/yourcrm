@@ -204,14 +204,15 @@ function makeHarness(
         deliveries.set(id, row)
         return { delivery: { ...row }, created: true }
       },
-      claim: async (workspaceId, id) => {
+      claim: async (workspaceId, id, attempt) => {
         const row = deliveries.get(id)
         if (!row || row.workspaceId !== workspaceId) return null
         if (row.status !== "pending" && row.status !== "failed") return null
+        if (row.attemptCount !== attempt - 1) return null
         const next = {
           ...row,
           status: "delivering",
-          attemptCount: row.attemptCount + 1,
+          attemptCount: attempt,
         } as WebhookDeliveryRecord
         deliveries.set(id, next)
         return { ...next }
@@ -547,6 +548,21 @@ describe("api-webhooks/delivery", () => {
       "interrupted",
       "succeeded",
     ])
+  })
+
+  test("a leftover job does not make the next attempt before its time", async () => {
+    const h = makeHarness({ transport: async () => ({ statusCode: 503, bodySnippet: "busy" }) })
+    await seedSubscription(h)
+    await h.service.dispatch(personCreated("evt_twice"))
+    const job = h.enqueued[0]
+    if (!job) throw new Error("expected a queued delivery")
+
+    // The reconciler queues a delivery again that waits for very long, and the
+    // first job may still be there.
+    expect((await h.service.executeDelivery(job)).status).toBe("failed")
+    expect((await h.service.executeDelivery(job)).status).toBe("skipped")
+    expect(h.sent).toHaveLength(1)
+    expect((await h.service.executeDelivery(h.enqueued[1]!)).attempt).toBe(2)
   })
 
   test("INTERRUPTED: an answer that comes too late changes nothing any more", async () => {

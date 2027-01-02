@@ -501,7 +501,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
     },
 
     /**
-     * Claim a delivery for one attempt.
+     * Claim a delivery for its `attempt`th attempt.
      *
      * A single conditional UPDATE: only `pending` or `failed` rows move to
      * `delivering`, and the count increments in the same statement. Two
@@ -513,13 +513,14 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       db: Database,
       workspaceId: string,
       id: string,
+      attempt: number,
       at: Date,
     ): Promise<WebhookDeliveryRow | null> {
       const rows = await db
         .update(webhookDeliveries)
         .set({
           status: "delivering",
-          attemptCount: sql`${webhookDeliveries.attemptCount} + 1`,
+          attemptCount: attempt,
           updatedAt: at,
         })
         .where(
@@ -527,6 +528,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
             eq(webhookDeliveries.id, id),
             eq(webhookDeliveries.workspaceId, workspaceId),
             inArray(webhookDeliveries.status, ["pending", "failed"]),
+            eq(webhookDeliveries.attemptCount, attempt - 1),
             sql`${webhookDeliveries.attemptCount} < ${webhookDeliveries.maxAttempts}`,
           ),
         )

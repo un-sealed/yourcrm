@@ -65,6 +65,15 @@ describe("trimming", () => {
     expect((large.after as { body: string }).body).toHaveLength(200_000)
   })
 
+  test("an emoji is never cut in half, because Postgres refuses the event then", () => {
+    for (const start of ["", "x"]) {
+      const trimmed = trimEvent(event({ body: start + "😀".repeat(40_000) }))
+      expect(trimmed.trimmed).toEqual(["after.body"])
+      // Half of one is written as an escape, a whole one as itself.
+      expect(JSON.stringify(trimmed)).not.toMatch(/\\ud[89a-f]/)
+    }
+  })
+
   test("attachments and long lists shrink until the event fits", () => {
     const trimmed = trimEvent(
       event({

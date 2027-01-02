@@ -11,6 +11,8 @@
  * exactly in tests rather than approximately.
  */
 
+import { cutText } from "@unsealed-crm/events"
+
 /** Total attempts before a transient failure becomes a dead letter. */
 export const WEBHOOK_MAX_ATTEMPTS = 6
 
@@ -102,10 +104,16 @@ export function decideWebhookRetry(input: {
   return { status: "failed", retryInMs: webhookBackoffMs(input.attempt), reason: null }
 }
 
-/** Trim a subscriber response for storage. Never store a whole body. */
+/**
+ * Trim a subscriber response for storage. Never store a whole body.
+ *
+ * An answer can be anything, also a picture. Postgres stores neither a NUL
+ * byte nor half an emoji, and an attempt that cannot be recorded would be
+ * taken for interrupted and sent again, although it was accepted.
+ */
 export function webhookResponseSnippet(body: string | null | undefined): string | null {
   if (body === null || body === undefined) return null
-  const text = body.trim()
+  const text = body.replace(/[^\P{Cc}\t\n\r]/gu, "").trim()
   if (text === "") return null
-  return text.slice(0, WEBHOOK_RESPONSE_SNIPPET_LIMIT)
+  return cutText(text, WEBHOOK_RESPONSE_SNIPPET_LIMIT)
 }

@@ -54,7 +54,8 @@ export function createDefaultApiWebhooksService(
       findForDelivery: (workspaceId, id) => repository.findDeliveryForWorker(db, workspaceId, id),
       createIfAbsent: (workspaceId, input) =>
         repository.createDeliveryIfAbsent(db, workspaceId, input),
-      claim: (workspaceId, id, at) => repository.claimDelivery(db, workspaceId, id, at),
+      claim: (workspaceId, id, attempt, at) =>
+        repository.claimDelivery(db, workspaceId, id, attempt, at),
       recordAttempt: (workspaceId, id, input) =>
         repository.recordDeliveryAttempt(db, workspaceId, id, input),
     },
