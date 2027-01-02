@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { freePort, startStubApi, startWeb, type Running } from "./own-servers"
+import { freePort, handshake, startStubApi, startWeb, type Running } from "./own-servers"
 
 /**
  * One build has to work in every environment, and an API that is down must not look like being
@@ -38,6 +38,59 @@ test("an unreachable API is an outage with a way back, not a sign-out", async ({
   } finally {
     await api?.stop()
     await web.stop()
+  }
+})
+
+test("the outage page survives a web server that restarts as well", async ({ page }) => {
+  const [apiPort, webPort] = [await freePort(), await freePort()]
+  const env = { API_URL: `http://127.0.0.1:${apiPort}` }
+  const outage = page.getByRole("heading", { name: "We can't reach Unsealed CRM right now" })
+  const triesAgain = () => page.clock.fastForward(16_000)
+  let web = await startWeb(env, webPort)
+  let api: Running | undefined
+  try {
+    await page.clock.install()
+    await page.context().addCookies([{ ...SESSION, url: web.url }])
+    await page.goto(`${web.url}/app/no-such-page`)
+    await expect(outage).toBeVisible()
+
+    await web.stop()
+    const asked = page.waitForEvent("requestfailed")
+    await triesAgain()
+    await asked
+    await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled()
+    await expect(outage).toBeVisible()
+
+    api = await startStubApi(apiPort, "owner@stub.example")
+    web = await startWeb(env, webPort)
+    await triesAgain()
+    await expect(page.getByRole("button", { name: "Account menu for Stub Owner" })).toBeVisible()
+  } finally {
+    await api?.stop()
+    await web.stop()
+  }
+})
+
+test("the API is told who the visitor is, whatever the visitor claims", async ({ request }) => {
+  const api = await startStubApi(await freePort(), "owner@stub.example")
+  const web = await startWeb({ API_URL: api.url })
+  try {
+    api.received.length = 0
+    const claims = { "x-forwarded-for": "6.6.6.6", "x-unsealed-peer-address": "6.6.6.6" }
+    const login = `${web.url}/api/v1/auth/login`
+    await request.post(login, { headers: claims, data: {} })
+    // Looks like a websocket, but is an ordinary request.
+    await request.post(login, { headers: { ...claims, upgrade: "websocket" }, data: {} })
+    await handshake(`${web.url}/api/v1/notifications/ws`, claims)
+
+    const visitors = api.received.map((headers) => headers["x-forwarded-for"])
+    expect(visitors).toHaveLength(3)
+    // This machine, in either spelling. A made-up address would give everyone a fresh budget of
+    // sign-in attempts with every request.
+    for (const visitor of visitors) expect(visitor).toMatch(/^(::1|127\.0\.0\.1)$/)
+  } finally {
+    await web.stop()
+    await api.stop()
   }
 })
 

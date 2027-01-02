@@ -1,11 +1,13 @@
 "use client"
 
-import { useEffect, useTransition } from "react"
+import { useCallback, useEffect, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@unsealed-crm/ui"
+import { getHealth } from "@/lib/api-client"
 import { BrandMark } from "./sidebar"
 
 const RETRY_EVERY_MS = 15_000
+const ANSWER_WITHIN_MS = 10_000
 
 /**
  * Shown instead of the app when the API cannot be reached, so nobody mistakes an outage for
@@ -15,12 +17,24 @@ export function ServiceUnavailable() {
   const router = useRouter()
   const [retrying, startRetry] = useTransition()
 
+  const retry = useCallback(() => {
+    startRetry(async () => {
+      // A release restarts the web server as well. Refreshing while it is away would replace this
+      // page with the browser's own error page, and nothing would try again from there.
+      const webServerAnswers = await getHealth(AbortSignal.timeout(ANSWER_WITHIN_MS)).then(
+        () => true,
+        () => false,
+      )
+      if (webServerAnswers) startRetry(() => router.refresh())
+    })
+  }, [router])
+
   useEffect(() => {
     const timer = setInterval(() => {
-      if (!document.hidden) startRetry(() => router.refresh())
+      if (!document.hidden) retry()
     }, RETRY_EVERY_MS)
     return () => clearInterval(timer)
-  }, [router])
+  }, [retry])
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-4 py-10">
@@ -35,13 +49,7 @@ export function ServiceUnavailable() {
         <p className="mt-2 text-sm text-ink-secondary">
           You are still signed in and your data is safe. This page tries again every few seconds.
         </p>
-        <Button
-          type="button"
-          size="lg"
-          className="mt-7"
-          disabled={retrying}
-          onClick={() => startRetry(() => router.refresh())}
-        >
+        <Button type="button" size="lg" className="mt-7" disabled={retrying} onClick={retry}>
           {retrying ? "Trying again…" : "Try again"}
         </Button>
       </div>
