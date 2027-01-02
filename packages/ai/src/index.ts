@@ -19,16 +19,19 @@
  *
  * WHERE THE IMPLEMENTATIONS ARE
  * -----------------------------
- * `packages/ai` is not a declared dependency of any app or of
- * `packages/crm`, so nothing can import it yet (bun symlinks only declared
- * dependencies). The shipping OpenAI-compatible and stub providers
- * therefore live in `packages/crm/src/ai-assistant/providers/`, written
- * against a byte-identical structural mirror of {@link AiProvider}. See the
- * header of `./provider.ts` for the mechanical move once
- * `"@unsealed-crm/ai": "workspace:*"` is added to `apps/api` and `packages/crm`.
+ * The shipping OpenAI-compatible and stub providers live in
+ * `packages/crm/src/ai-assistant/providers/` and implement {@link AiProvider}
+ * directly. See the header of `./provider.ts`.
  */
 
-export { AI_PROVIDER_ERROR_CODES, AiProviderError, emptyAiUsage, sumAiUsage } from "./provider"
+export {
+  AI_PROVIDER_ERROR_CODES,
+  AI_PROVIDER_ERROR_MESSAGES,
+  AiProviderError,
+  emptyAiUsage,
+  sumAiUsage,
+  toAssistantTurn,
+} from "./provider"
 export type {
   AiCompleteOptions,
   AiCompletion,
@@ -37,16 +40,20 @@ export type {
   AiMessageRole,
   AiProvider,
   AiProviderErrorCode,
+  AiProviderErrorOptions,
   AiToolCall,
   AiToolDefinition,
   AiUsage,
 } from "./provider"
 
 /**
- * Bumped from 0 to 1 when the placeholder became the real provider
- * contract. Consumers can assert on it to detect a port revision.
+ * Consumers can assert on it to detect a port revision.
+ *
+ *  - 1: the placeholder became the real provider contract.
+ *  - 2: `AiProviderError` takes `detail` instead of a message, and assistant
+ *    turns carry `reasoningContent`.
  */
-export const AI_BOUNDARY_VERSION = 1 as const
+export const AI_BOUNDARY_VERSION = 2 as const
 
 /** Call context carried into every AI operation. Mirrors `ServiceContext`. */
 export type AiContext = {

@@ -1,5 +1,6 @@
 import {
   PermissionDeniedError,
+  checkPermission,
   requirePermission,
   type PermissionAction,
   type PermissionContext,
@@ -119,4 +120,21 @@ export function assertAiAgentRunAllowed(actor: {
 export function assertMayAssignAiAgentOwner(ctx: AiAgentServiceContext, ownerId: string): string {
   requirePermission(aiAgentPermission(ctx, "admin"))
   return ownerId
+}
+
+/**
+ * Whoever tells an agent what to do acts with its owner's access: a member
+ * who rewrites an admin's agent, or hands it a task of their own, could have
+ * it look up records they may not open. So that takes the owner or an admin.
+ * `runsAs` is who the agent will run as once the change is made, so taking an
+ * agent over and changing it in one go is fine.
+ */
+export function assertMayInstructAiAgent(ctx: AiAgentServiceContext, runsAs: string | null): void {
+  if (runsAs === ctx.actorId) return
+  const permission = aiAgentPermission(ctx, "admin")
+  if (checkPermission(permission).allowed) return
+  throw new PermissionDeniedError(
+    permission,
+    "This agent works with somebody else's access. Only that person or an admin can tell it what to do.",
+  )
 }

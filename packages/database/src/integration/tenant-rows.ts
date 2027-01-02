@@ -31,11 +31,16 @@ type Column = {
 
 /** The number of every WhatsApp contact, as it is stored. */
 export const PHONE = "+15550001"
+/** `ai_usage.month` is always the first day of a month. */
+export const MONTH = "2027-01-01"
 
 /** Columns with a rule of their own, or whose default would hide the row from its readers. */
 const SPECIAL: Readonly<Record<string, (tenant: Tenant) => unknown>> = {
   "ai_agents.status": () => "enabled",
   "ai_agents.trigger_type": () => "event",
+  "ai_usage.month": () => MONTH,
+  // It defaults to 0, which would hide a total over somebody else's usage.
+  "ai_usage.used_tokens": () => 1,
   "booking_availability_rules.end_minute": () => 1440,
   "calendar_event_attendees.email": () => null,
   "email_threads.normalized_subject": (tenant) => tenant.text,
@@ -131,7 +136,7 @@ export async function fingerprint(
 ): Promise<Map<string, string>> {
   const parts = tables.map(
     (table) =>
-      `SELECT '${table}' AS name, md5(string_agg(t::text, '|' ORDER BY t.id)) AS hash
+      `SELECT '${table}' AS name, md5(string_agg(t::text, '|' ORDER BY t::text)) AS hash
        FROM "${table}" t WHERE workspace_id = '${workspaceId}'`,
   )
   parts.push(`SELECT 'workspaces', md5(w::text) FROM workspaces w WHERE id = '${workspaceId}'`)

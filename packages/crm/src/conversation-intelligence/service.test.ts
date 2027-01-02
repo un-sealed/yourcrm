@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { AiProviderError } from "@unsealed-crm/ai"
 import {
+  createFakeAiUsageStore,
   createStore,
   expectDenied,
   makeBaseRecord,
   makeServiceContext,
+  type FakeAiUsageStore,
 } from "@unsealed-crm/testing"
 import type { BaseRecord, ServiceContext } from "@unsealed-crm/validation"
+import type { AiFailureLogEntry } from "../ai-assistant/failures"
 import {
   createStubAiProvider,
   type StubAiScriptStep,
 } from "../ai-assistant/providers/stub-ai-provider"
+import { createAiSpendGuard } from "../ai-usage/guard"
 import type { AiActionProposalPort, AiActionRequestRecord } from "../ai-governance/types"
 import {
   CONVERSATION_ANALYSIS_MAX_OUTPUT_TOKENS,
@@ -38,6 +43,7 @@ import type {
   ConversationAnalysisInsert,
   ConversationAnalysisJob,
   ConversationAnalysisRecord,
+  ConversationAnalysisRequester,
   ConversationIntelligenceAuditInput,
   ConversationIntelligenceStore,
   ConversationSubjectType,
@@ -72,6 +78,9 @@ type StoredTranscript = BaseRecord & Record<string, unknown>
 
 type Harness = {
   service: ReturnType<typeof createConversationIntelligenceService>
+  clock: { now: Date }
+  usage: FakeAiUsageStore
+  failures: AiFailureLogEntry[]
   provider: ReturnType<typeof createStubAiProvider>
   audits: ConversationIntelligenceAuditInput[]
   jobs: ConversationAnalysisJob[]
@@ -88,6 +97,7 @@ type Harness = {
 function makeStore(
   analyses: ReturnType<typeof createStore<StoredAnalysis>>,
   transcripts: ReturnType<typeof createStore<StoredTranscript>>,
+  clock: { now: Date },
 ): ConversationIntelligenceStore {
   let sequence = 0
   return {
@@ -109,19 +119,37 @@ function makeStore(
     },
     findAnalysis: async (workspaceId, id) =>
       analyses.get(id, workspaceId) as unknown as ConversationAnalysisRecord | null,
-    createAnalysis: async (workspaceId, input: ConversationAnalysisInsert, actorId) => {
+    createAnalysis: async (
+      workspaceId,
+      { leaseSeconds, ...input }: ConversationAnalysisInsert,
+      actorId,
+    ) => {
       sequence += 1
       return analyses.insert({
         ...makeBaseRecord({ workspaceId }),
         ...input,
+        createdAt: clock.now.toISOString(),
+        ...(leaseSeconds === undefined
+          ? {}
+          : { leaseEnds: clock.now.getTime() + leaseSeconds * 1000 }),
         requestedBy: input.requestedBy ?? actorId ?? null,
         sequence,
       }) as unknown as ConversationAnalysisRecord
     },
-    updateAnalysis: async (workspaceId, id, patch) =>
-      analyses.update(id, workspaceId, {
+    // The conditional UPDATE of the real repository, lease included.
+    updateAnalysis: async (workspaceId, id, when, { leaseSeconds, ...patch }) => {
+      const row = analyses.get(id, workspaceId)
+      if (!row) return null
+      const abandoned =
+        row.status === "running" && Number(row.leaseEnds ?? 0) <= clock.now.getTime()
+      if (when === "abandoned" ? !abandoned : row.status !== when) return null
+      return analyses.update(id, workspaceId, {
         ...patch,
-      } as Partial<StoredAnalysis>) as unknown as ConversationAnalysisRecord | null,
+        ...(leaseSeconds === undefined
+          ? {}
+          : { leaseEnds: clock.now.getTime() + leaseSeconds * 1000 }),
+      } as Partial<StoredAnalysis>) as unknown as ConversationAnalysisRecord | null
+    },
     listTranscripts: async (workspaceId, subjectType, subjectId) =>
       transcripts
         .list(workspaceId)
@@ -153,7 +181,12 @@ type HarnessOptions = {
   /** Register the email source at all. */
   withSource?: boolean
   withQueue?: boolean
+  queueFails?: boolean
   withGovernance?: boolean
+  /** False = no AI endpoint is set up. */
+  configured?: boolean
+  monthlyTokenLimit?: number
+  usedTokens?: number
 }
 
 function makeHarness(options: HarnessOptions = {}): Harness {
@@ -165,7 +198,11 @@ function makeHarness(options: HarnessOptions = {}): Harness {
   const crmWrites: { object: string; payload: unknown }[] = []
   const readers = new Set<string>()
   const turns = options.turns ?? TRANSCRIPT_TURNS
-  const store = makeStore(analyses, transcripts)
+  /** Moved by tests that wait for a lease to pass or a row to go stale. */
+  const clock = { now: new Date("2026-09-20T10:00:00Z") }
+  const usage = createFakeAiUsageStore({ usedTokens: options.usedTokens })
+  const failures: AiFailureLogEntry[] = []
+  const store = makeStore(analyses, transcripts, clock)
   const provider = createStubAiProvider({ script: options.script ?? [] })
   const reason = options.finishReason
   const effectiveProvider =
@@ -230,7 +267,15 @@ function makeHarness(options: HarnessOptions = {}): Harness {
   const service = createConversationIntelligenceService({
     store,
     sources: createConversationSourceRegistry(options.withSource === false ? [] : [emailSource]),
-    provider: effectiveProvider,
+    provider: options.configured === false ? null : effectiveProvider,
+    spend: createAiSpendGuard({
+      store: usage,
+      defaultMonthlyTokenLimit: options.monthlyTokenLimit ?? 0,
+    }),
+    logFailure: (entry) => {
+      failures.push(entry)
+    },
+    now: () => clock.now,
     audit: async (input) => {
       audits.push(input)
     },
@@ -240,6 +285,7 @@ function makeHarness(options: HarnessOptions = {}): Harness {
       : {
           queue: {
             enqueueConversationAnalysis: async (job) => {
+              if (options.queueFails === true) throw new Error("redis is down")
               jobs.push(job)
             },
           },
@@ -249,6 +295,9 @@ function makeHarness(options: HarnessOptions = {}): Harness {
 
   return {
     service,
+    clock,
+    usage,
+    failures,
     provider,
     audits,
     jobs,
@@ -622,6 +671,23 @@ describe("conversation-intelligence/service", () => {
       expect(new Set(rows.map((row) => String(row.runId))).size).toBe(2)
     })
 
+    test("no answer at all is a failure, not an empty finding", async () => {
+      for (const type of ["summary", "sentiment", "action_items", "key_topics"] as const) {
+        const h = makeHarness({ script: [{ text: " \n" }] })
+        h.readers.add("u_owner")
+        const failed = await h.service
+          .analyzeConversation(ctxFor("u_owner"), { ...ANALYSE_SUMMARY, types: [type] })
+          .catch((err: unknown) => err)
+        expect(failed).toMatchObject({
+          code: "AI_PROVIDER_INVALID_RESPONSE",
+          message: "Wax could not finish that answer. Please try again.",
+        })
+        const [row] = h.analyses.list(WORKSPACE)
+        expect(row).toMatchObject({ status: "failed", errorCode: "AI_PROVIDER_INVALID_RESPONSE" })
+        expect(row?.totalTokens).toBeGreaterThan(0)
+      }
+    })
+
     test("an answer cut off by the output cap fails loudly instead of looking empty", async () => {
       // Found by a REAL provider run: a reasoning model spent its whole
       // output budget before emitting an answer, and the empty result
@@ -651,6 +717,53 @@ describe("conversation-intelligence/service", () => {
       expect(row?.errorCode).toBe("AI_PROVIDER_RESPONSE_TRUNCATED")
     })
 
+    test("a used-up month refuses the request before there is a row", async () => {
+      const h = makeHarness({ monthlyTokenLimit: 1000, usedTokens: 1000 })
+      h.readers.add("u_owner")
+      await expect(
+        h.service.analyzeConversation(ctxFor("u_owner"), ANALYSE_SUMMARY),
+      ).rejects.toMatchObject({ code: "AI_BUDGET_EXCEEDED" })
+      expect(h.analyses.list(WORKSPACE)).toHaveLength(0)
+    })
+
+    test("running out between two analyses keeps the first and explains the second", async () => {
+      const h = makeHarness({
+        monthlyTokenLimit: 1000,
+        usedTokens: 950,
+        script: [
+          {
+            ...SUMMARY_SCRIPT[0],
+            usage: { promptTokens: 90, completionTokens: 10, totalTokens: 100 },
+          },
+        ],
+      })
+      h.readers.add("u_owner")
+      await expect(
+        h.service.analyzeConversation(ctxFor("u_owner"), {
+          ...ANALYSE_SUMMARY,
+          types: ["summary", "key_topics"],
+        }),
+      ).rejects.toMatchObject({ code: "AI_BUDGET_EXCEEDED" })
+      const rows = h.analyses.list(WORKSPACE)
+      expect(rows.map((row) => [row.analysisType, row.status, row.errorCode ?? null])).toEqual([
+        ["summary", "succeeded", null],
+        ["key_topics", "failed", "AI_BUDGET_EXCEEDED"],
+      ])
+      expect(h.usage.usedTokens).toBe(1050)
+    })
+
+    test("without a provider analyses can still be read, and asking explains itself", async () => {
+      const h = makeHarness({ configured: false })
+      h.readers.add("u_owner")
+      const owner = ctxFor("u_owner")
+      expect((await h.service.listAnalyses(owner, {})).data).toEqual([])
+      expect(h.service.describeStatus(owner).configured).toBe(false)
+      await expect(h.service.analyzeConversation(owner, ANALYSE_SUMMARY)).rejects.toMatchObject({
+        code: "AI_PROVIDER_NOT_CONFIGURED",
+      })
+      expect(h.analyses.list(WORKSPACE)).toHaveLength(0)
+    })
+
     test("an empty conversation spends nothing at all", async () => {
       const h = makeHarness({ script: [...SUMMARY_SCRIPT], turns: [] })
       h.readers.add("u_owner")
@@ -669,11 +782,9 @@ describe("conversation-intelligence/service", () => {
   describe("property/PII stays put", () => {
     function providerErrorQuotingTheTranscript(): Error {
       const quoted = TRANSCRIPT_TURNS.join("\n")
-      const err = new Error(
-        `400 invalid_request: the model rejected the input — "${quoted}" (context length exceeded)`,
-      )
-      Object.assign(err, { code: "AI_PROVIDER_INVALID_RESPONSE" })
-      return err
+      return new AiProviderError("AI_PROVIDER_INVALID_RESPONSE", {
+        detail: `400 invalid_request: the model rejected the input — "${quoted}" (context length exceeded)`,
+      })
     }
 
     test("an error carrying transcript text is redacted everywhere it lands", async () => {
@@ -689,16 +800,21 @@ describe("conversation-intelligence/service", () => {
       // 1. The error the caller sees.
       expect(thrown).toBeInstanceOf(ConversationAnalysisFailedError)
       const message = (thrown as Error).message
-      expect(message).toContain("400 invalid_request")
-      expect(message).not.toContain("Maria Sanchez")
-      expect(message).not.toContain("hospital")
-      expect(containsConversationContent(message, transcript)).toBe(false)
+      expect(message).toBe("Wax could not finish that answer. Please try again.")
+
+      // …and the reason behind it, which goes to the log and to system admins.
+      const detail = String((thrown as ConversationAnalysisFailedError).detail)
+      expect(h.failures.map((entry) => entry.detail)).toEqual([detail])
+      expect(detail).toContain("400 invalid_request")
+      expect(detail).not.toContain("Maria Sanchez")
+      expect(detail).not.toContain("hospital")
+      expect(containsConversationContent(detail, transcript)).toBe(false)
 
       // 2. The row that was stored.
       const [row] = h.analyses.list(WORKSPACE)
       expect(row?.status).toBe("failed")
       expect(row?.errorCode).toBe("AI_PROVIDER_INVALID_RESPONSE")
-      expect(containsConversationContent(String(row?.errorMessage), transcript)).toBe(false)
+      expect(row?.errorMessage).toBe(message)
 
       // 3. The audit trail — the widest audience of the three.
       expect(h.audits.length).toBeGreaterThan(0)
@@ -720,10 +836,8 @@ describe("conversation-intelligence/service", () => {
         "analysisType",
         "completionTokens",
         "latencyMs",
-        "model",
         "outcome",
         "promptTokens",
-        "providerId",
         "runId",
         "sourceChars",
         "status",
@@ -828,6 +942,88 @@ describe("conversation-intelligence/service", () => {
       expect(harness.provider.calls.length).toBe(1)
     })
 
+    test("two workers with the same job analyse once", async () => {
+      const owner = ctxFor("u_owner")
+      const [queued] = await harness.service.queueConversationAnalysis(owner, ANALYSE_SUMMARY)
+      const id = String(queued?.id)
+      const rows = await Promise.all([
+        harness.service.runQueuedConversationAnalysis(owner, id),
+        harness.service.runQueuedConversationAnalysis(owner, id),
+      ])
+      expect(rows.map((row) => row.status).sort()).toEqual(["running", "succeeded"])
+      expect(harness.provider.calls.length).toBe(1)
+    })
+
+    test("an analysis whose process died is closed once its lease passed, not repeated", async () => {
+      const owner = ctxFor("u_owner")
+      const [queued] = await harness.service.queueConversationAnalysis(owner, ANALYSE_SUMMARY)
+      const id = String(queued?.id)
+      await harness.store.updateAnalysis(WORKSPACE, id, "queued", {
+        status: "running",
+        leaseSeconds: 120,
+      })
+      const alive = await harness.service.runQueuedConversationAnalysis(owner, id)
+      expect(alive.status).toBe("running")
+
+      harness.clock.now = new Date(harness.clock.now.getTime() + 121_000)
+      const closed = await harness.service.runQueuedConversationAnalysis(owner, id)
+      expect(closed.status).toBe("failed")
+      expect(closed.errorCode).toBe("CONVERSATION_ANALYSIS_INTERRUPTED")
+      expect(harness.provider.calls.length).toBe(0)
+    })
+
+    test("a job that can no longer do its work closes the row instead of looping", async () => {
+      const owner = ctxFor("u_owner")
+      const queue = async () =>
+        String((await harness.service.queueConversationAnalysis(owner, ANALYSE_SUMMARY))[0]?.id)
+
+      // The requester lost the conversation, or left the workspace.
+      const hidden = await queue()
+      const left = await queue()
+      harness.readers.delete("u_owner")
+      const run = (requester: ConversationAnalysisRequester, id: string) =>
+        harness.service.runQueuedConversationAnalysis(requester, id)
+      expect(await run(owner, hidden)).toMatchObject({ errorCode: "CONVERSATION_NOT_AVAILABLE" })
+      harness.readers.add("u_owner")
+      expect(await run({ ...owner, role: null }, left)).toMatchObject({
+        status: "failed",
+        errorCode: "CONVERSATION_NOT_AVAILABLE",
+      })
+
+      const old = await queue()
+      harness.clock.now = new Date(harness.clock.now.getTime() + 25 * 3_600_000)
+      expect(await run(owner, old)).toMatchObject({ errorCode: "CONVERSATION_ANALYSIS_EXPIRED" })
+      expect(harness.provider.calls.length).toBe(0)
+    })
+
+    test("a failed analysis is a result for the worker, not an error to retry", async () => {
+      const h = makeHarness({
+        script: [{ error: new AiProviderError("AI_PROVIDER_UNAVAILABLE", { detail: "down" }) }],
+      })
+      h.readers.add("u_owner")
+      const owner = ctxFor("u_owner")
+      const [queued] = await h.service.queueConversationAnalysis(owner, ANALYSE_SUMMARY)
+      const row = await h.service.runQueuedConversationAnalysis(owner, String(queued?.id))
+      expect(row).toMatchObject({
+        status: "failed",
+        errorCode: "AI_PROVIDER_UNAVAILABLE",
+        errorMessage: "Wax is unavailable right now. Please try again in a few minutes.",
+      })
+    })
+
+    test("a queue that refuses the job leaves a failed row and a plain error", async () => {
+      const h = makeHarness({ queueFails: true })
+      h.readers.add("u_owner")
+      await expect(
+        h.service.queueConversationAnalysis(ctxFor("u_owner"), ANALYSE_SUMMARY),
+      ).rejects.toMatchObject({
+        code: "CONVERSATION_ANALYSIS_NOT_QUEUED",
+        message: "This analysis could not be started. Please try again.",
+      })
+      expect(h.analyses.list(WORKSPACE)[0]?.status).toBe("failed")
+      expect(h.failures[0]?.detail).toBe("redis is down")
+    })
+
     test("with no queue wired, queuing is refused rather than run inline", async () => {
       const h = makeHarness({ script: [...SUMMARY_SCRIPT], withQueue: false })
       h.readers.add("u_owner")
@@ -854,6 +1050,58 @@ describe("conversation-intelligence/service", () => {
       expect(first.created).toBe(true)
       expect(second.created).toBe(false)
       expect(second.transcript.id).toBe(first.transcript.id)
+    })
+
+    test("an external id of another conversation is refused, without its transcript", async () => {
+      await harness.store.createTranscript(WORKSPACE, {
+        subjectType: "email_thread",
+        subjectId: "another-thread",
+        source: "provider",
+        providerId: "acme-notetaker",
+        externalId: "acme_tr_8",
+        language: null,
+        text: "what was said elsewhere",
+        segments: null,
+        durationMs: null,
+        speakerCount: 0,
+        charCount: 23,
+      })
+      const refused = await harness.service
+        .ingestCallTranscript(ctxFor("u_owner"), {
+          subjectType: "email_thread",
+          subjectId: THREAD,
+          source: "provider",
+          providerId: "acme-notetaker",
+          externalId: "acme_tr_8",
+          text: "what was said here",
+        })
+        .catch((err: unknown) => err)
+      expect(refused).toMatchObject({ code: "CONFLICT" })
+      expect(String(refused)).not.toContain("elsewhere")
+    })
+
+    test("of two deliveries at the same moment, the later one gets the stored row", async () => {
+      const owner = ctxFor("u_owner")
+      const payload = {
+        subjectType: "email_thread" as const,
+        subjectId: THREAD,
+        source: "provider" as const,
+        providerId: "acme-notetaker",
+        externalId: "acme_tr_9",
+        text: "delivered twice",
+      }
+      const insert = harness.store.createTranscript
+      let stored: CallTranscriptRecord | null = null
+      // The other delivery lands between our look and our insert, which the
+      // unique index then refuses.
+      harness.store.createTranscript = async (...args) => {
+        stored = await insert(...args)
+        return null
+      }
+      const { transcript, created } = await harness.service.ingestCallTranscript(owner, payload)
+      expect(created).toBe(false)
+      expect(transcript).toEqual(stored as unknown as CallTranscriptRecord)
+      expect(harness.audits).toEqual([])
     })
 
     test("a provider transcript must name its provider", async () => {
@@ -910,6 +1158,7 @@ describe("conversation-intelligence/service", () => {
     test("the status endpoint describes the limits without leaking a secret", () => {
       const status = harness.service.describeStatus(adminCtxFor("u_owner"))
       expect(status).toEqual({
+        configured: true,
         providerId: "stub",
         model: "stub-echo-1",
         maxSourceChars: CONVERSATION_ANALYSIS_MAX_SOURCE_CHARS,
@@ -959,11 +1208,11 @@ describe("conversation-intelligence/service", () => {
       const forSubject = await harness.service.listAnalysesForSubject(owner, "email_thread", THREAD)
       expect(forSubject.data.map((row) => row.providerId)).toEqual([null])
 
-      // Only the response is redacted: the row and the audit trail keep it.
+      // The stored row keeps it, for system admins. The audit trail does
+      // not: workspace admins read that.
       const [stored] = harness.analyses.list(WORKSPACE)
       expect(stored?.model).toBe("stub-echo-1")
-      const entry = harness.audits.find((row) => row.action === "analyze")
-      expect((entry?.after as Record<string, unknown>).model).toBe("stub-echo-1")
+      expect(JSON.stringify(harness.audits)).not.toContain("stub")
     })
 
     test("a system admin sees the real model and provider", async () => {

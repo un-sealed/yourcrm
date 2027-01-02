@@ -642,6 +642,8 @@ export function createDevMcpRuntime(options: DevMcpRuntimeOptions = {}): DevMcpR
     events: { emit: async () => undefined },
     applier: { applyAiAction: refuseToApply, revertAiAction: refuseToApply },
     resolveActorRole: async (_workspaceId, actorId) => roles[actorId] ?? null,
+    // Called when applying a change fails, and nothing is ever applied here.
+    logFailure: () => undefined,
   })
 
   const search = createSearchService({

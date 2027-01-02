@@ -1,5 +1,7 @@
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm"
+import { and, asc, eq, exists, isNull, or, sql, type SQL } from "drizzle-orm"
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core"
 import type { Database } from "../client"
+import { activities } from "../schema/activities"
 import {
   aiActionApprovals,
   aiActionRequests,
@@ -14,7 +16,12 @@ import {
   type AiActionRequest,
   type AiPolicy,
 } from "../schema/ai-governance"
-import { assertSameWorkspace, createBaseRepository } from "./base-repository"
+import { companies } from "../schema/companies"
+import { deals } from "../schema/deals"
+import { leads } from "../schema/leads"
+import { people } from "../schema/people"
+import { tasks } from "../schema/tasks"
+import { assertSameWorkspace, createBaseRepository, ownedBy } from "./base-repository"
 import { keyset } from "./keyset"
 
 /**
@@ -183,6 +190,8 @@ export type AiActionRequestSearchOptions = {
   recordId?: string
   runId?: string
   actorId?: string
+  /** See `findRequestById`. */
+  visibleTo?: string | null
 }
 
 export type RecordAiDecisionInput = {
@@ -204,15 +213,67 @@ export type AiActionClaim = {
 
 const policyBase = createBaseRepository(aiPolicies)
 
+/** `record_id` is free text. Compared as a uuid it can use the record's primary key. */
+const requestedRecordId = sql`CASE
+  WHEN ${aiActionRequests.recordId} ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+  THEN ${aiActionRequests.recordId}::uuid
+END`
+
+/**
+ * A request quotes the record it wants to change, so somebody who may only
+ * open their own records sees the requests made in their name and those about
+ * a record they could open. Everything else stays with people who see the
+ * whole workspace, record types this does not know included.
+ */
+function requestsVisibleTo(db: Database, workspaceId: string, actorId: string): SQL | undefined {
+  const aboutMine = (
+    objectType: string,
+    table: PgTable & { id: PgColumn; workspaceId: PgColumn },
+    owners: PgColumn[],
+  ) =>
+    and(
+      eq(aiActionRequests.objectType, objectType),
+      exists(
+        db
+          .select({ id: table.id })
+          .from(table as PgTable)
+          .where(
+            and(
+              eq(table.id, requestedRecordId),
+              eq(table.workspaceId, workspaceId),
+              ownedBy(owners, actorId),
+            ),
+          ),
+      ),
+    )
+  return or(
+    eq(aiActionRequests.actorId, actorId),
+    aboutMine("person", people, [people.ownerId, people.createdBy]),
+    aboutMine("company", companies, [companies.ownerId, companies.createdBy]),
+    aboutMine("deal", deals, [deals.ownerId, deals.createdBy]),
+    aboutMine("lead", leads, [leads.ownerId, leads.createdBy]),
+    aboutMine("task", tasks, [tasks.ownerId, tasks.assigneeId, tasks.createdBy]),
+    aboutMine("activity", activities, [activities.ownerId, activities.createdBy]),
+  )
+}
+
+/** `visibleTo`: the person whose own records are the limit, or null for no limit. */
 async function findRequest(
   db: Database,
   workspaceId: string,
   id: string,
+  visibleTo: string | null = null,
 ): Promise<AiActionRequest | null> {
   const rows = await db
     .select()
     .from(aiActionRequests)
-    .where(and(eq(aiActionRequests.id, id), eq(aiActionRequests.workspaceId, workspaceId)))
+    .where(
+      and(
+        eq(aiActionRequests.id, id),
+        eq(aiActionRequests.workspaceId, workspaceId),
+        visibleTo === null ? undefined : requestsVisibleTo(db, workspaceId, visibleTo),
+      ),
+    )
     .limit(1)
   return rows[0] ?? null
 }
@@ -387,6 +448,10 @@ export function createAiGovernanceRepository() {
       }
       if (opts.runId !== undefined) conditions.push(eq(aiActionRequests.runId, opts.runId))
       if (opts.actorId !== undefined) conditions.push(eq(aiActionRequests.actorId, opts.actorId))
+      if (opts.visibleTo != null) {
+        const visible = requestsVisibleTo(db, opts.workspaceId, opts.visibleTo)
+        if (visible) conditions.push(visible)
+      }
       const rows = await db
         .select()
         .from(aiActionRequests)

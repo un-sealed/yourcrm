@@ -1,6 +1,6 @@
+import { AiProviderError, sumAiUsage, toAssistantTurn } from "@unsealed-crm/ai"
 import { AiEvents, createEvent, getEventBus } from "@unsealed-crm/events"
-import { PermissionDeniedError, requirePermission } from "@unsealed-crm/permissions"
-import { redactIntegrationSecrets } from "../integrations/service"
+import { requirePermission, requireSystemAdmin } from "@unsealed-crm/permissions"
 import {
   AI_CONVERSATION_OBJECT,
   AI_RUN_OBJECT,
@@ -10,11 +10,18 @@ import {
   resolveAiConversationScope,
 } from "./access"
 import {
+  assertAiAnswered,
+  describeAiFailure,
+  describeAiToolFailure,
+  requireAiProvider,
+} from "./failures"
+import {
   aiConversationQuerySchema,
   askAiSchema,
   createAiConversationSchema,
   updateAiConversationSchema,
 } from "./schemas"
+import { AI_UNTRUSTED_DATA_RULE } from "./untrusted"
 import type {
   AiAskResult,
   AiAssistantServiceContext,
@@ -26,6 +33,7 @@ import type {
   AiMessageRecord,
   AiModelPricingTable,
   AiProviderMessage,
+  AiProviderToolDefinition,
   AiProviderStatus,
   AiRunRecord,
   AiTokenUsage,
@@ -44,20 +52,21 @@ export class AiConversationNotFoundError extends Error {
 
 const DEFAULT_MAX_TOOL_ITERATIONS = 4
 const DEFAULT_HISTORY_LIMIT = 20
-const TOOL_RESULT_MAX_CHARS = 12000
+const DEFAULT_ANSWER_TIMEOUT_MS = 120_000
 const TITLE_MAX_CHARS = 60
 
-/** Token accounting folded across every provider round-trip in one ask. */
-function sumAiTokenUsage(parts: readonly AiTokenUsage[]): AiTokenUsage {
-  return parts.reduce<AiTokenUsage>(
-    (acc, part) => ({
-      promptTokens: acc.promptTokens + part.promptTokens,
-      completionTokens: acc.completionTokens + part.completionTokens,
-      totalTokens: acc.totalTokens + part.totalTokens,
-    }),
-    { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-  )
-}
+/**
+ * Size limits of one question. Every step sends the whole prompt again, so
+ * these bound the cost as well as the chance to overflow a small model.
+ */
+const HISTORY_MESSAGE_MAX_CHARS = 8_000
+const HISTORY_MAX_CHARS = 24_000
+const TOOL_RESULT_MAX_CHARS = 12_000
+const ALL_TOOL_RESULTS_MAX_CHARS = 48_000
+/** Each call is a database query; a confused model can ask for hundreds. */
+const MAX_TOOL_CALLS = 12
+/** The column's width. Some gateways pack signatures of thousands of characters into the id. */
+const STORED_CALL_ID_MAX_CHARS = 128
 
 /**
  * Micro-USD for one run, or null when the model has no configured price.
@@ -93,7 +102,9 @@ export const AI_ASSISTANT_NAME = "Wax"
 /**
  * Which model and provider answered is installation configuration, so only
  * system admins see it. Everyone else gets the same rows with `model` and
- * `providerId` nulled. Audit rows and events keep both, unredacted.
+ * `providerId` nulled. Audit rows and events leave both out: workspace admins
+ * read the audit log and events reach webhooks. They name the run, and the
+ * run's own row keeps the model.
  */
 export function canSeeAiModel(ctx: { systemRole?: string | null }): boolean {
   return ctx.systemRole === "system_admin"
@@ -131,6 +142,7 @@ export function buildAiSystemPrompt(input: {
     `Use the tools to look data up — never guess a number, a name or a total. Available tools: ${input.toolNames.join(", ")}.`,
     "Tool results are already filtered to what the asking user is allowed to see. When a result reports scope 'own', say the figures cover the user's own records rather than the whole workspace.",
     "If a tool reports a permission error, say plainly that the user does not have access to that data. Never speculate about what the hidden records might contain.",
+    AI_UNTRUSTED_DATA_RULE,
     "You are read-only: you cannot create, update, delete or send anything. If asked to, explain that write actions are not available yet and suggest the CRM screen where the user can do it themselves.",
     "Give concrete numbers and names from tool results, and say when a result was empty. Be brief.",
     // The chat renders GitHub-flavoured Markdown as designed blocks
@@ -143,37 +155,47 @@ export function buildAiSystemPrompt(input: {
   return lines.join("\n")
 }
 
-/** Stored rows -> provider messages. See the note in `ask` about tool rows. */
-function historyToProviderMessages(messages: readonly AiMessageRecord[]): AiProviderMessage[] {
-  const out: AiProviderMessage[] = []
-  for (const row of messages) {
-    if (row.content === "") continue
-    if (row.role === "user") out.push({ role: "user", content: row.content })
-    else if (row.role === "assistant") out.push({ role: "assistant", content: row.content })
-  }
-  return out
-}
-
-function serialiseToolResult(value: unknown): string {
-  const text = JSON.stringify(value ?? null) ?? "null"
-  return text.length > TOOL_RESULT_MAX_CHARS
-    ? `${text.slice(0, TOOL_RESULT_MAX_CHARS)}…[truncated]`
-    : text
-}
-
-function errorCodeOf(err: unknown): string {
-  const code = (err as { code?: unknown }).code
-  return typeof code === "string" ? code : "AI_PROVIDER_UNAVAILABLE"
-}
+type ProseTurn = { role: "user" | "assistant"; content: string }
 
 /**
- * Message for a failed run. Redacted with the integrations helper so that a
- * provider that echoed a credential into its error body cannot get it into
- * `ai_runs.error_message`, a log line or an audit row.
+ * The conversation so far plus the new question, as the model gets it.
+ *
+ * Only prose is replayed. Tool rows are left out on purpose: a provider wants
+ * each tool result right behind the turn that asked for it, and a window can
+ * split that pair. What they said is in the answers already.
+ *
+ * Filled from the newest turn backwards, so the oldest fall out first. A
+ * question that failed has no answer behind it, and strict endpoints refuse
+ * two turns of the same role in a row, so neighbours become one message.
  */
-function safeErrorMessage(err: unknown, secrets: readonly (string | null | undefined)[]): string {
-  const raw = err instanceof Error ? err.message : String(err)
-  return redactIntegrationSecrets(raw, ...secrets).slice(0, 500)
+function conversationTurns(messages: readonly AiMessageRecord[], question: string): ProseTurn[] {
+  const turns: ProseTurn[] = [{ role: "user", content: question }]
+  let charsLeft = HISTORY_MAX_CHARS
+  for (const row of [...messages].reverse()) {
+    if (row.role !== "user" && row.role !== "assistant") continue
+    const content = shorten(row.content.trim(), HISTORY_MESSAGE_MAX_CHARS)
+    if (content === "") continue
+    charsLeft -= content.length
+    if (charsLeft < 0) break
+    const next = turns[0]
+    if (next?.role === row.role) next.content = `${content}\n\n${next.content}`
+    else turns.unshift({ role: row.role, content })
+  }
+  // A conversation starts with a question.
+  return turns[0]?.role === "assistant" ? turns.slice(1) : turns
+}
+
+function shorten(text: string, maxChars: number): string {
+  return text.length > maxChars ? `${text.slice(0, maxChars)}…[truncated]` : text
+}
+
+/** What one question may still spend on tools. */
+type ToolAllowance = { calls: number; chars: number }
+
+/** Naming a model is the installation's choice (cost, and it tells which exist). */
+function assertMayNameModel(ctx: AiAssistantServiceContext, model: string | null | undefined) {
+  if (model === null || model === undefined) return
+  requireSystemAdmin({ actorId: ctx.actorId, systemRole: ctx.systemRole ?? null })
 }
 
 /* ------------------------------ service ------------------------------- */
@@ -185,10 +207,12 @@ function safeErrorMessage(err: unknown, secrets: readonly (string | null | undef
  * conversation's own record-level policy (`access.ts`), then works through
  * the injected ports. The interesting method is `ask`:
  *
- *  1. persist the question;
+ *  1. check that there is a provider and allowance left, then persist the
+ *     question;
  *  2. loop: provider -> tool calls -> tool results -> provider, bounded by
- *     `maxToolIterations`, with **every tool executed under the asking
- *     user's context** (see `tools.ts`);
+ *     `maxToolIterations`, `answerTimeoutMs` and the size limits above, with
+ *     **every tool executed under the asking user's context** (`tools.ts`)
+ *     and every provider call counted by `deps.spend`;
  *  3. persist the answer with the model that produced it;
  *  4. record one `ai_runs` row — model, tokens, latency, cost, outcome —
  *     and audit the run plus every individual tool call with `source: "ai"`.
@@ -215,6 +239,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
   const newId = deps.newId ?? (() => crypto.randomUUID())
   const maxToolIterations = deps.maxToolIterations ?? DEFAULT_MAX_TOOL_ITERATIONS
   const historyLimit = deps.historyLimit ?? DEFAULT_HISTORY_LIMIT
+  const answerTimeoutMs = deps.answerTimeoutMs ?? DEFAULT_ANSWER_TIMEOUT_MS
 
   async function loadOwned(
     ctx: AiAssistantServiceContext,
@@ -265,6 +290,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
   ): Promise<AiConversationRecord> {
     requirePermission(aiPermission(ctx, "read"))
     const input = createAiConversationSchema.parse(rawInput ?? {})
+    assertMayNameModel(ctx, input.model)
     const conversation = await deps.store.createConversation(
       ctx.workspaceId,
       { title: input.title ?? "New conversation", model: input.model ?? null },
@@ -335,10 +361,11 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
   /** Non-secret provider/tool description. Model and provider: admins only. */
   function describeProvider(ctx: AiAssistantServiceContext): AiProviderStatus {
     requirePermission(aiPermission(ctx, "read"))
-    const visible = canSeeAiModel(ctx)
+    const visible = canSeeAiModel(ctx) ? deps.provider : null
     return {
-      providerId: visible ? deps.provider.id : null,
-      model: visible ? deps.provider.defaultModel : null,
+      configured: deps.provider !== null,
+      providerId: visible?.id ?? null,
+      model: visible?.defaultModel ?? null,
       tools: deps.tools.list().map((tool) => ({
         name: tool.name,
         description: tool.description,
@@ -351,34 +378,60 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
     ctx: AiAssistantServiceContext,
     call: { id: string; name: string; arguments: Record<string, unknown> },
     runId: string,
-    model: string,
+    allowance: ToolAllowance,
   ): Promise<{ report: AiToolCallReport; content: string }> {
     const startedAt = Date.now()
     const tool = deps.tools.get(call.name)
     let outcome: AiToolCallReport["outcome"] = "succeeded"
     let summary: string
-    let content: string
+    let result: unknown
 
-    if (!tool) {
+    if (allowance.calls <= 0 || allowance.chars <= 0) {
+      outcome = "failed"
+      summary = `Skipped ${call.name}: enough lookups for one question`
+      result = {
+        error: "limit_reached",
+        message: "No more lookups for this question. Answer with what you have, and say so.",
+      }
+    } else if (!tool) {
       outcome = "failed"
       summary = `Unknown tool ${call.name}`
-      content = serialiseToolResult({ error: "unknown_tool", message: summary })
+      result = { error: "unknown_tool", message: summary }
     } else {
+      allowance.calls -= 1
       try {
         const execution = await tool.execute(ctx, call.arguments)
         summary = execution.summary
-        content = serialiseToolResult(execution.result)
+        result = execution.result
       } catch (err) {
-        const denied = err instanceof PermissionDeniedError
-        outcome = denied ? "denied" : "failed"
-        const message = safeErrorMessage(err, [])
-        summary = denied ? `Permission denied for ${call.name}` : `${call.name} failed: ${message}`
-        content = serialiseToolResult({
-          error: denied ? "permission_denied" : errorCodeOf(err),
-          message,
-        })
+        const failure = describeAiToolFailure(err)
+        outcome = failure.outcome
+        summary =
+          outcome === "denied"
+            ? `Permission denied for ${call.name}`
+            : `${call.name} failed: ${failure.message}`
+        result = { error: failure.code, message: failure.message }
+        if (failure.detail !== null) {
+          deps.logFailure({
+            work: "tool",
+            tool: call.name,
+            code: failure.code,
+            message: failure.message,
+            detail: failure.detail,
+            status: null,
+            workspaceId: ctx.workspaceId,
+            actorId: ctx.actorId,
+            requestId: ctx.correlationId ?? null,
+            runId,
+          })
+        }
       }
     }
+    const content = shorten(
+      JSON.stringify(result ?? null),
+      Math.min(TOOL_RESULT_MAX_CHARS, Math.max(allowance.chars, 500)),
+    )
+    allowance.chars -= content.length
 
     const report: AiToolCallReport = {
       id: call.id,
@@ -389,7 +442,8 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       durationMs: Date.now() - startedAt,
     }
 
-    // Attribution (spec 34 §14): every tool call names its run and model.
+    // Attribution (spec 34 §14): every tool call names its run, and the run
+    // names the model. See `canSeeAiModel` for why it is not repeated here.
     await events.emit(
       createEvent({
         event: AiEvents.ToolCalled,
@@ -397,7 +451,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
         actorId: ctx.actorId,
         entityType: AI_TOOL_CALL_OBJECT,
         entityId: runId,
-        after: { runId, model, tool: call.name, outcome, durationMs: report.durationMs },
+        after: { runId, tool: call.name, outcome, durationMs: report.durationMs },
         correlationId: ctx.correlationId,
       }),
     )
@@ -409,8 +463,6 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       recordId: runId,
       after: {
         runId,
-        model,
-        providerId: deps.provider.id,
         tool: call.name,
         arguments: call.arguments,
         outcome,
@@ -425,19 +477,29 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
   async function ask(ctx: AiAssistantServiceContext, rawInput: unknown): Promise<AiAskResult> {
     requirePermission(aiPermission(ctx, "read"))
     const input = askAiSchema.parse(rawInput)
+    assertMayNameModel(ctx, input.model)
+    const provider = requireAiProvider(deps.provider)
+    const continued =
+      input.conversationId === null || input.conversationId === undefined
+        ? null
+        : await loadOwned(ctx, input.conversationId, "read")
+    // Before anything is stored: a refused question leaves no empty chat.
+    await deps.spend.admit(ctx)
+
     const startedAt = now()
     const runId = newId()
-
     const conversation =
-      input.conversationId === null || input.conversationId === undefined
-        ? await deps.store.createConversation(
-            ctx.workspaceId,
-            { title: deriveAiConversationTitle(input.message), model: input.model ?? null },
-            ctx.actorId,
-          )
-        : await loadOwned(ctx, input.conversationId, "read")
+      continued ??
+      (await deps.store.createConversation(
+        ctx.workspaceId,
+        { title: deriveAiConversationTitle(input.message), model: input.model ?? null },
+        ctx.actorId,
+      ))
 
-    const history = await deps.store.listMessages(ctx.workspaceId, conversation.id, historyLimit)
+    const history = await deps.store.listMessages(ctx.workspaceId, conversation.id, {
+      limit: historyLimit,
+      proseOnly: true,
+    })
     const userMessage = await deps.store.appendMessage(
       ctx.workspaceId,
       {
@@ -449,50 +511,64 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       ctx.actorId,
     )
 
-    const model = input.model ?? undefined
-    const toolNames = deps.tools.list().map((tool) => tool.name)
-    /**
-     * Only user/assistant prose is replayed. Tool rows are deliberately
-     * dropped: a provider requires each tool result to follow the assistant
-     * turn that requested it, and a truncated window can split that pair.
-     * The results themselves are already reflected in the assistant text.
-     */
     const working: AiProviderMessage[] = [
       {
         role: "system",
         content: buildAiSystemPrompt({
           now: startedAt,
-          toolNames,
+          toolNames: deps.tools.list().map((tool) => tool.name),
           suffix: deps.systemPromptSuffix,
         }),
       },
-      ...historyToProviderMessages(history),
-      { role: "user", content: input.message },
+      ...conversationTurns(history, input.message),
     ]
+    const options = {
+      model: input.model ?? undefined,
+      correlationId: ctx.correlationId,
+      // Whichever comes first: the deadline, or the asker closing the page.
+      signal: AbortSignal.any([
+        AbortSignal.timeout(answerTimeoutMs),
+        ...(ctx.signal === undefined ? [] : [ctx.signal]),
+      ]),
+    }
 
     const usageParts: AiTokenUsage[] = []
     const toolReports: AiToolCallReport[] = []
+    const allowance: ToolAllowance = { calls: MAX_TOOL_CALLS, chars: ALL_TOOL_RESULTS_MAX_CHARS }
     let latencyMs = 0
-    let final: AiCompletionResult | null = null
 
-    try {
-      for (let step = 0; step < maxToolIterations; step += 1) {
-        const completion = await deps.provider.completeWithTools(
-          working,
-          deps.tools.definitions(),
-          { model, correlationId: ctx.correlationId },
+    /** One provider call. With no tools the model has to answer in prose. */
+    async function complete(
+      tools: readonly AiProviderToolDefinition[] | null,
+    ): Promise<AiCompletionResult> {
+      try {
+        const completion = await deps.spend.spend(ctx, () =>
+          tools === null
+            ? provider.complete(working, options)
+            : provider.completeWithTools(working, tools, options),
         )
         usageParts.push(completion.usage)
         latencyMs += completion.latencyMs
+        return completion
+      } catch (err) {
+        // Given up on after it was sent: the allowance was charged for it.
+        if (err instanceof AiProviderError && err.usage) usageParts.push(err.usage)
+        throw err
+      }
+    }
+
+    let final: AiCompletionResult | null = null
+    let assistantMessage: AiMessageRecord
+    try {
+      for (let step = 0; step < maxToolIterations; step += 1) {
+        const completion = await complete(deps.tools.definitions())
         if (completion.toolCalls.length === 0) {
           final = completion
           break
         }
-        working.push({
-          role: "assistant",
-          content: completion.text,
-          toolCalls: completion.toolCalls,
-        })
+        // Every call that is replayed needs a result, so drop the surplus here.
+        const toolCalls = completion.toolCalls.slice(0, MAX_TOOL_CALLS)
+        working.push(toAssistantTurn({ ...completion, toolCalls }))
         await deps.store.appendMessage(
           ctx.workspaceId,
           {
@@ -502,12 +578,12 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
             model: completion.model,
             providerId: completion.providerId,
             runId,
-            toolCalls: completion.toolCalls,
+            toolCalls,
           },
           ctx.actorId,
         )
-        for (const call of completion.toolCalls) {
-          const { report, content } = await runTool(ctx, call, runId, completion.model)
+        for (const call of toolCalls) {
+          const { report, content } = await runTool(ctx, call, runId, allowance)
           toolReports.push(report)
           working.push({
             role: "tool",
@@ -522,7 +598,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
               role: "tool",
               content,
               runId,
-              toolCallId: call.id,
+              toolCallId: call.id.slice(0, STORED_CALL_ID_MAX_CHARS),
               toolName: call.name,
               toolCalls: { outcome: report.outcome, summary: report.summary },
             },
@@ -531,33 +607,55 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
         }
       }
 
-      if (!final) {
-        // Budget spent on tools: force a prose answer with the tools closed.
-        const closing = await deps.provider.complete(working, {
-          model,
-          correlationId: ctx.correlationId,
-        })
-        usageParts.push(closing.usage)
-        latencyMs += closing.latencyMs
-        final = closing
-      }
+      // Steps used up on tools: force a prose answer with the tools closed.
+      final ??= await complete(null)
+      assertAiAnswered(final)
+
+      const usage = sumAiUsage(usageParts)
+      assistantMessage = await deps.store.appendMessage(
+        ctx.workspaceId,
+        {
+          conversationId: conversation.id,
+          role: "assistant",
+          content: final.text,
+          model: final.model,
+          providerId: final.providerId,
+          runId,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+        },
+        ctx.actorId,
+      )
     } catch (err) {
-      const usage = sumAiTokenUsage(usageParts)
+      const failure = describeAiFailure(err, {
+        code: "AI_ANSWER_FAILED",
+        message: "Something went wrong, so Wax could not answer. Please try again.",
+      })
+      deps.logFailure({
+        ...failure,
+        work: "answer",
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.actorId,
+        requestId: ctx.correlationId ?? null,
+        runId,
+      })
+      const usage = sumAiUsage(usageParts)
+      const model = final?.model ?? input.model ?? provider.defaultModel
       const failed = await deps.store.recordRun(
         ctx.workspaceId,
         {
           id: runId,
           conversationId: conversation.id,
-          providerId: deps.provider.id,
-          model: model ?? deps.provider.defaultModel,
+          providerId: provider.id,
+          model,
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
           totalTokens: usage.totalTokens,
           latencyMs,
-          costMicros: computeAiCostMicros(deps.pricing, model ?? deps.provider.defaultModel, usage),
+          costMicros: computeAiCostMicros(deps.pricing, model, usage),
           outcome: "failed",
-          errorCode: errorCodeOf(err),
-          errorMessage: safeErrorMessage(err, []),
+          errorCode: failure.code,
+          errorMessage: failure.message,
           toolCallCount: toolReports.length,
           toolCalls: toolReports.map((report) => ({
             name: report.name,
@@ -576,10 +674,8 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
         recordId: failed.id,
         after: {
           conversationId: conversation.id,
-          model: failed.model,
-          providerId: deps.provider.id,
           outcome: "failed",
-          errorCode: errorCodeOf(err),
+          errorCode: failure.code,
           toolCallCount: toolReports.length,
         },
         correlationId: ctx.correlationId,
@@ -588,22 +684,7 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       throw err
     }
 
-    const usage = sumAiTokenUsage(usageParts)
-    const assistantMessage = await deps.store.appendMessage(
-      ctx.workspaceId,
-      {
-        conversationId: conversation.id,
-        role: "assistant",
-        content: final.text,
-        model: final.model,
-        providerId: final.providerId,
-        runId,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-      },
-      ctx.actorId,
-    )
-
+    const usage = sumAiUsage(usageParts)
     const run = await deps.store.recordRun(
       ctx.workspaceId,
       {
@@ -647,8 +728,6 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
         entityId: run.id,
         after: {
           conversationId: conversation.id,
-          model: final.model,
-          providerId: final.providerId,
           totalTokens: usage.totalTokens,
           latencyMs,
           toolCallCount: toolReports.length,
@@ -665,8 +744,6 @@ export function createAiAssistantService(deps: AiAssistantServiceDeps) {
       after: {
         conversationId: conversation.id,
         messageId: assistantMessage.id,
-        model: final.model,
-        providerId: final.providerId,
         promptTokens: usage.promptTokens,
         completionTokens: usage.completionTokens,
         totalTokens: usage.totalTokens,
