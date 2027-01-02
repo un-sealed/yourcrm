@@ -1,6 +1,13 @@
 import { publicApiUrl } from "./env"
 import { isOffline } from "./offline"
-import { handleUnauthorized } from "./session-expiry"
+import {
+  handleRefusal,
+  rememberSession,
+  sessionOf,
+  watchSession,
+  workspaceHeaders,
+} from "./page-session"
+import { CURRENT_USER_PATH, handleUnauthorized } from "./session-expiry"
 
 export class ApiError extends Error {
   constructor(
@@ -32,6 +39,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD"])
  * - `apiFetch` unwraps `{ data }` envelopes; `apiFetchRaw` returns bare
  *   JSON for unenveloped endpoints (e.g. `/health`).
  * - a 401 on a member page means the session ended: see `session-expiry.ts`
+ * - every call says which workspace the page was loaded for: see `page-session.ts`
  *
  * Offline writes: a mutating call (anything but GET/HEAD) made while
  * `navigator.onLine` is false is refused immediately, before it ever
@@ -57,6 +65,7 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
       0,
     )
   }
+  watchSession()
   const requestId = crypto.randomUUID()
   const res = await fetch(`${publicApiUrl()}${path}`, {
     // Auth is an httpOnly session cookie. On the page's own origin it is always sent; an
@@ -67,6 +76,7 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
     headers: {
       "content-type": "application/json",
       "x-request-id": requestId,
+      ...workspaceHeaders(),
       ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
     },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
@@ -86,8 +96,10 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
       json && typeof json === "object" && "error" in json
         ? json.error
         : { code: "REQUEST_FAILED", message: res.statusText }
+    handleRefusal(err.code)
     throw new ApiError(err.code, err.message, res.status, requestIdHeader)
   }
+  if (path === CURRENT_USER_PATH) rememberSession(sessionOf(json))
   return json as T
 }
 

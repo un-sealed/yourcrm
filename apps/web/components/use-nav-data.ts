@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { apiFetchRaw } from "@/lib/api-client"
 import { displayNameOf, recordFromPath, useRecents } from "@/lib/recents"
+import { useCurrentUser } from "@/lib/use-me"
 
 type ListEnvelope = { data: unknown[]; pagination?: { nextCursor: string | null } }
 
@@ -73,10 +74,13 @@ export function useTrackRecents(pathname: string) {
   const add = useRecents((s) => s.add)
   const remove = useRecents((s) => s.remove)
   const hydrate = useRecents((s) => s.hydrate)
+  const me = useCurrentUser().data
+  const userId = me?.id
+  const workspaceId = me?.workspaceId
 
   useEffect(() => {
-    hydrate()
-  }, [hydrate])
+    if (userId && workspaceId) hydrate({ userId, workspaceId })
+  }, [hydrate, userId, workspaceId])
 
   useEffect(() => {
     const target = recordFromPath(pathname)

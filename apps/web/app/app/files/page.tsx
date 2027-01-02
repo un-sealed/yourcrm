@@ -25,6 +25,7 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { countConditions } from "@/lib/filter-count"
 import { useWorkspaceAccess } from "@/lib/use-me"
+import { useSavedViews } from "@/lib/saved-views"
 import { Card, CardHeader, Icon, ListToolbar, PageHeader, SearchInput } from "@/components/page"
 import { treeToFilesParams } from "./_components/filters"
 import { FileGrid } from "./_components/file-grid"
@@ -59,21 +60,6 @@ const LAYOUT_ICONS: Record<Layout, React.ReactNode> = {
 }
 
 const UPLOAD_ICON = <path d="M12 16V4M7 9l5-5 5 5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-
-function readViews(): SavedViewState[] {
-  try {
-    const raw = window.localStorage.getItem(VIEWS_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (v): v is SavedViewState =>
-        typeof v === "object" && v !== null && typeof (v as { id: string }).id === "string",
-    )
-  } catch {
-    return []
-  }
-}
 
 function fileColumns(): DataTableColumn<FileItem>[] {
   return [
@@ -141,7 +127,7 @@ export default function FilesListPage() {
   const [cursor, setCursor] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [tree, setTree] = useState<FilterTree>(() => emptyFilterTree())
-  const [views, setViews] = useState<SavedViewState[]>([])
+  const [views, persistViews] = useSavedViews<SavedViewState>(VIEWS_KEY)
   const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -203,7 +189,6 @@ export default function FilesListPage() {
   }, [load])
 
   useEffect(() => {
-    setViews(readViews())
     try {
       const url = new URL(window.location.href)
       const encoded = url.searchParams.get("filter")
@@ -226,15 +211,6 @@ export default function FilesListPage() {
       // Non-browser render: skip URL persistence.
     }
   }, [tree, search])
-
-  const persistViews = (next: SavedViewState[]) => {
-    setViews(next)
-    try {
-      window.localStorage.setItem(VIEWS_KEY, JSON.stringify(next))
-    } catch {
-      // Private mode etc: views stay in memory for the session.
-    }
-  }
 
   const upload = async (e: React.FormEvent) => {
     e.preventDefault()

@@ -8,9 +8,11 @@
 import { useState, type FormEvent } from "react"
 import Link from "next/link"
 import { Button, Field, TextField } from "@unsealed-crm/ui"
-import { publicApiUrl } from "@/lib/env"
+import { ApiError, apiFetch } from "@/lib/api-client"
 import { HOME_PATH, withNext } from "@/lib/next-path"
-import { AuthError, AuthShell } from "../login/auth-shell"
+import { announceSessionChange } from "@/lib/page-session"
+import { problemText } from "@/lib/problem-text"
+import { AuthError, AuthFooter, AuthHeading, authLinkClass, AuthShell } from "../login/auth-shell"
 
 /** `next` has already been through `safeNextPath`. */
 export function SignupForm({ next }: { next: string | null }) {
@@ -25,28 +27,16 @@ export function SignupForm({ next }: { next: string | null }) {
     setError(null)
     setPending(true)
     try {
-      const res = await fetch(`${publicApiUrl()}/api/v1/auth/signup`, {
+      await apiFetch("/api/v1/auth/signup", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ name: name.trim(), email: email.trim(), password }),
+        body: { name: name.trim(), email: email.trim(), password },
       })
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as {
-          error?: { code?: string; message?: string }
-        } | null
-        setError(
-          body?.error?.code === "EMAIL_TAKEN"
-            ? "An account with this email already exists."
-            : (body?.error?.message ?? "Could not create your workspace."),
-        )
-        setPending(false)
-        return
-      }
+      announceSessionChange()
       // A full page load, for the same reason as on the sign-in page.
       window.location.assign(next ?? HOME_PATH)
-    } catch {
-      setError("We can't reach Unsealed CRM. Check your connection and try again.")
+    } catch (failure) {
+      const taken = failure instanceof ApiError && failure.code === "EMAIL_TAKEN"
+      setError(taken ? "An account with this email already exists." : problemText(failure))
       setPending(false)
     }
   }
@@ -66,12 +56,9 @@ export function SignupForm({ next }: { next: string | null }) {
         "Fully hosted — no servers to manage",
       ]}
     >
-      <h1 className="text-[28px] font-light leading-tight tracking-[-0.03em] text-ink-primary">
-        Create your workspace
-      </h1>
-      <p className="mt-1.5 text-sm text-ink-secondary">
+      <AuthHeading title="Create your workspace">
         One account, unlimited pipelines. Hosted and secured for you.
-      </p>
+      </AuthHeading>
       <form className="mt-7 flex flex-col gap-4" onSubmit={onSubmit}>
         <Field label="Name" htmlFor="signup-name">
           <TextField
@@ -111,15 +98,39 @@ export function SignupForm({ next }: { next: string | null }) {
           {pending ? "Creating workspace…" : "Create workspace"}
         </Button>
       </form>
-      <p className="mt-6 border-t border-border pt-5 text-center text-sm text-ink-secondary">
+      <AuthFooter>
         Have an account?{" "}
-        <Link
-          href={withNext("/login", next)}
-          className="font-semibold text-ink-primary underline-offset-4 hover:underline"
-        >
+        <Link href={withNext("/login", next)} className={authLinkClass}>
           Log in
         </Link>
-      </p>
+      </AuthFooter>
+    </AuthShell>
+  )
+}
+
+/** Not everybody may create a workspace here. An invitation works all the same. */
+export function SignupClosed({
+  mode,
+  next,
+}: {
+  mode: "invite_only" | "closed"
+  next: string | null
+}) {
+  return (
+    <AuthShell>
+      <AuthHeading
+        title={mode === "invite_only" ? "You need an invitation" : "Sign-ups are closed"}
+      >
+        {mode === "invite_only"
+          ? "New people join by invitation. Ask someone on your team to invite you, then open the link in that invitation."
+          : "New workspaces can't be created here. If somebody invited you, open the link in that invitation."}
+      </AuthHeading>
+      <AuthFooter>
+        Have an account?{" "}
+        <Link href={withNext("/login", next)} className={authLinkClass}>
+          Log in
+        </Link>
+      </AuthFooter>
     </AuthShell>
   )
 }

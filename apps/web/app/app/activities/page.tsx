@@ -21,6 +21,7 @@ import {
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { countConditions } from "@/lib/filter-count"
 import { useWorkspaceAccess } from "@/lib/use-me"
+import { useSavedViews } from "@/lib/saved-views"
 import { ActionLink, ListToolbar, PAGE_ICONS, PageHeader, SearchInput } from "@/components/page"
 import { ActivityGlyph } from "./_components/activity-glyph"
 import { treeToActivitiesParams } from "./_components/filters"
@@ -33,21 +34,6 @@ import {
 type SavedViewState = { id: string; name: string; tree: FilterTree; search: string }
 
 const VIEWS_KEY = "unsealed-crm.activities.views"
-
-function readViews(): SavedViewState[] {
-  try {
-    const raw = window.localStorage.getItem(VIEWS_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (v): v is SavedViewState =>
-        typeof v === "object" && v !== null && typeof (v as { id: string }).id === "string",
-    )
-  } catch {
-    return []
-  }
-}
 
 function statusTone(status: string): "success" | "secondary" | "warning" {
   if (status === "completed") return "success"
@@ -110,7 +96,7 @@ export default function ActivitiesListPage() {
   const [cursor, setCursor] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [tree, setTree] = useState<FilterTree>(() => emptyFilterTree())
-  const [views, setViews] = useState<SavedViewState[]>([])
+  const [views, persistViews] = useSavedViews<SavedViewState>(VIEWS_KEY)
   const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -148,7 +134,6 @@ export default function ActivitiesListPage() {
   }, [load])
 
   useEffect(() => {
-    setViews(readViews())
     try {
       const url = new URL(window.location.href)
       const encoded = url.searchParams.get("filter")
@@ -171,15 +156,6 @@ export default function ActivitiesListPage() {
       // Non-browser render: skip URL persistence.
     }
   }, [tree, search])
-
-  const persistViews = (next: SavedViewState[]) => {
-    setViews(next)
-    try {
-      window.localStorage.setItem(VIEWS_KEY, JSON.stringify(next))
-    } catch {
-      // Private mode etc: views stay in memory for the session.
-    }
-  }
 
   const inlineCommit = useCallback(
     async (rowId: string, patch: Partial<Activity>) => {

@@ -10,7 +10,11 @@ import { loginPath } from "./next-path"
  * Pages that need a member's session. Public pages have none to lose, and the customer portal
  * has a session of its own with its own sign-in page.
  */
-const MEMBER_PAGES = /^\/(app|admin|onboarding)(\/|$)/
+const MEMBER_PAGES = /^\/(app|admin|onboarding|workspaces)(\/|$)/
+
+export function isMemberPage(): boolean {
+  return typeof window !== "undefined" && MEMBER_PAGES.test(window.location.pathname)
+}
 
 export const CURRENT_USER_PATH = "/api/v1/auth/me"
 
@@ -29,10 +33,26 @@ export function cancelSignOut(): void {
   leaving = false
 }
 
-/** Called for every 401 the API answers. A page sends many requests; only the first one acts. */
+/**
+ * Opens `url` with a full page load, not a client-side navigation: nothing of this session may
+ * stay in memory. A page sends many requests that fail for the same reason; only the first acts.
+ */
+export function leavePage(url: string): void {
+  if (leaving) return
+  leaving = true
+  goTo(url)
+}
+
+function goTo(url: string): void {
+  window.location.assign(url)
+  setTimeout(() => {
+    leaving = false
+  }, RETRY_AFTER_MS)
+}
+
+/** Called for every 401 the API answers. */
 export async function handleUnauthorized(path: string): Promise<void> {
-  if (typeof window === "undefined" || leaving) return
-  if (!MEMBER_PAGES.test(window.location.pathname)) return
+  if (leaving || !isMemberPage()) return
   leaving = true
 
   // One endpoint saying 401 does not prove the session is gone. Leaving anyway would bounce
@@ -42,11 +62,7 @@ export async function handleUnauthorized(path: string): Promise<void> {
     return
   }
   const { pathname, search, hash } = window.location
-  // A full page load, not a client-side navigation: nothing of this session may stay in memory.
-  window.location.assign(loginPath(pathname + search + hash))
-  setTimeout(() => {
-    leaving = false
-  }, RETRY_AFTER_MS)
+  goTo(loginPath(pathname + search + hash))
 }
 
 async function sessionHasEnded(): Promise<boolean> {
