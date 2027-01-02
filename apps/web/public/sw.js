@@ -62,7 +62,7 @@
 importScripts("/sw-cache-policy.js")
 
 // Bump to make every installed worker drop what it has stored.
-const VERSION = "v2"
+const VERSION = "v3"
 const SHELL_CACHE = `unsealed-crm-shell-${VERSION}`
 const RUNTIME_CACHE = `unsealed-crm-runtime-${VERSION}`
 const OFFLINE_URL = "/offline.html"

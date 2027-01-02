@@ -4,7 +4,25 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Unsealed CRM — offline</title>
+    <meta name="color-scheme" content="light dark" />
     <style>
+      /* The colours of app/globals.css. This page is shown without a connection, so it cannot load them. */
+      :root {
+        --page: #eeeeec;
+        --text-primary: #111113;
+        --text-secondary: #5c5c63;
+        --brand: #111113;
+        --on-brand: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #0b0b0c;
+          --text-primary: #f4f4f5;
+          --text-secondary: #a3a3ab;
+          --brand: #c8f135;
+          --on-brand: #111113;
+        }
+      }
       html,
       body {
         height: 100%;
@@ -19,8 +37,8 @@
           -apple-system,
           "Segoe UI",
           sans-serif;
-        background: #f8fafc;
-        color: #1e293b;
+        background: var(--page);
+        color: var(--text-primary);
       }
       main {
         max-width: 24rem;
@@ -33,17 +51,18 @@
       }
       p {
         margin: 0 0 1.5rem;
-        color: #64748b;
+        color: var(--text-secondary);
         font-size: 0.9rem;
       }
       a {
         display: inline-block;
         text-decoration: none;
-        border-radius: 0.375rem;
-        background: #2563eb;
-        color: #fff;
-        padding: 0.5rem 1rem;
+        border-radius: 999px;
+        background: var(--brand);
+        color: var(--on-brand);
+        padding: 0.625rem 1.25rem;
         font-size: 0.875rem;
+        font-weight: 600;
       }
     </style>
   </head>

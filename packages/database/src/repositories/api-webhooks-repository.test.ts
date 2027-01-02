@@ -206,9 +206,9 @@ describe("database/api-webhooks-repository/api-keys", () => {
       keyPrefix: "ycrm_sk",
       lastFour: raw.slice(-4),
     })
-    expect(row.keyHash).toBe(digest)
-    // There is no field on the row that could hold the key itself.
+    // Neither the key nor what is stored of it comes back.
     expect(JSON.stringify(row)).not.toContain(raw)
+    expect(JSON.stringify(row)).not.toContain(digest)
   })
 
   test("an unknown role or scope is refused before it reaches the CHECK constraint", async () => {

@@ -21,6 +21,7 @@ import { createApiClient, makeSession } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
 import { createRoutes } from "./settings"
+import { internalError } from "../../middleware/errors"
 
 const WS = "11111111-1111-4111-8111-111111111111"
 const OWNER_USER = "22222222-2222-4222-8222-222222222222"
@@ -277,6 +278,8 @@ function makeFixture(): Fixture {
       id: "aaaaaaa1-0000-4000-8000-000000000001",
       workspaceId: WS,
       actorId: OWNER_USER,
+      actorName: "Ada Lovelace",
+      apiKey: null,
       action: "settings.update",
       object: "workspace_settings",
       recordId: WS,
@@ -354,6 +357,7 @@ function makeTestApp(session: { current: Session | null }, fixture: Fixture) {
     c.set("session", session.current)
     await next()
   })
+  app.onError((err, c) => internalError(c, err))
   app.route(
     "/api/v1/settings",
     createRoutes({

@@ -6,6 +6,7 @@ import { Button, toast } from "@unsealed-crm/ui"
 import { useUnsavedGuard } from "@/components/use-unsaved-guard"
 import { FormActions, FormCard, FormPage, PageHeader } from "@/components/page"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import {
   MarketingSegmentBuilder,
   emptySegmentDraft,
@@ -22,6 +23,7 @@ function NewMarketingSegmentForm() {
   const [previewCount, setPreviewCount] = useState<number | null>(null)
   const [previewing, setPreviewing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | undefined>()
   const [saving, setSaving] = useState(false)
 
   const dirty = draft.name !== "" || draft.filter.children.length > 0
@@ -34,6 +36,7 @@ function NewMarketingSegmentForm() {
       return
     }
     setError(null)
+    setNameError(undefined)
     setSaving(true)
     try {
       const segment = await apiFetch<MarketingSegment>("/api/v1/marketing/segments", {
@@ -43,8 +46,11 @@ function NewMarketingSegmentForm() {
       toast({ title: "Segment created", description: `${draft.name.trim()} is ready to target.` })
       router.push(`/app/marketing/segments/${segment.id}`)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not create the segment.")
       setSaving(false)
+      const taken = fieldErrorOf(err, "name")
+      setNameError(taken)
+      if (taken !== undefined) return
+      setError(err instanceof ApiError ? err.message : "Could not create the segment.")
     }
   }
 
@@ -78,6 +84,7 @@ function NewMarketingSegmentForm() {
             onPreview={preview}
             previewCount={previewCount}
             previewing={previewing}
+            nameError={nameError}
           />
         </FormCard>
         {error !== null ? (

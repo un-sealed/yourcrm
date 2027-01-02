@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import {
   checkPermission,
+  PERMISSION_ACTIONS,
+  type PermissionAction,
   PermissionDeniedError,
   requirePermission,
   requireSystemAdmin,
@@ -21,6 +23,40 @@ describe("permissions/policy", () => {
     expect(() =>
       requirePermission({ workspaceId: "w", actorId: "u", role: "viewer", action: "admin" }),
     ).toThrow()
+  })
+
+  test("a missing or unknown role is refused everything, also reading", () => {
+    // "constructor" exists on every plain object, so a careless lookup finds it.
+    for (const role of [undefined, "", "none", "superuser", "Owner", "constructor"]) {
+      for (const action of PERMISSION_ACTIONS) {
+        expect(checkPermission({ workspaceId: "w", actorId: "u", role, action })).toEqual({
+          allowed: false,
+          reason: "Only members of this workspace can do this.",
+        })
+      }
+    }
+  })
+
+  test("a refusal says in plain words who may do it", () => {
+    const reason = (role: string, action: PermissionAction) =>
+      checkPermission({ workspaceId: "w", actorId: "u", role, action }).reason
+    expect(reason("member", "admin")).toBe("Only an admin or owner can do this.")
+    expect(reason("viewer", "delete")).toBe("Only an admin or owner can do this.")
+    expect(reason("viewer", "create")).toBe(
+      "Viewers cannot do this. Ask an admin or owner for more rights.",
+    )
+    expect(checkPermission({ workspaceId: "", actorId: "", action: "read" }).reason).toBe(
+      "Sign in to a workspace to do this.",
+    )
+    // No role, action or object name in quotes: those are our words, not theirs.
+    for (const role of ["member", "viewer", "superuser"]) {
+      for (const action of PERMISSION_ACTIONS) {
+        expect(reason(role, action) ?? "").not.toMatch(/['"_]/)
+      }
+    }
+    expect(
+      new PermissionDeniedError({ workspaceId: "w", actorId: "u", action: "read" }).message,
+    ).toBe("You do not have permission to do this.")
   })
 })
 

@@ -91,4 +91,32 @@ describe("calendar/timezone", () => {
     )
     expect(utc.toISOString()).toBe("2026-06-15T02:30:00.000Z")
   })
+
+  describe("around a clock change", () => {
+    const utcOf = (timeZone: string, text: string) => {
+      const [date = "", time = ""] = text.split(" ")
+      const [year = 0, month = 0, day = 0] = date.split("-").map(Number)
+      const [hour = 0, minute = 0] = time.split(":").map(Number)
+      return fromWorkspaceLocalParts({ year, month, day, hour, minute }, timeZone).toISOString()
+    }
+
+    test("every other time of that day is exact", () => {
+      // Measuring the offset once gave 15:00 for the first and 07:00 for the second.
+      expect(utcOf("America/Los_Angeles", "2026-11-01 08:00")).toBe("2026-11-01T16:00:00.000Z")
+      expect(utcOf("America/New_York", "2026-11-01 03:00")).toBe("2026-11-01T08:00:00.000Z")
+      expect(utcOf("America/Los_Angeles", "2026-03-08 09:00")).toBe("2026-03-08T16:00:00.000Z")
+      expect(utcOf("Australia/Sydney", "2026-10-03 23:00")).toBe("2026-10-03T13:00:00.000Z")
+      expect(utcOf("Europe/Berlin", "2026-03-29 09:00")).toBe("2026-03-29T07:00:00.000Z")
+    })
+
+    test("a time that happens twice means the first one", () => {
+      expect(utcOf("America/New_York", "2026-11-01 01:30")).toBe("2026-11-01T05:30:00.000Z")
+    })
+
+    test("a time that is skipped moves on by the skipped hour", () => {
+      expect(utcOf("America/New_York", "2026-03-08 02:30")).toBe("2026-03-08T07:30:00.000Z")
+      // Midnight itself can be the skipped hour.
+      expect(utcOf("Africa/Cairo", "2026-04-24 00:00")).toBe("2026-04-23T22:00:00.000Z")
+    })
+  })
 })

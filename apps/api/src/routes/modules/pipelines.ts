@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createPipelineSchema,
@@ -16,11 +16,12 @@ import { getDb, writeAudit } from "@unsealed-crm/database"
 import { createPipelinesRepository } from "@unsealed-crm/database/src/repositories/pipelines-repository"
 import { getEventBus } from "@unsealed-crm/events"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -145,19 +146,7 @@ export function createRoutes(deps: PipelinesRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", pipelineQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", pipelineQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -189,19 +178,7 @@ export function createRoutes(deps: PipelinesRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createPipelineSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createPipelineSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const created = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -215,19 +192,7 @@ export function createRoutes(deps: PipelinesRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updatePipelineSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updatePipelineSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const pipeline = await service().update(
@@ -263,19 +228,7 @@ export function createRoutes(deps: PipelinesRouteDeps = {}) {
   app.post(
     "/:id/stages",
     requireSession(),
-    zValidator("json", createStageSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createStageSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const stage = await service().addStage(
@@ -293,19 +246,7 @@ export function createRoutes(deps: PipelinesRouteDeps = {}) {
   app.patch(
     "/:id/stages/:stageId",
     requireSession(),
-    zValidator("json", updateStageSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateStageSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const stage = await service().updateStage(
@@ -333,19 +274,7 @@ export function createRoutes(deps: PipelinesRouteDeps = {}) {
   app.post(
     "/:id/stages/reorder",
     requireSession(),
-    zValidator("json", reorderStagesSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", reorderStagesSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const stages = await service().reorderStages(

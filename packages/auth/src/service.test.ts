@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test"
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -16,6 +16,9 @@ import {
   signupUser,
   tokenHashesEqual,
 } from "./index"
+
+// Real password hashes are slow on purpose, and much slower on a busy machine.
+setDefaultTimeout(60_000)
 
 async function seededStore() {
   const store = createMemoryAuthStore()
@@ -306,6 +309,22 @@ describe("auth/session shape for permissions", () => {
     // apps/api's authorize() feeds this role into requirePermission(),
     // which denies destructive actions (proven in apps/api middleware tests).
     expect(roleInWorkspace(session)).toBe("viewer")
+  })
+
+  test("a stored role we do not know gives no rights, and the other workspace keeps working", async () => {
+    const { store, userId } = await seededStore()
+    store.listMembershipsForUser = async () => [
+      { userId, workspaceId: "ws_broken", role: "superuser" },
+      { userId, workspaceId: "ws_fine", role: "member" },
+    ]
+    const { session } = await loginUser(
+      store,
+      { email: "ada@unsealed.local", password: "CorrectHorse123!" },
+      { ip: "10.0.0.1" },
+    )
+    expect(session.memberships).toEqual([{ workspaceId: "ws_fine", role: "member" }])
+    expect(roleInWorkspace({ ...session, workspaceId: "ws_broken" })).toBe("none")
+    expect(roleInWorkspace({ ...session, workspaceId: "ws_fine" })).toBe("member")
   })
 })
 

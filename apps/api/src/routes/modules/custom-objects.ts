@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createCustomObjectFieldSchema,
@@ -226,7 +226,7 @@ function invalidBody(message: string) {
         errorEnvelope(
           "VALIDATION_ERROR",
           message,
-          c.req.header("x-request-id") ?? undefined,
+          c.get("requestId"),
           result.error && validationDetails(result.error),
         ),
         400,

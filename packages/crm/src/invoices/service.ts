@@ -4,6 +4,7 @@ import { createEvent, getEventBus } from "@unsealed-crm/events"
 // its defining module rather than repeating the strings locally.
 import { InvoiceEvents } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
+import { RefusedError } from "@unsealed-crm/validation"
 import {
   createInvoiceSchema,
   invoiceQuerySchema,
@@ -270,9 +271,8 @@ export function createInvoicesService(deps: InvoicesServiceDeps) {
     requirePermission(permissionOf(ctx, "update"))
     const before = await deps.store.findById(ctx.workspaceId, id)
     if (!before) throw new InvoiceNotFoundError(id)
-    if (before.status !== "draft") {
-      throw new Error(`invoice.send: only draft invoices can be sent (status is ${before.status})`)
-    }
+    if (before.status === "void") throw new RefusedError("This invoice was voided.")
+    if (before.status !== "draft") throw new RefusedError("This invoice has already been sent.")
     const after = await deps.store.update(ctx.workspaceId, id, { status: "sent" }, ctx.actorId)
     if (!after) throw new InvoiceNotFoundError(id)
     await events.emit(

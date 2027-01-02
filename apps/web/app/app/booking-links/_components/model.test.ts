@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import {
+  browserTimezone,
   addDays,
+  bookingLinkStatus,
   formatDateTime,
   formatSlotLabel,
   labelToMinutes,
@@ -30,6 +32,20 @@ describe("booking-links web model / minute-of-day labels", () => {
   })
 })
 
+describe("booking-links web model / status badge", () => {
+  test("an active link of somebody who left says it is closed", () => {
+    expect(bookingLinkStatus({ status: "active", ownerActive: true }).label).toBe("active")
+    expect(bookingLinkStatus({ status: "active", ownerActive: false })).toEqual({
+      label: "closed",
+      tone: "warning",
+    })
+  })
+
+  test("an archived link stays archived, whoever owns it", () => {
+    expect(bookingLinkStatus({ status: "archived", ownerActive: false }).label).toBe("archived")
+  })
+})
+
 describe("booking-links web model / timezone rendering", () => {
   test("toLocalParts is DST-aware (matches packages/crm/src/calendar/timezone.ts)", () => {
     const winter = toLocalParts("2026-01-15T17:00:00.000Z", "America/New_York")
@@ -43,6 +59,22 @@ describe("booking-links web model / timezone rendering", () => {
     expect(formatDateTime(isoUtc, "America/New_York")).toBe("2026-06-15 09:00")
     expect(formatSlotLabel(isoUtc, "America/New_York")).toContain("09:00")
     expect(formatSlotLabel(isoUtc, "America/New_York")).toContain("Mon")
+  })
+
+  test("a zone the browser cannot use itself is no zone", () => {
+    const reported = spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+    try {
+      for (const [timeZone, expected] of [
+        ["Europe/Berlin", "Europe/Berlin"],
+        ["Etc/Unknown", null],
+        ["", null],
+      ] as const) {
+        reported.mockReturnValue({ timeZone } as Intl.ResolvedDateTimeFormatOptions)
+        expect(browserTimezone()).toBe(expected)
+      }
+    } finally {
+      reported.mockRestore()
+    }
   })
 
   test("addDays steps calendar dates", () => {

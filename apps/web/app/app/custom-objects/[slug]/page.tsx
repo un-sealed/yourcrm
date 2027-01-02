@@ -23,6 +23,7 @@ import {
   type FilterTree,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { countConditions } from "@/lib/filter-count"
 import {
@@ -369,6 +370,7 @@ function FieldsTab({
   const [options, setOptions] = useState("")
   const [required, setRequired] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [keyError, setKeyError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<CustomObjectFieldDef | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -383,6 +385,7 @@ function FieldsTab({
       return
     }
     setFormError(null)
+    setKeyError(null)
     setSaving(true)
     try {
       await apiFetch(`/api/v1/custom-objects/${slug}/fields`, {
@@ -404,6 +407,9 @@ function FieldsTab({
       setRequired(false)
       onChanged()
     } catch (err) {
+      const taken = fieldErrorOf(err, "key") ?? null
+      setKeyError(taken)
+      if (taken !== null) return
       setFormError(err instanceof ApiError ? err.message : "Could not add the field.")
     } finally {
       setSaving(false)
@@ -540,7 +546,12 @@ function FieldsTab({
               required
             />
           </Field>
-          <Field label="Key" htmlFor="field-key" hint="Defaults to the label in snake_case.">
+          <Field
+            label="Key"
+            htmlFor="field-key"
+            hint="Defaults to the label in snake_case."
+            error={keyError}
+          >
             <TextField
               id="field-key"
               value={key}

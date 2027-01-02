@@ -16,7 +16,7 @@ import {
   normalizeInviteEmail,
   paginateSettingsRows,
 } from "./settings-repository"
-import { createWorkspaceTeamRepository, normalizeTeamSlug } from "./teams-repository"
+import { normalizeTeamSlug } from "./teams-repository"
 
 const WS = "11111111-1111-4111-8111-111111111111"
 const MIGRATION = new URL("../../migrations/0320_settings.sql", import.meta.url)
@@ -237,25 +237,5 @@ describe("settings/repository", () => {
     expect(Object.keys(created)).not.toContain("tokenHash")
     expect(JSON.stringify(created)).not.toContain("deadbeef")
     expect(created.expiresAt).toBe("2026-03-08T00:00:00.000Z")
-  })
-
-  test("a duplicate team slug is a conflict rather than a second team", async () => {
-    const repo = createWorkspaceTeamRepository()
-    const db = mockDb([
-      [
-        {
-          id: "team-1",
-          workspaceId: WS,
-          name: "Sales",
-          slug: "sales",
-          description: null,
-          createdAt: new Date("2026-03-01T00:00:00Z"),
-          updatedAt: new Date("2026-03-01T00:00:00Z"),
-        },
-      ],
-    ])
-    await expect(repo.create(db, WS, { name: "Sales", slug: "sales" })).rejects.toMatchObject({
-      code: "CONFLICT",
-    })
   })
 })

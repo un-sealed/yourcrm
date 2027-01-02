@@ -35,6 +35,8 @@ export type BookingLink = {
   maxDaysAhead: number
   location: string | null
   status: string
+  /** False once the owner has left the workspace: visitors find the page closed. */
+  ownerActive: boolean
   createdAt: string
   updatedAt: string
 }
@@ -149,6 +151,19 @@ export const BOOKING_LINK_STATUS_TONES: Record<string, "success" | "secondary" |
   archived: "secondary",
 }
 
+/** What the status badge says: an active link of somebody who left is closed to visitors. */
+export function bookingLinkStatus(link: Pick<BookingLink, "status" | "ownerActive">): {
+  label: string
+  tone: "success" | "secondary" | "warning"
+} {
+  if (isClosed(link)) return { label: "closed", tone: "warning" }
+  return { label: link.status, tone: BOOKING_LINK_STATUS_TONES[link.status] ?? "secondary" }
+}
+
+export function isClosed(link: Pick<BookingLink, "status" | "ownerActive">): boolean {
+  return link.status === "active" && !link.ownerActive
+}
+
 export const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 // ---------------------------------------------------------------------------
@@ -230,12 +245,18 @@ export function formatDateTime(isoUtc: string, timeZone: string): string {
   return `${p.isoDate} ${pad2(p.hour)}:${pad2(p.minute)}`
 }
 
-/** Best-effort browser IANA timezone (falls back to UTC). */
-export function browserTimezone(): string {
+/**
+ * The time zone the browser reports, or null when it does not know one. Some
+ * browsers then answer "Etc/Unknown", a name they refuse as soon as a time is
+ * to be shown in it.
+ */
+export function browserTimezone(): string | null {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+    new Intl.DateTimeFormat("en-US", { timeZone })
+    return timeZone || null
   } catch {
-    return "UTC"
+    return null
   }
 }
 

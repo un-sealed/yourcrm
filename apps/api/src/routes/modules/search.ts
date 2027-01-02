@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createSearchService,
@@ -18,6 +18,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -107,18 +108,7 @@ export function createRoutes(deps: SearchRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", searchQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          invalidBody(
-            c.req.header("x-request-id") ?? undefined,
-            "Invalid query parameters",
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", searchQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().search(serviceContextOf(c), c.req.valid("query"))
@@ -132,18 +122,7 @@ export function createRoutes(deps: SearchRouteDeps = {}) {
   app.post(
     "/index",
     requireSession(),
-    zValidator("json", searchIndexDocumentSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          invalidBody(
-            c.req.header("x-request-id") ?? undefined,
-            "Invalid request body",
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", searchIndexDocumentSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const document = await service().indexRecord(serviceContextOf(c), c.req.valid("json"))

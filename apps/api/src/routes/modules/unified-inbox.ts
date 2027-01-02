@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   assignInboxItemSchema,
@@ -20,6 +20,7 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z, ZodError } from "zod"
 import type { AppEnv } from "../../hono-env"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -161,19 +162,7 @@ export function createRoutes(deps: UnifiedInboxRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", inboxItemQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", inboxItemQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         return c.json(await service().list(serviceContextOf(c), c.req.valid("query")))
@@ -190,19 +179,7 @@ export function createRoutes(deps: UnifiedInboxRouteDeps = {}) {
   app.post(
     "/:channel/:sourceId/assignee",
     requireSession(),
-    zValidator("json", assignInboxItemSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", assignInboxItemSchema, rejectInvalid("Invalid request body")),
     async (c) =>
       respond(c, () => service().assign(serviceContextOf(c), refOf(c), c.req.valid("json"))),
   )

@@ -34,6 +34,8 @@ const keyFor = (role: string, scope = "api"): AppDeps["resolveApiKey"] => {
           workspaceId: "ws_1",
           name: "CI",
           role,
+          keyPrefix: "ucrm_sk",
+          lastFour: "abcd",
           scope,
           createdBy: "user_1",
           expiresAt: null,

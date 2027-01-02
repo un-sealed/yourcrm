@@ -30,6 +30,10 @@ export const auditEvents = pgTable(
     after: jsonb("after"),
     correlationId: varchar("correlation_id", { length: 64 }),
     source: varchar("source", { length: 32 }).notNull().default("user"),
+    /** The API key the change was made with, as it was then. See `withAuditApiKey()`. */
+    apiKeyId: uuid("api_key_id"),
+    apiKeyName: varchar("api_key_name", { length: 255 }),
+    apiKeyHint: varchar("api_key_hint", { length: 64 }),
   },
   (t) => [
     index("audit_events_workspace_idx").on(t.workspaceId),

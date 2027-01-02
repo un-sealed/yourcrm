@@ -1,3 +1,5 @@
+import { RefusedError } from "@unsealed-crm/validation"
+
 /**
  * Knowledge Base domain errors.
  *
@@ -34,11 +36,10 @@ export class KbValidationError extends Error {
   }
 }
 
-/** Per-workspace slug uniqueness violated (article or category). */
-export class KbConflictError extends Error {
-  readonly code = "CONFLICT"
+/** The address of an article or category is taken in this workspace. */
+export class KbConflictError extends RefusedError {
   constructor(message: string) {
-    super(message)
+    super(message, "slug")
     this.name = "KbConflictError"
   }
 }

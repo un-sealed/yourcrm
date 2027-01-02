@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   applyCsPlaybookSchema,
@@ -240,10 +240,7 @@ function mapError(c: Context<AppEnv>, err: unknown) {
 }
 
 function invalidBody(c: Context, message: string, details: unknown) {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", message, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", message, c.get("requestId"), details), 400)
 }
 
 export function createRoutes(deps: CustomerSuccessRouteDeps = {}) {

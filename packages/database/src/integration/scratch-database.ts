@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto"
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import postgres from "postgres"
-import { runMigrations } from "../migrate"
+import { MIGRATIONS_DIR, runMigrations } from "../migrate"
 
 /**
  * Throw-away databases for the integration tests.
@@ -35,6 +38,29 @@ export async function createMigratedDatabase(): Promise<ScratchDatabase> {
   const database = await createScratchDatabase()
   await runMigrations(database.url, { log: () => {} })
   return database
+}
+
+/**
+ * A scratch database as it was before one migration (`"0550"`). Put old data
+ * in, call `runMigrations(database.url)` and see what became of it.
+ */
+export async function createDatabaseBefore(version: string): Promise<ScratchDatabase> {
+  const database = await createScratchDatabase()
+  const older = mkdtempSync(join(tmpdir(), "unsealed-crm-older-migrations-"))
+  try {
+    for (const file of readdirSync(MIGRATIONS_DIR)) {
+      if (file.endsWith(".sql") && file < version) {
+        copyFileSync(join(MIGRATIONS_DIR, file), join(older, file))
+      }
+    }
+    await runMigrations(database.url, { migrationsDir: older, log: () => {} })
+    return database
+  } catch (err) {
+    await database.drop()
+    throw err
+  } finally {
+    rmSync(older, { recursive: true, force: true })
+  }
 }
 
 async function asAdmin(work: (sql: postgres.Sql) => Promise<unknown>): Promise<void> {

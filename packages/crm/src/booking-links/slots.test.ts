@@ -6,6 +6,7 @@ import {
   isBookableSlot,
   weekdayOfCalendarDate,
 } from "./slots"
+import type { BookingBusyInterval } from "./types"
 
 describe("booking-links/slots helpers", () => {
   test("addCalendarDays steps calendar dates independent of timezone", () => {
@@ -135,6 +136,69 @@ describe("booking-links/computeBookableSlots", () => {
     expect(starts).not.toContain("2026-06-15T09:30:00.000Z")
     expect(starts).not.toContain("2026-06-15T10:00:00.000Z")
     expect(starts).toContain("2026-06-15T10:30:00.000Z")
+  })
+
+  test("the pause after a meeting also holds for one that is already booked", () => {
+    const booked = {
+      startAt: new Date("2026-06-15T09:30:00.000Z"),
+      endAt: new Date("2026-06-15T10:00:00.000Z"),
+    }
+    const startsWith = (busy: BookingBusyInterval, before: number, after: number) =>
+      computeBookableSlots({
+        rules: [{ dayOfWeek: 1, startMinute: 540, endMinute: 660 }], // 09:00-11:00
+        durationMinutes: 30,
+        bufferBeforeMinutes: before,
+        bufferAfterMinutes: after,
+        minNoticeMinutes: 0,
+        maxDaysAhead: 365,
+        workspaceTimezone: "UTC",
+        rangeFromUtc: new Date("2026-06-15T00:00:00.000Z"),
+        rangeToUtc: new Date("2026-06-15T23:59:59.999Z"),
+        now,
+        busy: [busy],
+      }).map((s) => s.startAt.slice(11, 16))
+
+    expect(startsWith({ ...booked, sameLink: true }, 0, 15)).toEqual(["10:30"])
+    expect(startsWith({ ...booked, sameLink: true }, 15, 0)).toEqual(["10:30"])
+    expect(startsWith({ ...booked, sameLink: true }, 0, 0)).toEqual(["09:00", "10:00", "10:30"])
+    // A calendar event has no pause of its own, only the new meeting does.
+    expect(startsWith(booked, 0, 15)).toEqual(["10:00", "10:30"])
+  })
+
+  test("offers only times that exist, once each, on the days the clocks change", () => {
+    const starts = (day: string, next: string) =>
+      computeBookableSlots({
+        rules: [{ dayOfWeek: 0, startMinute: 0, endMinute: 240 }], // Sun 00:00-04:00
+        durationMinutes: 30,
+        bufferBeforeMinutes: 0,
+        bufferAfterMinutes: 0,
+        minNoticeMinutes: 0,
+        maxDaysAhead: 365,
+        workspaceTimezone: "America/New_York",
+        rangeFromUtc: new Date(`${day}T05:00:00.000Z`),
+        rangeToUtc: new Date(`${next}T04:00:00.000Z`),
+        busy: [],
+        now: new Date("2026-01-01T00:00:00.000Z"),
+      }).map((s) => s.startAt.slice(11, 16))
+
+    // 02:00 and 02:30 do not exist on 8 March.
+    expect(starts("2026-03-08", "2026-03-09")).toEqual([
+      "05:00",
+      "05:30",
+      "06:00",
+      "06:30",
+      "07:00",
+      "07:30",
+    ])
+    // 01:00 and 01:30 happen twice on 1 November: the first time counts.
+    expect(starts("2026-11-01", "2026-11-02")).toEqual([
+      "05:00",
+      "05:30",
+      "07:00",
+      "07:30",
+      "08:00",
+      "08:30",
+    ])
   })
 
   test("excludes slots inside the minimum notice window", () => {

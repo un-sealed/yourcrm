@@ -29,6 +29,8 @@ export type LocalDateTimeParts = {
   isoDate: string
 }
 
+const DAY_MS = 86_400_000
+
 function pad2(n: number): string {
   return String(n).padStart(2, "0")
 }
@@ -93,20 +95,17 @@ export type WallClockParts = {
 /**
  * Inverse of `toWorkspaceLocalParts`: given wall-clock parts as entered by a
  * user in the workspace timezone (a form's date + time fields), return the
- * UTC instant to submit. See the sibling implementation in
- * `packages/crm/src/calendar/timezone.ts` for the two-pass correction this
- * uses and its P0 DST-boundary caveat.
+ * UTC instant to submit. `packages/crm/src/calendar/timezone.ts` explains how
+ * it works and what it does with times that happen twice or not at all.
  */
 export function fromWorkspaceLocalParts(parts: WallClockParts, timeZone: string): Date {
-  const guessMs = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute)
-  const guessLocal = toWorkspaceLocalParts(new Date(guessMs).toISOString(), timeZone)
-  const guessAsUtcMs = Date.UTC(
-    guessLocal.year,
-    guessLocal.month - 1,
-    guessLocal.day,
-    guessLocal.hour,
-    guessLocal.minute,
-  )
-  const driftMs = guessAsUtcMs - guessMs
-  return new Date(guessMs - driftMs)
+  const wallMs = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute)
+  const offsetAt = (ms: number): number => {
+    const local = toWorkspaceLocalParts(new Date(ms).toISOString(), timeZone)
+    return Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute) - ms
+  }
+  const before = offsetAt(wallMs - DAY_MS)
+  const after = offsetAt(wallMs + DAY_MS)
+  const instants = [wallMs - before, wallMs - after].filter((ms) => ms + offsetAt(ms) === wallMs)
+  return new Date(instants.length > 0 ? Math.min(...instants) : wallMs - before)
 }

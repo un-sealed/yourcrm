@@ -496,7 +496,7 @@ export function createFormsService(deps: FormsServiceDeps) {
   async function submit(
     formId: string,
     rawInput: unknown,
-    meta?: { ipHash?: string; userAgent?: string; correlationId?: string },
+    meta?: { userAgent?: string; correlationId?: string },
   ): Promise<FormSubmissionRecord> {
     const input = submitFormSchema.parse(rawInput)
     const found = await deps.store.findPublishedById(formId)
@@ -505,16 +505,20 @@ export function createFormsService(deps: FormsServiceDeps) {
     const submission = await deps.store.createSubmission(found.form.workspaceId, found.form.id, {
       values,
       submitterEmail: input.submitterEmail ?? null,
-      ipHash: meta?.ipHash,
       userAgent: meta?.userAgent,
     })
+    // Webhooks pass the event on. What a visitor's browser says about itself
+    // is for the workspace's own records, and the address is not kept at all.
+    const announced: Record<string, unknown> = { ...submission }
+    delete announced.userAgent
+    delete announced.ipHash
     await events.emit(
       createEvent({
         event: FormEvents.FormSubmitted,
         workspaceId: found.form.workspaceId,
         entityType: "form_submission",
         entityId: submission.id,
-        after: submission,
+        after: announced,
         correlationId: meta?.correlationId,
       }),
     )

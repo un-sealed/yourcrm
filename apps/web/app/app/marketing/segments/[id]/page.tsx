@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { Button, ConfirmDialog, ErrorState, RecordHeader, toast } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import { countConditions } from "@/lib/filter-count"
 import {
   BackLink,
@@ -40,6 +41,7 @@ export default function MarketingSegmentDetailPage() {
   const [draft, setDraft] = useState<MarketingSegmentDraft | null>(null)
   const [previewCount, setPreviewCount] = useState<number | null>(null)
   const [previewing, setPreviewing] = useState(false)
+  const [nameError, setNameError] = useState<string | undefined>()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -85,6 +87,7 @@ export default function MarketingSegmentDetailPage() {
     event.preventDefault()
     if (!draft) return
     setSaving(true)
+    setNameError(undefined)
     try {
       const updated = await apiFetch<MarketingSegment>(`/api/v1/marketing/segments/${id}`, {
         method: "PATCH",
@@ -94,6 +97,9 @@ export default function MarketingSegmentDetailPage() {
       setDraft(toDraft(updated))
       toast({ title: "Segment updated" })
     } catch (err) {
+      const taken = fieldErrorOf(err, "name")
+      setNameError(taken)
+      if (taken !== undefined) return
       toast({
         title: "Update failed",
         description: err instanceof ApiError ? err.message : "Try again.",
@@ -186,6 +192,7 @@ export default function MarketingSegmentDetailPage() {
                 onPreview={() => void preview()}
                 previewCount={previewCount}
                 previewing={previewing}
+                nameError={nameError}
               />
             </FormCard>
             {access.can("update") ? (

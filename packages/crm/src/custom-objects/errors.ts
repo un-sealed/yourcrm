@@ -1,3 +1,5 @@
+import { RefusedError } from "@unsealed-crm/validation"
+
 /**
  * Custom-objects domain errors.
  *
@@ -46,11 +48,10 @@ export class CustomObjectValidationError extends Error {
   }
 }
 
-/** Per-workspace uniqueness violated (object slug or field key). */
-export class CustomObjectConflictError extends Error {
-  readonly code = "CONFLICT"
-  constructor(message: string) {
-    super(message)
+/** The address of an object, or the key of a field, is taken. */
+export class CustomObjectConflictError extends RefusedError {
+  constructor(message: string, field: "slug" | "key") {
+    super(message, field)
     this.name = "CustomObjectConflictError"
   }
 }

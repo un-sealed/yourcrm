@@ -239,7 +239,7 @@ describe("api/reports", () => {
     const api = createApiClient({ app: makeTestApp(session, service) })
     const res = await api.post("/api/v1/reports", DEFINITION)
     expect(res.status).toBe(403)
-    expect(res.expectError("FORBIDDEN").error.message).toContain("create")
+    expect(res.expectError("FORBIDDEN").error.message).toContain("Viewers cannot do this")
   })
 
   test("update, delete and restore round-trip", async () => {
