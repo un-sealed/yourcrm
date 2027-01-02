@@ -135,3 +135,26 @@ test("the settings of a connection that never worked ask for the secret", async 
   await expect(form.getByText("Leave it empty to keep the current one.")).toHaveCount(0)
   await expect(form.getByText(/Enter it again/)).toBeVisible()
 })
+
+test("when nobody can say whether email works, the page says so and asks again", async ({
+  page,
+}) => {
+  const question = "**/api/v1/integrations/channels"
+  await page.route(question, (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: "DATABASE_UNAVAILABLE", message: "Try again in a moment." } },
+    }),
+  )
+  await page.goto("/app/email")
+  const notice = page.getByTestId("channel-notice-email")
+  // The app asks a few times by itself before it gives up.
+  await expect(notice).toContainText("Could not check your mailbox", { timeout: 20_000 })
+  await expect(page.getByText(/Once a mailbox is connected/)).toHaveCount(0)
+
+  await page.unroute(question)
+  await stubChannels(page)
+  await notice.getByRole("button", { name: "Try again" }).click()
+  await expect(notice).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Compose" }).first()).toBeVisible()
+})

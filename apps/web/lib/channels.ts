@@ -44,6 +44,22 @@ const SIMULATED_TEXT: Record<ChannelId, string> = {
   whatsapp: "WhatsApp is simulated on this server. Messages are written down and never delivered.",
 }
 
+/** What to say when the API could not tell whether the channel works. It claims nothing about it. */
+export const CHANNEL_UNKNOWN: Record<ChannelId, { title: string; text: string }> = {
+  email: {
+    title: "Could not check your mailbox",
+    text: "You can read everything. Writing has to wait until the check works.",
+  },
+  calling: {
+    title: "Could not check your phone service",
+    text: "You can log calls. Calling from here has to wait until the check works.",
+  },
+  whatsapp: {
+    title: "Could not check WhatsApp",
+    text: "You can read everything. Writing has to wait until the check works.",
+  },
+}
+
 const NAMES: Record<ChannelId, string> = {
   email: "Email",
   calling: "Calling",

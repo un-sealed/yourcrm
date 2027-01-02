@@ -1,7 +1,7 @@
 "use client"
 
-import { EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
-import { channelNotice, type ChannelId } from "@/lib/channels"
+import { Button, EmptyState, ErrorState, Skeleton } from "@unsealed-crm/ui"
+import { CHANNEL_UNKNOWN, channelNotice, type ChannelId } from "@/lib/channels"
 import { useChannel } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { ActionLink, Card, Icon } from "./page"
@@ -9,14 +9,50 @@ import { ActionLink, Card, Icon } from "./page"
 const PLUG_ICON = <path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z" />
 
 /**
- * Says that a channel cannot send, or that it only pretends to
- * (development servers). Renders nothing while the channel works.
+ * Says that a channel cannot send, that it only pretends to (development
+ * servers), or that nobody could find out. Renders nothing while it works.
  */
 export function ChannelNotice({ channel }: { channel: ChannelId }) {
-  const { state } = useChannel(channel)
+  const { state, failed, retry } = useChannel(channel)
   const canConnect = useWorkspaceAccess().can("admin")
+  if (failed) {
+    return (
+      <Strip channel={channel} {...CHANNEL_UNKNOWN[channel]}>
+        <Button type="button" variant="secondary" onClick={retry}>
+          Try again
+        </Button>
+      </Strip>
+    )
+  }
   const notice = state ? channelNotice(channel, state, canConnect) : null
   if (!notice) return null
+  return (
+    <Strip channel={channel} title={notice.title} text={notice.text}>
+      {notice.action ? (
+        <ActionLink
+          href="/app/integrations"
+          variant="outline"
+          // White on a white card would read as plain text.
+          className="h-10 bg-surface-2 shadow-none hover:bg-surface-2"
+        >
+          {notice.action}
+        </ActionLink>
+      ) : null}
+    </Strip>
+  )
+}
+
+function Strip({
+  channel,
+  title,
+  text,
+  children,
+}: {
+  channel: ChannelId
+  title: string
+  text: string
+  children: React.ReactNode
+}) {
   return (
     <div
       role="status"
@@ -30,19 +66,10 @@ export function ChannelNotice({ channel }: { channel: ChannelId }) {
         <Icon className="h-[18px] w-[18px]">{PLUG_ICON}</Icon>
       </span>
       <div className="min-w-[200px] flex-1">
-        <p className="text-sm font-semibold text-ink-primary">{notice.title}</p>
-        <p className="mt-0.5 text-[13px] leading-relaxed text-ink-secondary">{notice.text}</p>
+        <p className="text-sm font-semibold text-ink-primary">{title}</p>
+        <p className="mt-0.5 text-[13px] leading-relaxed text-ink-secondary">{text}</p>
       </div>
-      {notice.action ? (
-        <ActionLink
-          href="/app/integrations"
-          variant="outline"
-          // White on a white card would read as plain text.
-          className="h-10 bg-surface-2 shadow-none hover:bg-surface-2"
-        >
-          {notice.action}
-        </ActionLink>
-      ) : null}
+      {children}
     </div>
   )
 }

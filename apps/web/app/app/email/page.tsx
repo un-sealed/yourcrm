@@ -205,7 +205,9 @@ export default function EmailThreadsPage() {
               description={
                 channel.available
                   ? "Write your first message from here. Replies join the same conversation."
-                  : "Once a mailbox is connected, the emails you send from here show up in this list."
+                  : channel.state
+                    ? "Once a mailbox is connected, the emails you send from here show up in this list."
+                    : "The emails of this workspace show up in this list."
               }
               action={
                 canSend ? (
