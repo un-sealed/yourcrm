@@ -30,7 +30,9 @@ through `SMTP_*`; with only `RESEND_API_KEY` set, through Resend. The webhook ge
 JSON, which Slack does not accept directly: use its email address or a small bridge.
 
 Monitoring on the same server cannot report that the whole server is down. Let a free outside
-service, such as an uptime checker, open `https://<your domain>/health` every few minutes too.
+service, such as an uptime checker, open `https://<your domain>/health` every few minutes too. It has
+to look for `"status":"ok"` in the answer: when only the API is down, the page still answers, with
+`degraded`.
 
 ## Looking at the numbers
 

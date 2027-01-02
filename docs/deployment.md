@@ -9,16 +9,16 @@ The examples use `app.example.com`. Put your own domain in its place.
 
 ## What only you can supply
 
-| What                        | Notes                                                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| A server                    | Ubuntu 24.04 or newer, Intel or AMD (not ARM), 2 processors, 4 GB memory, 40 GB disk. 8 GB is comfortable with monitoring |
-| A domain                    | You must be able to add DNS records                                                                                       |
-| An account for sending mail | Any mail server (SMTP) or [Resend](https://resend.com). Without it nobody can be invited or reset a password              |
-| A decision about files      | Either on this server, which is the simplest, or at Amazon S3, Cloudflare R2, Backblaze B2 or similar                     |
-| A place for backup copies   | A bucket at a **different** provider than the server's. Without it, losing the server means losing the backups            |
-| An address for alerts       | An email address that somebody reads                                                                                      |
-| An uptime checker           | A free outside service that opens `https://app.example.com/health`. The server cannot report its own death                |
-| A password manager          | For a copy of the settings file. Two of the keys in it cannot be replaced                                                 |
+| What                        | Notes                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| A server                    | Ubuntu 24.04 or newer, Intel or AMD (not ARM), 2 processors, 4 GB memory, 40 GB disk. 8 GB is comfortable with monitoring       |
+| A domain                    | You must be able to add DNS records                                                                                             |
+| An account for sending mail | Any mail server (SMTP) or [Resend](https://resend.com). Without it nobody can be invited or reset a password                    |
+| A decision about files      | Either on this server, which is the simplest, or at Amazon S3, Cloudflare R2, Backblaze B2 or similar                           |
+| A place for backup copies   | A bucket at a **different** provider than the server's. Without it, losing the server means losing the backups                  |
+| An address for alerts       | An email address that somebody reads                                                                                            |
+| An uptime checker           | A free outside service that looks for `"status":"ok"` at `https://app.example.com/health`. A server cannot report its own death |
+| A password manager          | For a copy of the settings file. Two of the keys in it cannot be replaced                                                       |
 
 ## 1. DNS
 
