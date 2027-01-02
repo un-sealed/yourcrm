@@ -14,6 +14,11 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
+if ! docker compose version > /dev/null 2>&1; then
+  echo "This account cannot use Docker Compose. Is it installed (docker-compose-plugin), and is the account in the group docker?" >&2
+  exit 1
+fi
+
 # One word away from losing the database, the uploaded files and the backups on this server.
 if [ "${1:-}" = down ] && [ "${DELETE_ALL_DATA:-}" != yes ]; then
   for argument; do
