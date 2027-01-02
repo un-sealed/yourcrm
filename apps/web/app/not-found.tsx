@@ -1,5 +1,6 @@
 import { BrandMark } from "@/components/brand-mark"
-import { ActionLink, PAGE_ICONS } from "@/components/page"
+import { ActionLink } from "@/components/page"
+import { PAGE_ICONS } from "@/components/page-icons"
 import { ReferenceLine } from "@/components/page-error"
 import { notFoundReference } from "@/lib/server/unknown-address"
 

@@ -132,8 +132,16 @@ export function LegalTable({
       <caption className="sr-only">{caption}</caption>
       <thead role="rowgroup" className="hidden sm:table-header-group">
         <tr role="row" className="text-left text-[12px] text-ink-muted">
-          {columns.map((column) => (
-            <th key={column} role="columnheader" scope="col" className="py-2 pr-4 font-medium">
+          {columns.map((column, index) => (
+            <th
+              key={column}
+              role="columnheader"
+              scope="col"
+              className={cn(
+                "py-2 pr-4 font-medium",
+                index === 0 && columns.length < 4 && "w-[38%]",
+              )}
+            >
               {column}
             </th>
           ))}

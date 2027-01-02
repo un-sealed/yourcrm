@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { cn } from "@unsealed-crm/ui"
-import { Icon, PAGE_ICONS } from "@/components/page"
+import { Icon, PAGE_ICONS } from "@/components/page-icons"
 import { PublicShell, publicPill } from "@/components/public-shell"
 import { publicMetadata } from "@/lib/public-metadata"
 import { ServiceStatus } from "./service-status"
@@ -21,7 +21,7 @@ export const metadata = publicMetadata({
 const VALUE_POINTS = [
   {
     title: "One workspace",
-    body: "Contacts, deals, tasks, calendar, quotes and invoices know each other, so nothing is typed twice.",
+    body: "Contacts, deals, tasks, calendar, quotes and invoices live in one place and link to each other.",
   },
   {
     title: "AI that asks first",

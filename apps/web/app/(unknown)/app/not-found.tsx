@@ -1,4 +1,5 @@
-import { ActionLink, Card, PAGE_ICONS } from "@/components/page"
+import { ActionLink, Card } from "@/components/page"
+import { PAGE_ICONS } from "@/components/page-icons"
 import { ReferenceLine } from "@/components/page-error"
 import { notFoundReference } from "@/lib/server/unknown-address"
 
