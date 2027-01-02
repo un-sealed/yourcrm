@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { NOT_CONNECTED, NOT_OFFERED, READY, stubChannels } from "./channel-states"
 
 /**
  * Email, calling and WhatsApp are only offered where they can deliver.
@@ -7,38 +8,6 @@ import { expect, test, type Page } from "@playwright/test"
  * depends on the server and the workspace. These tests replace the answer, so
  * they check every state wherever they run.
  */
-
-type State = Partial<{
-  available: boolean
-  status: string
-  reason: string | null
-  simulated: boolean
-  connectable: boolean
-}>
-
-const READY = {
-  available: true,
-  status: "ready",
-  reason: null,
-  simulated: false,
-  connectable: true,
-}
-const NOT_OFFERED = {
-  available: false,
-  status: "not_offered",
-  reason: "It is not available yet.",
-  simulated: false,
-  connectable: false,
-}
-const NOT_CONNECTED = { ...NOT_OFFERED, status: "not_connected", connectable: true }
-
-async function channels(page: Page, states: { email?: State; calling?: State; whatsapp?: State }) {
-  await page.route("**/api/v1/integrations/channels", (route) =>
-    route.fulfill({
-      json: { data: { email: READY, calling: READY, whatsapp: READY, ...states } },
-    }),
-  )
-}
 
 async function paletteFinds(page: Page, name: string): Promise<number> {
   await page.keyboard.press("Control+k")
@@ -54,7 +23,7 @@ async function paletteFinds(page: Page, name: string): Promise<number> {
 test("without a provider, calling and WhatsApp leave the navigation and the palette", async ({
   page,
 }) => {
-  await channels(page, { calling: NOT_OFFERED, whatsapp: NOT_OFFERED })
+  await stubChannels(page, { calling: NOT_OFFERED, whatsapp: NOT_OFFERED })
   await page.goto("/app/email")
   const nav = page.getByRole("navigation").first()
   await expect(nav.getByRole("link", { name: "Email" })).toBeVisible()
@@ -64,7 +33,7 @@ test("without a provider, calling and WhatsApp leave the navigation and the pale
 })
 
 test("a simulated channel stays, and says that nobody is reached", async ({ page }) => {
-  await channels(page, { calling: { ...READY, simulated: true } })
+  await stubChannels(page, { calling: { ...READY, simulated: true } })
   await page.goto("/app/calling")
   await expect(page.getByTestId("channel-notice-calling")).toContainText("nobody is called")
   await expect(
@@ -76,7 +45,7 @@ test("a simulated channel stays, and says that nobody is reached", async ({ page
 test("calling without a phone service explains itself, and logging a call still works", async ({
   page,
 }) => {
-  await channels(page, { calling: NOT_OFFERED })
+  await stubChannels(page, { calling: NOT_OFFERED })
   await page.goto("/app/calling")
   await expect(page.getByTestId("channel-notice-calling")).toContainText("Calling is not connected")
   await expect(page.getByRole("button", { name: "Click to call" })).toHaveCount(0)
@@ -85,7 +54,7 @@ test("calling without a phone service explains itself, and logging a call still 
 })
 
 test("writing an email points to connecting a mailbox first", async ({ page }) => {
-  await channels(page, { email: NOT_CONNECTED })
+  await stubChannels(page, { email: NOT_CONNECTED })
   await page.goto("/app/email")
   await expect(page.getByRole("link", { name: "Compose" })).toHaveCount(0)
 
