@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { BrandMark } from "@/components/sidebar"
+import { BrandMark } from "@/components/brand-mark"
 
 const HEADLINE = (
   <>

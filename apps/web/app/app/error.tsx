@@ -1,9 +1,9 @@
 "use client"
 
-import { ErrorState } from "@unsealed-crm/ui"
 import { Card } from "@/components/page"
+import { PageError } from "@/components/page-error"
 
-/** App-shell error boundary: the failure inside a card, with retry. */
+/** App-shell error boundary: the failure inside a card, with the navigation still at hand. */
 export default function AppError({ error, reset }: { error: Error; reset: () => void }) {
   return (
     <div className="mx-auto max-w-[1440px]">
@@ -11,10 +11,10 @@ export default function AppError({ error, reset }: { error: Error; reset: () => 
         <h1 className="text-center text-[22px] font-light tracking-[-0.02em] text-ink-primary">
           Something went wrong
         </h1>
-        <ErrorState
-          className="pt-6"
-          message={error.message || "This page hit an unexpected error."}
-          onRetry={reset}
+        <PageError
+          error={error}
+          reset={reset}
+          message="This page could not be shown. We have been told about it."
         />
       </Card>
     </div>

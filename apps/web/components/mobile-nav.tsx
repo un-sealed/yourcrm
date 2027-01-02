@@ -4,10 +4,11 @@ import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Dialog, cn } from "@unsealed-crm/ui"
+import { useChannels } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { NAV_SECTIONS } from "./nav-sections"
 import { NavIcon } from "./nav-icons"
-import { navForRole } from "./sidebar-nav"
+import { navFor } from "./sidebar-nav"
 
 const CORE_ITEMS = [
   { href: "/app/dashboard", label: "Home" },
@@ -28,6 +29,7 @@ export function MobileNav() {
   const pathname = usePathname()
   const [moreOpen, setMoreOpen] = useState(false)
   const { role } = useWorkspaceAccess()
+  const { data: channels } = useChannels()
 
   return (
     <>
@@ -83,7 +85,7 @@ export function MobileNav() {
         className="max-h-[80vh] overflow-y-auto"
       >
         <nav aria-label="All modules" className="flex flex-col gap-4">
-          {navForRole(NAV_SECTIONS, role).map((section) => (
+          {navFor(NAV_SECTIONS, { role, channels }).map((section) => (
             <div key={section.id}>
               <p className="px-1 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {section.label}

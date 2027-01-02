@@ -1,9 +1,14 @@
+import { newReference } from "@/lib/reference"
 import { NextResponse, type NextRequest } from "next/server"
 import { publicApiUrl } from "@/lib/env"
 import { clientAddress, PEER_ADDRESS_HEADER } from "@/lib/server/client-address"
 import { createNonce, securityHeaders } from "@/lib/server/security-headers"
 import { getWebSettings } from "@/lib/server/settings"
-import { NONCE_HEADER, REQUESTED_PATH_HEADER } from "@/lib/server/request-headers"
+import {
+  NONCE_HEADER,
+  PAGE_REFERENCE_HEADER,
+  REQUESTED_PATH_HEADER,
+} from "@/lib/server/request-headers"
 
 /**
  * Runs before every page:
@@ -46,6 +51,7 @@ export function proxy(request: NextRequest): NextResponse {
   headers.set("content-security-policy", security["content-security-policy"]!)
   headers.set(NONCE_HEADER, nonce)
   headers.set(REQUESTED_PATH_HEADER, pathname + search)
+  headers.set(PAGE_REFERENCE_HEADER, newReference())
 
   const response = NextResponse.next({ request: { headers } })
   for (const [name, value] of Object.entries(security)) response.headers.set(name, value)

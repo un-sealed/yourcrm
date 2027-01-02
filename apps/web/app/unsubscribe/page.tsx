@@ -13,7 +13,7 @@ import { useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "next/navigation"
 import { Button } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
-import { BrandMark } from "@/components/sidebar"
+import { BrandMark } from "@/components/brand-mark"
 
 type Status = "idle" | "pending" | "done" | "error"
 

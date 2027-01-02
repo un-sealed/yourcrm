@@ -47,7 +47,6 @@ export function Dialog({
   const titleId = React.useMemo(() => nextDialogId(), [])
   const panelRef = React.useRef<HTMLDivElement | null>(null)
   const previousFocus = React.useRef<Element | null>(null)
-
   // Most pages pass a new function with every render. It must not make the
   // effect below run again: that takes the focus out of the field somebody is
   // typing in, after every single key.
@@ -120,7 +119,9 @@ export function Dialog({
         data-slot="dialog"
         onKeyDown={trapTab}
         className={cn(
-          "w-full max-w-lg rounded-card bg-surface-1 p-6 shadow-pop md:p-7",
+          // A form taller than the screen scrolls inside the panel, or its buttons could not be
+          // reached. `dvh` leaves out the browser bars of a phone.
+          "max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-card bg-surface-1 p-6 shadow-pop md:p-7",
           "focus-visible:outline-none",
           className,
         )}

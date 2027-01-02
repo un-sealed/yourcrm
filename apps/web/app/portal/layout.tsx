@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { NOT_INDEXED } from "@/lib/public-metadata"
 import { PortalShell } from "./portal-shell"
 
 /**
@@ -11,9 +12,10 @@ import { PortalShell } from "./portal-shell"
  * answers 401 or 404. Nothing on these pages is a security boundary.
  */
 export const metadata: Metadata = {
-  title: "Customer portal",
+  // Its visitors are customers of our customers, so our name does not belong in the title.
+  title: { absolute: "Customer portal" },
   description: "Your tickets, quotes and invoices",
-  robots: { index: false, follow: false },
+  robots: NOT_INDEXED,
 }
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {

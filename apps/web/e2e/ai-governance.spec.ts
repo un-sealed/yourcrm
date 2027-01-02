@@ -10,7 +10,9 @@ test("the approval queue replaces the placeholder and explains itself", async ({
   await expect(page.getByText("Coming soon")).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "AI approvals" })).toBeVisible()
   await expect(
-    page.getByText("Nothing an AI proposes touches a record until a person approves it here."),
+    page.getByText("What an AI wants to change waits here until a person approves it", {
+      exact: false,
+    }),
   ).toBeVisible()
 })
 

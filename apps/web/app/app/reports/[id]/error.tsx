@@ -1,8 +1,7 @@
 "use client"
 
-import { useEffect } from "react"
-import { ErrorState } from "@unsealed-crm/ui"
 import { BackLink, Card } from "@/components/page"
+import { PageError } from "@/components/page-error"
 
 /** Recoverable error boundary for a single report, with retry. */
 export default function ReportError({
@@ -12,17 +11,14 @@ export default function ReportError({
   error: Error & { digest?: string }
   reset: () => void
 }) {
-  useEffect(() => {
-    console.error("report page failed", error)
-  }, [error])
-
   return (
     <div className="mx-auto max-w-[1440px]">
       <BackLink href="/app/reports" label="Reports" className="mb-4" />
       <Card>
-        <ErrorState
-          message={error.message || "Something went wrong loading this report."}
-          onRetry={reset}
+        <PageError
+          error={error}
+          reset={reset}
+          message="Something went wrong loading this report."
         />
       </Card>
     </div>

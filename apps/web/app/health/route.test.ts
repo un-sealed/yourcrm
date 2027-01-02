@@ -36,6 +36,13 @@ describe("web/health", () => {
     expect(asked[0]!.headers.get("x-forwarded-for")).toBe("203.0.113.7")
   })
 
+  test("asks with a session nobody has, because only then the API needs its database", async () => {
+    const asked = network(() => Response.json({ error: {} }, { status: 401 }))
+    await check()
+    // A shorter one is refused without a look into the database (`resolveSession` in packages/auth).
+    expect(asked[0]!.headers.get("cookie")).toMatch(/^unsealed_crm_session=[\w-]{16,}$/)
+  })
+
   test.each([404, 500, 502, 503])("an API that says %d is not ok", async (status) => {
     network(() => new Response("", { status }))
     expect((await check()).body.status).toBe("degraded")

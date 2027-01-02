@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Badge, Button, cn, EmptyState, ErrorState, Select, Skeleton } from "@unsealed-crm/ui"
 import { ApiError, apiFetchRaw } from "@/lib/api-client"
+import { ChannelNotice, RequireChannel } from "@/components/channel-notice"
+import { useChannel } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   ActionLink,
@@ -28,7 +30,8 @@ function formatTimestamp(value: string | null): string {
 /** WhatsApp conversation list (spec 16-whatsapp, P0). */
 export default function WhatsAppConversationsPage() {
   const access = useWorkspaceAccess()
-  const canCreate = access.can("create")
+  const channel = useChannel("whatsapp")
+  const canCreate = access.can("create") && channel.available
   const [rows, setRows] = useState<WhatsAppConversation[]>([])
   const [pagination, setPagination] = useState<{ nextCursor: string | null; limit: number }>({
     nextCursor: null,
@@ -67,20 +70,37 @@ export default function WhatsAppConversationsPage() {
     ? rows.filter((row) => row.contactPhone.includes(search.trim()))
     : rows
 
+  const header = (
+    <PageHeader
+      eyebrow="Engage"
+      title="WhatsApp"
+      description="Conversations with your contacts on WhatsApp Business."
+      actions={
+        canCreate ? (
+          <ActionLink href="/app/whatsapp/new" icon={PAGE_ICONS.plus}>
+            New conversation
+          </ActionLink>
+        ) : null
+      }
+    />
+  )
+
+  // Nothing can be sent and there is nothing to read: one explanation instead of an empty list
+  // with filters. Conversations from an earlier connection stay readable below.
+  const nothingToRead = !loading && error === null && rows.length === 0 && !cursor && !status
+  if (nothingToRead && channel.state?.available === false) {
+    return (
+      <div className="mx-auto max-w-[1440px]">
+        {header}
+        <RequireChannel channel="whatsapp">{null}</RequireChannel>
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto max-w-[1440px]">
-      <PageHeader
-        eyebrow="Engage"
-        title="WhatsApp"
-        description="Conversations with your contacts on WhatsApp Business."
-        actions={
-          canCreate ? (
-            <ActionLink href="/app/whatsapp/new" icon={PAGE_ICONS.plus}>
-              New conversation
-            </ActionLink>
-          ) : null
-        }
-      />
+      {header}
+      <ChannelNotice channel="whatsapp" />
 
       <ListToolbar
         search={

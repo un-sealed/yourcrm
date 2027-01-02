@@ -5,17 +5,19 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Menu, MenuItem, MenuLabel, Tooltip, cn } from "@unsealed-crm/ui"
 import { ALL_ROUTES } from "./nav-sections"
-import { navItemsForRole } from "./sidebar-nav"
+import { navItemsFor } from "./sidebar-nav"
 import { NotificationBell } from "./notification-bell"
 import { ConfirmEmailBanner } from "./confirm-email-banner"
 import { OfflineBanner } from "./offline-banner"
 import { MobileNav } from "./mobile-nav"
 import { NavIcon } from "./nav-icons"
-import { BrandMark, PanelIcon, Sidebar } from "./sidebar"
+import { BrandMark } from "./brand-mark"
+import { PanelIcon, Sidebar } from "./sidebar"
 import { ThemeToggle } from "./theme-toggle"
 import { useWorkspaceProfile } from "./use-nav-data"
 import { UserMenu } from "./user-menu"
 import { useUiStore } from "@/lib/store"
+import { useChannels } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
 
 /**
@@ -192,7 +194,8 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const router = useRouter()
   const [query, setQuery] = useState("")
   const { role } = useWorkspaceAccess()
-  const matches = navItemsForRole(ALL_ROUTES, role)
+  const { data: channels } = useChannels()
+  const matches = navItemsFor(ALL_ROUTES, { role, channels })
     .filter((r) => r.label.toLowerCase().includes(query.toLowerCase()))
     .slice(0, 12)
 

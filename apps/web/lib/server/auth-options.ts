@@ -1,3 +1,4 @@
+import { cache } from "react"
 import { getWebSettings } from "./settings"
 
 /** What the sign-in and sign-up pages have to know before anybody is signed in. */
@@ -11,9 +12,9 @@ const TIMEOUT_MS = 5_000
 
 /**
  * The API enforces all of this itself. When it does not answer, the pages offer everything and
- * the form then says what is wrong.
+ * the form then says what is wrong. Asked once per page view, however many parts want to know.
  */
-export async function getAuthOptions(): Promise<AuthOptions> {
+export const getAuthOptions = cache(async (): Promise<AuthOptions> => {
   try {
     const answer = await fetch(`${getWebSettings().API_URL}/api/v1/auth/options`, {
       cache: "no-store",
@@ -24,4 +25,4 @@ export async function getAuthOptions(): Promise<AuthOptions> {
     // Same as an error answer.
   }
   return { signupMode: "open", mailDelivers: true }
-}
+})

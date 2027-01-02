@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.85.5",
+    "@unsealed-crm/observability": "workspace:*",
     "@unsealed-crm/permissions": "workspace:*",
     "@unsealed-crm/ui": "workspace:*",
     "next": "^16.5.3",

@@ -1,3 +1,4 @@
+import { channelInNav, channelLabel, type Channels } from "../lib/channels"
 import { roleCan } from "../lib/workspace-access"
 import { ALL_ROUTES, type NavItem, type NavSection } from "./nav-sections"
 
@@ -58,28 +59,36 @@ export function navItemAriaLabel(item: NavItem, groupLabel?: string): string {
   return parts.join(", ")
 }
 
-/** Can a caller with `role` use this entry? (see `NavItem.requires`) */
-export function navItemVisible(item: NavItem, role: string | null | undefined): boolean {
-  return item.requires === undefined || roleCan(role, item.requires)
+/** What decides which entries somebody sees. */
+export type NavViewer = {
+  role: string | null | undefined
+  /** From `useChannels()`; undefined until the API has answered. */
+  channels: Channels | undefined
 }
 
-/** The entries `role` can use, in order. */
-export function navItemsForRole<T extends NavItem>(
-  items: readonly T[],
-  role: string | null | undefined,
-): T[] {
-  return items.filter((item) => navItemVisible(item, role))
+/** Can this person use the entry, and does its channel exist here? */
+export function navItemVisible(item: NavItem, viewer: NavViewer): boolean {
+  if (item.requires !== undefined && !roleCan(viewer.role, item.requires)) return false
+  return item.channel === undefined || channelInNav(viewer.channels?.[item.channel])
+}
+
+/** The entries this person can use, in order. Simulated channels say so in their label. */
+export function navItemsFor(items: readonly NavItem[], viewer: NavViewer): NavItem[] {
+  return items
+    .filter((item) => navItemVisible(item, viewer))
+    .map((item) =>
+      item.channel === undefined
+        ? item
+        : { ...item, label: channelLabel(item.label, viewer.channels?.[item.channel]) },
+    )
 }
 
 /**
- * Sections trimmed to what `role` can use; a section left with no entries
- * is dropped rather than shown as an empty heading.
+ * Sections trimmed to what this person can use; a section left with no
+ * entries is dropped rather than shown as an empty heading.
  */
-export function navForRole(
-  sections: readonly NavSection[],
-  role: string | null | undefined,
-): NavSection[] {
+export function navFor(sections: readonly NavSection[], viewer: NavViewer): NavSection[] {
   return sections
-    .map((section) => ({ ...section, items: navItemsForRole(section.items, role) }))
+    .map((section) => ({ ...section, items: navItemsFor(section.items, viewer) }))
     .filter((section) => section.items.length > 0)
 }

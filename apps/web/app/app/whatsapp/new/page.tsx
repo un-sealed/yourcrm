@@ -8,6 +8,7 @@ import { FormActions, FormCard, FormPage, FormSection, PageHeader } from "@/comp
 import { ApiError, apiFetch } from "@/lib/api-client"
 import type { WhatsAppConversation } from "../types"
 import { RequireWorkspaceAccess } from "@/components/access-gate"
+import { RequireChannel } from "@/components/channel-notice"
 
 /**
  * Open (or reopen) a conversation with a contact. Free-form text still
@@ -60,74 +61,76 @@ function NewWhatsAppConversationForm() {
         title="New WhatsApp conversation"
         description="Open a thread with a contact. Free-form messages unlock once they write to you."
       />
-      <form onSubmit={submit}>
-        <FormCard>
-          <FormSection
-            title="Contact"
-            description="Which connected number to send from, and who to reach."
-          >
-            <Field
-              label="Connection"
-              htmlFor="connection-id"
-              required
-              hint="The WhatsApp integration connection id (Settings → Integrations)."
-              error={fieldError}
+      <RequireChannel channel="whatsapp">
+        <form onSubmit={submit}>
+          <FormCard>
+            <FormSection
+              title="Contact"
+              description="Which connected number to send from, and who to reach."
             >
-              <TextField
-                id="connection-id"
-                value={connectionId}
-                onChange={(e) => setConnectionId(e.currentTarget.value)}
+              <Field
+                label="Connection"
+                htmlFor="connection-id"
                 required
-                invalid={fieldError !== null && connectionId.trim() === ""}
-              />
-            </Field>
-            <Field
-              label="Contact phone number"
-              htmlFor="contact-phone"
-              required
-              hint="Any format works — it's normalised to E.164 on save."
-            >
-              <TextField
-                id="contact-phone"
-                type="tel"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.currentTarget.value)}
-                placeholder="+1 415 555 2671"
-                required
-                invalid={fieldError !== null && contactPhone.trim() === ""}
-              />
-            </Field>
-          </FormSection>
-          <FormSection title="Records" description="Optional. File the conversation on a record.">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Link to person" htmlFor="person-id">
+                hint="The WhatsApp integration connection id (Settings → Integrations)."
+                error={fieldError}
+              >
                 <TextField
-                  id="person-id"
-                  value={personId}
-                  onChange={(e) => setPersonId(e.currentTarget.value)}
-                  placeholder="Person id (optional)"
+                  id="connection-id"
+                  value={connectionId}
+                  onChange={(e) => setConnectionId(e.currentTarget.value)}
+                  required
+                  invalid={fieldError !== null && connectionId.trim() === ""}
                 />
               </Field>
-              <Field label="Link to company" htmlFor="company-id">
+              <Field
+                label="Contact phone number"
+                htmlFor="contact-phone"
+                required
+                hint="Any format works — it's normalised to E.164 on save."
+              >
                 <TextField
-                  id="company-id"
-                  value={companyId}
-                  onChange={(e) => setCompanyId(e.currentTarget.value)}
-                  placeholder="Company id (optional)"
+                  id="contact-phone"
+                  type="tel"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.currentTarget.value)}
+                  placeholder="+1 415 555 2671"
+                  required
+                  invalid={fieldError !== null && contactPhone.trim() === ""}
                 />
               </Field>
-            </div>
-          </FormSection>
-        </FormCard>
-        <FormActions>
-          <Button type="button" variant="ghost" onClick={() => router.push("/app/whatsapp")}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Saving…" : "Open conversation"}
-          </Button>
-        </FormActions>
-      </form>
+            </FormSection>
+            <FormSection title="Records" description="Optional. File the conversation on a record.">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Link to person" htmlFor="person-id">
+                  <TextField
+                    id="person-id"
+                    value={personId}
+                    onChange={(e) => setPersonId(e.currentTarget.value)}
+                    placeholder="Person id (optional)"
+                  />
+                </Field>
+                <Field label="Link to company" htmlFor="company-id">
+                  <TextField
+                    id="company-id"
+                    value={companyId}
+                    onChange={(e) => setCompanyId(e.currentTarget.value)}
+                    placeholder="Company id (optional)"
+                  />
+                </Field>
+              </div>
+            </FormSection>
+          </FormCard>
+          <FormActions>
+            <Button type="button" variant="ghost" onClick={() => router.push("/app/whatsapp")}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Open conversation"}
+            </Button>
+          </FormActions>
+        </form>
+      </RequireChannel>
     </FormPage>
   )
 }
