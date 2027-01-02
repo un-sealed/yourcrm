@@ -78,6 +78,16 @@ jobs:
           prometheus() { infrastructure/deploy/compose.sh --profile monitoring run --rm --no-deps --entrypoint promtool prometheus "$@"; }
           prometheus check rules /etc/prometheus/rules.yml
 
+      - name: Everything stops when told to
+        run: |
+          infrastructure/deploy/compose.sh stop
+          # 137 is a container that did not stop in time and was killed.
+          killed=$(infrastructure/deploy/compose.sh ps --all --format json | jq --raw-output 'select(.ExitCode == 137) | .Service')
+          if [ -n "$killed" ]; then
+            echo "::error::Had to be killed: ${killed//$'\n'/, }"
+            exit 1
+          fi
+
       - name: What the containers said
         if: failure()
         run: |
