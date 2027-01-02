@@ -13,7 +13,9 @@ import { createMailCatcher } from "@unsealed-crm/mailer/src/testing/mail-catcher
 import { createApiClient, makeSession, type ApiResponse } from "@unsealed-crm/testing"
 import { Hono } from "hono"
 import type { AppEnv } from "../../hono-env"
+import { __resetEnvCache } from "@unsealed-crm/config"
 import { createDefaultEmailService, createRoutes as createEmailRoutes } from "./email"
+import { createRoutes as createFileRoutes } from "./files"
 import { channelsEnvelope, createRoutes as createIntegrationRoutes } from "./integrations"
 
 /**
@@ -24,11 +26,15 @@ import { channelsEnvelope, createRoutes as createIntegrationRoutes } from "./int
  *   TEST_MAIL_CATCHER_URL=http://127.0.0.1:8025 TEST_SMTP_PORT=1025 \
  *     TEST_DATABASE_URL=postgres://... bun test email.integration
  *
+ * With TEST_STORAGE_URL=http://<key>:<secret>@127.0.0.1:9000/<bucket> it also sends
+ * a stored file.
+ *
  * Resend itself is never contacted: its stand-in holds us to the documented
  * rules. Every run works in a workspace of its own.
  */
 const catcherUrl = process.env.TEST_MAIL_CATCHER_URL
 const databaseUrl = process.env.TEST_DATABASE_URL
+const storageUrl = process.env.TEST_STORAGE_URL
 
 /** For a Mailpit that looks up the name of whoever connects. The README of packages/mailer says how to stop it. */
 const TIMEOUT_MS = 30_000
@@ -57,6 +63,7 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
     })
     app.route("/api/v1/integrations", createIntegrationRoutes())
     app.route("/api/v1/email", createEmailRoutes())
+    app.route("/api/v1/files", createFileRoutes())
     return createApiClient({ app, session })
   }
 
@@ -70,13 +77,24 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
 
   // These tests write, so they never fall back to whatever database is the default.
   beforeAll(async () => {
+    if (storageUrl) {
+      const { origin, username, password, pathname } = new URL(storageUrl)
+      Object.assign(process.env, {
+        STORAGE_ENDPOINT: origin,
+        STORAGE_ACCESS_KEY: decodeURIComponent(username),
+        STORAGE_SECRET_KEY: decodeURIComponent(password),
+        STORAGE_BUCKET: pathname.slice(1),
+      })
+      __resetEnvCache()
+    }
     await closeDb()
     getDb(databaseUrl)
   })
   afterAll(closeDb)
 
   describe("smtp", () => {
-    const api = makeApi()
+    const owner = newOwner()
+    const api = makeApi(owner)
     const smtp = {
       providerId: "smtp",
       displayName: "Sales",
@@ -202,6 +220,62 @@ describe.if(Boolean(catcherUrl && databaseUrl))("workspace email through the HTT
         expect(messages.map(({ message }) => message.id)).toEqual([one.id, two.id, three.id])
         expect(JSON.stringify(messages)).not.toContain("bodyHtml")
         await catcher.remove(all)
+      },
+      TIMEOUT_MS,
+    )
+
+    test.if(Boolean(storageUrl))(
+      "a stored file goes out as an attachment, and only to where its sender may send it",
+      async () => {
+        const body = new TextEncoder().encode("%PDF-1.7 the offer")
+        const started = await api.post("/api/v1/files/uploads", {
+          fileName: 'Angebot "Zoë" 報告.pdf',
+          mimeType: "application/pdf",
+          sizeBytes: body.length,
+        })
+        const { id: fileId, upload } = started.expectSuccess().data as {
+          id: string
+          upload: { url: string; headers: Record<string, string> }
+        }
+        const to = `files-${run}@example.org`
+        const email = {
+          to: [{ address: to }],
+          bodyText: "See the file.",
+          attachments: [{ fileId }],
+        }
+        // Announced is not uploaded.
+        expect((await api.post("/api/v1/email/messages", email)).status).toBe(404)
+        await fetch(upload.url, { method: "PUT", headers: upload.headers, body })
+        expect((await api.post(`/api/v1/files/uploads/${fileId}/confirm`)).status).toBe(200)
+
+        const colleague = makeApi(
+          makeSession({
+            role: "member",
+            workspaceId: owner.workspaceId,
+            userId: crypto.randomUUID(),
+          }),
+        )
+        expect((await colleague.post("/api/v1/email/messages", email)).status).toBe(404)
+        expect((await colleague.get(`/api/v1/files/${fileId}/download-url`)).status).toBe(404)
+
+        const sent = await api.post("/api/v1/email/messages", email)
+        expect(sent.status).toBe(201)
+        expect(sent.expectSuccess().data).toMatchObject({
+          attachments: [{ fileId, fileName: 'Angebot "Zoë" 報告.pdf', sizeBytes: body.length }],
+        })
+        const [caught] = await catcher.mailTo(to)
+        expect(caught?.attachments).toEqual([
+          { fileName: 'Angebot "Zoë" 報告.pdf', contentType: "application/pdf", size: body.length },
+        ])
+
+        // The colleague reads the conversation, so the file in it opens as well.
+        const thread = await colleague.get(`/api/v1/email/threads/${messageOf(sent).threadId}`)
+        expect(JSON.stringify(thread.body)).toContain(fileId)
+        expect(JSON.stringify(thread.body)).not.toContain("storageKey")
+        const link = await colleague.get(`/api/v1/files/${fileId}/download-url`)
+        const opened = await fetch((link.expectSuccess().data as { url: string }).url)
+        expect(new Uint8Array(await opened.arrayBuffer())).toEqual(body)
+        expect((await makeApi().get(`/api/v1/files/${fileId}/download-url`)).status).toBe(404)
       },
       TIMEOUT_MS,
     )
