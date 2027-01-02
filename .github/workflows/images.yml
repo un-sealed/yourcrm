@@ -1,0 +1,85 @@
+# The production images, and the whole stack started from them the way a server does it.
+name: Images
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  stack:
+    name: Build and run the production stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE_PREFIX: unsealed-crm
+      RELEASE_VERSION: ci
+      HTTP_PORT: "8080"
+      HTTPS_PORT: "8443"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the images
+        run: docker buildx bake --file infrastructure/docker/bake.hcl --load
+
+      - name: Without settings nothing starts
+        run: |
+          if docker run --rm "$IMAGE_PREFIX-server:$RELEASE_VERSION" > "$RUNNER_TEMP/api.txt" 2>&1; then
+            echo "::error::The API started without any settings."
+            exit 1
+          fi
+          grep ENCRYPTION_KEY "$RUNNER_TEMP/api.txt"
+          touch "$RUNNER_TEMP/empty.env"
+          if ENV_FILE="$RUNNER_TEMP/empty.env" infrastructure/deploy/compose.sh config --quiet 2> "$RUNNER_TEMP/compose.txt"; then
+            echo "::error::docker-compose.prod.yml accepts missing secrets."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/compose.txt"
+
+      - name: Create the settings
+        run: infrastructure/deploy/create-env.sh localhost --storage --http-port "$HTTP_PORT" --https-port "$HTTPS_PORT"
+
+      - name: Start everything
+        run: infrastructure/deploy/compose.sh up --detach --wait --wait-timeout 180 --quiet-pull
+
+      - name: Use it the way a browser does
+        run: |
+          # Caddy signs the certificate for localhost itself.
+          infrastructure/deploy/compose.sh cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/ca.crt"
+          infrastructure/deploy/smoke.sh "https://localhost:$HTTPS_PORT" --here --cacert "$RUNNER_TEMP/ca.crt"
+
+      - name: Only Caddy can be reached from outside
+        run: |
+          open=$(infrastructure/deploy/compose.sh config --format json | jq --raw-output '.services | to_entries[] | select(.value.ports) | .key')
+          echo "$open"
+          [ "$open" = caddy ]
+
+      - name: Back up, and restore the backup
+        run: |
+          infrastructure/deploy/compose.sh run --rm backup now
+          infrastructure/deploy/compose.sh run --rm backup test
+
+      - name: Monitoring has valid rules
+        run: |
+          prometheus() { infrastructure/deploy/compose.sh --profile monitoring run --rm --no-deps --entrypoint promtool prometheus "$@"; }
+          prometheus check rules /etc/prometheus/rules.yml
+
+      - name: What the containers said
+        if: failure()
+        run: |
+          infrastructure/deploy/compose.sh ps --all
+          infrastructure/deploy/compose.sh logs --tail 100

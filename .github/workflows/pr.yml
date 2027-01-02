@@ -25,18 +25,19 @@ jobs:
     name: Scope and shortcuts
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # GitHub checks out the pull request merged into the target branch. HEAD^1 is that branch
-          # as it is now, so what others have merged since does not count.
-          fetch-depth: 2
+          # The comparison starts where the branch left the target branch.
+          fetch-depth: 0
 
       - name: One module, or the label several-modules
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'several-modules') }}
         run: |
-          modules=$(git diff --name-only HEAD^1 HEAD | { grep -E '^(apps|packages)/' || true; } | cut -d/ -f1-2 | sort -u)
+          modules=$(git diff --name-only "$BASE...HEAD" | { grep -E '^(apps|packages)/' || true; } | cut -d/ -f1-2 | sort -u)
           echo "${modules:-No app or package was changed.}"
           if [ "$(grep -c . <<< "$modules")" -gt 1 ]; then
             echo "::error::This changes more than one app or package. Split it, or ask a maintainer for the label 'several-modules'."
@@ -46,7 +47,7 @@ jobs:
       - name: No change to packages, or the label dependencies
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'dependencies') }}
         run: |
-          changed=$(git diff --name-only HEAD^1 HEAD -- package.json bun.lock '*/package.json')
+          changed=$(git diff --name-only "$BASE...HEAD" -- package.json bun.lock '*/package.json')
           if [ -n "$changed" ]; then
             echo "$changed"
             echo "::error::This changes package.json or bun.lock. If that is intended, ask a maintainer for the label 'dependencies'."
@@ -56,7 +57,7 @@ jobs:
       # No label lifts this one.
       - name: No silenced checks or switched-off tests
         run: |
-          added=$(git diff --unified=0 HEAD^1 HEAD -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' | { grep -E '^\+' || true; })
+          added=$(git diff --unified=0 "$BASE...HEAD" -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' | { grep -E '^\+' || true; })
           if grep -E 'eslint-disable|@ts-ignore|@ts-nocheck|\b(test|it|describe)\.(skip|only)\(' <<< "$added"; then
             echo "::error::These lines silence a check or switch off tests. Repair the cause instead."
             exit 1

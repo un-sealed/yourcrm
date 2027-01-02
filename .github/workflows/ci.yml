@@ -97,7 +97,7 @@ jobs:
         run: |
           twice=$(basename --multiple packages/database/migrations/*.sql | grep -oE '^[0-9]+' | sort | uniq --repeated)
           if [ -n "$twice" ]; then
-            echo "::error::More than one migration has the number" $twice". Give the newer one the next free number."
+            echo "::error::More than one migration has the number ${twice//$'\n'/, }. Give the newer one the next free number."
             exit 1
           fi
 
