@@ -285,7 +285,7 @@ export function createSmtpClient(options: SmtpClientOptions): SmtpClient {
 type WatchedMail = SendMailOptions & { onTextRequested?: () => void }
 
 function addressOf(mailbox: Mailbox): { name: string; address: string } {
-  return { name: mailbox.name ?? "", address: mailbox.address }
+  return { name: singleLine(mailbox.name ?? ""), address: mailbox.address }
 }
 
 type NodemailerFailure = Error & {

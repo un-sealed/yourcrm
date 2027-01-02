@@ -306,6 +306,11 @@ export type IntegrationProvider = {
   readonly secretLabel?: string
   /** One sentence shown with the secret input. */
   readonly secretHelp?: string
+  /**
+   * The secret is a password somebody made up. The end of a random key helps
+   * an admin to recognise it; of a password not one character may be shown.
+   */
+  readonly secretIsPassword?: boolean
   /** Link shown next to the provider in the catalogue. */
   readonly docsUrl?: string
   /** Declared when the provider receives inbound webhooks. */

@@ -261,7 +261,12 @@ describe("api/integrations", () => {
       connectable: true,
     })
 
-    expect((await api.post("/api/v1/integrations", smtpBody())).status).toBe(201)
+    const connected = await api.post("/api/v1/integrations", smtpBody())
+    expect(connected.status).toBe(201)
+    // Of a random key an admin may see the end. Of a password, nothing.
+    const { credentials } = connected.expectSuccess().data as { credentials: { hint: string }[] }
+    expect(credentials.map((credential) => credential.hint)).toEqual(["••••"])
+
     const after = await api.get("/api/v1/integrations/channels")
     expect(channelsEnvelope.parse(after.body).data.email).toMatchObject({
       available: true,

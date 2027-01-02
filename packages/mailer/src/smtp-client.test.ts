@@ -278,6 +278,7 @@ describe("mailer/smtp-client: headers", () => {
       .filter((line) => !/^[ \t]/.test(line))
       .map((line) => line.split(":")[0]?.toLowerCase())
     expect(names).not.toContain("bcc")
+    expect(head).toContain('From: "x Bcc: victim@example.test body" <crm@example.test>')
     expect(server.commands.filter(({ line }) => line.startsWith("RCPT"))).toHaveLength(1)
   })
 })

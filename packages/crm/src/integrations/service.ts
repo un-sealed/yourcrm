@@ -316,7 +316,11 @@ export function createIntegrationsService(deps: IntegrationsServiceDeps) {
     ])
     return {
       connection,
-      credentials,
+      credentials: credentials.map((credential) =>
+        provider?.secretIsPassword && credential.kind === "api_key"
+          ? { ...credential, hint: "••••" }
+          : credential,
+      ),
       webhookEvents,
       webhookPath: provider?.webhook ? integrationWebhookPath(connection.id) : null,
     }

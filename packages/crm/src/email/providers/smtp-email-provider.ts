@@ -219,6 +219,7 @@ export function createSmtpEmailProvider(options: SmtpEmailProviderOptions = {}):
     configSchema: { parse: parseConfig },
     configFields: configFields(production),
     secretLabel: "Password",
+    secretIsPassword: true,
     secretHelp: "Some services need an app password here instead of your normal one.",
 
     connect: async ({ config, secret }) => {
