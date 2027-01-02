@@ -1,6 +1,5 @@
 import { and, asc, eq, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
-import { isUniqueViolation } from "../postgres-errors"
 import {
   aiAgentRuns,
   aiAgents,
@@ -46,19 +45,6 @@ export class AiAgentRepositoryError extends Error {
     super(message)
     this.name = "AiAgentRepositoryError"
   }
-}
-
-/** Answered with 409. The unique index decides, so two people at once are covered too. */
-export class AiAgentNameTakenError extends Error {
-  readonly code = "CONFLICT"
-  constructor() {
-    super("An agent with this name already exists. Please choose another name.")
-    this.name = "AiAgentNameTakenError"
-  }
-}
-
-function explainTakenName(err: unknown): never {
-  throw isUniqueViolation(err) ? new AiAgentNameTakenError() : err
 }
 
 /** Budget ceilings, mirroring the CHECK constraints and the domain layer. */
@@ -319,7 +305,6 @@ export function createAiAgentsRepository() {
           ...(actorId === undefined ? {} : { createdBy: actorId }),
         })
         .returning()
-        .catch(explainTakenName)
       const row = rows[0]
       if (!row) throw new AiAgentRepositoryError("ai_agents.create: insert returned no rows")
       return row
@@ -343,7 +328,6 @@ export function createAiAgentsRepository() {
           ),
         )
         .returning()
-        .catch(explainTakenName)
       return rows[0] ?? null
     },
 

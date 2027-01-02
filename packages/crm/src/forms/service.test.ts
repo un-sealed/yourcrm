@@ -41,6 +41,8 @@ type StoredField = BaseRecord & {
 }
 
 type StoredSubmission = BaseRecord & {
+  userAgent: string | null
+  ipHash: null
   formId: string
   values: Record<string, unknown>
   submitterEmail: string | null
@@ -204,6 +206,8 @@ function makeStore() {
           formId,
           values: input.values as Record<string, unknown>,
           submitterEmail: (input.submitterEmail as string | null) ?? null,
+          userAgent: (input.userAgent as string | undefined) ?? null,
+          ipHash: null,
           leadId: null,
         }),
       )
@@ -381,12 +385,19 @@ describe("forms/service", () => {
       await expect(
         service.submit(created.id, { values: { [emailField.id]: "not-an-email" } }),
       ).rejects.toThrow(/email/)
-      const submission = await service.submit(created.id, {
+      const answers = {
         values: { [emailField.id]: " Ada@Example.com ".trim() },
         submitterEmail: "ada@example.com",
-      })
+      }
+      const visit = { userAgent: "Test browser" }
+      const submission = await service.submit(created.id, answers, visit)
       expect(submission.formId).toBe(created.id)
-      events.expectEmitted("form.submitted", { entityId: submission.id })
+      const event = events.expectEmitted("form.submitted", { entityId: submission.id })
+      expect(event.after).toMatchObject({ values: answers.values })
+      // The workspace keeps it, the receivers of its webhooks do not get it.
+      expect(submission.userAgent).toBe("Test browser")
+      expect(event.after).not.toHaveProperty("userAgent")
+      expect(event.after).not.toHaveProperty("ipHash")
       const inbox = await expectAllowed(() => service.listSubmissions(ctx, created.id, {}))
       expect(inbox.data).toHaveLength(1)
     } finally {

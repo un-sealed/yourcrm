@@ -4,7 +4,7 @@ import { looksLikePublicApiKey } from "@unsealed-crm/crm/src/api-webhooks"
 import { handleMcpRequest, mcpErrorResponse, type McpRuntime } from "@unsealed-crm/mcp"
 import { captureException, logger } from "@unsealed-crm/observability"
 import type { AppEnv } from "../hono-env"
-import { checkApiKey, type PublicApiKeyAuthDeps } from "../lib/api-key-auth"
+import { checkApiKey, nameKeyInAudit, type PublicApiKeyAuthDeps } from "../lib/api-key-auth"
 import { bearerTokenFrom } from "../lib/bearer"
 import { rateLimitAddressOf } from "../lib/client-ip"
 import { createMcpRuntime } from "../lib/mcp-runtime"
@@ -104,12 +104,14 @@ export function mcpRoutes({ isAllowedOrigin, apiKeys, runtime }: McpRouteDeps) {
       case "unavailable":
         return unavailable(c)
       case "accepted":
-        return respond(() => ({
-          session: check.session,
-          correlationId: requestId,
-          clientId: check.key.id,
-          clientName: check.key.name,
-        }))
+        return nameKeyInAudit(check.key, () =>
+          respond(() => ({
+            session: check.session,
+            correlationId: requestId,
+            clientId: check.key.id,
+            clientName: check.key.name,
+          })),
+        )
     }
   })
 

@@ -18,6 +18,7 @@ import {
   toast,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import {
   BackLink,
@@ -84,6 +85,7 @@ export default function ProductDetailPage() {
   const [tab, setTab] = useState("overview")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [skuError, setSkuError] = useState<string | null>(null)
   const [deleted, setDeleted] = useState(false)
   const [name, setName] = useState("")
   const [sku, setSku] = useState("")
@@ -122,6 +124,7 @@ export default function ProductDetailPage() {
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
+    setSkuError(null)
     try {
       const updated = await apiFetch<ProductDetail>(`/api/v1/products/${id}`, {
         method: "PATCH",
@@ -135,6 +138,9 @@ export default function ProductDetailPage() {
       setProduct({ ...updated, prices: product?.prices ?? updated.prices })
       toast({ title: "Product updated" })
     } catch (err) {
+      const taken = fieldErrorOf(err, "sku") ?? null
+      setSkuError(taken)
+      if (taken !== null) return
       toast({
         title: "Update failed",
         description: err instanceof ApiError ? err.message : "Try again.",
@@ -322,7 +328,7 @@ export default function ProductDetailPage() {
                                 onChange={(e) => setName(e.currentTarget.value)}
                               />
                             </Field>
-                            <Field label="SKU" htmlFor="product-sku">
+                            <Field label="SKU" htmlFor="product-sku" error={skuError}>
                               <TextField
                                 id="product-sku"
                                 value={sku}

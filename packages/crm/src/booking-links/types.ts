@@ -74,10 +74,12 @@ export type BookingSlot = {
   endAt: string
 }
 
-/** Busy interval used to exclude slots (own bookings + the owner's calendar events). */
+/** A time the link's owner is taken: a booking or a calendar event. */
 export type BookingBusyInterval = {
   startAt: Date
   endAt: Date
+  /** Booked through the same link, so that link's buffers hold around it. */
+  sameLink?: boolean
 }
 
 export type BookingAvailabilityRuleInput = {
@@ -99,7 +101,10 @@ export type BookingLinksStore = {
   list(workspaceId: string, query: BookingLinkListQuery): Promise<BookingLinkListResult>
   findById(workspaceId: string, id: string): Promise<BookingLinkRecord | null>
   findWithRules(workspaceId: string, id: string): Promise<BookingLinkWithRules | null>
-  /** Public lookup: active links only, no workspace scope. */
+  /**
+   * Public lookup, no workspace scope: active links whose owner is still an
+   * active member. Nobody would turn up to a meeting with someone who left.
+   */
   findActiveBySlug(slug: string): Promise<BookingLinkWithRules | null>
   create(
     workspaceId: string,
@@ -120,6 +125,8 @@ export type BookingLinksStore = {
     rules: BookingAvailabilityRuleInput[],
     actorId?: string,
   ): Promise<BookingAvailabilityRuleRecord[]>
+  /** Those of the given people who are active members of the workspace right now. */
+  findActiveMembers(workspaceId: string, userIds: string[]): Promise<Set<string>>
   /** `workspaces.timezone` (IANA name). Defaults to `"UTC"`. */
   getWorkspaceTimezone(workspaceId: string): Promise<string>
   listBookings(
@@ -127,17 +134,21 @@ export type BookingLinksStore = {
     bookingLinkId: string,
     query: BookingListQuery,
   ): Promise<BookingListResult>
-  /** Busy start/end pairs only — no invitee PII crosses this boundary. */
-  listActiveBookingsInRange(
+  /**
+   * When the owner of a link is taken: confirmed bookings through any of
+   * their links, and confirmed calendar events they run or take part in.
+   * Times only — no title and nobody's details cross this boundary.
+   */
+  listBusyIntervals(
     workspaceId: string,
-    bookingLinkId: string,
+    link: { id: string; ownerId: string },
     fromUtc: Date,
     toUtc: Date,
   ): Promise<BookingBusyInterval[]>
   /**
    * Rejects with an error whose `code` is `"BOOKING_SLOT_TAKEN"` when the
-   * requested start is already confirmed — enforced by the database's
-   * partial unique index, not a check-then-insert race in this port.
+   * owner already has a confirmed booking at that time, through this link or
+   * another one. The database enforces it, not a check before the insert.
    */
   createBooking(
     workspaceId: string,
@@ -145,6 +156,10 @@ export type BookingLinksStore = {
     input: CreateBookingInput,
   ): Promise<BookingRecord>
   findBookingById(workspaceId: string, id: string): Promise<BookingRecord | null>
+  /**
+   * Null when the booking is unknown or already cancelled. When several
+   * requests cancel it at the same moment, only one of them gets the row.
+   */
   cancelBooking(
     workspaceId: string,
     id: string,
@@ -178,5 +193,5 @@ export type BookingLinksServiceDeps = {
   audit: AuditWriter<BookingLinkAuditInput>
   events?: EventEmitter
   /** The calendar domain service — a confirmed booking creates its event through it. */
-  calendar: Pick<CalendarService, "create" | "list" | "update" | "getWorkspaceTimezone">
+  calendar: Pick<CalendarService, "create" | "get" | "update">
 }

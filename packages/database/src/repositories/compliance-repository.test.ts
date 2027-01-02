@@ -41,6 +41,12 @@ function auditRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** As the query returns it: the row, and the name from the account of whoever did it. */
+const joined = (overrides: Parameters<typeof auditRow>[0] = {}) => ({
+  event: auditRow({ apiKeyId: null, apiKeyName: null, apiKeyHint: null, ...overrides }),
+  actorName: "Ada",
+})
+
 describe("compliance/audit-reader", () => {
   test("APPEND-ONLY: the reader exposes reads and nothing else", () => {
     const reader = createAuditLogReader() as unknown as Record<string, unknown>
@@ -60,10 +66,11 @@ describe("compliance/audit-reader", () => {
 
   test("audit rows are returned with ISO timestamps and cursor pagination", async () => {
     const reader = createAuditLogReader()
-    const page = await reader.list(mockDb([[auditRow(), auditRow({ id: "audit-2" })]]), WS, {
+    const page = await reader.list(mockDb([[joined(), joined({ id: "audit-2" })]]), WS, {
       limit: 1,
     })
     expect(page.data).toHaveLength(1)
+    expect(page.data[0]).toMatchObject({ actorName: "Ada", apiKey: null })
     expect(page.data[0]?.createdAt).toBe("2026-03-01T00:00:00.000Z")
     expect(page.pagination.nextCursor).toBe("2026-03-01T00:00:00.000Z|audit-1")
     expect(page.pagination.limit).toBe(1)
@@ -71,7 +78,7 @@ describe("compliance/audit-reader", () => {
 
   test("a single audit event reads back, and a missing one is null", async () => {
     const reader = createAuditLogReader()
-    expect((await reader.findById(mockDb([[auditRow()]]), WS, "audit-1"))?.action).toBe(
+    expect((await reader.findById(mockDb([[joined()]]), WS, "audit-1"))?.action).toBe(
       "settings.update",
     )
     expect(await reader.findById(mockDb([[]]), WS, "nope")).toBeNull()

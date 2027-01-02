@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type Session } from "@unsealed-crm/auth"
 import {
   createPublicApiKeySchema,
@@ -69,10 +69,7 @@ function serviceContextOf(c: Context<AppEnv>) {
 
 // Takes a bare `Context`: zod-validator's hook hands back an untyped one.
 function invalid(c: Context, message: string, details?: unknown) {
-  return c.json(
-    errorEnvelope("VALIDATION_ERROR", message, c.req.header("x-request-id") ?? undefined, details),
-    400,
-  )
+  return c.json(errorEnvelope("VALIDATION_ERROR", message, c.get("requestId"), details), 400)
 }
 
 function mapError(c: Context<AppEnv>, err: unknown) {
@@ -81,8 +78,8 @@ function mapError(c: Context<AppEnv>, err: unknown) {
     return c.json(errorEnvelope("FORBIDDEN", err.message, requestId), 403)
   }
   if (err instanceof WebhookUrlNotAllowedError) {
-    // The reason names the rule that fired ("in the blocked range 10/8"),
-    // which is what an admin needs, and reveals nothing about the network.
+    // The reason names the rule that fired ("reserved: 10.0.0.0/8"), which is
+    // what an admin needs, and reveals nothing about the network.
     return c.json(errorEnvelope(err.code, err.message, requestId), 400)
   }
   if (err instanceof z.ZodError) {

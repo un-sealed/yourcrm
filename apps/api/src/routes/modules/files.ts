@@ -1,4 +1,3 @@
-import { zValidator } from "@hono/zod-validator"
 import { roleInWorkspace, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   confirmUploadSchema,
@@ -13,13 +12,15 @@ import {
 } from "@unsealed-crm/crm/src/files"
 import { PermissionDeniedError } from "@unsealed-crm/permissions"
 import { createDefaultFilesService } from "@unsealed-crm/runtime/src/services/files"
-import { errorEnvelope, paginatedEnvelopeSchema, validationDetails } from "@unsealed-crm/validation"
+import { errorEnvelope, paginatedEnvelopeSchema } from "@unsealed-crm/validation"
 import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
 import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
 import { storageUnavailable } from "../../lib/storage"
+import { rejectInvalid } from "../../lib/validation-hook"
+import { zValidator } from "../../lib/validator"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -92,18 +93,8 @@ function valid<Target extends "json" | "query", Schema extends z.ZodType>(
   target: Target,
   schema: Schema,
 ) {
-  return zValidator(target, schema, (result, c) => {
-    if (result.success) return
-    return c.json(
-      errorEnvelope(
-        "VALIDATION_ERROR",
-        target === "json" ? "Invalid request body" : "Invalid query parameters",
-        c.req.header("x-request-id") ?? undefined,
-        validationDetails(result.error),
-      ),
-      400,
-    )
-  })
+  const message = target === "json" ? "Invalid request body" : "Invalid query parameters"
+  return zValidator(target, schema, rejectInvalid(message))
 }
 
 export function createRoutes(deps: FilesRouteDeps = {}) {

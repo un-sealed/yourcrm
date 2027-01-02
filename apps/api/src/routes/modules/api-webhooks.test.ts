@@ -134,6 +134,8 @@ function makeFakeService() {
       recordAttempt: async () => null,
     },
     apiKeys: {
+      creatorRoles: async (_workspaceId, userIds) =>
+        new Map(userIds.map((id) => [id, "owner"] as const)),
       list: async (workspaceId, query) => ({
         data: [...keys.values()].filter((row) => row.workspaceId === workspaceId).map(publicKeyOf),
         pagination: { nextCursor: null, limit: query.limit ?? 25 },
@@ -168,6 +170,8 @@ function makeFakeService() {
           workspaceId: row.workspaceId,
           name: row.name,
           role: row.role,
+          keyPrefix: row.keyPrefix,
+          lastFour: row.lastFour,
           scope: row.scope,
           createdBy: (row.createdBy as string | null) ?? null,
           expiresAt: null,
@@ -465,6 +469,8 @@ describe("api/api-webhooks/api-key-auth", () => {
       workspaceId: WORKSPACE,
       name: "CI",
       role: "member",
+      keyPrefix: "ucrm_sk",
+      lastFour: "abcd",
       scope: "api",
       createdBy: "user_7",
       expiresAt: new Date("2030-01-01T00:00:00.000Z"),
@@ -478,10 +484,8 @@ describe("api/api-webhooks/api-key-auth", () => {
     expect(built.user.name).toBe("API key: CI")
     expect(built.expiresAt).toBe("2030-01-01T00:00:00.000Z")
 
-    // An unrecognised stored role fails closed, to viewer.
-    expect(sessionFromPublicApiKey({ ...resolved, role: "superuser" }).memberships[0]?.role).toBe(
-      "viewer",
-    )
+    // A stored role we do not know gives no membership, so the policy refuses the key everything.
+    expect(sessionFromPublicApiKey({ ...resolved, role: "superuser" }).memberships).toEqual([])
     // No issuer left: fall back to the key's own (uuid) id.
     expect(sessionFromPublicApiKey({ ...resolved, createdBy: null }).user.id).toBe("key_1")
   })

@@ -1,6 +1,7 @@
-import { and, desc, eq, gte, ilike, isNull, lte, or, type SQL } from "drizzle-orm"
+import { and, desc, eq, exists, gte, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
-import { auditEvents } from "../schema/system"
+import { memberships, users } from "../schema/core"
+import { auditEvents, type AuditEvent } from "../schema/system"
 import { dataRequests } from "../schema/settings"
 import {
   clampSettingsLimit,
@@ -32,6 +33,10 @@ export type AuditEventReadRow = {
   id: string
   workspaceId: string
   actorId: string | null
+  /** Null for the system, and for a person whose account no longer exists. */
+  actorName: string | null
+  /** Set when the change was made with an API key. The actor is who made the key. */
+  apiKey: { id: string; name: string; hint: string } | null
   action: string
   object: string
   recordId: string | null
@@ -64,23 +69,22 @@ function iso(value: Date | string | null): string | null {
   return value === null ? null : isoRequired(value)
 }
 
-function toAuditRow(row: {
-  id: string
-  workspaceId: string
-  actorId: string | null
-  action: string
-  object: string
-  recordId: string | null
-  before: unknown
-  after: unknown
-  correlationId: string | null
-  source: string
-  createdAt: Date | string
+function toAuditRow({
+  event: row,
+  actorName,
+}: {
+  event: AuditEvent
+  actorName: string | null
 }): AuditEventReadRow {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
     actorId: row.actorId,
+    actorName,
+    apiKey:
+      row.apiKeyId === null
+        ? null
+        : { id: row.apiKeyId, name: row.apiKeyName ?? "", hint: row.apiKeyHint ?? "" },
     action: row.action,
     object: row.object,
     recordId: row.recordId,
@@ -90,6 +94,24 @@ function toAuditRow(row: {
     source: row.source,
     createdAt: isoRequired(row.createdAt),
   }
+}
+
+/** A name is optional, so somebody without one is shown by their email address. */
+const actorName = sql<string | null>`coalesce(${users.name}, ${users.email})`
+
+/**
+ * Who did it, by name, as long as they are or once were a member of the same
+ * workspace. User ids belong to no workspace, so the id alone must not be
+ * enough to learn a name.
+ */
+function actorKnownHere(db: Database): SQL | undefined {
+  const membership = db
+    .select({ one: sql`1` })
+    .from(memberships)
+    .where(
+      and(eq(memberships.userId, users.id), eq(memberships.workspaceId, auditEvents.workspaceId)),
+    )
+  return and(eq(users.id, auditEvents.actorId), exists(membership))
 }
 
 /**
@@ -125,8 +147,9 @@ export function createAuditLogReader() {
         )
       }
       const rows = await db
-        .select()
+        .select({ event: auditEvents, actorName })
         .from(auditEvents)
+        .leftJoin(users, actorKnownHere(db))
         .where(and(...conditions))
         .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
         .limit(limit + 1)
@@ -139,8 +162,9 @@ export function createAuditLogReader() {
       id: string,
     ): Promise<AuditEventReadRow | null> {
       const rows = await db
-        .select()
+        .select({ event: auditEvents, actorName })
         .from(auditEvents)
+        .leftJoin(users, actorKnownHere(db))
         .where(and(eq(auditEvents.id, id), eq(auditEvents.workspaceId, workspaceId)))
         .limit(1)
       const row = rows[0]

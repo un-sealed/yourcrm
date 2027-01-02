@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { z } from "zod"
 import { auditEvents, type AuditEvent, type NewAuditEvent } from "./schema"
 import type { Database } from "./client"
@@ -29,6 +30,22 @@ export type WriteAuditInput = {
   createdBy?: string | null
 }
 
+/** An API key as the audit log names it. `hint` is the part people can see, such as `ucrm_sk_…ab12`. */
+export type AuditApiKey = { id: string; name: string; hint: string }
+
+const apiKeyOfRequest = new AsyncLocalStorage<AuditApiKey>()
+
+/**
+ * Mark everything `work` writes to the audit log as done with this API key.
+ *
+ * A key acts as the person who made it, so no service can tell the two apart,
+ * and every module writes its own audit rows. Whoever checks the key wraps the
+ * request in this once instead.
+ */
+export function withAuditApiKey<T>(key: AuditApiKey, work: () => T): T {
+  return apiKeyOfRequest.run(key, work)
+}
+
 /**
  * Minimal database surface `writeAudit` needs. Both the shared `Database`
  * client and a Drizzle transaction handle expose `insert`, so callers inside
@@ -49,6 +66,9 @@ export type AuditDb = Pick<Database, "insert">
  * only inserts, never updates or deletes.
  */
 export async function writeAudit(db: AuditDb, input: WriteAuditInput): Promise<AuditEvent[]> {
+  // An automation that a change sets off runs in the same call, but it is the
+  // workflow that acts, not the key.
+  const apiKey = input.source === "automation" ? undefined : apiKeyOfRequest.getStore()
   const values: NewAuditEvent = {
     workspaceId: input.workspaceId,
     actorId: input.actorId ?? null,
@@ -60,6 +80,9 @@ export async function writeAudit(db: AuditDb, input: WriteAuditInput): Promise<A
     correlationId: input.correlationId ?? null,
     source: input.source ?? "user",
     createdBy: input.createdBy ?? input.actorId ?? null,
+    apiKeyId: apiKey?.id ?? null,
+    apiKeyName: apiKey?.name ?? null,
+    apiKeyHint: apiKey?.hint ?? null,
   }
   return db.insert(auditEvents).values(values).returning()
 }

@@ -79,7 +79,40 @@ export type PublicApiKey = {
   expiresAt?: string | null
   lastUsedAt?: string | null
   revokedAt?: string | null
+  /** Whether it works right now, and if not, why. */
+  state: "active" | "revoked" | "expired" | "creator_left"
+  /** What it may do right now: never more than the person who made it. */
+  effectiveRole: string
   createdAt?: string | null
+}
+
+/** What the list says about a key, with the reason when it does less than it was made for. */
+export function describeApiKey(key: Pick<PublicApiKey, "role" | "state" | "effectiveRole">): {
+  label: string
+  tone: "info" | "secondary" | "warning"
+  reason: string | null
+} {
+  switch (key.state) {
+    case "revoked":
+      return { label: "Revoked", tone: "secondary", reason: null }
+    case "expired":
+      return { label: "Expired", tone: "secondary", reason: "Create a new key to replace it." }
+    case "creator_left":
+      return {
+        label: "Not working",
+        tone: "warning",
+        reason: "The person who created it is no longer an active member.",
+      }
+    case "active":
+      return {
+        label: key.effectiveRole,
+        tone: "info",
+        reason:
+          key.effectiveRole === key.role
+            ? null
+            : `Created as ${key.role}. The person who created it is ${key.effectiveRole} now, and a key never has more rights.`,
+      }
+  }
 }
 
 /** Returned by create ONLY. */

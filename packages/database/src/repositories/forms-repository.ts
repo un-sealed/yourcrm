@@ -47,7 +47,6 @@ export type UpdateFormFieldInput = Partial<
 export type CreateSubmissionInput = {
   values: Record<string, unknown>
   submitterEmail?: string | null
-  ipHash?: string | null
   userAgent?: string | null
 }
 
@@ -397,7 +396,6 @@ export function createFormsRepository() {
           formId,
           values: input.values,
           submitterEmail: input.submitterEmail ?? null,
-          ipHash: input.ipHash ?? null,
           userAgent: input.userAgent ?? null,
           ...(actorId === undefined ? {} : { createdBy: actorId, updatedBy: actorId }),
         })

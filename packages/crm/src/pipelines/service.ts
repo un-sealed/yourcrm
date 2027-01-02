@@ -1,6 +1,6 @@
 import { PipelineEvents, createEvent, getEventBus } from "@unsealed-crm/events"
 import { requirePermission } from "@unsealed-crm/permissions"
-import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
+import { paginationQuerySchema, patchSchema, RefusedError } from "@unsealed-crm/validation"
 import { z } from "zod"
 import type {
   PipelineListResult,
@@ -393,6 +393,16 @@ export function createPipelinesService(deps: PipelinesServiceDeps) {
     requirePermission(permissionOf(ctx, "admin"))
     const input = reorderStagesSchema.parse(rawInput)
     const before = await get(ctx, pipelineId)
+    const stageIds = new Set(before.stages.map((s) => s.id))
+    const ordered = new Set(input.order)
+    const eachOnce = input.order.length === stageIds.size && ordered.size === stageIds.size
+    // Usually a colleague added or removed a stage meanwhile.
+    if (!eachOnce || !input.order.every((id) => stageIds.has(id))) {
+      throw new RefusedError(
+        "The stages of this pipeline have changed. Reload the page and order them again.",
+        "order",
+      )
+    }
     const stages = await deps.store.reorderStages(
       ctx.workspaceId,
       pipelineId,

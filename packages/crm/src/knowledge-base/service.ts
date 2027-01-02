@@ -134,7 +134,7 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     const input = createKbCategorySchema.parse(rawInput)
     const slug = parseKbSlug(input.slug)
     const clash = await deps.categories.findBySlug(ctx.workspaceId, slug)
-    if (clash) throw new KbConflictError(`a category with slug "${slug}" already exists`)
+    if (clash) throw new KbConflictError("A category with this address already exists.")
     const category = await deps.categories.create(ctx.workspaceId, { ...input, slug }, ctx.actorId)
     await deps.audit({
       workspaceId: ctx.workspaceId,
@@ -236,7 +236,7 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
     const input = createKbArticleSchema.parse(rawInput)
     const slug = parseKbSlug(input.slug)
     const clash = await deps.articles.findBySlug(ctx.workspaceId, slug)
-    if (clash) throw new KbConflictError(`an article with slug "${slug}" already exists`)
+    if (clash) throw new KbConflictError("An article with this address already exists.")
     if (input.categoryId) {
       const category = await deps.categories.findById(ctx.workspaceId, input.categoryId)
       if (!category) throw new KbCategoryNotFoundError(input.categoryId)
@@ -273,7 +273,7 @@ export function createKnowledgeBaseService(deps: KnowledgeBaseServiceDeps) {
       const slug = parseKbSlug(patch.slug)
       const clash = await deps.articles.findBySlug(ctx.workspaceId, slug)
       if (clash && clash.id !== id) {
-        throw new KbConflictError(`an article with slug "${slug}" already exists`)
+        throw new KbConflictError("An article with this address already exists.")
       }
       values.slug = slug
     }

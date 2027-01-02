@@ -24,6 +24,7 @@ export {
   fromWorkspaceLocalParts,
   localCalendarDateKey,
   toWorkspaceLocalParts,
+  isTimeZone,
 } from "./timezone"
 export type { LocalDateTimeParts, WallClockParts } from "./timezone"
 export type {

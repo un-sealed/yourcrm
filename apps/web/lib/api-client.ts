@@ -8,6 +8,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly requestId?: string,
+    /** What is wrong per field; read it through `fieldErrorOf()` in `lib/field-errors.ts`. */
+    readonly details?: unknown,
   ) {
     super(message)
     this.name = "ApiError"
@@ -86,7 +88,8 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
       json && typeof json === "object" && "error" in json
         ? json.error
         : { code: "REQUEST_FAILED", message: res.statusText }
-    throw new ApiError(err.code, err.message, res.status, requestIdHeader)
+    const details = "details" in err ? err.details : undefined
+    throw new ApiError(err.code, err.message, res.status, requestIdHeader, details)
   }
   return json as T
 }

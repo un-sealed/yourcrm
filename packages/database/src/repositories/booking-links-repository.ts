@@ -1,5 +1,6 @@
-import { and, eq, gte, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm"
+import { and, eq, exists, gt, ilike, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm"
 import type { Database } from "../client"
+import { calendarEventAttendees, calendarEvents } from "../schema/calendar"
 import { workspaces } from "../schema/core"
 import {
   bookingAvailabilityRules,
@@ -14,8 +15,13 @@ import {
   type NewBookingAvailabilityRule,
   type NewBookingLink,
 } from "../schema/booking-links"
-import { isUniqueViolation } from "../postgres-errors"
-import { assertSameWorkspace, createBaseRepository } from "./base-repository"
+import { isExclusionViolation, isUniqueViolation } from "../postgres-errors"
+import { findActiveMemberRole } from "./active-member"
+import {
+  assertSameWorkspace,
+  createBaseRepository,
+  ReferenceNotFoundError,
+} from "./base-repository"
 
 /**
  * Booking Links repository (spec 48-booking-links, P0) — mirrors the
@@ -24,10 +30,11 @@ import { assertSameWorkspace, createBaseRepository } from "./base-repository"
  * the domain service needs.
  */
 
+/** The visitor reads this message as it stands. */
 export class BookingSlotTakenError extends Error {
   readonly code = "BOOKING_SLOT_TAKEN"
-  constructor(startsAt: Date) {
-    super(`booking.create: the slot starting at ${startsAt.toISOString()} was just taken`)
+  constructor() {
+    super("This time was just taken. Please choose another one.")
     this.name = "BookingSlotTakenError"
   }
 }
@@ -288,7 +295,11 @@ export function createBookingLinksRepository() {
       return { bookingLink, rules }
     },
 
-    /** Public lookup by slug — active links only, no workspace scope required. */
+    /**
+     * Public lookup by slug, no workspace scope: active links only, and only
+     * while their owner is an active member. A link of somebody who left would
+     * go on collecting meetings nobody turns up to.
+     */
     async findActiveBySlug(db: Database, slug: string): Promise<BookingLinkWithRules | null> {
       const rows = await db
         .select()
@@ -305,6 +316,8 @@ export function createBookingLinksRepository() {
         .limit(1)
       const bookingLink = rows[0]
       if (!bookingLink) return null
+      const role = await findActiveMemberRole(db, bookingLink.workspaceId, bookingLink.ownerId)
+      if (role === null) return null
       const rules = await db
         .select()
         .from(bookingAvailabilityRules)
@@ -370,36 +383,91 @@ export function createBookingLinksRepository() {
       return { data: result.data as Booking[], pagination: result.pagination }
     },
 
-    /** Busy intervals (start/end only — no invitee PII) for a link in a UTC range. */
-    async listActiveBookingsInRange(
+    /**
+     * When a link's owner is taken between two instants: confirmed bookings
+     * through any of their links, and confirmed calendar events they run or
+     * have not declined. Times only, so that nothing private can reach the
+     * public page.
+     *
+     * Every booking the insert below would refuse has to be in here, or a
+     * visitor is offered a time that can never be booked.
+     */
+    async listBusyIntervals(
       db: Database,
       workspaceId: string,
-      bookingLinkId: string,
+      link: { id: string; ownerId: string },
       fromUtc: Date,
       toUtc: Date,
-    ): Promise<{ startsAt: Date; endsAt: Date }[]> {
-      const rows = await db
-        .select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt })
-        .from(bookings)
-        .where(
-          and(
-            eq(bookings.workspaceId, workspaceId),
-            eq(bookings.bookingLinkId, bookingLinkId),
-            eq(bookings.status, "confirmed"),
-            isNull(bookings.deletedAt),
-            gte(bookings.endsAt, fromUtc),
-            lte(bookings.startsAt, toUtc),
+    ): Promise<{ startAt: Date; endAt: Date; sameLink: boolean }[]> {
+      const [booked, events] = await Promise.all([
+        db
+          .select({
+            startAt: bookings.startsAt,
+            endAt: bookings.endsAt,
+            bookingLinkId: bookings.bookingLinkId,
+          })
+          .from(bookings)
+          .where(
+            and(
+              eq(bookings.workspaceId, workspaceId),
+              or(eq(bookings.bookingLinkId, link.id), eq(bookings.hostId, link.ownerId)),
+              eq(bookings.status, "confirmed"),
+              isNull(bookings.deletedAt),
+              gt(bookings.endsAt, fromUtc),
+              lt(bookings.startsAt, toUtc),
+            ),
           ),
-        )
-      return rows
+        db
+          .select({ startAt: calendarEvents.startAt, endAt: calendarEvents.endAt })
+          .from(calendarEvents)
+          .where(
+            and(
+              eq(calendarEvents.workspaceId, workspaceId),
+              eq(calendarEvents.status, "confirmed"),
+              isNull(calendarEvents.deletedAt),
+              gt(calendarEvents.endAt, fromUtc),
+              lt(calendarEvents.startAt, toUtc),
+              or(
+                eq(calendarEvents.ownerId, link.ownerId),
+                exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(calendarEventAttendees)
+                    .where(
+                      and(
+                        eq(calendarEventAttendees.eventId, calendarEvents.id),
+                        eq(calendarEventAttendees.workspaceId, workspaceId),
+                        eq(calendarEventAttendees.userId, link.ownerId),
+                        ne(calendarEventAttendees.responseStatus, "declined"),
+                        isNull(calendarEventAttendees.deletedAt),
+                      ),
+                    ),
+                ),
+              ),
+            ),
+          ),
+      ])
+      return [
+        ...booked.map((row) => ({
+          startAt: row.startAt,
+          endAt: row.endAt,
+          sameLink: row.bookingLinkId === link.id,
+        })),
+        ...events.map((row) => ({ ...row, sameLink: false })),
+      ]
     },
 
     /**
-     * Insert a confirmed booking. The database's partial unique index
-     * (`bookings_link_start_uidx`) is the actual double-booking guard: a
-     * concurrent insert for the same `(bookingLinkId, startsAt)` fails with
-     * Postgres 23505, translated here into `BookingSlotTakenError` instead
-     * of leaking a raw driver error to the domain service.
+     * Insert a confirmed booking. Two visitors can take the same time at the
+     * same moment, and both found it free a moment earlier. The database lets
+     * one of them in: `bookings_host_overlap_excl` refuses a confirmed booking
+     * that overlaps another one of the same person in this workspace, whichever
+     * of their links it came through. The loser gets `BookingSlotTakenError`.
+     *
+     * The bookings of one person take turns. Overlapping inserts would
+     * otherwise wait for each other inside the constraint until Postgres ends
+     * one as a deadlock, a second later and with an error that says nothing
+     * about the time being taken.
      */
     async createBooking(
       db: Database,
@@ -412,6 +480,8 @@ export function createBookingLinksRepository() {
       if (endsAt.getTime() < startsAt.getTime()) {
         throw new Error("booking-links.book: endsAt must not be before startsAt")
       }
+      const link = await this.findById(db, workspaceId, bookingLinkId)
+      if (!link) throw new ReferenceNotFoundError("booking link")
       const values: NewBooking = {
         workspaceId,
         bookingLinkId,
@@ -423,14 +493,20 @@ export function createBookingLinksRepository() {
         status: "confirmed",
         notes: input.notes?.trim() || null,
       }
-      await assertSameWorkspace(db, bookingLinks, workspaceId, bookingLinkId, "booking link")
       try {
-        const rows = await db.insert(bookings).values(values).returning()
+        const rows = await db.transaction(async (tx) => {
+          const turn = `bookings:${link.ownerId}`
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${turn}, 0))`)
+          return tx
+            .insert(bookings)
+            .values({ ...values, hostId: link.ownerId })
+            .returning()
+        })
         const row = rows[0]
         if (!row) throw new Error("booking-links.book: insert returned no rows")
         return row
       } catch (err) {
-        if (isUniqueViolation(err)) throw new BookingSlotTakenError(startsAt)
+        if (isUniqueViolation(err) || isExclusionViolation(err)) throw new BookingSlotTakenError()
         throw err
       }
     },
@@ -450,6 +526,10 @@ export function createBookingLinksRepository() {
       return rows[0] ?? null
     },
 
+    /**
+     * Null when there is nothing to cancel, which includes a booking somebody
+     * else cancelled a moment ago: of several requests, one gets the row.
+     */
     async cancelBooking(
       db: Database,
       workspaceId: string,
@@ -465,7 +545,13 @@ export function createBookingLinksRepository() {
           updatedAt: new Date(),
           ...(actorId === undefined ? {} : { updatedBy: actorId }),
         })
-        .where(and(eq(bookings.id, id), eq(bookings.workspaceId, workspaceId)))
+        .where(
+          and(
+            eq(bookings.id, id),
+            eq(bookings.workspaceId, workspaceId),
+            ne(bookings.status, "cancelled"),
+          ),
+        )
         .returning()
       return rows[0] ?? null
     },

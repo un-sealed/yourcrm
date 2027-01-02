@@ -1,5 +1,7 @@
 import { z } from "zod"
 import { paginationQuerySchema, patchSchema } from "@unsealed-crm/validation"
+import { isTimeZone } from "../calendar"
+import { calendarDaysBetween } from "./slots"
 
 /**
  * Booking Links zod schemas. Services validate inputs with these; API
@@ -14,7 +16,13 @@ const slugSchema = z
   .min(3)
   .max(160)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug must be lowercase, alphanumeric and hyphen-separated")
-const timezoneSchema = z.string().trim().min(1).max(64)
+/** Checked here: an unknown zone is otherwise a RangeError deep in the slot maths. */
+const timezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine(isTimeZone, { error: "Unknown time zone" })
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD")
 
 export const BOOKING_LINK_STATUSES = ["active", "archived"] as const
@@ -80,9 +88,15 @@ export const bookingQuerySchema = paginationQuerySchema.omit({ sort: true }).ext
 })
 
 /**
+ * Anyone may ask for the free times of a link, and working out 27 years of
+ * them kept the whole API busy for 26 seconds. The booking page asks for a week.
+ */
+const MAX_AVAILABILITY_DAYS = 62
+
+/**
  * Public availability request: an invitee-local calendar-date range plus
- * the invitee's IANA timezone. Capped at 62 days to bound server work — a
- * link's own `maxDaysAhead` is the real business-horizon limit.
+ * the invitee's IANA timezone. How far ahead a visitor can book is up to the
+ * link (`maxDaysAhead`), not to this range.
  */
 export const bookingAvailabilityQuerySchema = z
   .object({
@@ -91,6 +105,10 @@ export const bookingAvailabilityQuerySchema = z
     timezone: timezoneSchema,
   })
   .refine((v) => v.to >= v.from, { message: "to must not be before from", path: ["to"] })
+  .refine((v) => calendarDaysBetween(v.from, v.to) < MAX_AVAILABILITY_DAYS, {
+    message: `Ask for at most ${MAX_AVAILABILITY_DAYS} days at once`,
+    path: ["to"],
+  })
 
 export type BookingAvailabilityQuery = z.infer<typeof bookingAvailabilityQuerySchema>
 
@@ -146,6 +164,8 @@ export const bookingLinkSchema = z.object({
   maxDaysAhead: z.number(),
   location: z.string().nullable().optional(),
   status: z.string(),
+  /** False once the owner has left the workspace: the public page is closed then. */
+  ownerActive: z.boolean(),
   createdAt: z.unknown(),
   updatedAt: z.unknown(),
 })

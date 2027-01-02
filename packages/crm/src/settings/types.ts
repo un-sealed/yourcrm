@@ -251,6 +251,9 @@ export type WorkspaceAuditRecord = {
   id: string
   workspaceId: string
   actorId: string | null
+  actorName: string | null
+  /** Set when the change was made with an API key. The actor is who made the key. */
+  apiKey: { id: string; name: string; hint: string } | null
   action: string
   object: string
   recordId: string | null

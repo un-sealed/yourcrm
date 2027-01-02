@@ -1,4 +1,4 @@
-import { zValidator } from "@hono/zod-validator"
+import { zValidator } from "../../lib/validator"
 import { roleInWorkspace, type RateLimiter, type Session } from "@unsealed-crm/auth"
 import {
   createFormsService,
@@ -13,6 +13,7 @@ import {
   submitFormSchema,
   updateFormFieldSchema,
   updateFormSchema,
+  type FormSubmissionDto,
   type FormsService,
 } from "@unsealed-crm/crm/src/forms"
 import { getDb, writeAudit } from "@unsealed-crm/database"
@@ -31,8 +32,9 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import { z } from "zod"
 import type { AppEnv } from "../../hono-env"
-import { clientIpOf, rateLimitAddressOf } from "../../lib/client-ip"
+import { rateLimitAddressOf } from "../../lib/client-ip"
 import { createRateLimiter, tooManyRequests } from "../../lib/rate-limit"
+import { rejectInvalid } from "../../lib/validation-hook"
 import { requireSession } from "../../middleware/auth"
 import { zodToJsonSchema } from "../../openapi/zod-to-json-schema"
 
@@ -175,15 +177,10 @@ function mapError(c: Context<AppEnv>, err: unknown) {
   throw err
 }
 
-function sha256Hex(value: string): string {
-  let h1 = 0x811c9dc5
-  let h2 = 0x01000193
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i)
-    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0
-    h2 = Math.imul(h2 ^ (code + 31), 0x01000193) >>> 0
-  }
-  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`
+/** What a stranger gets back: their own answers, nothing about the workspace. */
+function publicSubmission(row: FormSubmissionDto): FormSubmissionDto {
+  const { id, formId, values, submitterEmail, createdAt } = row
+  return { id, formId, values, submitterEmail, createdAt }
 }
 
 export function createRoutes(deps: FormsRouteDeps = {}) {
@@ -208,19 +205,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
 
   app.post(
     "/:id/submit",
-    zValidator("json", submitFormSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid submission body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", submitFormSchema, rejectInvalid("Invalid submission body")),
     async (c) => {
       try {
         const formId = c.req.param("id")
@@ -236,11 +221,10 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
           )
         }
         const submission = await service().submit(formId, c.req.valid("json"), {
-          ipHash: sha256Hex(`${formId}:${clientIpOf(c)}`),
           userAgent: c.req.header("user-agent")?.slice(0, 500),
           correlationId: c.get("requestId") as string | undefined,
         })
-        return c.json({ data: submission }, 201)
+        return c.json({ data: publicSubmission(formSubmissionSchema.parse(submission)) }, 201)
       } catch (err) {
         return mapError(c, err)
       }
@@ -251,19 +235,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   app.get(
     "/",
     requireSession(),
-    zValidator("query", formQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", formQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().list(serviceContextOf(c), c.req.valid("query"))
@@ -286,19 +258,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   app.post(
     "/",
     requireSession(),
-    zValidator("json", createFormSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", createFormSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const form = await service().create(serviceContextOf(c), c.req.valid("json"))
@@ -312,19 +272,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   app.patch(
     "/:id",
     requireSession(),
-    zValidator("json", updateFormSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateFormSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const form = await service().update(
@@ -361,19 +309,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   app.post(
     "/:id/fields",
     requireSession(),
-    zValidator("json", formFieldInputSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", formFieldInputSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const field = await service().addField(
@@ -391,19 +327,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   app.patch(
     "/:id/fields/:fieldId",
     requireSession(),
-    zValidator("json", updateFormFieldSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", updateFormFieldSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const field = await service().updateField(
@@ -431,19 +355,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   app.post(
     "/:id/fields/reorder",
     requireSession(),
-    zValidator("json", reorderFormFieldsSchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid request body",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("json", reorderFormFieldsSchema, rejectInvalid("Invalid request body")),
     async (c) => {
       try {
         const fields = await service().reorderFields(
@@ -462,19 +374,7 @@ export function createRoutes(deps: FormsRouteDeps = {}) {
   app.get(
     "/:id/submissions",
     requireSession(),
-    zValidator("query", submissionQuerySchema, (result, c) => {
-      if (!result.success) {
-        return c.json(
-          errorEnvelope(
-            "VALIDATION_ERROR",
-            "Invalid query parameters",
-            c.req.header("x-request-id") ?? undefined,
-            validationDetails(result.error),
-          ),
-          400,
-        )
-      }
-    }),
+    zValidator("query", submissionQuerySchema, rejectInvalid("Invalid query parameters")),
     async (c) => {
       try {
         const result = await service().listSubmissions(

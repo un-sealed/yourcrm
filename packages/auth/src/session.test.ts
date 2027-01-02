@@ -13,6 +13,13 @@ describe("auth/session", () => {
   test("role resolves from memberships", () => {
     expect(roleInWorkspace(devSession())).toBe("owner")
   })
+
+  test("without a membership in the active workspace there is no role, not even viewer", () => {
+    expect(roleInWorkspace(null)).toBe("none")
+    expect(roleInWorkspace(devSession({ memberships: [] }))).toBe("none")
+    expect(roleInWorkspace(devSession({ workspaceId: "ws_other" }))).toBe("none")
+    expect(roleInWorkspace({ ...devSession(), workspaceId: undefined })).toBe("none")
+  })
 })
 
 describe("auth/isSystemAdmin", () => {

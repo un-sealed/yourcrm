@@ -18,6 +18,7 @@ import {
   toast,
 } from "@unsealed-crm/ui"
 import { ApiError, apiFetch } from "@/lib/api-client"
+import { fieldErrorOf } from "@/lib/field-errors"
 import {
   BackLink,
   Card,
@@ -56,6 +57,7 @@ export default function ArticleDetailPage() {
   const [tab, setTab] = useState("read")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [slugError, setSlugError] = useState<string | null>(null)
   const [title, setTitle] = useState("")
   const [slug, setSlug] = useState("")
   const [categoryId, setCategoryId] = useState("")
@@ -100,6 +102,7 @@ export default function ArticleDetailPage() {
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
+    setSlugError(null)
     try {
       const updated = await apiFetch<KbArticle>(`/api/v1/knowledge-base/articles/${id}`, {
         method: "PATCH",
@@ -113,6 +116,9 @@ export default function ArticleDetailPage() {
       setArticle(updated)
       toast({ title: "Article updated" })
     } catch (err) {
+      const taken = fieldErrorOf(err, "slug") ?? null
+      setSlugError(taken)
+      if (taken !== null) return
       toast({
         title: "Update failed",
         description: err instanceof ApiError ? err.message : "Try again.",
@@ -298,6 +304,7 @@ export default function ArticleDetailPage() {
                         <Field
                           label="Slug"
                           htmlFor="kb-edit-slug"
+                          error={slugError}
                           hint="Lowercase letters, numbers and single - or _ separators. Must be unique in this workspace."
                         >
                           <TextField

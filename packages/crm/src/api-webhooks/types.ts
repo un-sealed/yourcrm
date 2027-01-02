@@ -61,6 +61,9 @@ export type PublicApiKeyRecord = Record<string, unknown> & {
   scope: string
   keyPrefix: string
   lastFour: string
+  createdBy?: string | null
+  expiresAt?: Date | string | null
+  revokedAt?: Date | string | null
 }
 
 /** What the auth path needs from a presented key. Carries no key material. */
@@ -69,6 +72,8 @@ export type ResolvedPublicApiKey = {
   workspaceId: string
   name: string
   role: string
+  keyPrefix: string
+  lastFour: string
   /**
    * Where it may be used. Whoever lets a key in has to check this: a key for
    * assistants has a role like any other, and `requirePermission()` sees
@@ -269,6 +274,8 @@ export type PublicApiKeyStore = {
    */
   findByRawKey(rawKey: string, now: Date): Promise<ResolvedPublicApiKey | null>
   touchLastUsed(workspaceId: string, id: string, at: Date): Promise<void>
+  /** The roles of these people in the workspace today. Who is not an active member is missing. */
+  creatorRoles(workspaceId: string, userIds: string[]): Promise<Map<string, string>>
   revoke(workspaceId: string, id: string, actorId?: string): Promise<PublicApiKeyRecord | null>
 }
 
@@ -304,8 +311,8 @@ export type WebhookTransportRequest = {
   body: string
   timeoutMs: number
   /**
-   * Addresses the SSRF guard just vetted. A transport that can pin its
-   * socket should pin one of these — see the TOCTOU note in url-guard.ts.
+   * Addresses the SSRF guard just vetted. A transport connects to one of
+   * these and never looks the name up again, see url-guard.ts.
    */
   resolvedAddresses: string[]
 }

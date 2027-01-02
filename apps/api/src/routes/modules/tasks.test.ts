@@ -154,7 +154,7 @@ describe("api/tasks", () => {
     const res = await api.post("/api/v1/tasks", { title: "Nope" })
     expect(res.status).toBe(403)
     const err = res.expectError("FORBIDDEN")
-    expect(err.error.message).toContain("create")
+    expect(err.error.message).toContain("Viewers cannot do this")
   })
 
   test("complete and reopen round-trip", async () => {
