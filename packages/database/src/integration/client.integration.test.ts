@@ -45,10 +45,13 @@ describe.skipIf(!TEST_DATABASE_URL)("connection pool against Postgres", () => {
 
   test("never opens more connections than DATABASE_POOL_MAX", async () => {
     const db = getDb(database.url)
-    const queries = Array.from({ length: 8 }, () => db.execute(sql`SELECT pg_sleep(${0.1})`))
+    // A drizzle query starts when it is awaited, which Promise.all does here.
+    const queries = Promise.all(
+      Array.from({ length: 8 }, () => db.execute(sql`SELECT pg_sleep(${0.1})`)),
+    )
     await Bun.sleep(150)
     expect(await openConnections()).toBe(2)
-    await Promise.all(queries)
+    await queries
   })
 
   test("cancels a statement that runs past the limit, and stays usable", async () => {
