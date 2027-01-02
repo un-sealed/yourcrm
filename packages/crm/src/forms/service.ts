@@ -507,13 +507,18 @@ export function createFormsService(deps: FormsServiceDeps) {
       submitterEmail: input.submitterEmail ?? null,
       userAgent: meta?.userAgent,
     })
+    // Webhooks pass the event on. What a visitor's browser says about itself
+    // is for the workspace's own records, and the address is not kept at all.
+    const announced: Record<string, unknown> = { ...submission }
+    delete announced.userAgent
+    delete announced.ipHash
     await events.emit(
       createEvent({
         event: FormEvents.FormSubmitted,
         workspaceId: found.form.workspaceId,
         entityType: "form_submission",
         entityId: submission.id,
-        after: submission,
+        after: announced,
         correlationId: meta?.correlationId,
       }),
     )
