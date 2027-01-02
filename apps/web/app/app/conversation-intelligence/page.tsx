@@ -13,12 +13,15 @@ import {
   TextField,
   cn,
 } from "@unsealed-crm/ui"
-import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { ApiError, apiFetch, apiFetchRaw, problemOf, type Problem } from "@/lib/api-client"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import { Card, CardHeader, Icon, Monogram, PAGE_ICONS, PageHeader } from "@/components/page"
+import { WaxNotice, WaxProblem } from "@/components/wax-notice"
 import { AnalysisRowsSkeleton, DetailSkeleton } from "./_components/skeletons"
 import {
   actionItemsOf,
+  analysisFailure,
+  analysisStatusLabel,
   analysisStatusTone,
   analysisTypeLabel,
   describeAnalysisAttribution,
@@ -26,6 +29,7 @@ import {
   describeAnalysisRow,
   formatConversationTimestamp,
   highlightsOf,
+  isUnfinished,
   sentimentOf,
   sentimentTone,
   subjectTypeLabel,
@@ -57,9 +61,6 @@ import {
  *    it in the AI approval queue. The button says so.
  *  - **Sentiment always shows its caveat.** It is stored on the row and
  *    rendered every time, not hidden behind a tooltip.
- *
- * `components/nav-sections.ts` is shared and is not this module's file to
- * edit, so this route is reachable by URL but is not yet in the sidebar.
  */
 
 const SUBJECT_TYPE_OPTIONS = [
@@ -71,6 +72,7 @@ const SUBJECT_TYPE_OPTIONS = [
 const STATUS_OPTIONS = [
   { value: "", label: "Any status" },
   { value: "succeeded", label: "Ready" },
+  { value: "running", label: "Running" },
   { value: "queued", label: "Waiting to run" },
   { value: "failed", label: "Failed" },
 ]
@@ -154,11 +156,20 @@ export default function ConversationIntelligencePage() {
   const [loading, setLoading] = useState(true)
   const [detailLoading, setDetailLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<Problem | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [requestOpen, setRequestOpen] = useState(false)
   const [form, setForm] = useState<RequestForm>(EMPTY_FORM)
   const [working, setWorking] = useState(false)
+  /** Raised to read the open analysis again. */
+  const [detailVersion, setDetailVersion] = useState(0)
+  /** A problem belongs to where it happened: to the dialog or to the page behind it. */
+  const showRequest = (open: boolean) => {
+    setProblem(null)
+    setRequestOpen(open)
+  }
+  // Asking needs a provider. Until the API has answered, the page assumes there is one.
+  const canAsk = status?.configured !== false
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -218,11 +229,13 @@ export default function ConversationIntelligencePage() {
       .catch((err: unknown) => {
         if (!cancelled) {
           setDetail(null)
-          setActionError(
-            err instanceof ApiError && err.code === "NOT_FOUND"
-              ? "That analysis is no longer available to you."
-              : "Could not open that analysis.",
-          )
+          setProblem({
+            message:
+              err instanceof ApiError && err.code === "NOT_FOUND"
+                ? "That analysis is no longer available to you."
+                : "Could not open that analysis.",
+            reason: null,
+          })
         }
       })
       .finally(() => {
@@ -231,7 +244,7 @@ export default function ConversationIntelligencePage() {
     return () => {
       cancelled = true
     }
-  }, [selectedId])
+  }, [selectedId, detailVersion])
 
   const analysableSubjectTypes = useMemo(
     () =>
@@ -252,15 +265,15 @@ export default function ConversationIntelligencePage() {
 
   const submitRequest = async () => {
     if (form.subjectId.trim() === "") {
-      setActionError("Paste the id of the conversation you want analysed.")
+      setProblem({ message: "Paste the id of the conversation you want analysed.", reason: null })
       return
     }
     if (form.types.length === 0) {
-      setActionError("Pick at least one kind of analysis.")
+      setProblem({ message: "Pick at least one kind of analysis.", reason: null })
       return
     }
     setWorking(true)
-    setActionError(null)
+    setProblem(null)
     try {
       const path = form.queued
         ? "/api/v1/conversation-intelligence/analyses/queue"
@@ -277,18 +290,16 @@ export default function ConversationIntelligencePage() {
       setForm(EMPTY_FORM)
       setNotice(
         form.queued
-          ? "Queued. The analyses will appear here when the worker has run them."
+          ? "Started. The results appear here when they are ready."
           : `Analysed. ${String(created.length)} result${created.length === 1 ? "" : "s"} added.`,
       )
       setSelectedId(created[0]?.id ?? null)
       await load()
     } catch (err) {
-      setActionError(
-        err instanceof ApiError
-          ? err.code === "NOT_FOUND"
-            ? "No conversation with that id that you can read."
-            : err.message
-          : "Could not run the analysis.",
+      setProblem(
+        err instanceof ApiError && err.code === "NOT_FOUND"
+          ? { message: "No conversation with that id that you can read.", reason: null }
+          : problemOf(err, "Could not run the analysis."),
       )
     } finally {
       setWorking(false)
@@ -297,7 +308,7 @@ export default function ConversationIntelligencePage() {
 
   const proposeItem = async (analysisId: string, itemIndex: number) => {
     setWorking(true)
-    setActionError(null)
+    setProblem(null)
     setNotice(null)
     try {
       const outcome = await apiFetch<ConversationProposalResponse>(
@@ -306,11 +317,15 @@ export default function ConversationIntelligencePage() {
       )
       setNotice(
         outcome.request.status === "pending"
-          ? "Proposed. It is waiting for approval in the AI approval queue — nothing has been created yet."
-          : `The approval queue recorded it as ${outcome.request.status}.`,
+          ? "Proposed. It waits in AI approvals, and nothing has been created yet."
+          : outcome.applied
+            ? "The task was created. Your workspace lets Wax do this without asking."
+            : outcome.request.status === "rejected"
+              ? "It was not created, because your workspace does not allow it."
+              : "It was approved, but the task could not be created. See AI approvals.",
       )
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Could not propose that action item.")
+      setProblem(problemOf(err, "Could not propose that action item."))
     } finally {
       setWorking(false)
     }
@@ -325,12 +340,16 @@ export default function ConversationIntelligencePage() {
         title="Conversation intelligence"
         description="Summaries, sentiment, action items and topics for conversations you can already read. Nothing here changes a record on its own."
         actions={
-          <Button size="lg" onClick={() => setRequestOpen(true)}>
-            <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
-            Analyse a conversation
-          </Button>
+          canAsk ? (
+            <Button size="lg" onClick={() => showRequest(true)}>
+              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+              Analyse a conversation
+            </Button>
+          ) : undefined
         }
       />
+
+      <WaxNotice text="New conversations cannot be analysed until it is connected. What is here stays readable." />
 
       {status !== null ? (
         <ul aria-label="Analysis limits" className="-mt-1 mb-4 flex flex-wrap gap-2">
@@ -367,14 +386,7 @@ export default function ConversationIntelligencePage() {
           {notice}
         </p>
       ) : null}
-      {actionError !== null ? (
-        <p
-          role="alert"
-          className="mb-4 rounded-[16px] bg-bad-soft px-4 py-3 text-sm font-medium text-bad"
-        >
-          {actionError}
-        </p>
-      ) : null}
+      {problem !== null && !requestOpen ? <WaxProblem problem={problem} className="mb-4" /> : null}
 
       <div className="grid items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
         <Card as="aside" aria-labelledby="ci-list-title" className="p-4 md:p-4">
@@ -412,7 +424,11 @@ export default function ConversationIntelligencePage() {
               className="px-2"
               title="No analyses yet"
               description="Pick a conversation you can read and ask for a summary, a sentiment read, its action items or its key topics."
-              action={<Button onClick={() => setRequestOpen(true)}>Analyse a conversation</Button>}
+              action={
+                canAsk ? (
+                  <Button onClick={() => showRequest(true)}>Analyse a conversation</Button>
+                ) : undefined
+              }
             />
           ) : (
             <ul className="flex flex-col gap-1">
@@ -430,7 +446,9 @@ export default function ConversationIntelligencePage() {
                         <span className="truncate text-sm font-semibold text-ink-primary">
                           {analysisTypeLabel(row.analysisType)}
                         </span>
-                        <Badge tone={analysisStatusTone(row.status)}>{row.status}</Badge>
+                        <Badge tone={analysisStatusTone(row.status)}>
+                          {analysisStatusLabel(row.status)}
+                        </Badge>
                       </span>
                       <span className="line-clamp-2 text-[13px] text-ink-secondary">
                         {describeAnalysisRow(row)}
@@ -464,6 +482,10 @@ export default function ConversationIntelligencePage() {
               detail={selected}
               working={working}
               onPropose={(index) => void proposeItem(selected.analysis.id, index)}
+              onCheckAgain={() => {
+                setDetailVersion((version) => version + 1)
+                void load()
+              }}
             />
           )}
         </div>
@@ -471,7 +493,7 @@ export default function ConversationIntelligencePage() {
 
       <Dialog
         open={requestOpen}
-        onOpenChange={setRequestOpen}
+        onOpenChange={showRequest}
         title="Analyse a conversation"
         description="You can only analyse a conversation you are allowed to read. The analysis inherits exactly that visibility."
       >
@@ -518,12 +540,13 @@ export default function ConversationIntelligencePage() {
             />
             Run in the background instead of waiting
           </label>
+          {problem !== null ? <WaxProblem problem={problem} /> : null}
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="ghost" onClick={() => setRequestOpen(false)} disabled={working}>
+            <Button variant="ghost" onClick={() => showRequest(false)} disabled={working}>
               Cancel
             </Button>
             <Button onClick={() => void submitRequest()} disabled={working}>
-              {working ? "Working…" : form.queued ? "Queue it" : "Analyse now"}
+              {working ? "Working…" : form.queued ? "Start" : "Analyse now"}
             </Button>
           </div>
         </div>
@@ -536,10 +559,12 @@ function AnalysisDetail({
   detail,
   working,
   onPropose,
+  onCheckAgain,
 }: {
   detail: ConversationAnalysisDetail
   working: boolean
   onPropose: (itemIndex: number) => void
+  onCheckAgain: () => void
 }) {
   const access = useWorkspaceAccess()
   const isSystemAdmin = access.isSystemAdmin
@@ -566,7 +591,9 @@ function AnalysisDetail({
               >
                 {analysisTypeLabel(analysis.analysisType)}
               </h2>
-              <Badge tone={analysisStatusTone(analysis.status)}>{analysis.status}</Badge>
+              <Badge tone={analysisStatusTone(analysis.status)}>
+                {analysisStatusLabel(analysis.status)}
+              </Badge>
               <Badge tone="secondary">{subjectTypeLabel(analysis.subjectType)}</Badge>
             </div>
             <p className="mt-1.5 text-[13px] text-ink-secondary">
@@ -581,8 +608,21 @@ function AnalysisDetail({
             <div className="rounded-[16px] bg-surface-2">
               <ErrorState
                 className="py-8"
-                message={`This analysis failed (${analysis.errorCode ?? "unknown"}). Nothing was changed. You can ask for it again.`}
+                message={`${analysisFailure(analysis)} Nothing was changed.`}
               />
+            </div>
+          ) : null}
+
+          {isUnfinished(analysis.status) ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface-2 p-4">
+              <p className="text-sm text-ink-secondary">
+                {analysis.status === "running"
+                  ? "Wax is reading the conversation now."
+                  : "Waiting for its turn."}
+              </p>
+              <Button variant="outline" size="sm" onClick={onCheckAgain}>
+                Check again
+              </Button>
             </div>
           ) : null}
 
@@ -634,7 +674,7 @@ function AnalysisDetail({
             </section>
           ) : null}
 
-          {analysis.analysisType === "action_items" ? (
+          {analysis.analysisType === "action_items" && analysis.status === "succeeded" ? (
             <section className="flex flex-col gap-2">
               <h3 className="text-[15px] font-semibold text-ink-primary">Action items</h3>
               <p className="text-[13px] text-ink-muted">

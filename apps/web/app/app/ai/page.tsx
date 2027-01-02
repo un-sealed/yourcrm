@@ -10,10 +10,13 @@ import {
   Tooltip,
   cn,
 } from "@unsealed-crm/ui"
-import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
+import { useQueryClient } from "@tanstack/react-query"
+import { ApiError, apiFetch, apiFetchRaw, problemOf, type Problem } from "@/lib/api-client"
+import { useWax, WAX_USAGE_QUERY_KEY } from "@/lib/use-wax"
+import { WAX } from "@/lib/wax"
 import { Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import { WaxIcon } from "@/components/wax-icon"
-import { WAX } from "@/lib/wax"
+import { WaxAllowance, WaxNotSetUp, WaxProblem } from "@/components/wax-notice"
 import { AnswerBody, CopyButton, SourcesPanel, type SourceEntry } from "./answer-view"
 import { parseToolDataset } from "./answer"
 import {
@@ -25,7 +28,6 @@ import {
   type AiConversationDetail,
   type AiConversationsResponse,
   type AiMessage,
-  type AiProviderStatus,
   type AiRun,
 } from "./types"
 
@@ -66,13 +68,14 @@ export default function AiAssistantPage() {
   const [conversations, setConversations] = useState<AiConversation[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [detail, setDetail] = useState<AiConversationDetail | null>(null)
-  const [provider, setProvider] = useState<AiProviderStatus | null>(null)
+  const wax = useWax()
+  const queryClient = useQueryClient()
   const [draft, setDraft] = useState("")
   const [pending, setPending] = useState<string | null>(null)
   const [listLoading, setListLoading] = useState(true)
   const [threadLoading, setThreadLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [sendError, setSendError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<Problem | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<AiConversation | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const endRef = useRef<HTMLDivElement | null>(null)
@@ -94,23 +97,15 @@ export default function AiAssistantPage() {
     void loadConversations()
   }, [loadConversations])
 
-  useEffect(() => {
-    apiFetch<AiProviderStatus>("/api/v1/ai/provider")
-      .then(setProvider)
-      .catch(() => {
-        // Only used for the admin-only model chip; chat works without it.
-      })
-  }, [])
-
   const openConversation = useCallback(async (id: string) => {
     setActiveId(id)
     setSidebarOpen(false)
     setThreadLoading(true)
-    setSendError(null)
+    setProblem(null)
     try {
       setDetail(await apiFetch<AiConversationDetail>(`/api/v1/ai/conversations/${id}`))
     } catch (err) {
-      setSendError(err instanceof ApiError ? err.message : "Could not open that conversation.")
+      setProblem(problemOf(err, "Could not open that conversation."))
     } finally {
       setThreadLoading(false)
     }
@@ -119,7 +114,7 @@ export default function AiAssistantPage() {
   const startNew = useCallback(() => {
     setActiveId(null)
     setDetail(null)
-    setSendError(null)
+    setProblem(null)
     setSidebarOpen(false)
   }, [])
 
@@ -129,7 +124,7 @@ export default function AiAssistantPage() {
       if (message === "" || pending !== null) return
       setPending(message)
       setDraft("")
-      setSendError(null)
+      setProblem(null)
       try {
         const answer = await apiFetch<AiAskResponse>("/api/v1/ai/chat", {
           method: "POST",
@@ -167,15 +162,14 @@ export default function AiAssistantPage() {
             : [answer.conversation, ...current],
         )
       } catch (err) {
-        setSendError(
-          err instanceof ApiError ? err.message : "Wax could not answer. Please try again.",
-        )
+        setProblem(problemOf(err, "Wax could not answer. Please try again."))
         setDraft(message)
       } finally {
         setPending(null)
+        void queryClient.invalidateQueries({ queryKey: WAX_USAGE_QUERY_KEY })
       }
     },
-    [activeId, pending],
+    [activeId, pending, queryClient],
   )
 
   const remove = useCallback(async (conversation: AiConversation) => {
@@ -185,7 +179,7 @@ export default function AiAssistantPage() {
       setActiveId((current) => (current === conversation.id ? null : current))
       setDetail((current) => (current?.conversation.id === conversation.id ? null : current))
     } catch (err) {
-      setSendError(err instanceof ApiError ? err.message : "Could not delete that conversation.")
+      setProblem(problemOf(err, "Could not delete that conversation."))
     } finally {
       setConfirmDelete(null)
     }
@@ -212,13 +206,13 @@ export default function AiAssistantPage() {
         actions={
           <>
             {/* Admin-only: the API returns a null model to everyone else. */}
-            {provider?.model ? (
+            {wax.status?.model ? (
               <span
-                title={`Provider: ${provider.providerId ?? ""}`}
+                title={`Provider: ${wax.status.providerId ?? ""}`}
                 className="inline-flex h-11 items-center gap-2 rounded-pill bg-surface-1 px-4 text-[13px] font-semibold text-ink-secondary shadow-card"
               >
                 <WaxIcon className="h-4 w-4 text-ink-muted" />
-                {provider.model}
+                {wax.status.model}
               </span>
             ) : null}
             <Button
@@ -229,10 +223,12 @@ export default function AiAssistantPage() {
             >
               History
             </Button>
-            <Button size="lg" onClick={startNew}>
-              <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
-              New chat
-            </Button>
+            {wax.notSetUp ? null : (
+              <Button size="lg" onClick={startNew}>
+                <Icon className="h-4 w-4">{PAGE_ICONS.plus}</Icon>
+                New chat
+              </Button>
+            )}
           </>
         }
       />
@@ -303,6 +299,7 @@ export default function AiAssistantPage() {
               </ul>
             )}
           </div>
+          {wax.notSetUp ? null : <WaxAllowance className="mt-3 shrink-0" />}
         </aside>
 
         <section
@@ -315,6 +312,10 @@ export default function AiAssistantPage() {
                 <Skeleton className="ml-auto h-12 w-1/2 rounded-[22px]" />
                 <Skeleton className="h-32 w-full rounded-[22px]" />
                 <Skeleton className="ml-auto h-12 w-1/3 rounded-[22px]" />
+              </div>
+            ) : bubbles.length === 0 && pending === null && wax.notSetUp ? (
+              <div className="flex h-full items-center justify-center">
+                <WaxNotSetUp />
               </div>
             ) : bubbles.length === 0 && pending === null ? (
               <div className="flex h-full items-center justify-center">
@@ -385,56 +386,65 @@ export default function AiAssistantPage() {
             <div ref={endRef} />
           </div>
 
-          <form
-            className="border-t border-border p-3 md:px-6 md:py-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void send(draft)
-            }}
-          >
-            {sendError !== null ? (
-              <p
-                className="mx-auto mb-3 max-w-4xl rounded-[16px] bg-bad-soft px-4 py-2.5 text-sm font-medium text-bad"
-                role="alert"
-              >
-                {sendError}
+          {wax.notSetUp ? (
+            problem === null && bubbles.length === 0 ? null : (
+              <div className="border-t border-border px-4 py-4">
+                {problem !== null ? (
+                  <WaxProblem problem={problem} className="mx-auto max-w-4xl" />
+                ) : (
+                  <p className="text-center text-[13px] text-ink-muted">
+                    Wax is not set up at the moment. You can still read your earlier chats.
+                  </p>
+                )}
+              </div>
+            )
+          ) : (
+            <form
+              className="border-t border-border p-3 md:px-6 md:py-4"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void send(draft)
+              }}
+            >
+              {problem !== null ? (
+                <WaxProblem problem={problem} className="mx-auto mb-3 max-w-4xl" />
+              ) : null}
+              <label htmlFor="ai-question" className="sr-only">
+                Your question
+              </label>
+              <div className="mx-auto flex max-w-4xl items-end gap-2 rounded-[28px] bg-surface-2 p-2 pl-5 transition-shadow focus-within:ring-4 focus-within:ring-brand/10">
+                <textarea
+                  id="ai-question"
+                  rows={2}
+                  value={draft}
+                  placeholder="Ask Wax about deals, people, tasks…"
+                  disabled={pending !== null}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault()
+                      void send(draft)
+                    }
+                  }}
+                  className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[15px] text-ink-primary outline-none placeholder:text-ink-muted disabled:opacity-60"
+                />
+                <Button
+                  type="submit"
+                  variant="accent"
+                  size="lg"
+                  disabled={pending !== null || draft.trim() === ""}
+                  className="shrink-0"
+                >
+                  {pending !== null ? "Sending…" : "Send"}
+                  <Icon className="h-4 w-4">{PAGE_ICONS.arrowRight}</Icon>
+                </Button>
+              </div>
+              <p className="mx-auto mt-2 flex max-w-4xl items-center justify-center gap-1.5 text-[12px] text-ink-muted">
+                <Icon className="h-3.5 w-3.5">{LOCK_ICON}</Icon>
+                Read-only in this release: Wax can look things up, not change them.
               </p>
-            ) : null}
-            <label htmlFor="ai-question" className="sr-only">
-              Your question
-            </label>
-            <div className="mx-auto flex max-w-4xl items-end gap-2 rounded-[28px] bg-surface-2 p-2 pl-5 transition-shadow focus-within:ring-4 focus-within:ring-brand/10">
-              <textarea
-                id="ai-question"
-                rows={2}
-                value={draft}
-                placeholder="Ask Wax about deals, people, tasks…"
-                disabled={pending !== null}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault()
-                    void send(draft)
-                  }
-                }}
-                className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[15px] text-ink-primary outline-none placeholder:text-ink-muted disabled:opacity-60"
-              />
-              <Button
-                type="submit"
-                variant="accent"
-                size="lg"
-                disabled={pending !== null || draft.trim() === ""}
-                className="shrink-0"
-              >
-                {pending !== null ? "Sending…" : "Send"}
-                <Icon className="h-4 w-4">{PAGE_ICONS.arrowRight}</Icon>
-              </Button>
-            </div>
-            <p className="mx-auto mt-2 flex max-w-4xl items-center justify-center gap-1.5 text-[12px] text-ink-muted">
-              <Icon className="h-3.5 w-3.5">{LOCK_ICON}</Icon>
-              Read-only in this release: Wax can look things up, not change them.
-            </p>
-          </form>
+            </form>
+          )}
         </section>
       </div>
 

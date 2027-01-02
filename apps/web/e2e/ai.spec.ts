@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { stubWax } from "./wax-state"
 
 /**
  * Ask-Your-CRM primary workflow (spec 34 §19).
@@ -13,6 +14,7 @@ import { expect, test } from "@playwright/test"
  */
 
 test("the assistant replaces the placeholder and offers a composer", async ({ page }) => {
+  await stubWax(page, true)
   await page.goto("/app/ai")
   await expect(page.getByText("Coming soon")).toHaveCount(0)
   await expect(page.getByRole("heading", { name: "Wax", exact: true })).toBeVisible()
@@ -23,12 +25,14 @@ test("the assistant replaces the placeholder and offers a composer", async ({ pa
 test("the empty state suggests a first question and the send button starts disabled", async ({
   page,
 }) => {
+  await stubWax(page, true)
   await page.goto("/app/ai")
   await expect(page.getByText("Ask Wax your first question")).toBeVisible()
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled()
 })
 
 test("the page states that the assistant is read-only", async ({ page }) => {
+  await stubWax(page, true)
   await page.goto("/app/ai")
   await expect(page.getByText(/Read-only in this release/)).toBeVisible()
 })
@@ -62,6 +66,7 @@ test("asking a question shows a pending turn and then an answer with its sources
 })
 
 test("the assistant is usable on a mobile viewport", async ({ page }) => {
+  await stubWax(page, true)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/app/ai")
   await expect(page.getByRole("heading", { name: "Wax", exact: true })).toBeVisible()

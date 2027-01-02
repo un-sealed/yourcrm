@@ -7,6 +7,7 @@ import { Menu, MenuItem, Tooltip, cn } from "@unsealed-crm/ui"
 import { useRecents, type RecentKind } from "@/lib/recents"
 import { useChannels } from "@/lib/use-channels"
 import { useWorkspaceAccess } from "@/lib/use-me"
+import { useWax } from "@/lib/use-wax"
 import { WAX } from "@/lib/wax"
 import { CORE_NAV, NAV_GROUPS, type NavItem, type NavSection } from "./nav-sections"
 import { NavIcon } from "./nav-icons"
@@ -501,6 +502,7 @@ export function Sidebar({
   const { data: channels } = useChannels()
   const coreNav = navItemsFor(CORE_NAV, { role, channels })
   const navGroups = navFor(NAV_GROUPS, { role, channels })
+  const { notSetUp } = useWax()
   const navRef = useRef<HTMLElement | null>(null)
   useTrackRecents(pathname)
 
@@ -631,8 +633,10 @@ export function Sidebar({
         )}
       </nav>
 
-      {/* The assistant card — the one volt block on the panel. */}
-      <div className="shrink-0 p-3 pt-1">
+      {/* The assistant card — the one volt block on the panel. It promises an
+          answer, so it is gone while no AI provider is connected; the page
+          itself stays in the list and says why. */}
+      <div className={cn("shrink-0 p-3 pt-1", notSetUp && "hidden")}>
         {expanded ? (
           <>
             {/* Full card on tall screens… */}

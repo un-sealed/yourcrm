@@ -73,6 +73,25 @@ export const AI_AGENT_STATUS_TONES: Record<string, BadgeTone> = {
   disabled: "secondary",
 }
 
+export const AI_AGENT_STATUS_LABELS: Record<string, string> = {
+  enabled: "On",
+  disabled: "Off",
+}
+
+const AI_AGENT_TOOL_LABELS: Record<string, string> = {
+  crm_query: "Look up records",
+  crm_describe_objects: "See what can be looked up",
+  crm_propose_change: "Propose a change",
+}
+
+/** What an agent may do, in words. A tool added later still reads as words: "crm_send_note" is "Send note". */
+export function aiAgentToolLabel(tool: string): string {
+  const known = AI_AGENT_TOOL_LABELS[tool]
+  if (known !== undefined) return known
+  const words = tool.replace(/^crm_/, "").replace(/_+/g, " ").trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 /**
  * Run statuses, in the words an operator needs.
  *

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { ApiError, apiFetch, apiFetchRaw } from "./api-client"
+import { ApiError, apiFetch, apiFetchRaw, problemOf } from "./api-client"
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
@@ -36,6 +36,33 @@ describe("web/api-client", () => {
       expect(err).toBeInstanceOf(ApiError)
       expect((err as ApiError).code).toBe("UNAUTHORIZED")
       expect((err as ApiError).requestId).toBe("req-123")
+    } finally {
+      globalThis.fetch = orig
+    }
+  })
+
+  test("keeps the details of an error, and shows a provider's reason when there is one", async () => {
+    const orig = globalThis.fetch
+    const message = "Wax is unavailable right now."
+    const answerWith = (details?: unknown) => {
+      globalThis.fetch = (async () =>
+        jsonResponse(
+          { error: { code: "AI_PROVIDER_UNAUTHORIZED", message, details } },
+          503,
+        )) as unknown as typeof fetch
+      return apiFetch("/api/v1/ai/chat").catch((error: unknown) => error)
+    }
+    try {
+      const forAdmins = await answerWith({ reason: "The key was refused." })
+      expect((forAdmins as ApiError).details).toEqual({ reason: "The key was refused." })
+      expect(problemOf(forAdmins, "x")).toEqual({ message, reason: "The key was refused." })
+      expect(problemOf(await answerWith(), "x")).toEqual({ message, reason: null })
+      // Other errors carry other details, such as the fields of a refused form.
+      expect(problemOf(await answerWith({ fields: ["name"] }), "x").reason).toBeNull()
+      expect(problemOf(new TypeError("Failed to fetch"), "Could not reach Wax.")).toEqual({
+        message: "Could not reach Wax.",
+        reason: null,
+      })
     } finally {
       globalThis.fetch = orig
     }

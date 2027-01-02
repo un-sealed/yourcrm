@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  analysisStatusLabel,
   actionItemsOf,
   analysisStatusTone,
   analysisTypeLabel,
@@ -8,6 +9,7 @@ import {
   describeAnalysisRow,
   formatConversationTimestamp,
   highlightsOf,
+  isUnfinished,
   sentimentOf,
   sentimentTone,
   subjectTypeLabel,
@@ -36,6 +38,7 @@ function makeAnalysis(overrides: Partial<ConversationAnalysis> = {}): Conversati
     analysedChars: 3_200,
     truncated: false,
     errorCode: null,
+    errorMessage: null,
     createdAt: "2026-09-20T10:00:00.000Z",
     updatedAt: "2026-09-20T10:00:01.000Z",
     ...overrides,
@@ -106,14 +109,34 @@ describe("web/conversation-intelligence/types", () => {
     })
   })
 
+  test("a failure is told in words, never as a code", () => {
+    const failed = (errorMessage: string | null) =>
+      describeAnalysisRow(
+        makeAnalysis({
+          status: "failed",
+          errorCode: "AI_PROVIDER_TIMEOUT",
+          errorMessage,
+          output: null,
+        }),
+      )
+    expect(failed("Wax took too long to answer.")).toBe("Wax took too long to answer.")
+    expect(failed(null)).toBe("This analysis failed.")
+  })
+
+  test("work that is still going on is not shown as a failure", () => {
+    for (const status of ["queued", "running"]) {
+      expect(isUnfinished(status)).toBe(true)
+      expect(analysisStatusTone(status)).toBe("info")
+    }
+    expect(analysisStatusTone("failed")).toBe("destructive")
+    expect(analysisStatusLabel("running")).toBe("Running")
+    expect(analysisStatusLabel("succeeded")).toBe("Ready")
+  })
+
   test("the list line describes each kind of analysis usefully", () => {
     expect(describeAnalysisRow(makeAnalysis())).toBe("Maria asked to move the payment date.")
     expect(describeAnalysisRow(makeAnalysis({ status: "queued" }))).toBe("Waiting to run")
-    expect(
-      describeAnalysisRow(
-        makeAnalysis({ status: "failed", errorCode: "AI_PROVIDER_TIMEOUT", output: null }),
-      ),
-    ).toBe("AI_PROVIDER_TIMEOUT")
+    expect(describeAnalysisRow(makeAnalysis({ status: "running" }))).toBe("Running now")
     expect(
       describeAnalysisRow(
         makeAnalysis({

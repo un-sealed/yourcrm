@@ -1,6 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
 import {
   Badge,
   Button,
@@ -17,17 +19,24 @@ import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { useWorkspaceAccess } from "@/lib/use-me"
 import type { PermissionAction } from "@/lib/workspace-access"
 import { Card, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
+import type { AiAgentsResponse } from "../agents/types"
+import { hrefForHit } from "../../search/types"
 import {
   aiDiffRows,
+  aiLabel,
+  aiWords,
   canDecide,
   canRevert,
   describeAiProposer,
   describeAiRequest,
   formatAiTimestamp,
   AI_ACTION_LABELS,
+  AI_POLICY_LABELS,
+  AI_STATUS_LABELS,
   AI_STATUS_TONES,
   type AiActionRequest,
   type AiActionRequestsResponse,
+  type AiDiffRow,
 } from "./types"
 
 /**
@@ -43,12 +52,10 @@ import {
  */
 
 const STATUS_OPTIONS = [
-  { value: "pending", label: "Waiting for review" },
-  { value: "applied", label: "Applied" },
-  { value: "rejected", label: "Rejected" },
-  { value: "approved", label: "Approved, not applied" },
-  { value: "reverted", label: "Undone" },
-  { value: "expired", label: "Expired" },
+  ...["pending", "applied", "rejected", "approved", "reverted", "expired"].map((value) => ({
+    value,
+    label: AI_STATUS_LABELS[value] ?? value,
+  })),
   { value: "", label: "Everything" },
 ]
 
@@ -73,6 +80,17 @@ const ACTION_PERMISSIONS: Record<string, PermissionAction> = {
 
 type PendingDecision = { request: AiActionRequest; decision: "approve" | "reject" | "revert" }
 
+/** Names of the agents that proposed something. Without them the cards say "An AI agent". */
+function useAgentNames(needed: boolean): Record<string, string> {
+  const agents = useQuery({
+    queryKey: ["ai-agent-names"],
+    queryFn: ({ signal }) =>
+      apiFetchRaw<AiAgentsResponse>("/api/v1/ai/agents?limit=50", { signal }),
+    enabled: needed,
+  })
+  return Object.fromEntries((agents.data?.data ?? []).map((agent) => [agent.id, agent.name]))
+}
+
 export default function AiGovernancePage() {
   const [rows, setRows] = useState<AiActionRequest[]>([])
   const [status, setStatus] = useState("pending")
@@ -82,6 +100,7 @@ export default function AiGovernancePage() {
   const [decision, setDecision] = useState<PendingDecision | null>(null)
   const [reason, setReason] = useState("")
   const [working, setWorking] = useState(false)
+  const agentNames = useAgentNames(rows.some((row) => row.agentId !== null))
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -113,7 +132,7 @@ export default function AiGovernancePage() {
   const submitDecision = async () => {
     if (decision === null) return
     if (decision.decision === "reject" && reason.trim() === "") {
-      setActionError("Say why you are rejecting it — the proposer will see this.")
+      setActionError("Say why you are rejecting it. The proposer will see this.")
       return
     }
     setWorking(true)
@@ -127,13 +146,7 @@ export default function AiGovernancePage() {
       setReason("")
       await load()
     } catch (err) {
-      setActionError(
-        err instanceof ApiError
-          ? err.code === "FORBIDDEN"
-            ? `${err.message}`
-            : err.message
-          : "Could not record that decision.",
-      )
+      setActionError(err instanceof ApiError ? err.message : "Could not record that decision.")
     } finally {
       setWorking(false)
     }
@@ -199,7 +212,7 @@ export default function AiGovernancePage() {
             title="Nothing is waiting for you"
             description={
               status === "pending"
-                ? "When an AI agent proposes a change, it appears here with a diff before anything happens."
+                ? "When an AI agent proposes a change, it appears here before anything happens."
                 : "No AI actions match that filter."
             }
           />
@@ -208,7 +221,12 @@ export default function AiGovernancePage() {
         <ul className="flex flex-col gap-4" aria-label="Proposed AI actions">
           {rows.map((row) => (
             <li key={row.id}>
-              <AiRequestCard request={row} working={working} onDecide={openDecision} />
+              <AiRequestCard
+                request={row}
+                agentNames={agentNames}
+                working={working}
+                onDecide={openDecision}
+              />
             </li>
           ))}
         </ul>
@@ -233,7 +251,7 @@ export default function AiGovernancePage() {
               ? "It will be applied immediately, with your name on it, using your permissions and the proposer's."
               : decision.decision === "reject"
                 ? "The proposer sees your reason. Nothing is applied."
-                : "The recorded before-state is written back through the normal update path."
+                : "The values from before the change are put back, with your name on it."
         }
       >
         <div className="flex flex-col gap-3">
@@ -243,8 +261,8 @@ export default function AiGovernancePage() {
             required={decision?.decision === "reject"}
             hint={
               decision?.decision === "reject"
-                ? "Required — this is the feedback loop for the agent."
-                : "Optional, and kept in the audit trail."
+                ? "Required, so that the proposer knows what was wrong."
+                : "Optional. It is kept with the change."
             }
           >
             <TextArea
@@ -287,10 +305,12 @@ export default function AiGovernancePage() {
 /** One proposed AI action: what it is, why, exactly what changes, and the decision. */
 function AiRequestCard({
   request,
+  agentNames,
   working,
   onDecide,
 }: {
   request: AiActionRequest
+  agentNames: Record<string, string>
   working: boolean
   onDecide: (request: AiActionRequest, decision: "approve" | "reject" | "revert") => void
 }) {
@@ -303,9 +323,13 @@ function AiRequestCard({
   const mayActByHand = access.ready && (needed === undefined || access.can(needed))
   const decidable = canDecide(request)
   const revertable = canRevert(request) && mayActByHand
+  const recordHref =
+    request.recordId === null
+      ? null
+      : hrefForHit({ objectType: request.objectType, recordId: request.recordId })
   const facts = [
     { label: "Proposed", value: formatAiTimestamp(request.createdAt) },
-    { label: "Policy", value: request.policyMode },
+    { label: "Rule", value: AI_POLICY_LABELS[request.policyMode] ?? aiLabel(request.policyMode) },
     ...(request.expiresAt === null
       ? []
       : [{ label: "Expires", value: formatAiTimestamp(request.expiresAt) }]),
@@ -330,18 +354,32 @@ function AiRequestCard({
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
-            {AI_ACTION_LABELS[request.action] ?? request.action} {request.objectType}
+            {AI_ACTION_LABELS[request.action] ?? aiLabel(request.action)}{" "}
+            {aiWords(request.objectType)}
           </p>
           <h2 id={titleId} className="mt-1 break-words text-[17px] font-semibold text-ink-primary">
             {describeAiRequest(request)}
           </h2>
           <p className="mt-0.5 text-[13px] text-ink-muted">
-            {describeAiProposer(request)}
-            {request.runId === null ? "" : ` · run ${request.runId}`}
-            {request.recordId === null ? "" : ` · record ${request.recordId}`}
+            {describeAiProposer(request, agentNames)}
+            {recordHref === null ? null : (
+              <>
+                {" · "}
+                <Link
+                  href={recordHref}
+                  className="font-semibold text-ink-secondary underline underline-offset-2 hover:no-underline"
+                >
+                  Open the {aiWords(request.objectType)}
+                </Link>
+              </>
+            )}
+            {/* The run is how a system admin finds the work in the server log. */}
+            {access.isSystemAdmin && request.runId !== null ? ` · run ${request.runId}` : ""}
           </p>
         </div>
-        <Badge tone={AI_STATUS_TONES[request.status] ?? "secondary"}>{request.status}</Badge>
+        <Badge tone={AI_STATUS_TONES[request.status] ?? "secondary"} className="normal-case">
+          {AI_STATUS_LABELS[request.status] ?? aiLabel(request.status)}
+        </Badge>
       </header>
 
       {request.rationale === null ? null : (
@@ -355,58 +393,10 @@ function AiRequestCard({
         <h3 className="mb-2.5 text-[13px] font-semibold text-ink-primary">What would change</h3>
         {rows.length === 0 ? (
           <p className="rounded-[16px] bg-surface-2 px-4 py-3 text-sm text-ink-muted">
-            This proposal records no field-level diff.
+            This proposal does not say which fields would change.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-[16px] ring-1 ring-inset ring-border">
-            <table className="w-full min-w-[28rem] text-sm">
-              <caption className="sr-only">Proposed changes, field by field</caption>
-              <thead>
-                <tr className="bg-surface-2 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
-                  <th scope="col" className="w-[28%] px-4 py-2.5 font-semibold">
-                    Field
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">
-                    Now
-                  </th>
-                  <td aria-hidden="true" className="w-8" />
-                  <th scope="col" className="px-4 py-2.5 font-semibold">
-                    Proposed
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.field} className="border-t border-border align-top">
-                    <th scope="row" className="px-4 py-3 text-left font-medium text-ink-secondary">
-                      {row.field}
-                    </th>
-                    <td
-                      className={cn(
-                        "break-words px-4 py-3 text-ink-muted",
-                        row.changed && "line-through decoration-ink-muted/60",
-                      )}
-                    >
-                      {row.before}
-                    </td>
-                    <td aria-hidden="true" className="py-3 text-center text-ink-muted">
-                      →
-                    </td>
-                    <td className="break-words px-4 py-3">
-                      {row.changed ? (
-                        <span className="rounded-[8px] bg-volt px-1.5 py-0.5 font-semibold text-volt-ink">
-                          {row.after}
-                        </span>
-                      ) : (
-                        <span className="text-ink-muted">{row.after}</span>
-                      )}
-                      {row.changed ? <span className="sr-only"> (changed)</span> : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AiDiffTable rows={rows} />
         )}
       </div>
 
@@ -464,5 +454,84 @@ function AiRequestCard({
         </div>
       ) : null}
     </Card>
+  )
+}
+
+/**
+ * What would change, field by field. Both values must be readable in full
+ * before anybody approves, so nothing is cut off or scrolls sideways: on a
+ * phone the values stand below each other, each with its own label.
+ *
+ * The roles repeat what the elements mean already, because browsers stop
+ * treating a table as a table once its rows are laid out as blocks.
+ */
+function AiDiffTable({ rows }: { rows: AiDiffRow[] }) {
+  const value = "whitespace-pre-wrap [overflow-wrap:anywhere]"
+  const phoneLabel = "mb-0.5 block text-[12px] text-ink-muted sm:hidden"
+  return (
+    <div className="overflow-hidden rounded-[16px] ring-1 ring-inset ring-border">
+      <table role="table" className="block w-full text-sm sm:table sm:table-fixed">
+        <caption className="sr-only">Proposed changes, field by field</caption>
+        <thead role="rowgroup" className="hidden sm:table-header-group">
+          <tr
+            role="row"
+            className="bg-surface-2 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+          >
+            <th role="columnheader" scope="col" className="w-[26%] px-4 py-2.5 font-semibold">
+              Field
+            </th>
+            <th role="columnheader" scope="col" className="px-4 py-2.5 font-semibold">
+              Now
+            </th>
+            <th role="columnheader" scope="col" className="px-4 py-2.5 font-semibold">
+              Proposed
+            </th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="block sm:table-row-group">
+          {rows.map((row) => (
+            <tr
+              key={row.field}
+              role="row"
+              className="block border-t border-border p-4 first:border-t-0 sm:table-row sm:p-0 sm:align-top sm:first:border-t"
+            >
+              <th
+                role="rowheader"
+                scope="row"
+                className="block text-left font-semibold text-ink-primary [overflow-wrap:anywhere] sm:table-cell sm:px-4 sm:py-3 sm:font-medium sm:text-ink-secondary"
+              >
+                {aiLabel(row.field)}
+              </th>
+              <td role="cell" className="mt-2 block sm:table-cell sm:px-4 sm:py-3">
+                <span className={phoneLabel}>Now</span>
+                <span
+                  className={cn(
+                    value,
+                    "text-ink-muted",
+                    row.changed && row.before !== "—" && "line-through decoration-ink-muted/60",
+                  )}
+                >
+                  {row.before}
+                </span>
+              </td>
+              <td role="cell" className="mt-2 block sm:table-cell sm:px-4 sm:py-3">
+                <span className={phoneLabel}>Proposed</span>
+                <span
+                  className={cn(
+                    value,
+                    row.changed
+                      ? "rounded-[8px] bg-volt box-decoration-clone px-1.5 py-0.5 font-semibold text-volt-ink"
+                      : "text-ink-muted",
+                  )}
+                >
+                  {row.after}
+                </span>
+                {row.changed ? <span className="sr-only"> (changed)</span> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }

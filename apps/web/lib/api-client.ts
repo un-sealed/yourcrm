@@ -8,10 +8,30 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly requestId?: string,
+    /** What the API adds for this kind of error, such as the fields of a refused form. */
+    readonly details?: unknown,
   ) {
     super(message)
     this.name = "ApiError"
   }
+}
+
+/** What to show after a failed request. */
+export type Problem = {
+  message: string
+  /**
+   * What really went wrong with the AI provider. The API sends it to system
+   * admins only, so whoever receives it may read it.
+   */
+  reason: string | null
+}
+
+/** `fallback` is for everything that is not an answer of our API, such as a broken connection. */
+export function problemOf(error: unknown, fallback: string): Problem {
+  if (!(error instanceof ApiError)) return { message: fallback, reason: null }
+  const details = error.details as { reason?: unknown } | null | undefined
+  const reason = typeof details?.reason === "string" ? details.reason.trim() : ""
+  return { message: error.message, reason: reason === "" ? null : reason }
 }
 
 export type ApiOptions = {
@@ -76,7 +96,7 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
   const requestIdHeader = res.headers.get("x-request-id") ?? requestId
   const json = (await res.json().catch(() => null)) as
     | T
-    | { error: { code: string; message: string } }
+    | { error: { code: string; message: string; details?: unknown } }
     | null
 
   if (res.status === 401) void handleUnauthorized(path)
@@ -85,8 +105,8 @@ export async function apiFetchRaw<T>(path: string, opts: ApiOptions = {}): Promi
     const err =
       json && typeof json === "object" && "error" in json
         ? json.error
-        : { code: "REQUEST_FAILED", message: res.statusText }
-    throw new ApiError(err.code, err.message, res.status, requestIdHeader)
+        : { code: "REQUEST_FAILED", message: res.statusText, details: undefined }
+    throw new ApiError(err.code, err.message, res.status, requestIdHeader, err.details)
   }
   return json as T
 }
