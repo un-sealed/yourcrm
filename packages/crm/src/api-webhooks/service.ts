@@ -738,6 +738,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       {
         name: input.name,
         role: input.role,
+        scope: input.scope,
         rawKey: key,
         keyPrefix: PUBLIC_API_KEY_PREFIX,
         lastFour: publicApiKeyLastFour(key),
@@ -746,6 +747,15 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       ctx.actorId,
     )
 
+    // Metadata only. An event or audit row carrying the key would defeat the
+    // whole point of hashing it.
+    const issued = {
+      id: apiKey.id,
+      name: apiKey.name,
+      role: apiKey.role,
+      scope: apiKey.scope,
+      lastFour: apiKey.lastFour,
+    }
     await events.emit(
       createEvent({
         event: WebhookEvents.ApiKeyCreated,
@@ -753,9 +763,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
         actorId: ctx.actorId,
         entityType: "api_key",
         entityId: apiKey.id,
-        // Metadata only. An event carrying the key would defeat the whole
-        // point of hashing it — envelopes never include secrets.
-        after: { id: apiKey.id, name: apiKey.name, role: apiKey.role, lastFour: apiKey.lastFour },
+        after: issued,
         correlationId: ctx.correlationId,
       }),
     )
@@ -765,7 +773,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       action: "create",
       object: "api_key",
       recordId: apiKey.id,
-      after: { id: apiKey.id, name: apiKey.name, role: apiKey.role, lastFour: apiKey.lastFour },
+      after: issued,
       correlationId: ctx.correlationId,
     })
     return { apiKey, key }

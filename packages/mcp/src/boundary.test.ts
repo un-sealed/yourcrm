@@ -31,7 +31,7 @@ function needle(...parts: string[]): string {
 const DATABASE_PACKAGE = needle("@unsealed-crm", "/", "data", "base")
 
 describe("mcp/boundary", () => {
-  test("the app scans its own source (guard against an empty assertion)", () => {
+  test("the package scans its own source (guard against an empty assertion)", () => {
     const files = sourceFiles()
     expect(files.length).toBeGreaterThan(5)
     expect(files.map((file) => file.name)).toContain("tools.ts")
@@ -66,10 +66,10 @@ describe("mcp/boundary", () => {
    * The propose-only port is a type, and a type is erased at runtime — so
    * the guarantee "no MCP tool can approve or apply an AI action" is also
    * pinned here, where a future edit reaching for a decision method fails
-   * the build rather than the review. `dev-runtime.ts` is exempt because
+   * the build rather than the review. `test-runtime.ts` is exempt because
    * it is where the applier is deliberately wired to throw.
    */
-  test("nothing in the app approves, applies or reverts an AI action", () => {
+  test("nothing in the package approves, applies or reverts an AI action", () => {
     const forbidden = [
       needle("governance.", "approve"),
       needle("governance.", "apply"),
@@ -79,7 +79,7 @@ describe("mcp/boundary", () => {
       needle("revert", "AiAction"),
     ]
     for (const file of sourceFiles()) {
-      if (file.name === "dev-runtime.ts" || file.name.endsWith(".test.ts")) continue
+      if (file.name === "test-runtime.ts" || file.name.endsWith(".test.ts")) continue
       for (const entry of forbidden) {
         expect(file.text, `${file.name} / ${entry}`).not.toContain(entry)
       }
@@ -87,17 +87,11 @@ describe("mcp/boundary", () => {
   })
 
   /**
-   * P0 is stdio. An HTTP/SSE transport needs the OAuth design spec 39 §7
-   * calls for and a public surface this repo does not have, so its absence
-   * is a decision, recorded here.
+   * The protocol is spoken in web-standard requests and answers. Which
+   * framework serves them, and who may call, is the host's business.
    */
-  test("the transport is stdio only — no HTTP surface was added", () => {
-    const forbidden = [
-      needle("Streamable", "HTTPServerTransport"),
-      needle("SSE", "ServerTransport"),
-      needle("expr", "ess"),
-      needle("ho", "no"),
-    ]
+  test("no web framework and no server of its own", () => {
+    const forbidden = [needle("expr", "ess"), needle("ho", "no"), needle("Bun.", "serve")]
     for (const file of sourceFiles()) {
       for (const entry of forbidden) {
         expect(file.text, `${file.name} / ${entry}`).not.toContain(entry)
@@ -105,7 +99,7 @@ describe("mcp/boundary", () => {
     }
   })
 
-  test("no escape hatches: the app holds itself to the repo's own rules", () => {
+  test("no escape hatches: the package holds itself to the repo's own rules", () => {
     const forbidden = [
       needle("@ts-", "ignore"),
       needle("@ts-", "expect-error"),
