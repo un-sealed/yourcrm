@@ -52,9 +52,10 @@ export type ValidationDetails = {
 /**
  * Turn a zod error into the `details` of a `VALIDATION_ERROR` envelope.
  *
- * The web app and API clients read this exact shape, so routes build it here
- * rather than from whatever formatter the installed zod version offers. Takes
- * zod's core error type, which is what a `zValidator` hook receives.
+ * API clients read this exact shape, so every route gets it from here: when a
+ * zod upgrade changes its formatter, this function and its test are the only
+ * places to look. Takes zod's core error type, which is what a `zValidator`
+ * hook receives.
  */
 export function validationDetails(error: z.core.$ZodError): ValidationDetails {
   const { formErrors, fieldErrors } = z.flattenError(error)
