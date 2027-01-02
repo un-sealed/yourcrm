@@ -70,10 +70,13 @@ export {
   generatePublicApiKey,
   looksLikePublicApiKey,
   publicApiKeyLastFour,
+  publicApiKeyHint,
+  publicApiKeyState,
   roleExceedsCeiling,
   PUBLIC_API_KEY_BYTES,
   PUBLIC_API_KEY_PREFIX,
 } from "./api-keys"
+export type { PublicApiKeyState } from "./api-keys"
 
 export {
   createPublicApiKeySchema,

@@ -210,6 +210,10 @@ export const publicApiKeySchema = z.object({
   expiresAt: z.unknown(),
   lastUsedAt: z.unknown(),
   revokedAt: z.unknown(),
+  /** Whether it works right now. `creator_left`: whoever made it is no longer an active member. */
+  state: z.enum(["active", "revoked", "expired", "creator_left"]),
+  /** What it may do right now: never more than the person who made it. */
+  effectiveRole: z.string(),
   createdAt: z.unknown(),
   updatedAt: z.unknown(),
 })

@@ -6,6 +6,7 @@ import {
   looksLikePublicApiKey,
   PUBLIC_API_KEY_PREFIX,
   publicApiKeyLastFour,
+  publicApiKeyState,
   roleExceedsCeiling,
 } from "./api-keys"
 import { isSubscribableEventName, WebhookEvents } from "./event-names"
@@ -708,13 +709,31 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
 
   /* ------------------------------ api keys ---------------------------- */
 
+  async function withState(
+    workspaceId: string,
+    keys: PublicApiKeyRecord[],
+  ): Promise<PublicApiKeyRecord[]> {
+    const makers = keys.flatMap((key) => (key.createdBy ? [key.createdBy] : []))
+    const roles = await deps.apiKeys.creatorRoles(workspaceId, makers)
+    return keys.map((key) => ({
+      ...key,
+      ...publicApiKeyState(key, roles.get(key.createdBy ?? ""), now()),
+    }))
+  }
+
+  async function oneWithState(key: PublicApiKeyRecord): Promise<PublicApiKeyRecord> {
+    const [marked] = await withState(key.workspaceId, [key])
+    return marked ?? key
+  }
+
   async function listApiKeys(
     ctx: ApiWebhooksServiceContext,
     rawQuery: unknown,
   ): Promise<PublicApiKeyListResult> {
     requirePermission(permissionOf(ctx, "api_key", "admin"))
     const query = publicApiKeyQuerySchema.parse(rawQuery)
-    return deps.apiKeys.list(ctx.workspaceId, query)
+    const page = await deps.apiKeys.list(ctx.workspaceId, query)
+    return { ...page, data: await withState(ctx.workspaceId, page.data) }
   }
 
   async function createApiKey(
@@ -765,7 +784,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       after: { id: apiKey.id, name: apiKey.name, role: apiKey.role, lastFour: apiKey.lastFour },
       correlationId: ctx.correlationId,
     })
-    return { apiKey, key }
+    return { apiKey: await oneWithState(apiKey), key }
   }
 
   async function revokeApiKey(
@@ -787,7 +806,7 @@ export function createApiWebhooksService(deps: ApiWebhooksServiceDeps) {
       after,
       correlationId: ctx.correlationId,
     })
-    return after
+    return oneWithState(after)
   }
 
   /**

@@ -134,6 +134,8 @@ function makeFakeService() {
       recordAttempt: async () => null,
     },
     apiKeys: {
+      creatorRoles: async (_workspaceId, userIds) =>
+        new Map(userIds.map((id) => [id, "owner"] as const)),
       list: async (workspaceId, query) => ({
         data: [...keys.values()].filter((row) => row.workspaceId === workspaceId).map(publicKeyOf),
         pagination: { nextCursor: null, limit: query.limit ?? 25 },
@@ -167,6 +169,8 @@ function makeFakeService() {
           workspaceId: row.workspaceId,
           name: row.name,
           role: row.role,
+          keyPrefix: row.keyPrefix,
+          lastFour: row.lastFour,
           createdBy: (row.createdBy as string | null) ?? null,
           expiresAt: null,
         }
@@ -459,6 +463,8 @@ describe("api/api-webhooks/api-key-auth", () => {
       workspaceId: WORKSPACE,
       name: "CI",
       role: "member",
+      keyPrefix: "ucrm_sk",
+      lastFour: "abcd",
       createdBy: "user_7",
       expiresAt: new Date("2030-01-01T00:00:00.000Z"),
     }

@@ -3,6 +3,7 @@ import {
   canReplay,
   deliveryStatusLabel,
   deliveryStatusTone,
+  describeApiKey,
   describeAttempt,
   groupEventsByDomain,
   subscriptionStatusLabel,
@@ -99,5 +100,26 @@ describe("web/api-webhooks/presentation", () => {
     expect(canReplay({ ...base, status: "failed" })).toBe(false)
     expect(canReplay({ ...base, status: "pending" })).toBe(false)
     expect(canReplay({ ...base, status: "delivering" })).toBe(false)
+  })
+})
+
+describe("api-webhooks/api keys", () => {
+  const key = { role: "admin", effectiveRole: "admin", state: "active" as const }
+
+  test("a working key shows its role, and why that is less than it was made for", () => {
+    expect(describeApiKey(key)).toMatchObject({ label: "admin", reason: null })
+    const demoted = describeApiKey({ ...key, effectiveRole: "viewer" })
+    expect(demoted.label).toBe("viewer")
+    expect(demoted.reason).toContain("Created as admin")
+  })
+
+  test("a key that stopped working says why", () => {
+    expect(describeApiKey({ ...key, state: "creator_left" })).toMatchObject({
+      label: "Not working",
+      tone: "warning",
+      reason: "The person who created it is no longer an active member.",
+    })
+    expect(describeApiKey({ ...key, state: "expired" }).label).toBe("Expired")
+    expect(describeApiKey({ ...key, state: "revoked" }).label).toBe("Revoked")
   })
 })

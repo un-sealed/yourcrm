@@ -111,11 +111,16 @@ export type CreatePublicApiKeyInput = {
 }
 
 /** Everything the auth path needs. Carries no key material. */
+/** A key as everybody but the sign-in lookup sees it: nobody needs its digest. */
+export type PublicApiKeyInfo = Omit<PublicApiKeyRow, "keyHash">
+
 export type ResolvedPublicApiKeyRow = {
   id: string
   workspaceId: string
   name: string
   role: string
+  keyPrefix: string
+  lastFour: string
   createdBy: string | null
   expiresAt: Date | null
 }
@@ -153,6 +158,12 @@ export function normalizeWebhookSubscriptionName(value: string): string {
 /* -------------------------------------------------------------------------
  * Repository
  * ---------------------------------------------------------------------- */
+
+function withoutHash(row: PublicApiKeyRow): PublicApiKeyInfo {
+  const info: Partial<PublicApiKeyRow> = { ...row }
+  delete info.keyHash
+  return info as PublicApiKeyInfo
+}
 
 export function createApiWebhooksRepository(cipher: IntegrationCipher = getIntegrationCipher()) {
   const subscriptions = createBaseRepository(webhookSubscriptions)
@@ -575,16 +586,19 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       const where: SQL[] = []
       if (!opts.includeRevoked) where.push(isNull(publicApiKeys.revokedAt))
       const result = await keys.list(db, { ...opts, where })
-      return { data: result.data as PublicApiKeyRow[], pagination: result.pagination }
+      return {
+        data: (result.data as PublicApiKeyRow[]).map(withoutHash),
+        pagination: result.pagination,
+      }
     },
 
     async findApiKeyById(
       db: Database,
       workspaceId: string,
       id: string,
-    ): Promise<PublicApiKeyRow | null> {
+    ): Promise<PublicApiKeyInfo | null> {
       const row = await keys.findById(db, workspaceId, id)
-      return (row as PublicApiKeyRow | null) ?? null
+      return row ? withoutHash(row as PublicApiKeyRow) : null
     },
 
     async createApiKey(
@@ -592,7 +606,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       workspaceId: string,
       input: CreatePublicApiKeyInput,
       actorId?: string,
-    ): Promise<PublicApiKeyRow> {
+    ): Promise<PublicApiKeyInfo> {
       const rows = await db
         .insert(publicApiKeys)
         .values({
@@ -609,7 +623,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
         .returning()
       const row = rows[0]
       if (!row) throw new Error("api-webhooks.createApiKey: insert returned no rows")
-      return row
+      return withoutHash(row)
     },
 
     /**
@@ -629,6 +643,8 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           workspaceId: publicApiKeys.workspaceId,
           name: publicApiKeys.name,
           role: publicApiKeys.role,
+          keyPrefix: publicApiKeys.keyPrefix,
+          lastFour: publicApiKeys.lastFour,
           createdBy: publicApiKeys.createdBy,
           expiresAt: publicApiKeys.expiresAt,
         })
@@ -662,7 +678,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
       workspaceId: string,
       id: string,
       actorId?: string,
-    ): Promise<PublicApiKeyRow | null> {
+    ): Promise<PublicApiKeyInfo | null> {
       const at = new Date()
       const rows = await db
         .update(publicApiKeys)
@@ -679,7 +695,7 @@ export function createApiWebhooksRepository(cipher: IntegrationCipher = getInteg
           ),
         )
         .returning()
-      return rows[0] ?? null
+      return rows[0] ? withoutHash(rows[0]) : null
     },
   }
 }

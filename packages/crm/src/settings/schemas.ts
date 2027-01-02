@@ -207,6 +207,8 @@ export const workspaceAuditSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
   actorId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  apiKey: z.object({ id: z.string(), name: z.string(), hint: z.string() }).nullable(),
   action: z.string(),
   object: z.string(),
   recordId: z.string().nullable(),

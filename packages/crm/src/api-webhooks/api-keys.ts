@@ -71,3 +71,33 @@ export function roleExceedsCeiling(candidate: string, ceiling: string): boolean 
       !checkPermission({ ...probe, role: ceiling, action }).allowed,
   )
 }
+
+/** The part of a key people can see, to tell one from another: `ucrm_sk_…ab12`. */
+export function publicApiKeyHint(key: { keyPrefix: string; lastFour: string }): string {
+  return `${key.keyPrefix}_…${key.lastFour}`
+}
+
+/** Whether a key works right now, and if not, why. */
+export type PublicApiKeyState = "active" | "revoked" | "expired" | "creator_left"
+
+/**
+ * A key stops with the person who made it and never does more than they may
+ * (see `limitToCreator()` in the API). The stored row alone would show a dead
+ * key as active and an admin key of somebody who is a viewer now as admin.
+ */
+export function publicApiKeyState(
+  key: { role: string; revokedAt?: Date | string | null; expiresAt?: Date | string | null },
+  creatorRole: string | undefined,
+  now: Date,
+): { state: PublicApiKeyState; effectiveRole: string } {
+  const effectiveRole =
+    creatorRole !== undefined && roleExceedsCeiling(key.role, creatorRole) ? creatorRole : key.role
+  const state = key.revokedAt
+    ? "revoked"
+    : key.expiresAt && new Date(key.expiresAt) <= now
+      ? "expired"
+      : creatorRole === undefined
+        ? "creator_left"
+        : "active"
+  return { state, effectiveRole }
+}

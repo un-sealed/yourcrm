@@ -278,6 +278,8 @@ function makeFixture(): Fixture {
       id: "aaaaaaa1-0000-4000-8000-000000000001",
       workspaceId: WS,
       actorId: OWNER_USER,
+      actorName: "Ada Lovelace",
+      apiKey: null,
       action: "settings.update",
       object: "workspace_settings",
       recordId: WS,

@@ -29,15 +29,15 @@ export async function findActiveMemberRole(
   return rows[0]?.role ?? null
 }
 
-/** Those of the given people who are active members of the workspace right now, for a list. */
-export async function findActiveMembers(
+/** The same for several people at once, by user id. Who is not an active member is missing. */
+export async function findActiveMemberRoles(
   db: Database,
   workspaceId: string,
   userIds: string[],
-): Promise<Set<string>> {
-  if (userIds.length === 0) return new Set()
+): Promise<Map<string, string>> {
+  if (userIds.length === 0) return new Map()
   const rows = await db
-    .select({ userId: memberships.userId })
+    .select({ userId: memberships.userId, role: memberships.role })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
@@ -48,5 +48,5 @@ export async function findActiveMembers(
         isNull(users.deletedAt),
       ),
     )
-  return new Set(rows.map((row) => row.userId))
+  return new Map(rows.map((row) => [row.userId, row.role]))
 }

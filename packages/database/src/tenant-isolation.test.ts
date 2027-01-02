@@ -72,10 +72,18 @@ const WITHOUT_WORKSPACE: { because: string; statements: string[] }[] = [
       so only the workspace's own members are returned.`,
     statements: [
       "repositories/active-member.ts findActiveMemberRole: join users",
-      "repositories/active-member.ts findActiveMembers: join users",
+      "repositories/active-member.ts findActiveMemberRoles: join users",
       "repositories/settings-repository.ts findMember: join users",
       "repositories/settings-repository.ts listMembers: join users",
       "repositories/teams-repository.ts listMembers: join users",
+    ],
+  },
+  {
+    because: `The name of whoever made a change, next to audit rows that are limited to the workspace.
+      It may be somebody who has left since, so there is no membership to join through.`,
+    statements: [
+      "repositories/compliance-repository.ts findById: join users",
+      "repositories/compliance-repository.ts list: join users",
     ],
   },
   {

@@ -21,6 +21,7 @@ import { ApiError, apiFetch, apiFetchRaw } from "@/lib/api-client"
 import { Card, CardHeader, Icon, PAGE_ICONS, PageHeader } from "@/components/page"
 import { CodeBlock, InsetHead, InsetTable, Notice, Td, Th, Tr } from "../settings/admin-kit"
 import {
+  describeApiKey,
   canReplay,
   deliveryStatusLabel,
   deliveryStatusTone,
@@ -68,6 +69,17 @@ function formatWhen(value: string | null | undefined): string {
   if (!value) return "—"
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString()
+}
+
+/** What the key may do, or that it does not work any more, and why. */
+function ApiKeyState({ apiKey }: { apiKey: PublicApiKey }) {
+  const { label, tone, reason } = describeApiKey(apiKey)
+  return (
+    <div className="flex max-w-[36ch] flex-col items-start gap-1">
+      <Badge tone={tone}>{label}</Badge>
+      {reason === null ? null : <span className="text-xs text-ink-secondary">{reason}</span>}
+    </div>
+  )
 }
 
 /** Owner/admin only — every endpoint behind this page requires `admin`. */
@@ -560,9 +572,7 @@ function ApiWebhooksContent() {
                   </code>
                 </Td>
                 <Td>
-                  <Badge tone={key.revokedAt ? "secondary" : "info"}>
-                    {key.revokedAt ? "Revoked" : key.role}
-                  </Badge>
+                  <ApiKeyState apiKey={key} />
                 </Td>
                 <Td className="tabular-nums text-ink-secondary">{formatWhen(key.lastUsedAt)}</Td>
                 <Td align="right">

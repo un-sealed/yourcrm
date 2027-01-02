@@ -2,9 +2,11 @@ import { createMiddleware } from "hono/factory"
 import type { RateLimiter, Session, WorkspaceRole } from "@unsealed-crm/auth"
 import {
   looksLikePublicApiKey,
+  publicApiKeyHint,
   roleExceedsCeiling,
   type ResolvedPublicApiKey,
 } from "@unsealed-crm/crm/src/api-webhooks"
+import { withAuditApiKey } from "@unsealed-crm/database"
 import { captureException } from "@unsealed-crm/observability"
 import type { AppEnv } from "../hono-env"
 import { serviceUnavailable } from "../middleware/errors"
@@ -78,9 +80,8 @@ function toWorkspaceRole(role: string): WorkspaceRole {
  * key's own id, also a uuid, stands in when there is no such person;
  * `limitToCreator()` refuses those keys before they get here.
  *
- * NOTE: audit rows store only that id, so a change made with a key reads as
- * if its maker had made it. `via` is what an audit writer would need to
- * tell the two apart.
+ * Audit rows name that person, and next to them the key: `publicApiKeyAuth()`
+ * runs the request inside `withAuditApiKey()`.
  */
 export function sessionFromPublicApiKey(key: ResolvedPublicApiKey): Session {
   const role = toWorkspaceRole(key.role)
@@ -123,8 +124,9 @@ export function publicApiKeyAuth({ resolve, limiter, loadRecordVisibility }: Pub
     const budget = await limiter?.consume(token)
     if (budget && !budget.allowed) return tooManyRequests(c, budget.retryAfterMs)
 
+    let key: ResolvedPublicApiKey | null
     try {
-      const key = await resolve(token)
+      key = await resolve(token)
       if (key) {
         const recordVisibility = await loadRecordVisibility?.(key.workspaceId)
         c.set("session", { ...sessionFromPublicApiKey(key), recordVisibility })
@@ -133,6 +135,7 @@ export function publicApiKeyAuth({ resolve, limiter, loadRecordVisibility }: Pub
       captureException(err, { msg: "api_key_lookup_failed", requestId: c.get("requestId") })
       return serviceUnavailable(c)
     }
-    await next()
+    if (!key) return next()
+    await withAuditApiKey({ id: key.id, name: key.name, hint: publicApiKeyHint(key) }, next)
   })
 }

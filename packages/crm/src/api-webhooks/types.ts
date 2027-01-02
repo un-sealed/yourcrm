@@ -59,6 +59,9 @@ export type PublicApiKeyRecord = Record<string, unknown> & {
   role: string
   keyPrefix: string
   lastFour: string
+  createdBy?: string | null
+  expiresAt?: Date | string | null
+  revokedAt?: Date | string | null
 }
 
 /** What the auth path needs from a presented key. Carries no key material. */
@@ -67,6 +70,8 @@ export type ResolvedPublicApiKey = {
   workspaceId: string
   name: string
   role: string
+  keyPrefix: string
+  lastFour: string
   /** User who issued the key — the actor writes are attributed to. */
   createdBy: string | null
   expiresAt: Date | null
@@ -251,6 +256,8 @@ export type PublicApiKeyStore = {
    */
   findByRawKey(rawKey: string, now: Date): Promise<ResolvedPublicApiKey | null>
   touchLastUsed(workspaceId: string, id: string, at: Date): Promise<void>
+  /** The roles of these people in the workspace today. Who is not an active member is missing. */
+  creatorRoles(workspaceId: string, userIds: string[]): Promise<Map<string, string>>
   revoke(workspaceId: string, id: string, actorId?: string): Promise<PublicApiKeyRecord | null>
 }
 

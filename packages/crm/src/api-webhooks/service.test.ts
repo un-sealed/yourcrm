@@ -47,6 +47,11 @@ function makeHarness(
   const secrets = new Map<string, string>()
   const deliveries = new Map<string, WebhookDeliveryRecord>()
   const keys = new Map<string, PublicApiKeyRecord & { keyHash: string }>()
+  /** Who is an active member today, and as what. */
+  const roles = new Map([
+    ["u_1", "owner"],
+    ["u_2", "viewer"],
+  ])
 
   const audits: ApiWebhooksAuditInput[] = []
   const enqueued: WebhookDeliveryJobRequest[] = []
@@ -231,6 +236,8 @@ function makeHarness(
       },
     },
     apiKeys: {
+      creatorRoles: async (_workspaceId, userIds) =>
+        new Map([...roles].filter(([userId]) => userIds.includes(userId))),
       list: async (workspaceId, query) => ({
         data: [...keys.values()].filter((row) => row.workspaceId === workspaceId).map(publicKeyOf),
         pagination: { nextCursor: null, limit: query.limit ?? 25 },
@@ -268,6 +275,8 @@ function makeHarness(
           workspaceId: row.workspaceId,
           name: row.name,
           role: row.role,
+          keyPrefix: row.keyPrefix,
+          lastFour: row.lastFour,
           createdBy: (row.createdBy as string | null) ?? null,
           expiresAt,
         }
@@ -297,6 +306,7 @@ function makeHarness(
     deliveries,
     subscriptions,
     secrets,
+    roles,
   }
 }
 
@@ -727,6 +737,32 @@ describe("api-webhooks/api-keys", () => {
 
     await h.service.revokeApiKey(ownerCtx(), created.apiKey.id)
     expect(await h.service.resolveApiKey(created.key)).toBeNull()
+  })
+
+  test("the list says what a key can really do, and why it does not work", async () => {
+    const create = (name: string, extra: object = {}) =>
+      h.service.createApiKey(ownerCtx(), { name, role: "admin", ...extra })
+    const kept = await create("Kept")
+    expect(kept.apiKey).toMatchObject({ state: "active", effectiveRole: "admin" })
+    await create("Expired", { expiresAt: new Date(h.clock.at.getTime() + 60_000).toISOString() })
+    const gone = await create("Revoked")
+    expect(await h.service.revokeApiKey(ownerCtx(), gone.apiKey.id)).toMatchObject({
+      state: "revoked",
+    })
+
+    const states = async () => {
+      const { data } = await h.service.listApiKeys(ownerCtx(), { includeRevoked: true })
+      return Object.fromEntries(data.map((key) => [key.name, [key.state, key.effectiveRole]]))
+    }
+    h.clock.at = new Date(h.clock.at.getTime() + 120_000)
+    h.roles.set("u_1", "viewer")
+    expect(await states()).toEqual({
+      Kept: ["active", "viewer"],
+      Expired: ["expired", "viewer"],
+      Revoked: ["revoked", "viewer"],
+    })
+    h.roles.delete("u_1")
+    expect((await states()).Kept).toEqual(["creator_left", "admin"])
   })
 
   test("unknown, malformed and expired keys all resolve to null", async () => {
